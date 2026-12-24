@@ -179,10 +179,11 @@ final class FlightSystem {
      *
      * @param was    what stood there. Its state may change, as that of a pane does when the one beside it goes
      * @param told   whether it is heard and seen to break
-     * @param inside the shields that the hit had come through already, by number
+     * @param hit    where the round was
+     * @param inside the shields that stood round it there, by number
      * @param tick   when it was decided
      */
-    private record Break(Place at, Block was, boolean told, @Nullable Entity shooter, IntSet inside, long tick) {}
+    private record Break(Place at, Block was, boolean told, @Nullable Entity shooter, Vec3 hit, IntSet inside, long tick) {}
 
     private final BreakQueue<Place, Break> breaking = new BreakQueue<>(MOST_AWAITED);
     /** Places looked at for the holes of this tick. */
@@ -590,7 +591,8 @@ final class FlightSystem {
     private void pass(Round round, BlockPos block, Asked asked) {
         if (!asked.changed && round.level.isLoaded(block)) {
             Place at = new Place(round.level, block);
-            breaking.addPassed(at, new Break(at, asked.was.getBlock(), true, round.shooter, shieldsRound(round.level, Vec3.atCenterOf(block)), ticks));
+            Vec3 hit = Vec3.atCenterOf(block);
+            breaking.addPassed(at, new Break(at, asked.was.getBlock(), true, round.shooter, hit, shieldsRound(round.level, hit), ticks));
         }
     }
 
@@ -616,11 +618,11 @@ final class FlightSystem {
                 continue;
             }
             Armour armour = Armour.of(state, level, block);
-            if (!armour.isBreakable() || !around.goes(armour.material()) || isSheltered(level, block, inside)) {
+            if (!armour.isBreakable() || !around.goes(armour.material()) || manager.isSheltered(level, hit, Vec3.atCenterOf(block), inside)) {
                 continue;
             }
             Place at = new Place(level, block);
-            Break job = new Break(at, state.getBlock(), told % TOLD_ONE_IN == 0, round.shooter, inside, ticks);
+            Break job = new Break(at, state.getBlock(), told % TOLD_ONE_IN == 0, round.shooter, hit, inside, ticks);
             // It waits already while somebody is asked, so it is noticed if they change it.
             if (breaking.add(hole, at, job)) {
                 if (BreakPermission.given(level, block, state, round.shooter)) {
@@ -642,7 +644,7 @@ final class FlightSystem {
         }
         if (job.tick != ticks) {
             BlockState state = level.getBlockState(block);
-            if (isSheltered(level, block, job.inside) || !BreakPermission.given(level, block, state, job.shooter)) {
+            if (manager.isSheltered(level, job.hit, Vec3.atCenterOf(block), job.inside) || !BreakPermission.given(level, block, state, job.shooter)) {
                 return;
             }
         }
@@ -660,11 +662,6 @@ final class FlightSystem {
         IntSet all = new IntOpenHashSet(2);
         manager.shieldsRound(level, at, all::add);
         return all;
-    }
-
-    /** Whether a shield is round this block that the hit had not come through. */
-    private boolean isSheltered(ServerLevel level, BlockPos block, IntSet inside) {
-        return !inside.containsAll(shieldsRound(level, Vec3.atCenterOf(block)));
     }
 
     /** Another block stands there now. */

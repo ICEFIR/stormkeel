@@ -16,6 +16,7 @@ import dev.projectneutron.neutron.net.NeutronSimEventsPayload.VfxCueDto;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
@@ -85,6 +86,7 @@ final class ShieldSystem {
     private static final double HALF_DIAGONAL = 0.867;
     /** The most commands one shield needs, and so many are kept free for the end of a batch. */
     private static final int ROOM = 6;
+    private static final Vec2[] NO_SHEETS = {};
     /** So often it is looked whether a ship was built on. */
     private static final int LOOK_TICKS = 20;
     /** Who builds on and on gets a new shield after so many looks, though it does not rest. */
@@ -940,6 +942,40 @@ final class ShieldSystem {
         }
     }
 
+    /** See {@link NeutronSimManager#isSheltered}. Ships and sheets are where this tick takes them. */
+    boolean covers(ServerLevel level, Vec3 blow, Vec3 place, IntSet cameThrough, long tick) {
+        if (shields.isEmpty()) {
+            return false;
+        }
+        lookAtShips(tick);
+        for (Space space : spaces.values()) {
+            if (space.level == level && space.motion != null) {
+                Vec3 from = space.motion.onShipAt(blow, 1.0);
+                Vec3 to = space.motion.onShipAt(place, 1.0);
+                findNear(space, from, to, 0.0);
+                for (Target target : near) {
+                    if (stands(target) && target.body.covers(from.subtract(target.center), to.subtract(target.center), pushes(target), cameThrough.contains(target.number))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** How far each sheet of light is from its place now, if there are any. */
+    private Vec2[] pushes(Target target) {
+        if (target.body.sheets() == null) {
+            return NO_SHEETS;
+        }
+        Vec2[] pushes = new Vec2[ShieldSheets.COUNT];
+        Arrays.fill(pushes, Vec2.ZERO);
+        if (holder(target.space) instanceof Shield shield) {
+            shield.ways.forEach((sheet, way) -> pushes[sheet] = way.now());
+        }
+        return pushes;
+    }
+
     /** Before anything moves: every way that leads near a shield in this tick. */
     void queueShots(NativeSimBridge bridge, long tick) {
         if (flights.isEmpty() || shields.isEmpty()) {
@@ -1025,9 +1061,13 @@ final class ShieldSystem {
         if (sheets == null) {
             return ShieldWay.entry(path.seen, path.target.body);
         }
-        // As in Rust, the one with the lowest number holds the shield of a ship.
-        Shield holds = path.target.space.shields.stream().filter(s -> isRoundShip(s) && stands(s) && s.goals != null).min(Comparator.comparingInt(s -> s.id)).orElse(null);
+        Shield holds = holder(path.target.space);
         return holds == null ? Double.POSITIVE_INFINITY : ShieldWay.entry(path.seen, (from, to) -> sheets.entry(from, to, holds.goals));
+    }
+
+    /** Whose sheets of light stand round a ship: as in Rust, those of the shield with the lowest number. Null if none stand. */
+    private @Nullable Shield holder(Space space) {
+        return space.shields.stream().filter(s -> isRoundShip(s) && stands(s) && s.goals != null).min(Comparator.comparingInt(s -> s.id)).orElse(null);
     }
 
     /** The way to the first shield that a guarded shot comes to, of those that are up at this moment. */

@@ -9,6 +9,7 @@ import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
 import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.net.ShieldSync;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import net.minecraft.ReportedException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.NbtException;
@@ -376,6 +377,15 @@ public final class NeutronSimManager {
     /** The shields that stand and have this place in the world inside, by number, as after the last step. */
     void shieldsRound(ServerLevel level, Vec3 at, IntConsumer visitor) {
         shields.round(level, at, serverTickCounter, visitor);
+    }
+
+    /**
+     * Whether a shield that stands keeps a blow at one place of the world from another, as after the last step.
+     *
+     * @param cameThrough what {@link #shieldsRound} said of the place of the blow when it came
+     */
+    boolean isSheltered(ServerLevel level, Vec3 blow, Vec3 place, IntSet cameThrough) {
+        return shields.covers(level, blow, place, cameThrough, serverTickCounter);
     }
 
     public void onServerStopping(ServerStoppingEvent event) {
