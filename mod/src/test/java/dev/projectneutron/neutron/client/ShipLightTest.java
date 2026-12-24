@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.Test;
 
 class ShipLightTest {
@@ -43,6 +45,15 @@ class ShipLightTest {
     @Test
     void theBrightestCounts() {
         assertEquals(LightTexture.pack(4, 7), ShipLight.brightest(new Ship(Map.of(ABOARD, LightTexture.pack(4, 2), ABOARD.east(), LightTexture.pack(1, 7))), true, List.of(ABOARD, ABOARD.east())));
+    }
+
+    /** A thread that builds a mesh knows which chunks were there, and asks nothing else of the world. */
+    @Test
+    void aMeshIsLitByWhatWasThereWhenItWasAskedFor() {
+        ShipLight.Chunks chunks = new ShipLight.Chunks(true, Set.of(new ChunkPos(0, 0), new ChunkPos(1, 0)));
+        assertEquals(DAY, chunks.brightest(at -> DARK, List.of(BESIDE)), "no chunk there");
+        assertEquals(DARK, chunks.brightest(at -> DARK, List.of(ABOARD, ABOARD.east(15))), "the next chunk is there, and dark");
+        assertEquals(DARK, new ShipLight.Chunks(false, chunks.there()).brightest(at -> DARK, List.of(BESIDE)), "no sky");
     }
 
     /** Where a world has no sky, there is none to light a ship. */

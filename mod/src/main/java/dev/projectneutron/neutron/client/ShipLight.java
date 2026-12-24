@@ -2,9 +2,14 @@ package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.compat.ShaderPacks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import java.util.Set;
+import java.util.function.ToIntFunction;
+import java.util.stream.Collectors;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.Vec3;
@@ -39,7 +44,36 @@ public final class ShipLight {
         }
     }
 
-    /** The brightest of these places: a single one may lie in shade or in a solid block. */
+    /**
+     * What a thread that builds the mesh of a section has to know of the world itself, asked before on the client's own: whether there is a
+     * sky, and which chunks are there, of the section's own and those beside it.
+     */
+    public record Chunks(boolean sky, Set<ChunkPos> there) {
+        public static Chunks round(Level level, BlockPos section) {
+            return new Chunks(level.dimensionType().hasSkyLight(), ChunkPos.rangeClosed(new ChunkPos(section), 1).filter(at -> !level.getChunk(at.x, at.z).isEmpty()).collect(Collectors.toUnmodifiableSet()));
+        }
+
+        /** The brightest of these places, with the light from what that thread was given to read. */
+        public int brightest(BlockAndTintGetter region, Iterable<BlockPos> places) {
+            return brightest(at -> LevelRenderer.getLightColor(region, at), places);
+        }
+
+        int brightest(ToIntFunction<BlockPos> light, Iterable<BlockPos> places) {
+            return ShipLight.brightest(new Places() {
+                @Override
+                public boolean there(BlockPos at) {
+                    return there.contains(new ChunkPos(at));
+                }
+
+                @Override
+                public int light(BlockPos at) {
+                    return light.applyAsInt(at);
+                }
+            }, sky, places);
+        }
+    }
+
+    /** The brightest of these places: a single one may lie in shade or in a solid block. On the client's own thread. */
     public static int brightest(Level level, Iterable<BlockPos> places) {
         return brightest(new Of(level), level.dimensionType().hasSkyLight(), places);
     }
@@ -64,9 +98,13 @@ public final class ShipLight {
             return new Around(level, home, ShaderPacks.inUse() || SubLevelAdapter.shipAt(level, home) == null ? null : SubLevelAdapter.viewOf(level, home));
         }
 
-        /** The brightest of these places, its sky no brighter than in the world at `middle`. */
+        /** The brightest of these places, limited at `middle`. */
         public int light(Iterable<BlockPos> places, Vec3 middle) {
-            int light = brightest(level, places);
+            return limit(brightest(level, places), middle);
+        }
+
+        /** This light, its sky no brighter than in the world at `middle`. */
+        public int limit(int light, Vec3 middle) {
             if (ship == null) {
                 return light;
             }

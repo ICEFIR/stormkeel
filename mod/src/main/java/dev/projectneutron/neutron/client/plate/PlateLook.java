@@ -21,6 +21,7 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -42,14 +43,15 @@ public final class PlateLook {
         Map<Plate, Set<BlockPos>> bodies = new HashMap<>();   // asked here, for other threads draw
         here.forEach(plate -> bodies.put(plate, plate.fills().keySet().stream().filter(at -> !level.isLoaded(at) || level.getBlockState(at).is(NeutronBlocks.MODULE_BODY.get())).collect(Collectors.toSet())));
         if (!here.isEmpty()) {
+            ShipLight.Chunks chunks = ShipLight.Chunks.round(level, origin);
             event.addRenderer(context -> {
                 VertexConsumer out = context.getOrCreateChunkBuffer(RenderType.solid());
-                here.forEach(plate -> draw(plate, here, bodies.get(plate), room, level, context.getPoseStack(), out));
+                here.forEach(plate -> draw(plate, here, bodies.get(plate), room, chunks, context.getRegion(), context.getPoseStack(), out));
             });
         }
     }
 
-    private static void draw(Plate plate, List<Plate> others, Set<BlockPos> bodies, AABB room, Level level, PoseStack pose, VertexConsumer out) {
+    private static void draw(Plate plate, List<Plate> others, Set<BlockPos> bodies, AABB room, ShipLight.Chunks chunks, BlockAndTintGetter region, PoseStack pose, VertexConsumer out) {
         boolean gilded = plate.look.is(BuildingBlocks.GILDED_CERAMIC.get());   // white in the middle, with a band of gold round it
         TextureAtlasSprite face = sprite(gilded ? BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState() : plate.look), edge = gilded ? sprite(BuildingBlocks.GOLD_TRIM.get().defaultBlockState()) : face;
         for (PlateMesh.Face each : PlateMesh.of(plate, others, gilded)) {
@@ -64,7 +66,7 @@ public final class PlateLook {
                 continue;   // another section draws it
             }
             float shade = (float) Math.min(1, n.x * n.x * 0.6 + n.y * n.y * (3 + n.y) / 4 + n.z * n.z * 0.8);   // the game's brightness, between its values for the six directions
-            int light = light(level, middle, n), count = each.at().length;
+            int light = light(chunks, region, middle, n), count = each.at().length;
             TextureAtlasSprite sprite = each.skin() == PlateMesh.Skin.EDGE ? edge : face;
             for (int k = 1; k + 1 < count; k += 2) {
                 for (int i : new int[] {0, k, k + 1, Math.min(k + 2, count - 1)}) {
@@ -93,11 +95,11 @@ public final class PlateLook {
     }
 
     /** The brightest of three places before a face: one of them may lie inside a block that the plate runs into. */
-    private static int light(Level level, Vector3d middle, Vector3d normal) {
+    private static int light(ShipLight.Chunks chunks, BlockAndTintGetter region, Vector3d middle, Vector3d normal) {
         List<BlockPos> places = new ArrayList<>(3);
         for (double off : new double[] {0.1, 0.6, 1.1}) {
             places.add(BlockPos.containing(middle.x + off * normal.x, middle.y + off * normal.y, middle.z + off * normal.z));
         }
-        return ShipLight.brightest(level, places);
+        return chunks.brightest(region, places);
     }
 }

@@ -40,7 +40,7 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
     /** What was last seen of the parts of each machine. */
     private static final Map<MachineFootEntity, Seen[]> SEEN = new WeakHashMap<>();
 
-    /** The space the middle of a part was in, and the light found there at that tick. */
+    /** The space aboard that the middle of a part was in, and the light found there at that tick, before the world limits it: a ship that moves takes both along. */
     record Seen(BlockPos at, int light, long tick) {
         boolean holds(BlockPos at, long now) {
             return at.equals(this.at) && now >= tick && now - tick < LIGHT_AGAIN;
@@ -70,15 +70,16 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         Matrix4f[] places = foot.placesDrawn(faces.machine(), partial);
         int all = places.length + faces.machine().things().size();
         Seen[] seen = SEEN.compute(foot, (f, was) -> was != null && was.length == all ? was : new Seen[all]);
+        ShipLight.Around around = ShipLight.Around.of(foot.getLevel(), foot.getBlockPos());
         for (int i = 0; i < places.length; i++) {
-            draw(foot, seen, i, faces.shape(i), places[i], pose, buffers);
+            draw(foot, around, seen, i, faces.shape(i), places[i], pose, buffers);
         }
-        foot.thingsAt(places, tick).forEach((thing, place) -> draw(foot, seen, places.length + thing, faces.shapeOfThing(thing), place, pose, buffers));   // numbered behind the parts
+        foot.thingsAt(places, tick).forEach((thing, place) -> draw(foot, around, seen, places.length + thing, faces.shapeOfThing(thing), place, pose, buffers));   // numbered behind the parts
     }
 
-    private static void draw(MachineFootEntity foot, Seen[] seen, int i, Shape shape, Matrix4f place, PoseStack pose, MultiBufferSource buffers) {
+    private static void draw(MachineFootEntity foot, ShipLight.Around around, Seen[] seen, int i, Shape shape, Matrix4f place, PoseStack pose, MultiBufferSource buffers) {
         Matrix3f turn = place.normal(new Matrix3f());
-        int lit = light(foot, seen, i, place, shape);
+        int lit = light(foot, around, seen, i, place, shape);
         pose.pushPose();
         pose.mulPose(place);
         if (!shape.solid().isEmpty()) {
@@ -113,14 +114,14 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         return Math.min(1, n.x * n.x * 0.6f + n.y * n.y * (3 + n.y) / 4 + n.z * n.z * 0.8f);
     }
 
-    private static int light(MachineFootEntity foot, Seen[] seen, int part, Matrix4f place, Shape shape) {
+    private static int light(MachineFootEntity foot, ShipLight.Around around, Seen[] seen, int part, Matrix4f place, Shape shape) {
         Vector3f middle = place.transformPosition(shape.middle(), new Vector3f());
         BlockPos at = BlockPos.containing(middle.x, middle.y, middle.z);
         long now = foot.getLevel().getGameTime();
         if (seen[part] == null || !seen[part].holds(at, now)) {
             seen[part] = new Seen(at, light(foot, middle, shape.half()), now);
         }
-        return seen[part].light;
+        return around.limit(seen[part].light, Vec3.atLowerCornerOf(foot.getBlockPos()).add(middle.x, middle.y, middle.z));
     }
 
     /** The brightest of seven places in and around a part: a single one may lie in shade or in a solid block. They do not turn with it, or its light would flicker. */
@@ -132,7 +133,7 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
             float way = k == 6 ? 0 : k < 3 ? far : -far;
             places.add(BlockPos.containing(at.x + (k % 3 == 0 ? way : 0), at.y + (k % 3 == 1 ? way : 0), at.z + (k % 3 == 2 ? way : 0)));
         }
-        return ShipLight.Around.of(foot.getLevel(), foot.getBlockPos()).light(places, at);
+        return ShipLight.brightest(foot.getLevel(), places);
     }
 
     /** `brightness`: of a face that does not shine by itself, by the way it looks. */
