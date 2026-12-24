@@ -22,7 +22,7 @@ final class ShieldLight {
     private static final int ALONG = 32;
     private static final int CORNERS = 6 * ROUND * ALONG;
     /** What is told of each shield: how many floats each input of the vertex shader takes, from its second on. */
-    private static final int[] TOLD = {3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4};
+    private static final int[] TOLD = {3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4};
     private static final int FLOATS = Arrays.stream(TOLD).sum();
 
     private final int program = GL33C.glCreateProgram();
@@ -93,11 +93,11 @@ final class ShieldLight {
         put(shield.body().half());
         put(shield.eye());
         data.put(style.colour()).put(style.pale()).put(style.cold());
-        data.put(style.rest()).put(style.rim()).put(style.rimAtNight());
+        data.put(style.rest()).put(style.rim()).put(style.rimAtNight()).put(style.waves() ? 1.0f : 0.0f);
         data.put(look.woken(style, now)).put(look.strength()).put(look.light(now)).put(look.broken(style, now));
         for (int i = 0; i < ShieldLook.HITS; i++) {
             put(shield.hit(i));
-            data.put(look.age(i, now));
+            data.put(look.age(style, i, now));
         }
     }
 

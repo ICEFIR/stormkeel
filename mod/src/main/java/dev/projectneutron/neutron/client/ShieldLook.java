@@ -5,9 +5,8 @@ import org.joml.Vector3f;
 
 /** What one shield is doing: it wakes, stands, was hit, grows weak, fades or breaks. How that looks is up to {@link ShieldLight}. */
 final class ShieldLook {
-    /** Seconds that fading and the trace of a hit take. How long it wakes and breaks is in its {@link ShieldStyle}. */
+    /** Seconds that fading takes. How long it wakes, breaks and shows a hit is in its {@link ShieldStyle}. */
     static final float FADES = 1.5f;
-    static final float GLOWS = 1.1f;
     /** So many hits are seen at once: the newest. */
     static final int HITS = 2;
 
@@ -96,7 +95,7 @@ final class ShieldLook {
     }
 
     /** From 0 to 1; 1 is over. */
-    float age(int hit, float now) {
-        return Math.clamp((now - hitAt[hit]) / GLOWS, 0.0f, 1.0f);
+    float age(ShieldStyle style, int hit, float now) {
+        return Math.clamp((now - hitAt[hit]) / style.glows(), 0.0f, 1.0f);
     }
 }

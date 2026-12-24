@@ -50,14 +50,14 @@ class ShieldLookTest {
     @Test
     void theLastTwoHitsAreSeenAndEndByThemselves() {
         ShieldLook look = new ShieldLook(FULL, false, 0);
-        assertEquals(1.0f, look.age(0, 0));
+        assertEquals(1.0f, look.age(FAE, 0, 0));
         look.hit(new Vector3f(2, 0, 0), 1);
         look.hit(new Vector3f(0, 0, 3), 1.5f);
         look.hit(new Vector3f(), 1.6f); // from nowhere
         assertEquals(new Vector3f(0, 0, 1), look.towards(0));
         assertEquals(new Vector3f(1, 0, 0), look.towards(1));
-        assertTrue(look.age(0, 1.6f) < look.age(1, 1.6f));
-        assertEquals(1.0f, look.age(0, 1.51f + ShieldLook.GLOWS));
+        assertTrue(look.age(FAE, 0, 1.6f) < look.age(FAE, 1, 1.6f));
+        assertEquals(1.0f, look.age(FAE, 0, 1.51f + FAE.glows()));
     }
 
     /** Told is only the way from the middle. The ring begins on the shield in that direction. */
@@ -70,5 +70,15 @@ class ShieldLookTest {
         Vec3 on = Placed.of(look, dome, new Vec3(0, 0, 90), dome.middle(), new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)).hit(0);
         assertEquals(0.0, oval.gap(on.add(oval.middle())), 1.0e-5);
         assertEquals(0.0, on.normalize().distanceTo(new Vec3(30, 6, 5).normalize()), 1.0e-6);
+    }
+
+    /** Only the humans' light runs along the ship, and longer; all three can be told apart by their colour. */
+    @Test
+    void eachPeopleHasItsOwnLight() {
+        ShieldStyle human = ShieldStyle.of(ShieldPeople.HUMAN, 0);
+        ShieldStyle dwarf = ShieldStyle.of(ShieldPeople.DWARF, 0);
+        assertTrue(human.waves() && !FAE.waves() && !dwarf.waves() && human.glows() > FAE.glows());
+        assertTrue(human.rest() < FAE.rest() && human.rim() < FAE.rim(), "at rest it is hardly there");
+        assertTrue(FAE.colour()[2] > FAE.colour()[0] && human.colour()[1] > dwarf.colour()[1] + 0.2f, "cyan, sun gold and ember");
     }
 }

@@ -9,15 +9,15 @@ layout(location = 6) in vec3 eyes;     // the camera, along the axes of the ship
 layout(location = 7) in vec3 colours;
 layout(location = 8) in vec3 pales;
 layout(location = 9) in vec3 colds;
-layout(location = 10) in vec3 looks;
+layout(location = 10) in vec4 looks;
 layout(location = 11) in vec4 lives;
 layout(location = 12) in vec4 hitA;
 layout(location = 13) in vec4 hitB;
 uniform mat4 toScreen;
 out vec3 at;
 flat out int inside;
-flat out vec3 h, eye, colour, light, cold, look;
-flat out vec4 l, a, b;
+flat out vec3 h, eye, colour, light, cold;
+flat out vec4 look, l, a, b;
 
 void main() {
     at = corner * halves;

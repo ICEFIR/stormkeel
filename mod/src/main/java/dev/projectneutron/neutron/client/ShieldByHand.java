@@ -22,7 +22,7 @@ final class ShieldByHand {
         Vec3 half = shield.body().half();
         Vec3[] hits = new Vec3[ShieldLook.HITS]; // those that still show
         for (int hit = 0; hit < hits.length; hit++) {
-            hits[hit] = look.age(hit, now) < 1.0f ? shield.hit(hit) : null;
+            hits[hit] = look.age(shield.style(), hit, now) < 1.0f ? shield.hit(hit) : null;
         }
         for (int i = 0; i < ALONG; i++) {
             for (int k = 0; k < ROUND; k++) {
@@ -38,14 +38,22 @@ final class ShieldByHand {
                         if (hits[hit] == null) {
                             continue;
                         }
-                        float age = look.age(hit, now);
-                        double away = place.distanceTo(hits[hit]) / shield.body().reach();
-                        dense += hitLight * (1.0 - age) * 0.5 * hill((away - 0.05 - 0.30 * age) / 0.07);
+                        float age = look.age(shield.style(), hit, now);
+                        dense += hitLight * (1.0 - age) * (shield.style().waves() ? 0.8 * wave(place.subtract(hits[hit]), half, age) : 0.5 * hill((place.distanceTo(hits[hit]) / shield.body().reach() - 0.05 - 0.30 * age) / 0.07));
                     }
                     put(out, toCamera, place, shield.style().colour(), dense * 0.5); // both sides are seen
                 }
             }
         }
+    }
+
+    /** The first of the two waves that the shader draws, wider, as there are fewer places here. */
+    private static double wave(Vec3 way, Vec3 half, float age) {
+        boolean alongZ = half.z > half.x;
+        double far = Math.max(half.x, Math.max(half.y, half.z));
+        double aside = Math.hypot(way.y, alongZ ? way.x : way.z);
+        double front = 1.25 * (1.04 - Math.pow(1.0 - age, 1.6));
+        return hill((Math.hypot(alongZ ? way.z : way.x, 0.62 * aside) / far - front) / 0.09) * hill(aside / (1.05 * (half.x + half.y + half.z - far)));
     }
 
     private static double hill(double x) {
