@@ -9,11 +9,13 @@ import dev.projectneutron.neutron.client.module.MachineFaces.Shape;
 import dev.projectneutron.neutron.client.module.MachineFaces.Side;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Function;
 import java.util.function.ToDoubleFunction;
+import java.util.stream.IntStream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -39,6 +41,8 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
 
     /** What was last seen of the parts of each machine. */
     private static final Map<MachineFootEntity, Seen[]> SEEN = new WeakHashMap<>();
+    /** The light that they are drawn with. */
+    private static final Map<MachineFootEntity, LightBrake> DRAWN = new WeakHashMap<>();
 
     /** The space aboard that the middle of a part was in, and the light found there at that tick, before the world limits it: a ship that moves takes both along. */
     record Seen(BlockPos at, int light, long tick) {
@@ -70,16 +74,32 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         Matrix4f[] places = foot.placesDrawn(faces.machine(), partial);
         int all = places.length + faces.machine().things().size();
         Seen[] seen = SEEN.compute(foot, (f, was) -> was != null && was.length == all ? was : new Seen[all]);
+        LightBrake brake = DRAWN.compute(foot, (f, was) -> was != null && was.fits(all) ? was : new LightBrake(IntStream.range(0, all).map(i -> shape(faces, i).faces()).toArray()));
         ShipLight.Around around = ShipLight.Around.of(foot.getLevel(), foot.getBlockPos());
-        for (int i = 0; i < places.length; i++) {
-            draw(foot, around, seen, i, faces.shape(i), places[i], pose, buffers);
+        Matrix4f[] at = Arrays.copyOf(places, all);
+        foot.thingsAt(places, tick).forEach((thing, place) -> at[places.length + thing] = place);   // numbered behind the parts
+        int[] lit = new int[all];
+        boolean[] drawn = new boolean[all];
+        for (int i = 0; i < all; i++) {
+            drawn[i] = at[i] != null;
+            lit[i] = drawn[i] ? light(foot, around, seen, i, at[i], shape(faces, i)) : 0;
         }
-        foot.thingsAt(places, tick).forEach((thing, place) -> draw(foot, around, seen, places.length + thing, faces.shapeOfThing(thing), place, pose, buffers));   // numbered behind the parts
+        brake.apply(lit, drawn, foot.getLevel().getGameTime());
+        for (int i = 0; i < all; i++) {
+            if (drawn[i]) {
+                draw(foot, i, shape(faces, i), at[i], lit[i], pose, buffers);
+            }
+        }
     }
 
-    private static void draw(MachineFootEntity foot, ShipLight.Around around, Seen[] seen, int i, Shape shape, Matrix4f place, PoseStack pose, MultiBufferSource buffers) {
+    /** Of a part, or of a thing that it carries. */
+    private static Shape shape(MachineFaces faces, int i) {
+        int parts = faces.machine().parts().size();
+        return i < parts ? faces.shape(i) : faces.shapeOfThing(i - parts);
+    }
+
+    private static void draw(MachineFootEntity foot, int i, Shape shape, Matrix4f place, int lit, PoseStack pose, MultiBufferSource buffers) {
         Matrix3f turn = place.normal(new Matrix3f());
-        int lit = light(foot, around, seen, i, place, shape);
         pose.pushPose();
         pose.mulPose(place);
         if (!shape.solid().isEmpty()) {
