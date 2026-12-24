@@ -98,13 +98,35 @@ final class MuzzleBlastTest {
     }
 
     @Test
-    void theThunderEndsWhereRoundsAreNoLongerToldOf() {
+    void theThunderOfAGreatGunFadesOutWhereNobodyIsToldOfTheShot() {
+        double end = NeutronFlightsPayload.HEARD_FROM;
+        assertEquals(512.0, end);
         assertEquals(1.0, MuzzleBlast.loud(0.0, 1.0f));
-        double inside = MuzzleBlast.loud(NeutronFlightsPayload.SEEN_FROM - 1.0, 1.0f);
-        assertTrue(inside > 0.0 && inside < 0.01);
-        assertEquals(0.0, MuzzleBlast.loud(NeutronFlightsPayload.SEEN_FROM, 1.0f));
-        assertEquals(0.0, MuzzleBlast.loud(NeutronFlightsPayload.SEEN_FROM, 2.0f), "nor is a larger gun cut off");
-        assertEquals(0.0, MuzzleBlast.loud(NeutronFlightsPayload.SEEN_FROM / 8.0, 0.125f));
+        double inside = MuzzleBlast.loud(end - 1.0, 1.0f);
+        assertTrue(inside > 0.0 && inside < 0.01, "it does not break off");
+        assertEquals(0.0, MuzzleBlast.loud(end, 1.0f));
+        assertEquals(0.0, MuzzleBlast.loud(end, 2.0f), "nor does that of a larger gun");
+    }
+
+    @Test
+    void noGunIsHeardLessFarThanSixtyFourBlocks() {
+        assertEquals(64.0, MuzzleBlast.heard(0.0f));
+        for (float strength = 0.01f; strength <= 1.0f; strength += 0.01f) {
+            assertTrue(MuzzleBlast.heard(strength) > MuzzleBlast.heard(strength - 0.01f), "strength adds to it");
+            assertTrue(MuzzleBlast.heard(strength) >= 512.0 * strength, "not less than before");
+        }
+    }
+
+    @Test
+    void whoHearsAShotIsToldOfItAndOfNothingElseSoFarAway() {
+        Vec3 far = new Vec3(511.0, 0.0, 0.0), near = new Vec3(383.0, 0.0, 0.0);
+        int gun = GunTuning.GREAT_GUN.id();
+        assertTrue(round(NeutronFlightsPayload.LAUNCHED, gun).concerns(far));
+        assertFalse(round(NeutronFlightsPayload.LAUNCHED, gun).concerns(new Vec3(513.0, 0.0, 0.0)));
+        for (int why : new int[]{NeutronFlightsPayload.FLIES_ON, NeutronFlightsPayload.BOUNCED, NeutronFlightsPayload.LAUNCHED | NeutronFlightsPayload.MISSILE}) {
+            assertFalse(round(why, gun).concerns(far));
+            assertTrue(round(why, gun).concerns(near));
+        }
     }
 
     @Test

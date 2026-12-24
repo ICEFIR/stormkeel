@@ -28,6 +28,8 @@ final class MuzzleBlast {
     private static final float WRITTEN_FOR = 0.8f;
     /** From this bore on, in blocks, a gun sounds like a great one. */
     static final float GREAT = 0.3f;
+    /** Even the smallest gun is heard this many blocks away. */
+    static final double HEARD = 64.0;
     /** From the first of these to the second the near sound of a great gun goes over into the one from afar. */
     static final double ONLY_NEAR = 64.0, ONLY_FAR = 120.0;
     /** More shots than this in one tick share the smoke and thunder of so many. */
@@ -190,9 +192,13 @@ final class MuzzleBlast {
         }
     }
 
-    /** 1 at the gun and 0 where nobody is told of its rounds any more, or sooner for a smaller gun: so no sound breaks off. */
+    /** So many blocks away a shot is heard: at least {@link #HEARD}, and never where nobody is told of it, so no sound breaks off. */
+    static double heard(float strength) {
+        return HEARD + (NeutronFlightsPayload.HEARD_FROM - HEARD) * Math.min(1.0f, strength);
+    }
+
     static double loud(double distance, float strength) {
-        return Math.max(0.0, 1.0 - distance / (NeutronFlightsPayload.SEEN_FROM * Math.min(1.0f, strength)));
+        return Math.max(0.0, 1.0 - distance / heard(strength));
     }
 
     /** How far the near sound has gone over into the far one: 0 not yet, 1 altogether. It begins and ends softly. */

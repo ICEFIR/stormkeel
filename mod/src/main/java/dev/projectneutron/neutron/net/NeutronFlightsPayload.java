@@ -24,6 +24,8 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     public static final int MOST = 1024;
     /** Maximum distance (in blocks) at which clients track flying rounds and missiles. */
     public static final double SEEN_FROM = 384.0;
+    /** Who hears a great gun has to be told of its shot, so farther away than one is told of what the round does then. */
+    public static final double HEARD_FROM = 512.0;
     /** Periodic server refresh interval (in ticks) for flying missiles so late joiners and re-entries catch up quickly. */
     public static final int MISSILE_REFRESH_TICKS = 10;
     public static final int HEADER_BYTES = 16;
@@ -62,6 +64,11 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
 
         public boolean isBurning() {
             return (why & BURNS) != 0;
+        }
+
+        /** Whether somebody at this place is told of it. */
+        public boolean concerns(Vec3 eye) {
+            return at.closerThan(eye, reason() == LAUNCHED && !isMissile() ? HEARD_FROM : SEEN_FROM);
         }
     }
 
