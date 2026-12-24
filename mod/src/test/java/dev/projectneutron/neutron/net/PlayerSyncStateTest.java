@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.net;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import dev.projectneutron.neutron.life.Alone;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -59,7 +60,7 @@ class PlayerSyncStateTest {
 
     @Test
     void whoMovesIsToldWhichShieldsAreAroundNow() {
-        PlayerSyncState sync = new PlayerSyncState();
+        PlayerSyncState sync = new PlayerSyncState(Alone.life());
         Vec3 home = new Vec3(20_000_000.5, 70, 0);
         assertTrue(sync.needsShields(Level.OVERWORLD, home));
         assertFalse(sync.needsShields(Level.OVERWORLD, home));
@@ -71,7 +72,7 @@ class PlayerSyncStateTest {
 
     @Test
     void thousandsOfShipsArriveAndRetireWithinTheTickShare() {
-        PlayerSyncState sync = new PlayerSyncState();
+        PlayerSyncState sync = new PlayerSyncState(Alone.life());
         Map<Long, UUID> tracked = ships(5000);
         assertTrue(ticksToMatch(sync, tracked) > 1, "5000 ships must be spread over ticks");
         ticksToMatch(sync, Map.of());
@@ -83,9 +84,48 @@ class PlayerSyncStateTest {
         assertEquals(BUDGET, sync.remainingBytes());
     }
 
+    /** Whoever flies fast past one group of ships after another must not know more and more of them. */
+    @Test
+    void shipsLeftBehindAreForgottenAsFastAsNewOnesAreTold() {
+        PlayerSyncState sync = new PlayerSyncState(Alone.life());
+        int around = 300;
+        for (long tick = 0; tick < 2000; tick++) {
+            LongOpenHashSet tracked = new LongOpenHashSet();
+            for (long id = 1; id <= around; id++) {
+                tracked.add(tick * 42 + id);
+            }
+            sync.beginTick(BUDGET);
+            receive(sync.syncShips(tracked));
+            assertTrue(client.size() <= around + 42, "in tick " + tick + " the client still knows " + client.size());
+        }
+        assertTrue(client.size() > around / 2, "it must be told of those around, but knows " + client.size());
+    }
+
+    @Test
+    void moreShipsThanAPlayerMayKnowAreNotShown() {
+        PlayerSyncState sync = new PlayerSyncState(Alone.life());
+        LongOpenHashSet tracked = new LongOpenHashSet(ships(PlayerSyncState.MOST_SHIPS + 10).keySet());
+        for (int tick = 0; tick < 1000; tick++) {
+            sync.beginTick(BUDGET);
+            receive(sync.syncShips(tracked));
+        }
+        assertEquals(PlayerSyncState.MOST_SHIPS, client.size());
+        long unknown = tracked.longStream().filter(ship -> !sync.knows(ship)).findFirst().orElseThrow();
+        receive(sync.introduceShips(Set.of(unknown), Set.of(), tracked));
+        assertFalse(sync.knows(unknown), "there is no room, and both sides must agree on that");
+        assertEquals(PlayerSyncState.MOST_SHIPS, client.size());
+
+        long left = tracked.longStream().filter(sync::knows).findFirst().orElseThrow();
+        tracked.remove(left);
+        sync.beginTick(0);
+        receive(sync.introduceShips(Set.of(unknown), Set.of(), tracked));
+        assertTrue(sync.knows(unknown) && !sync.knows(left), "a critical cue takes the place of a ship that is out of sight");
+        assertEquals(PlayerSyncState.MOST_SHIPS, client.size());
+    }
+
     @Test
     void criticalCuesBringTheirShipAlongWithoutBudget() {
-        PlayerSyncState sync = new PlayerSyncState();
+        PlayerSyncState sync = new PlayerSyncState(Alone.life());
         sync.beginTick(0);
         receive(sync.introduceShips(Set.of(1L), Set.of(1L, 2L), new LongOpenHashSet(ships(2).keySet())));
         assertEquals(1, sync.shipChanges(), "whoever tells of ships must learn that there are others");

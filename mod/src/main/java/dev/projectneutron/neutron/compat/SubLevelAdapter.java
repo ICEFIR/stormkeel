@@ -1,8 +1,13 @@
 package dev.projectneutron.neutron.compat;
 
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
+import dev.projectneutron.neutron.life.Full;
+import dev.projectneutron.neutron.life.Keeper;
+import dev.projectneutron.neutron.life.LimitedMap;
+import dev.projectneutron.neutron.life.Scope;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
+import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.sim.NeutronWorldSavedData;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
@@ -51,7 +56,6 @@ import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -82,7 +86,8 @@ public final class SubLevelAdapter {
     public static final long MAIN_WORLD_SUBLEVEL_ID = 0L;
 
     /** Ids the server has told this client. Client main thread only. */
-    private static final Map<Long, UUID> CLIENT_SHIP_IDS = new HashMap<>();
+    private static final Keeper<LimitedMap<Long, UUID>> CLIENT_SHIP_IDS =
+        new Keeper<>(Scope.GAME, "ships the server told of", 1, life -> new LimitedMap<>(life, PlayerSyncState.MOST_SHIPS, Full.refuseNew()));
 
     /** Where a block belongs: its sub-level and its position in that sub-level's local frame. */
     public record Anchor(long subLevelId, BlockPos localPos) {}
@@ -146,12 +151,12 @@ public final class SubLevelAdapter {
     }
 
     public static void acceptShipIds(NeutronShipIdsPayload payload) {
-        payload.retired().forEach(CLIENT_SHIP_IDS::remove);
-        payload.ships().forEach(ship -> CLIENT_SHIP_IDS.put(ship.id(), ship.shipUuid()));
+        payload.retired().forEach(CLIENT_SHIP_IDS.get()::remove);
+        payload.ships().forEach(ship -> CLIENT_SHIP_IDS.get().put(ship.id(), ship.shipUuid()));
     }
 
     public static void clearClientShipIds() {
-        CLIENT_SHIP_IDS.clear();
+        CLIENT_SHIP_IDS.end();
     }
 
     /** Anchor the block stored at {@code levelPos}, the position Minecraft passes to block callbacks. */
@@ -837,10 +842,16 @@ public final class SubLevelAdapter {
         return known != null ? known : ids.assignShipId(uuid);
     }
 
+    /** Drawing may ask from another thread before the server has told of any ship, and must not be the one who opens the map. */
+    private static @Nullable UUID toldOnClient(long subLevelId) {
+        LimitedMap<Long, UUID> told = CLIENT_SHIP_IDS.ifMade();
+        return told == null ? null : told.get(subLevelId);
+    }
+
     private static @Nullable SubLevel resolve(Level level, long subLevelId) {
         UUID uuid = level instanceof ServerLevel serverLevel
             ? shipIds(serverLevel).shipUuid(subLevelId)
-            : CLIENT_SHIP_IDS.get(subLevelId);
+            : toldOnClient(subLevelId);
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         if (uuid == null || container == null) {
             return null;

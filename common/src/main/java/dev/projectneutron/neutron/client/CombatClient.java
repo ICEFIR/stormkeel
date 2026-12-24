@@ -17,6 +17,7 @@ public final class CombatClient {
     }
 
     public static void register(IEventBus modEventBus) {
+        ClientLives.register(modEventBus);
         CombatNetworking.registerClientHandler(NeutronClientEventDispatcher::dispatch);
         CombatNetworking.registerShieldsHandler(ShieldDomes::accept);
         NeoForge.EVENT_BUS.addListener(ShieldDomes::onRenderLevelStage);

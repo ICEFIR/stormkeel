@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/fae_reading_gold",
+    "crystal": "neutron:block/fae_reading_crystal"
+  },
+  "elements": [
+    {"from": [12.183, 1.0, 8.5], "to": [14.483, 5.0, 9.25], "rotation": {"origin": [13.333, 2.0, 8], "axis": "z", "angle": 22.5}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}, "faces": {"north": {"uv": [1.517, 11.0, 3.817, 15.0], "texture": "#crystal"}, "south": {"uv": [1.517, 11.0, 3.817, 15.0], "texture": "#crystal"}, "east": {"uv": [8.5, 11.0, 9.25, 15.0], "texture": "#crystal"}, "west": {"uv": [8.5, 11.0, 9.25, 15.0], "texture": "#crystal"}, "up": {"uv": [3.817, 9.25, 1.517, 8.5], "texture": "#crystal"}, "down": {"uv": [1.517, 8.5, 3.817, 9.25], "texture": "#crystal"}}}
+  ]
+}

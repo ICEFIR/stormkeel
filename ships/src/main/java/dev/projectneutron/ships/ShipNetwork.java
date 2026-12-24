@@ -190,6 +190,13 @@ public final class ShipNetwork {
         registrar.playToClient(MoveShip.TYPE, MoveShip.CODEC, (payload, context) -> clientHandler.accept(payload, context));
         registrar.playToClient(RemoveShip.TYPE, RemoveShip.CODEC, (payload, context) -> clientHandler.accept(payload, context));
         registrar.playToClient(ToClient.TYPE, ToClient.CODEC, (payload, context) -> clientHandler.accept(payload, context));
+        registrar.playToClient(HelmPackets.State.TYPE, HelmPackets.State.CODEC, (payload, context) -> clientHandler.accept(payload, context));
+        registrar.playToServer(HelmPackets.Keys.TYPE, HelmPackets.Keys.CODEC, (payload, context) -> {
+            ServerShip ship = ServerShips.get().byId(payload.ship());
+            if (ship != null) {
+                ship.helm.keys((ServerPlayer) context.player(), payload.down() & 0xff);
+            }
+        });
         registrar.playToServer(ToServer.TYPE, ToServer.CODEC, (payload, context) -> handleInShip((ServerPlayer) context.player(), payload));
         registrar.playBidirectional(Ride.TYPE, Ride.CODEC, (payload, context) -> {
             if (context.flow().isServerbound()) {

@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/court_ivory_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/court_ivory"
+    },
+    "type=top": {
+      "model": "neutron:block/court_ivory_slab_top"
+    }
+  }
+}

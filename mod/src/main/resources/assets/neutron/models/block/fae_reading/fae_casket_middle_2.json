@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/fae_reading_ivory",
+    "gold": "neutron:block/fae_reading_gold",
+    "ivory": "neutron:block/fae_reading_ivory"
+  },
+  "elements": [
+    {"from": [1.267, 1.0, 8.0], "to": [4.067, 3.5, 11.5], "faces": {"north": {"uv": [11.933, 12.5, 14.733, 15.0], "texture": "#ivory"}, "south": {"uv": [11.933, 12.5, 14.733, 15.0], "texture": "#ivory"}, "east": {"uv": [8.0, 12.5, 11.5, 15.0], "texture": "#ivory"}, "west": {"uv": [8.0, 12.5, 11.5, 15.0], "texture": "#ivory"}}},
+    {"from": [1.067, 3.5, 7.8], "to": [4.267, 4.25, 11.7], "faces": {"north": {"uv": [11.733, 11.75, 14.933, 12.5], "texture": "#gold"}, "south": {"uv": [11.733, 11.75, 14.933, 12.5], "texture": "#gold"}, "east": {"uv": [7.8, 11.75, 11.7, 12.5], "texture": "#gold"}, "west": {"uv": [7.8, 11.75, 11.7, 12.5], "texture": "#gold"}, "up": {"uv": [14.933, 11.7, 11.733, 7.8], "texture": "#gold"}, "down": {"uv": [11.733, 7.8, 14.933, 11.7], "texture": "#gold"}}},
+    {"from": [2.267, 2.5, 7.7], "to": [3.067, 3.5, 8.0], "faces": {"north": {"uv": [12.933, 12.5, 13.733, 13.5], "texture": "#gold"}, "east": {"uv": [7.7, 12.5, 8.0, 13.5], "texture": "#gold"}, "west": {"uv": [7.7, 12.5, 8.0, 13.5], "texture": "#gold"}, "down": {"uv": [12.933, 7.7, 13.733, 8.0], "texture": "#gold"}}}
+  ]
+}

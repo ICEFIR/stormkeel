@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:court_ivory"
+  },
+  "result": {
+    "id": "neutron:court_ivory_slab",
+    "count": 2
+  }
+}

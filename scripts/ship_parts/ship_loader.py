@@ -183,11 +183,15 @@ def placed(ship: Ship, data: dict, name: str) -> Placed:
         if b is None or b.joint == "link":
             raise ValueError(f"{load} is no load: {'it is part of the hull' if b is None else 'it is held at two ends'}")
         b.joint, b.parent = "load", carrier(under)
-    # A joint without a shape may be followed by one more joint that moves one assembly, and nothing else: then both are one hold,
+    # Joints without a shape may follow each other, along and across, up to one that moves one assembly, and nothing else: then all are one hold,
     # and that assembly itself has to touch what the first joint is fixed to. It is looked for when all is known that hangs or lies on it,
     # under the name of the assembly or that of its joint.
     bare = {n.name: carrier(n.parent) for n in ship.nodes if n.travel and n.name not in moving and n.name not in driven and not bodies.links(n)}
     holds = {b.name: {fixed[b.name], b.parent, b.far} for b in moving.values()}
+    for joint in list(bare):
+        while joint in bare and (before := bare[joint]) in bare and [j for j, on in bare.items() if on == before] == [joint] and not any(before in held for held in holds.values()):
+            bare[joint] = bare.pop(before)
+            driven.add(before)
     for joint, before in bare.items():
         riders = [b for b in moving.values() if joint in holds[b.name]]
         if len(riders) != 1 or riders[0].joint == "link" or before in bare:

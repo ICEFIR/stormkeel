@@ -6,6 +6,7 @@ import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
 import dev.projectneutron.neutron.net.Delay;
 import dev.projectneutron.neutron.net.PlayerSyncState;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -27,6 +28,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
@@ -131,19 +133,20 @@ public final class MachineRiders {
     private static final class Known {
         /** So many ticks in a row may a word that comes late have them beside the part. */
         private static final int MISSES = 2;
-        private final MachineBody body;
+        /** Weakly, as it leads to its world, and the map below may hold on to this for long after the player is gone. */
+        private final WeakReference<MachineBody> body;
         private final int kind, part;
         private final Heard heard = new Heard();
         private int missed;
 
         private Known(MachineBody body, int part) {
-            this.body = body;
+            this.body = new WeakReference<>(body);
             this.kind = body.kind();
             this.part = part;
         }
 
         private boolean on(MachineBody other, int part) {
-            return body == other && kind == other.kind() && this.part == part;
+            return body.refersTo(other) && kind == other.kind() && this.part == part;
         }
     }
 
@@ -216,6 +219,12 @@ public final class MachineRiders {
             NOW.remove(one);
         } else {
             NOW.put(one, now);
+        }
+    }
+
+    public static void onLevelUnload(LevelEvent.Unload event) {
+        for (Map<Entity, ?> all : event.getLevel().isClientSide() ? List.of(SHOWN) : List.of(NOW, KNOWN, SEES)) {
+            all.keySet().removeIf(one -> one.level() == event.getLevel());
         }
     }
 
@@ -342,7 +351,7 @@ public final class MachineRiders {
             return null;
         }
         KNOWN.put(player, known);
-        MachineBody body = known.body;
+        MachineBody body = known.body.get();   // one of those about, so it is there
         int part = known.part;
         return new Place(body.foot().getBlockPos(), known.kind, part, known.heard.next(ticks -> body.part(body.ago(ticks), part) instanceof Moving there ? there.to().in(player.position()) : null, late));
     }

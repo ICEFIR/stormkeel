@@ -2,6 +2,11 @@ package dev.projectneutron.neutron.block;
 
 import dev.projectneutron.neutron.compat.LoadedTerrain;
 import dev.projectneutron.neutron.compat.Ships;
+import dev.projectneutron.neutron.life.Full;
+import dev.projectneutron.neutron.life.Held;
+import dev.projectneutron.neutron.life.Keeper;
+import dev.projectneutron.neutron.life.LimitedMap;
+import dev.projectneutron.neutron.life.Scope;
 import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.sim.Launch;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
@@ -21,8 +26,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Map;
-import java.util.WeakHashMap;
 
 /**
  * Where a gun points, whether it is loaded and who mans it. The server decides all of it: whoever mans the gun only looks
@@ -44,11 +47,13 @@ public final class DeckGunBlockEntity extends BlockEntity {
     private static final double TOO_NEAR = 4.0;
     private static final int NOBODY = -1;
     private static final int EVENT_KICK = 1;
+    private static final int MOST_PLAYERS = 4096;
 
     /** Who mans which gun. Only the thread of the server uses it. */
-    private static final Map<Player, DeckGunBlockEntity> MANNED = new WeakHashMap<>();
+    private static final Keeper<LimitedMap<Player, DeckGunBlockEntity>> MANNED =
+        new Keeper<>(Scope.SERVER, "manned guns", 1, life -> new LimitedMap<>(life, MOST_PLAYERS, Full.refuseNew()));
     /** The gun that the player of this client mans. Only the thread of the client uses it. */
-    private static @Nullable DeckGunBlockEntity mine;
+    private static final Held<DeckGunBlockEntity> MINE = new Held<>(Scope.CLIENT_WORLD, "manned gun");
 
     private GunAim aim = GunAim.AHEAD;
     /** Until the shell has really flown it is in the gun, whatever happens to the gun in between. */
@@ -139,11 +144,13 @@ public final class DeckGunBlockEntity extends BlockEntity {
             tell(player, "taken");
         } else if (gunner != player) {
             leave();
-            DeckGunBlockEntity before = MANNED.get(player);
+            DeckGunBlockEntity before = MANNED.get().get(player);
             if (before != null) {
                 before.leave();
             }
-            MANNED.put(player, this);
+            if (!MANNED.get().put(player, this)) {
+                return;
+            }
             gunner = player;
             tell(player, "manned");
             sync();
@@ -152,7 +159,10 @@ public final class DeckGunBlockEntity extends BlockEntity {
 
     private void leave() {
         if (gunner != null) {
-            MANNED.remove(gunner, this);
+            LimitedMap<Player, DeckGunBlockEntity> manned = MANNED.get();
+            if (manned.get(gunner) == this) {
+                manned.remove(gunner);
+            }
             gunner = null;
             if (isWorking()) {
                 sync();
@@ -162,7 +172,7 @@ public final class DeckGunBlockEntity extends BlockEntity {
 
     /** The player who asks may be anybody, so it only counts if they man a gun, and may still do so at this moment. */
     public static void pullTrigger(Player player) {
-        DeckGunBlockEntity gun = MANNED.get(player);
+        DeckGunBlockEntity gun = MANNED.get().get(player);
         if (gun == null) {
             return;
         }
@@ -252,8 +262,8 @@ public final class DeckGunBlockEntity extends BlockEntity {
         super.setRemoved();
         cancelShot();
         leave();
-        if (mine == this) {
-            mine = null;
+        if (MINE.get() == this) {
+            MINE.clear();
         }
     }
 
@@ -308,14 +318,15 @@ public final class DeckGunBlockEntity extends BlockEntity {
         }
         boolean isMine = gunnerId != NOBODY && level.getEntity(gunnerId) instanceof Player player && player.isLocalPlayer();
         if (isMine) {
-            mine = this;
-        } else if (mine == this) {
-            mine = null;
+            MINE.set(this);
+        } else if (MINE.get() == this) {
+            MINE.clear();
         }
     }
 
     /** Whether the player of this client mans a gun. */
     public static boolean isLocalPlayerAtGun() {
+        DeckGunBlockEntity mine = MINE.get();
         return mine != null && !mine.isRemoved();
     }
 

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X",
+    "X",
+    "X"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:court_ivory"
+    }
+  },
+  "result": {
+    "id": "neutron:court_ivory_upright_slab",
+    "count": 6
+  }
+}

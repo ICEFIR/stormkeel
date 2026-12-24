@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "C",
+    "N",
+    "S"
+  ],
+  "key": {
+    "C": {
+      "item": "neutron:crystal_panel"
+    },
+    "N": {
+      "item": "minecraft:gold_ingot"
+    },
+    "S": {
+      "item": "neutron:pearl_slab"
+    }
+  },
+  "result": {
+    "id": "neutron:crystal_reading_lamp",
+    "count": 2
+  }
+}

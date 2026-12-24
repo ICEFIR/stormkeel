@@ -10,6 +10,7 @@ import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.life.Scope;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.sim.ExplosionMeter;
@@ -73,9 +74,9 @@ public final class ShieldGameTests {
      * explosions, runs through hundreds of ticks in a second or two, while other threads still load them.
      */
     private static final int ROOM = 1200;
-    private static final int BALANCED = 0;
+    static final int BALANCED = 0;
     private static final int GOLD = 1;
-    private static final int FULL_SPEED = (int) ShieldTuning.SHIPPED.fullSpeedRpm();
+    static final int FULL_SPEED = (int) ShieldTuning.SHIPPED.fullSpeedRpm();
 
     private ShieldGameTests() {}
 
@@ -113,8 +114,10 @@ public final class ShieldGameTests {
         BlockPos west = helper.absolutePos(new BlockPos(0, 60, 0));
         BlockPos east = west.east(40);
         NeutronSimManager manager = NeutronSimManager.getInstance();
-        PlayerSyncState one = new PlayerSyncState();
-        PlayerSyncState two = new PlayerSyncState();
+        PlayerSyncState one = new PlayerSyncState(Scope.SERVER.get());
+        ModuleGameTests.whenOver(helper, one::close);
+        PlayerSyncState two = new PlayerSyncState(Scope.SERVER.get());
+        ModuleGameTests.whenOver(helper, two::close);
         // One stands so far west that only the western shield is near enough, the other as far east.
         Vec3 farWest = Vec3.atCenterOf(west.above()).add(-280.0, 0.0, 0.0);
         Vec3 farEast = Vec3.atCenterOf(east.above()).add(280.0, 0.0, 0.0);

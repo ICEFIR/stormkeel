@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
@@ -63,6 +64,8 @@ final class HullBlocks {
     private final List<EngineWorld.Material> materials = new ArrayList<>();
     private final Map<HullMaterial, Byte> numbers = new HashMap<>();
     private final Map<BlockState, Byte> known = new IdentityHashMap<>();
+    /** Cells of thrusters and their like, and of wheels. */
+    private final Map<BlockPos, BlockState> parts = new LinkedHashMap<>();
     private int chunk;
     private int section;
 
@@ -143,6 +146,15 @@ final class HullBlocks {
         return blocks;
     }
 
+    /** What moves and steers the ship, by its cell. */
+    Map<BlockPos, BlockState> parts() {
+        return parts;
+    }
+
+    private static boolean isPart(BlockState state) {
+        return state.getBlock() instanceof ShipPartBlock || state.getBlock() instanceof HelmBlock;
+    }
+
     /** In kilograms. */
     double mass() {
         return mass;
@@ -179,12 +191,16 @@ final class HullBlocks {
             return EMPTY_SECTION;
         }
         int steps = 0;
+        boolean hasParts = blocks.maybeHas(HullBlocks::isPart);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int y = Math.max(low, ship.origin.getY()); y <= Math.min(low + 15, far.getY()); y++) {
             for (int z = Math.max(at.getMinBlockZ(), ship.origin.getZ()); z <= Math.min(at.getMaxBlockZ(), far.getZ()); z++) {
                 for (int x = Math.max(at.getMinBlockX(), ship.origin.getX()); x <= Math.min(at.getMaxBlockX(), far.getX()); x++) {
                     steps++;
                     BlockState state = blocks.getBlockState(x & 15, y & 15, z & 15);
+                    if (hasParts && isPart(state)) {
+                        parts.put(new BlockPos(x, y, z).subtract(ship.origin), state);
+                    }
                     byte number = state.isAir() ? 0 : numberOf(state, pos.set(x, y, z));
                     if (number != 0) {
                         int cell = (y - ship.origin.getY()) * layer + (z - ship.origin.getZ()) * wide + x - ship.origin.getX();

@@ -190,7 +190,8 @@ def front(w: Wheel) -> np.ndarray:
     web = ~hub & (d <= w.ring) & (np.hypot(d * np.cos(near(w.holes, rest)) - w.middle, d * np.sin(near(w.holes, rest))) >= w.hole)
     rim = (d > w.ring) & ((d <= w.root) | (d * np.cos(tooth) <= w.tip) & (np.abs(d * np.sin(tooth)) < TOOTH))
     metal = _metal(w.tile)[..., :3].astype(float)
-    out, light = metal[np.floor(-z).astype(int) % 16, np.floor(x).astype(int) % 16], np.ones(d.shape)
+    fine = len(metal)
+    out, light = metal[np.floor(-z * fine / 16).astype(int) % fine, np.floor(x * fine / 16).astype(int) % fine], np.ones(d.shape)
     for part in (rim, hub):
         edge = _reach(part, 7) / 2
         light = np.where(part, np.where(edge < 1.6, 1.28, np.where(edge < 2.6, 0.86, light)), light)
@@ -204,15 +205,16 @@ def front(w: Wheel) -> np.ndarray:
 
 
 WARM = (255.0, 196.0, 96.0)
-GLOW = 16   # blocks and pixels a block of the drawing: a light has no edges to be sharp
+GLOW = 16   # blocks that its drawing is wide
 
 
 def glow() -> np.ndarray:
-    """Light on a wall: full in the middle, gone at the edge of the circle."""
-    x, z = _plane(GLOW, 16)
+    """Light on a wall: full in the middle, as good as gone at the edge of the circle."""
+    x, z = _plane(GLOW, FINE)
     r = np.clip(1 - np.hypot(x, z) / (8 * GLOW), 0, 1)
     full = np.clip(1.5 * r * r * (3 - 2 * r), 0, 1)
-    return np.dstack([*(np.full(r.shape, c) for c in WARM), 255 * full]).round().astype(np.uint8)
+    alpha = np.maximum(255 * full, 1)   # nowhere quite clear: in a picture with a clear pixel the game drops all that is faint when it shrinks it, and the light gets a hard rim
+    return np.dstack([*(np.full(r.shape, c) for c in WARM), alpha]).round().astype(np.uint8)
 
 
 SMOOTH = {("forged_steel", "soot"): "cog_iron", ("forged_steel", "plain"): "smooth_steel", ("forged_brass", ""): "cog_brass", ("forged_dark_brass", ""): "cog_dark_brass"}   # metal that goes on to all sides
