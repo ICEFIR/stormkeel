@@ -29,7 +29,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
-import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
@@ -114,24 +113,6 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
 
     /** All that the finished faces of a wing at rest depend on. */
     private record Look(int heard, Direction out, Pose pose, double opened, List<Integer> light) {}
-
-    /** A stiff piece without its light: its faces, and the way from the foot's corner to them. */
-    record Solid(WingMesh mesh, Matrix4f place) {}
-
-    /** The pieces as they stand in this tick, for those who do not draw them. */
-    static List<Solid> solids(ModuleFootEntity foot) {
-        List<Solid> solids = new ArrayList<>(3);
-        solids.add(new Solid(DRUM, new Matrix4f().translation(0.5f, 0.5f, 0.5f).rotate(new Quaternionf(WingShape.frame(foot.wing().out(), foot.wing().pose().roll())))));
-        for (boolean lower : new boolean[] {false, true}) {
-            int rows = foot.wing().rows(lower);
-            if (rows > 0) {
-                Vector3d hinge = WingShape.hinge(foot.wing().out(), foot.wing().pose(), lower).add(0.5, 0.5, 0.5);
-                solids.add(new Solid(blade(rows, foot.wing().tip(lower)), new Matrix4f().translation((float) hinge.x, (float) hinge.y, (float) hinge.z)
-                    .rotate(new Quaternionf(WingShape.turn(foot.wing().out(), foot.wing().pose(), lower, foot.wing().opened(0))))));
-            }
-        }
-        return solids;
-    }
 
     private static List<Piece> pieces(ModuleFootEntity foot, double opened) {
         Vector3d corner = new Vector3d(foot.getBlockPos().getX(), foot.getBlockPos().getY(), foot.getBlockPos().getZ());

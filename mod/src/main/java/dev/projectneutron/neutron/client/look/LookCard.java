@@ -30,6 +30,8 @@ final class LookCard implements AutoCloseable {
 
     /** The unit of the first of the two maps of a ship. */
     private static final int CELLS = 5;
+    /** Nanoseconds between two questions for a fault, as each makes the processor wait. */
+    private static final long ASKS = 1_000_000_000L;
 
     private static final class Program {
         private static final String[] TEXTURES = {"picture", "depths", "near", "wide", "reached", "cells", "coarse"};
@@ -177,7 +179,11 @@ final class LookCard implements AutoCloseable {
     private @Nullable Program soft;
     private @Nullable Program shadow;
     private @Nullable Program last;
-    private final ShipMaps ships = new ShipMaps();
+    /** Whatever goes wrong with the shadows, the rest of the light stays. */
+    private final Fuse shadows = new Fuse("The shadows of ships");
+    private @Nullable GlMapCard mapCard;
+    private @Nullable ShipMaps ships;
+    private long asked = System.nanoTime() - ASKS;
     /** It draws no corners of its own, but OpenGL wants one of these bound. */
     private final int nothing = GL33C.glGenVertexArrays();
     /** The game's picture without its depths: these are read while it is written, and may not hang on the same frame. */
@@ -189,7 +195,6 @@ final class LookCard implements AutoCloseable {
         try {
             lights = new Program("common.glsl", "lights.fsh");
             soft = new Program("soft.fsh");
-            shadow = new Program("shadow.fsh");
             last = new Program("common.glsl", "sun.glsl", "last.fsh");
         } catch (RuntimeException e) {
             close();
@@ -252,23 +257,67 @@ final class LookCard implements AutoCloseable {
         Picture reached = pictures.reached;
         GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, reached.frame);
         GL33C.glClearBufferfv(GL33C.GL_COLOR, 0, new float[] {1.0f, 1.0f, 1.0f, 1.0f});
-        if (!frame.full || frame.open <= 0.0f) {
-            return;
+        if (ships != null) {
+            ships.at(frame.full ? frame.level : null);
+        }
+        if (frame.full && frame.open > 0.0f && !shadows.run(() -> castEach(game, frame, reached), this::endShadows)) {
+            GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, reached.frame);
+            GL33C.glClearBufferfv(GL33C.GL_COLOR, 0, new float[] {1.0f, 1.0f, 1.0f, 1.0f}); // half a shadow is worse than none
+        }
+    }
+
+    private void castEach(RenderTarget game, Frame frame, Picture reached) {
+        if (ships == null) {
+            shadow = new Program("shadow.fsh");
+            mapCard = new GlMapCard();
+            ships = new ShipMaps(mapCard, GlMapCard.widest(), System::nanoTime);
+            ships.at(frame.level);
+        }
+        boolean asks = System.nanoTime() - asked >= ASKS;
+        if (asks) {
+            asked = System.nanoTime();
+            mapCard.listen();
         }
         RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + CELLS);
-        List<ShipMaps.Seen> seen = ships.look(frame.level, frame.eye, frame.view);
+        List<ShipMaps.Seen> seen = ships.look(() -> ShipChunks.of(frame.level), frame.eye, frame.view);
         GlStateManager._glUseProgram(shadow.id);
         GL33C.glUniform2f(shadow.at("pixel"), 1.0f / game.width, 1.0f / game.height);
         GL33C.glUniform4f(shadow.at("lens"), frame.wide, frame.high, frame.depthA, frame.depthB);
         GL33C.glUniform3f(shadow.at("sunWay"), frame.sunWay.x, frame.sunWay.y, frame.sunWay.z);
-        for (ShipMaps.Seen ship : seen) {
-            RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + CELLS);
-            GL33C.glBindTexture(GL33C.GL_TEXTURE_3D, ship.cells());
-            RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + CELLS + 1);
-            GL33C.glBindTexture(GL33C.GL_TEXTURE_3D, ship.coarse());
-            GL33C.glUniform3f(shadow.at("size"), ship.size().x, ship.size().y, ship.size().z);
-            GL33C.glUniformMatrix4fv(shadow.at("toCells"), false, ship.toCells().get(new float[16]));
-            pass(reached.frame, reached.wide, reached.high, pictures.whole.texture, game.getDepthTextureId());
+        GL33C.glEnablei(GL33C.GL_BLEND, 0);
+        GL33C.glBlendEquation(GL33C.GL_MIN); // the darkest shadow wins, whichever ship comes first
+        try {
+            seen.forEach(ship -> castOne(game, reached, ship));
+        } finally {
+            GL33C.glDisablei(GL33C.GL_BLEND, 0);
+        }
+        if (asks) {
+            mapCard.check("the shadows of ships");
+        }
+    }
+
+    private void castOne(RenderTarget game, Picture reached, ShipMaps.Seen ship) {
+        RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + CELLS);
+        GL33C.glBindTexture(GL33C.GL_TEXTURE_3D, ship.cells());
+        RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + CELLS + 1);
+        GL33C.glBindTexture(GL33C.GL_TEXTURE_3D, ship.coarse());
+        GL33C.glUniform3f(shadow.at("size"), ship.size().x, ship.size().y, ship.size().z);
+        GL33C.glUniformMatrix4fv(shadow.at("toCells"), false, ship.toCells().get(new float[16]));
+        pass(reached.frame, reached.wide, reached.high, pictures.whole.texture, game.getDepthTextureId());
+    }
+
+    private void endShadows() {
+        if (ships != null) {
+            ships.release();
+            ships = null;
+        }
+        if (mapCard != null) {
+            mapCard.close();
+            mapCard = null;
+        }
+        if (shadow != null) {
+            GL33C.glDeleteProgram(shadow.id);
+            shadow = null;
         }
     }
 
@@ -293,7 +342,9 @@ final class LookCard implements AutoCloseable {
     /** Gives back the memory of its pictures while nobody needs them. The next draw makes them anew. */
     void release() {
         forget();
-        ships.release();
+        if (ships != null) {
+            ships.release();
+        }
     }
 
     private void forget() {
@@ -306,12 +357,12 @@ final class LookCard implements AutoCloseable {
     @Override
     public void close() {
         release();
-        for (Program program : new Program[] {lights, soft, shadow, last}) {
+        for (Program program : new Program[] {lights, soft, last}) {
             if (program != null) {
                 GL33C.glDeleteProgram(program.id);
             }
         }
-        ships.close();
+        endShadows();
         GL33C.glDeleteVertexArrays(nothing);
         GlStateManager._glDeleteFramebuffers(out);
     }

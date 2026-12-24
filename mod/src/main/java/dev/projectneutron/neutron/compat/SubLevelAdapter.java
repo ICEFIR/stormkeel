@@ -255,10 +255,11 @@ public final class SubLevelAdapter {
     /**
      * A ship as she is drawn.
      *
+     * @param self   what she is to the engine: a ship that comes back is another one, even with the same name
      * @param low    the lowest corner of the chunk sections that hold her where she is stored, and {@code high} the highest block in them
      * @param aboard from a place in the world to the same place where she is stored, as she stands at the moment it is asked
      */
-    public record DrawnShip(UUID id, BlockPos low, BlockPos high, List<LevelChunk> chunks, UnaryOperator<Vec3> aboard) {}
+    public record DrawnShip(UUID id, Object self, BlockPos low, BlockPos high, List<LevelChunk> chunks, UnaryOperator<Vec3> aboard) {}
 
     /** Every ship a client knows, as long as she has blocks. It goes through all their chunks, so not for every frame. Render thread. */
     public static List<DrawnShip> shipsDrawn(Level level) {
@@ -287,7 +288,7 @@ public final class SubLevelAdapter {
                 }
             }
             if (low != null) {
-                ships.add(new DrawnShip(ship.getUniqueId(), low, high.offset(15, 15, 15), chunks, place -> poseNow(ship).transformPositionInverse(place)));
+                ships.add(new DrawnShip(ship.getUniqueId(), ship, low, high.offset(15, 15, 15), chunks, place -> poseNow(ship).transformPositionInverse(place)));
             }
         }
         return ships;

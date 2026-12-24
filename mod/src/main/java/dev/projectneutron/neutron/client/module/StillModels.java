@@ -52,59 +52,6 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
     private static final Map<StillModelEntity, Map<Long, List<Face>>> LIES = new HashMap<>();
     private static final SectionShares<StillModelEntity> SHARES = new SectionShares<>();
     private static final int LOOK_AGAIN = 10;   // ticks
-    private static int changes;
-
-    /** Is given the faces of still models, for whoever has to know what is solid without drawing it. */
-    @FunctionalInterface
-    public interface Solids {
-        /** @param at four corners, x, y, z each, counted from the corner of the section that was asked for */
-        void face(float[] at, Vector3f normal);
-    }
-
-    /** Grows with every still model that comes, changes or goes. */
-    public static int changes() {
-        return changes;
-    }
-
-    /** The box that holds the still models of all keepers in a box of blocks, and that box itself: the lowest and the highest block. */
-    public static BlockPos[] reach(Level level, BlockPos low, BlockPos high) {
-        BlockPos[] box = {low, high};
-        LIES.forEach((keeper, lies) -> {
-            BlockPos at = keeper.getBlockPos();
-            if (keeper.getLevel() == level && BlockPos.max(at, low).equals(at) && BlockPos.min(at, high).equals(at)) {
-                for (long section : lies.keySet()) {
-                    BlockPos corner = SectionPos.of(section).origin();
-                    box[0] = BlockPos.min(box[0], corner);
-                    box[1] = BlockPos.max(box[1], corner.offset(15, 15, 15));
-                }
-            }
-        });
-        return box;
-    }
-
-    /** Every face one cannot see through that lies in a section or in one beside it, as it may reach over. */
-    public static void solids(Level level, SectionPos section, Solids visit) {
-        BlockPos origin = section.origin();
-        LIES.forEach((keeper, lies) -> {
-            BlockPos home = keeper.getBlockPos();
-            if (keeper.getLevel() != level || lies.isEmpty()) {
-                return;
-            }
-            for (int i = 0; i < 27; i++) {
-                for (Face f : lies.getOrDefault(section.offset(i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1).asLong(), List.of())) {
-                    if (!f.clear()) {
-                        float[] at = f.at().clone();
-                        for (int k = 0; k < 12; k += 3) {
-                            at[k] += home.getX() - origin.getX();
-                            at[k + 1] += home.getY() - origin.getY();
-                            at[k + 2] += home.getZ() - origin.getZ();
-                        }
-                        visit.face(at, f.normal());
-                    }
-                }
-            }
-        });
-    }
 
     @Override
     protected Map<ResourceLocation, Map<String, List<Face>>> prepare(ResourceManager files, ProfilerFiller profiler) {
@@ -138,7 +85,6 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
     public static void forget() {
         LIES.clear();
-        changes++;
         SHARES.clear();
     }
 
@@ -167,7 +113,6 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
     public static void changed(StillModelEntity keeper) {
         Level level = keeper.getLevel();
         Set<Long> anew;
-        changes++;
         if (keeper.isRemoved()) {
             LIES.remove(keeper);
             anew = SHARES.remove(keeper, section -> bare(level, section));

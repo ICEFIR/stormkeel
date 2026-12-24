@@ -31,8 +31,8 @@ bool reaches(vec3 o, vec3 d, float reach) {
     float t = max(max(low.x, max(low.y, low.z)), 0.0), end = min(reach, min(high.x, min(high.y, high.z)));
     vec3 ahead = step(0.0, d);
     for (int i = 0; i < STEPS && t < end; i++) {
-        vec3 p = o + d * (t + 0.001);
-        ivec3 c = ivec3(floor(p));
+        vec3 p = o + d * min(t + 0.001, end);
+        ivec3 c = clamp(ivec3(floor(p)), ivec3(0), ivec3(size) - 1);   // rounding may put it on the border, and nothing may be read beyond
         vec3 box = vec3(1.0);
         if (texelFetch(coarse, c >> 3, 0).r == 0u) {
             box = vec3(8.0);

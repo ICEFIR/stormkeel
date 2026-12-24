@@ -34,6 +34,8 @@ final class GlScope implements AutoCloseable {
     private final int readBuffer = GL33C.glGetInteger(GL33C.GL_PIXEL_UNPACK_BUFFER_BINDING);
     private final int[] view = new int[4];
     private final boolean blends = GL33C.glIsEnabledi(GL33C.GL_BLEND, 0);
+    private final int blendColour = GL33C.glGetInteger(GL33C.GL_BLEND_EQUATION_RGB);
+    private final int blendAlpha = GL33C.glGetInteger(GL33C.GL_BLEND_EQUATION_ALPHA);
     private final boolean testsDepth = GL33C.glIsEnabled(GL33C.GL_DEPTH_TEST);
     private final boolean culls = GL33C.glIsEnabled(GL33C.GL_CULL_FACE);
     private final boolean cuts = GL33C.glIsEnabled(GL33C.GL_SCISSOR_TEST);
@@ -97,6 +99,7 @@ final class GlScope implements AutoCloseable {
         GlStateManager._viewport(view[0], view[1], view[2], view[3]);
         GL33C.glColorMaski(0, writes[0], writes[1], writes[2], writes[3]);
         RenderSystem.depthMask(writesDepth);
+        GL33C.glBlendEquationSeparate(blendColour, blendAlpha);
         if (blends) {
             GL33C.glEnablei(GL33C.GL_BLEND, 0);
         }
