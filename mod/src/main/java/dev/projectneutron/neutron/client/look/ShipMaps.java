@@ -40,7 +40,7 @@ import java.util.UUID;
  * turns needs no new one. A new ship is read in over several frames, and a chunk aboard is read again when its shapes change.
  */
 final class ShipMaps implements AutoCloseable {
-    /** So many ships cast shadows, the nearest first. */
+    /** So many ships cast shadows, first those that look the largest: a fleet has many small pieces nearby. */
     private static final int SHIPS = 8;
     private static final double FAR = 512.0;
     /** So long, in nanoseconds, blocks may be read in one frame. */
@@ -252,7 +252,7 @@ final class ShipMaps implements AutoCloseable {
         }
         List<SubLevelAdapter.DrawnShip> ships = new ArrayList<>(SubLevelAdapter.shipsDrawn(now));
         ships.removeIf(ship -> away(ship, eye) > FAR || tooWide(ship));
-        ships.sort(Comparator.comparingDouble(ship -> away(ship, eye)));
+        ships.sort(Comparator.comparingDouble(ship -> (away(ship, eye) + 16.0) / extent(ship)));
         List<SubLevelAdapter.DrawnShip> near = ships.subList(0, Math.min(SHIPS, ships.size()));
         HashSet<UUID> wanted = new HashSet<>();
         near.forEach(ship -> wanted.add(ship.id()));
@@ -303,6 +303,10 @@ final class ShipMaps implements AutoCloseable {
         }
         BlockPos far = new BlockPos(BEYOND, BEYOND, BEYOND);
         return new BlockPos[] {BlockPos.max(box[0], ship.low().subtract(far)), BlockPos.min(box[1], ship.high().offset(far))};
+    }
+
+    private static double extent(SubLevelAdapter.DrawnShip ship) {
+        return Vec3.atLowerCornerOf(ship.high().subtract(ship.low())).length();
     }
 
     private static double away(SubLevelAdapter.DrawnShip ship, Vec3 eye) {
