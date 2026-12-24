@@ -5,6 +5,7 @@ import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.reading.FaeBookshelfBlock;
 import dev.projectneutron.neutron.reading.FaeReading;
+import dev.projectneutron.neutron.reading.LayerBlock;
 import dev.projectneutron.neutron.reading.ReadingLampBlock;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
@@ -35,6 +36,7 @@ import net.minecraft.world.level.block.entity.ChiseledBookShelfBlockEntity;
 import net.minecraft.world.level.block.entity.LecternBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -136,6 +138,69 @@ public final class ReadingGameTests {
                 helper.setBlock(new BlockPos(x, 2, 2), Blocks.AIR);
             }
         }
+        helper.succeed();
+    }
+
+    /** Who builds a ship may set an arch of three, and it stays. */
+    @GameTest(template = "empty", batch = "reading")
+    public static void aWiderArchStaysAsItWasSet(GameTestHelper helper) {
+        BlockState shelf = FaeReading.BOOKSHELF.get().defaultBlockState().setValue(HorizontalDirectionalBlock.FACING, Direction.SOUTH);
+        BooleanProperty left = (BooleanProperty) shelf.getBlock().getStateDefinition().getProperty("left"), right = (BooleanProperty) shelf.getBlock().getStateDefinition().getProperty("right");
+        for (int x = 1; x <= 3; x++) {
+            helper.getLevel().setBlock(helper.absolutePos(new BlockPos(x, 2, 2)), shelf.setValue(left, x == 1).setValue(right, x == 3), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        }
+        helper.setBlock(new BlockPos(2, 1, 2), Blocks.IRON_BLOCK);
+        for (int x = 1; x <= 3; x++) {
+            BlockPos at = helper.absolutePos(new BlockPos(x, 2, 2));
+            BlockState now = Block.updateFromNeighbourShapes(helper.getLevel().getBlockState(at), helper.getLevel(), at);
+            helper.assertTrue(has(now, "left") == (x == 1) && has(now, "right") == (x == 3), "shelf " + x + " of three became " + now);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "reading")
+    public static void twoChandeliersHangAsOne(GameTestHelper helper) {
+        BlockPos west = new BlockPos(1, 2, 2), east = west.east(), third = east.east();
+        List.of(west, east, third).forEach(at -> helper.setBlock(at.above(), Blocks.IRON_BLOCK));
+        List.of(west, east, third).forEach(at -> place(helper, at, FaeReading.CHANDELIER.get()));
+        expect(helper, west, true, false);
+        expect(helper, east, false, true);
+        expect(helper, third, true, true);
+        helper.assertTrue(helper.getBlockState(west).getCollisionShape(helper.getLevel(), helper.absolutePos(west)).isEmpty(), "nobody bumps into it");
+        helper.setBlock(west.above(), Blocks.AIR);
+        helper.assertBlockPresent(Blocks.AIR, west);
+        expect(helper, east, true, true);
+        helper.succeed();
+    }
+
+    /** A flight of four blocks is walked, not jumped. */
+    @GameTest(template = "empty", batch = "reading")
+    public static void aFlightIsWalkedUp(GameTestHelper helper) {
+        BlockState stair = FaeReading.STAIR.get().defaultBlockState().setValue(HorizontalDirectionalBlock.FACING, Direction.WEST);   // its foot looks west, so it rises to the east
+        BlockPos at = helper.absolutePos(POS);
+        helper.setBlock(POS, stair);
+        var shape = helper.getLevel().getBlockState(at).getCollisionShape(helper.getLevel(), at);
+        double before = 0;
+        for (int k = 0; k < 4; k++) {
+            double top = shape.max(Direction.Axis.Y, 0.125 + k / 4.0, 0.5);
+            helper.assertTrue(top > before && top - before <= 0.6, "step " + k + " rises from " + before + " to " + top);
+            before = top;
+        }
+        helper.assertTrue(before == 1, "it ends at the next block, not at " + before);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "reading")
+    public static void aLayerNeedsWhatItLiesOn(GameTestHelper helper) {
+        helper.setBlock(POS.below(), Blocks.IRON_BLOCK);
+        place(helper, POS, FaeReading.IVORY_LAYER.get());
+        helper.setBlock(POS.below(), Blocks.AIR);
+        helper.assertBlockPresent(Blocks.AIR, POS);
+        helper.setBlock(POS.above(), Blocks.IRON_BLOCK);
+        helper.setBlock(POS, FaeReading.IVORY_LAYER.get().defaultBlockState().setValue(LayerBlock.HALF, Half.TOP));
+        helper.assertBlockPresent(FaeReading.IVORY_LAYER.get(), POS);
+        helper.setBlock(POS.above(), Blocks.AIR);
+        helper.assertBlockPresent(Blocks.AIR, POS);
         helper.succeed();
     }
 

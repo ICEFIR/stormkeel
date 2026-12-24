@@ -30,6 +30,10 @@ public final class FaeReading {
     public static final DeferredBlock<FaeLecternBlock> LECTERN = add("fae_lectern", FaeLecternBlock::new, SoundType.CALCITE, 1.5f, 0);
     public static final DeferredBlock<ReadingLampBlock> LAMP = add("crystal_reading_lamp", ReadingLampBlock::new, SoundType.AMETHYST, 0.5f, ReadingLampBlock.LIGHT);
     public static final DeferredBlock<FaeRingDoorBlock> RING_DOOR = add("fae_ring_door", FaeRingDoorBlock::new, SoundType.AMETHYST, 3, FaeRingDoorBlock.LIGHT);
+    public static final DeferredBlock<FaeStairBlock> STAIR = add("fae_stair", FaeStairBlock::new, SoundType.CALCITE, 1.5f, 0);
+    public static final DeferredBlock<LayerBlock> IVORY_LAYER = add("court_ivory_layer", LayerBlock::new, SoundType.CALCITE, 0.5f, 0);
+    public static final DeferredBlock<LayerBlock> PALE_IVORY_LAYER = add("pale_ivory_layer", LayerBlock::new, SoundType.CALCITE, 0.5f, 0);
+    public static final DeferredBlock<FaeChandelierBlock> CHANDELIER = add("fae_chandelier", FaeChandelierBlock::new, SoundType.AMETHYST, 0.5f, 15);
 
     private FaeReading() {}
 

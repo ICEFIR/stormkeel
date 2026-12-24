@@ -47,7 +47,7 @@ CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutro
          *(f"minecraft:{wax}{age}copper_grate" for wax in ("", "waxed_") for age in ("", "exposed_", "weathered_", "oxidized_"))}   # full blocks that light passes
 SHAPED = {"slab", "stairs", "upright", "steep", "shallow", "slope"}   # families whose filled sides stop light
 # What the material table does not have is told by its name, if it stands here; all else is named in the report.
-OUR_FULL = {f"neutron:{name}" for name in ("aged_bronze", "riveted_umber_bronze", "umber_bronze", "ember_plate", "rune_plate", "rune_inlay", "ember_line", "pearl", "pearl_tiles", "gilded_ceramic", "vermilion_lacquer",
+OUR_FULL = {f"neutron:{name}" for name in ("aged_bronze", "riveted_umber_bronze", "umber_bronze", "ember_plate", "rune_plate", "rune_inlay", "ember_line", "pearl", "court_ivory", "pale_ivory", "pearl_tiles", "gilded_ceramic", "vermilion_lacquer",
                                            "night_blue", "firelit_holdstone", "firelit_holdstone_bricks", "emberlit_holdstone", "emberlit_holdstone_bricks", "midnight_plate", "dusk_window", "crystal_window", "teal_canvas", "ochre_canvas")}
 SHAPE = re.compile(r"(?<=_)(stairs|upright_slab|slab|steep_slope|shallow_slope)$")
 FULL = re.compile(r"""minecraft:(

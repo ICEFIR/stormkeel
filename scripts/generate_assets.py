@@ -444,7 +444,7 @@ def wide_pictures() -> dict[str, Any]:
     """Pictures that cover many blocks, of which each block shows its part, by texture name."""
     import pearl_tile
     import plate_metals
-    return {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles()} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS}
+    return {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles(), "court_ivory": pearl_tile.ivory(), "pale_ivory": pearl_tile.ivory(stone=pearl_tile.PALE, veins=pearl_tile.FAINT)} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS}
 
 
 def texts() -> dict[str, str]:

@@ -20,7 +20,8 @@ FRONT, PILLAR = 9, 6     # of a shelf: where its frame begins, and how wide a pi
 SPRING, RISE = 10, 18    # of the arch in the uppermost shelf: where it leaves the pillar, and how much it rises
 TILT = {"origin": [8, 8, 8], "axis": "x", "angle": -22.5}   # of the lectern's top; the game lays its open book on just this slope
 BOOKS = 6
-NAMES = {"fae_bookshelf": "Fae Bookshelf", "fae_bench": "Fae Bench", "fae_table": "Fae Table", "fae_lectern": "Fae Lectern", "crystal_reading_lamp": "Crystal Reading Lamp", "fae_ring_door": "Fae Ring Door"}
+NAMES = {"fae_bookshelf": "Fae Bookshelf", "fae_bench": "Fae Bench", "fae_table": "Fae Table", "fae_lectern": "Fae Lectern", "crystal_reading_lamp": "Crystal Reading Lamp", "fae_ring_door": "Fae Ring Door", "fae_stair": "Fae Stair", "fae_chandelier": "Fae Chandelier", "court_ivory_layer": "Court Ivory Layer", "pale_ivory_layer": "Pale Ivory Layer"}
+LAYERS = {"court_ivory": 16, "pale_ivory": 16}   # of which materials, and how many blocks their picture covers; pale ivory is for ceilings and is not shaded
 OPEN = tuple((left, right) for left in (False, True) for right in (False, True))
 
 
@@ -32,6 +33,7 @@ class Box(NamedTuple):
     bare: str = ""          # sides that nobody sees
     book: int = -1          # which spine of the picture of books
     tilt: bool = False
+    leans: bool = False     # a slate that leans against its neighbour
     laid: tuple[float, ...] = ()   # where in its picture its front lies, if not by its place
 
 
@@ -61,7 +63,7 @@ def _plain(ink: str, slow: float, fine: float, seed: int) -> list[list[Pixel]]:
     return [[_shade(ink, 1 + round((slow * _soft(x, y, seed, 8) + fine * _grain(x, y, seed + 1)) * 50) / 50) for x in range(WIDE)] for y in range(WIDE)]
 
 
-SPINES = ("8F3530", "8A5A32", "355C93", "41764A", "694068", "3B7F89")
+SPINES = ("9A3B30", "8F5C31", "7D2F38", "4E7A48", "A9743C", "3E7C84")
 CELL = 10, 16   # pixels of one spine in the picture of books, three beside each other and two rows
 
 
@@ -86,7 +88,7 @@ def _still_light() -> list[list[Pixel]]:
 
 
 PICTURES: dict[str, Callable[[], list[list[Pixel]]]] = {
-    "ivory": lambda: _plain("F0E8DA", 0.03, 0.012, 1), "gold": lambda: _plain("DDB45C", 0.06, 0.03, 2), "night": lambda: _plain("24305A", 0.08, 0.04, 3), "velvet": lambda: _plain("2A4288", 0.05, 0.05, 4),
+    "ivory": lambda: _plain("F1EDE6", 0.03, 0.012, 1), "gold": lambda: _plain("DDB45C", 0.06, 0.03, 2), "night": lambda: _plain("24305A", 0.08, 0.04, 3), "velvet": lambda: _plain("2A4288", 0.05, 0.05, 4),
     "page": lambda: _plain("F1E6CB", 0.03, 0.02, 6), "books": _books, "crystal": _crystal, "light": _still_light}
 
 
@@ -127,6 +129,16 @@ def shell(left: bool, right: bool, top: bool) -> list[Box]:
         out += [Box("ivory", (x, x + 2), (low, high - 1), (FRONT, WIDE), "up"), Box("gold", (x, x + 2), (high - 1, high), (FRONT - 0.5, WIDE))]
         if not pillar:
             out += [Box("gold", (x, x + 2), (low - 1, low), (FRONT - 0.5, FRONT + 1), ""), Box("night", (x, x + 2), (SPRING, low), (29, WIDE), "left right up down")]
+    return out
+
+
+def closed(left: bool, right: bool) -> list[Box]:
+    """What fills the wall from the arch up to a ceiling right above, a little behind the arch."""
+    out = []
+    for x in range(0, WIDE, 2):
+        high = min([WIDE] + [12 + round(_bow(from_end, WIDE, 20)) for on, from_end in ((left, x + 1), (right, WIDE - x - 1)) if on])
+        if high < WIDE:
+            out.append(Box("ivory", (x, x + 2), (high, WIDE), (FRONT + 1, WIDE), "down"))
     return out
 
 
@@ -184,6 +196,59 @@ def table(left: bool, right: bool) -> list[Box]:
     return out
 
 
+def stair(left: bool, right: bool) -> list[Box]:
+    """Four steps that rise away from who stands before them, open below, with gold at their fronts. An outer side has gold balusters under an ivory rail."""
+    joined, out = ("" if left else "left ") + ("" if right else "right"), []
+    for k in range(4):
+        y, z = 8 * k, 8 * k
+        out += [Box("ivory", (0, WIDE), (max(0, y - 4), y + 8), (z, z + 10 if k < 3 else WIDE), joined), Box("gold", (0, WIDE), (y + 5, y + 6.5), (z - 0.5, z), f"back {joined}")]
+        for on, x in ((left, 0), (right, WIDE - 3)):
+            if on:
+                out += [Box("gold", (x + 0.8, x + 2.2), (y + 8, y + 27), (z + 3.2, z + 4.8), "up down"), Box("gold", (x + 0.3, x + 2.7), (y + 26, y + 27.5), (z, z + 8)), Box("ivory", (x, x + 3), (y + 27.5, y + 32), (z, z + 8))]
+    return out
+
+
+def _round(middle: float, reach: float, y: float, high: float, clip: tuple[float, float]) -> list[Box]:
+    """A thin level hoop of gold in steps of two pixels round (`middle`, 16), as far as it lies in `clip`."""
+    out, step = [], 2
+    for k in range(-math.ceil(reach / step), math.ceil(reach / step)):
+        far = abs((k + 0.5) * step)
+        if far >= reach:
+            continue
+        wide = round(math.sqrt(reach ** 2 - far ** 2) / step) * step
+        inner = round(math.sqrt(max(0.0, (reach - 2.6) ** 2 - far ** 2)) / step) * step
+        for a, b in ((-wide, -min(inner, wide - step)), (min(inner, wide - step), wide)) if inner else ((-wide, wide),):
+            a, b = max(clip[0], middle + a), min(clip[1], middle + b)
+            if b > a:
+                out.append(Box("gold", (a, b), (y, y + high), (16 + k * step, 16 + (k + 1) * step)))
+    return out
+
+
+def _drops(middle: float, reach: float, y: float, count: int, clip: tuple[float, float]) -> list[Box]:
+    """Crystals that hang from a hoop, each a slim body with a tip."""
+    out = []
+    for n in range(count):
+        turn = 2 * math.pi * (n + 0.5) / count
+        x, z = round(middle + (reach - 1.3) * math.cos(turn)), round(16 + (reach - 1.3) * math.sin(turn))
+        if clip[0] <= x < clip[1]:
+            out += [Box("gold", (x - 0.4, x + 0.4), (y - 1.5, y), (z - 0.4, z + 0.4), "up"), Box("crystal", (x - 1.3, x + 1.3), (y - 7, y - 1.5), (z - 1.3, z + 1.3)), Box("crystal", (x - 0.6, x + 0.6), (y - 9, y - 7), (z - 0.6, z + 0.6), "up")]
+    return out
+
+
+def chandelier(left: bool, right: bool) -> list[Box]:
+    """Alone one small ring; as one of two its half of a large one with a second ring above. A plate on the ceiling fills the block, so that it also hides what it is fixed to."""
+    plate = [Box("ivory", (0, WIDE), (31, WIDE), (0, WIDE)), Box("gold", (0, WIDE), (30.4, 31), (0, 1.5), "up"), Box("gold", (0, WIDE), (30.4, 31), (30.5, WIDE), "up")]
+    plate += [Box("gold", (x, x + 1.5), (30.4, 31), (1.5, 30.5), "up") for on, x in ((left, 0), (right, 30.5)) if on]
+    if left == right:
+        rods = [Box("gold", (15.4, 16.6), (4, 30.4), (15.4, 16.6)), Box("gold", (4, 28), (6.4, 7.6), (15.5, 16.5)), Box("gold", (15.5, 16.5), (6.5, 7.5), (4, 28))]
+        return [*plate, *rods, *_round(16, 13, 6, 2, (-WIDE, 2 * WIDE)), *_drops(16, 13, 6, 8, (-WIDE, 2 * WIDE)), *(b._replace(y=(b.y[0] + 4.5, b.y[1] + 4.5)) for b in _drops(16, 1.3, 0, 1, (-WIDE, 2 * WIDE)))]
+    middle, clip = (WIDE, (-WIDE, WIDE)) if left else (0, (0, 2 * WIDE))   # its middle lies on the side of the other half
+    near = (30.6, WIDE) if left else (0, 1.4)
+    rods = [Box("gold", near, (-12, 30.4), (15.3, 16.7)), *(Box("gold", (middle - r, middle) if left else (0, r), (y + 0.4, y + 1.6), (15.5, 16.5)) for r, y in ((30, -10), (14, 6)))]
+    rods += [Box("gold", (near[0] + 0.2, near[1]) if left else (0, near[1] - 0.2), (y + 0.5, y + 1.5), (16 - r, 16 + r)) for r, y in ((30, -10), (14, 6))]
+    return [*plate, *rods, *_round(middle, 31, -10, 2.5, clip), *_round(middle, 16, 6, 2, clip), *_drops(middle, 31, -10, 16, clip), *_drops(middle, 16, 6, 8, clip)]
+
+
 def tome(y: float) -> list[Box]:
     """An open book, for show."""
     leaves = (((8, 11), 2), ((11, 15), 3), ((15, 17), 2), ((17, 21), 3), ((21, 24), 2))
@@ -199,9 +264,20 @@ def _gem(x: float, y: float, z: float, by: float) -> list[Box]:
     return [Box("crystal", (x - r * by, x + r * by), (y + a * by, y + b * by), (z - r * by, z + r * by), "down") for r, a, b in ((3, 0, 9), (2, 9, 12), (1, 12, 14))]
 
 
-def lamp(wall: bool) -> list[Box]:
+def slate(left: bool, right: bool, row: str, column: int) -> list[Box]:
+    """A place with a slate of light, a slim book at each side of it."""
+    (a, b), foot = spans(left, right)[column], 2 if row == "lower" else 18
+    middle = (a + b) / 2
+    return [Box("crystal", (middle - 2.2, middle + 2.2), (foot, foot + 8), (FRONT + 8, FRONT + 9), leans=True), *(Box("books", x, (foot, foot + high), (FRONT + 6, 29), "back down", ink) for x, high, ink in (((a + 0.3, a + 2.3), 9, 0), ((b - 2.3, b - 0.3), 8, 3)))]
+
+
+ASIDE = {"middle": (0, 0), "left": (-16, FRONT), "right": (16, FRONT)}   # where a wall lamp hangs: in the middle of its block, or on the pillar at an end of the shelf behind it, which stands back
+
+
+def lamp(wall: bool, aside: str = "middle") -> list[Box]:
     if wall:
-        return [Box("gold", (12, 20), (14, 16), (22, 32)), Box("gold", (13, 19), (11, 14), (25, 32), "up"), Box("gold", (14, 18), (8, 11), (28, 32), "up"), *_gem(16, 16, 26, 0.9)]
+        across, back = ASIDE[aside]
+        return [b._replace(x=(b.x[0] + across, b.x[1] + across), z=(b.z[0] + back, b.z[1] + back)) for b in (Box("gold", (12, 20), (14, 16), (22, 32)), Box("gold", (13, 19), (11, 14), (25, 32), "up"), Box("gold", (14, 18), (8, 11), (28, 32), "up"), *_gem(16, 16, 26, 0.9))]
     square = lambda half, low, high: Box("gold", (16 - half, 16 + half), (low, high), (16 - half, 16 + half))
     return [square(8, 0, 2), square(5, 2, 4), square(2, 4, 22), square(9, 22, 24), square(4, 24, 26), square(2, 26, 31), square(4.5, 31, 33), *_gem(16, 33, 16, 1)]
 
@@ -252,13 +328,18 @@ def _face(b: Box, side: str) -> Json:
     return name, {"uv": [round(p / 2, 3) for p in uv], "texture": f"#{b.skin}"} | ({"cullface": name} if at and not b.tilt else {})
 
 
+def _lean(b: Box) -> Json:
+    """Tipped a little to one side about its own foot."""
+    return {"rotation": {"origin": [round((WIDE - (b.x[0] + b.x[1]) / 2) / 2, 3), round(b.y[0] / 2 + 1, 3), 8], "axis": "z", "angle": 22.5}}
+
+
 def model(boxes: Iterable[Box]) -> Json:
     boxes, elements = list(boxes), []
     for b in boxes:
         half = lambda *p: [round(q / 2, 3) for q in p]
         glow = {"shade": False, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": False}} if b.skin in ("crystal", "light") else {}
         faces = dict(_face(b, side) for side in ("front", "back", "left", "right", "up", "down") if side not in b.bare.split())
-        elements.append({"from": half(WIDE - b.x[1], b.y[0], b.z[0]), "to": half(WIDE - b.x[0], b.y[1], b.z[1]), **({"rotation": TILT} if b.tilt else {}), **glow, "faces": faces})
+        elements.append({"from": half(WIDE - b.x[1], b.y[0], b.z[0]), "to": half(WIDE - b.x[0], b.y[1], b.z[1]), **({"rotation": TILT} if b.tilt else _lean(b) if b.leans else {}), **glow, "faces": faces})
     skins = sorted({b.skin for b in boxes})
     return {"parent": "minecraft:block/block", "textures": {"particle": f"{NS}:block/fae_reading_{'gold' if 'ivory' not in skins else 'ivory'}"} | {s: f"{NS}:block/fae_reading_{s}" for s in skins}, "elements": elements}
 
@@ -267,15 +348,19 @@ def _ends(left: bool, right: bool) -> str:
     return {(False, False): "middle", (True, False): "left", (False, True): "right", (True, True): "alone"}[left, right]
 
 
-LOOKS = 2   # of the books in one place, taken in turn over the ship
+LOOKS = 4    # of the books in one place
+SLATE = 4    # the place that holds a slate of light, in the first of the ways
+TURNS = 16   # ways the six places of a shelf go together; the game rolls once for the whole block, so each place lists its looks in another order
 
 
 def models() -> dict[str, Json]:
     out = {f"fae_bookshelf_{_ends(*e)}{'_top' * top}": model(shell(*e, top)) for e in OPEN for top in (False, True)}
+    out |= {f"fae_bookshelf_{_ends(*e)}_closed": model(closed(*e)) for e in OPEN if any(e)}
     out |= {f"fae_books_{_ends(*e)}_{row}_{n}_{look}": model(books(*e, row, n, look)) for e in OPEN for row in ROWS for n in range(3) for look in range(LOOKS)}
-    out |= {f"{name}_{_ends(*e)}": model(draw(*e)) for name, draw in (("fae_bench", bench), ("fae_table", table)) for e in OPEN}
+    out |= {f"fae_books_{_ends(*e)}_lower_{SLATE % 3}_slate": model(slate(*e, "lower", SLATE % 3)) for e in OPEN}
+    out |= {f"{name}_{_ends(*e)}": model(draw(*e)) for name, draw in (("fae_bench", bench), ("fae_table", table), ("fae_stair", stair), ("fae_chandelier", chandelier)) for e in OPEN}
     out |= {f"fae_ring_door_{side}": model(ring(side == "right")) for side in ("left", "right")}
-    return out | {"fae_bench_book": model(tome(16)), "fae_table_book": model(tome(29)), "fae_lectern": model(lectern()), "crystal_reading_lamp": model(lamp(False)), "crystal_reading_lamp_wall": model(lamp(True))}
+    return out | {"fae_bench_book": model(tome(16)), "fae_table_book": model(tome(29)), "fae_lectern": model(lectern()), "crystal_reading_lamp": model(lamp(False)), **{f"crystal_reading_lamp_wall_{aside}": model(lamp(True, aside)) for aside in ASIDE}}
 
 
 def _use(name: str, y: int) -> Json:
@@ -292,10 +377,11 @@ def _shelf_state() -> Json:
         for left, right in OPEN:
             ends = {"facing": way, "left": _yes(left), "right": _yes(right)}
             parts += [{"when": ends | {"top": _yes(top)}, "apply": _use(f"fae_bookshelf_{_ends(left, right)}{'_top' * top}", y)} for top in (False, True)]
+            parts += [] if not (left or right) else [{"when": ends | {"top": "true", "closed": "true"}, "apply": _use(f"fae_bookshelf_{_ends(left, right)}_closed", y)}]
             for slot in range(BOOKS):
                 for row, top in ((("upper", False), ("arch", True)) if slot < 3 else (("lower", None),)):
                     when = ends | {f"slot_{slot}_occupied": "true"} | ({} if top is None else {"top": _yes(top)})
-                    parts.append({"when": when, "apply": [_use(f"fae_books_{_ends(left, right)}_{row}_{slot % 3}_{look}", y) for look in range(LOOKS)]})
+                    parts.append({"when": when, "apply": [_use(f"fae_books_{_ends(left, right)}_{row}_{slot % 3}_{"slate" if turn == 0 and slot == SLATE else (turn + slot * (1 + turn // LOOKS)) % LOOKS}", y) for turn in range(TURNS)]})
     return {"multipart": parts}
 
 
@@ -304,9 +390,22 @@ def _row_state(name: str) -> Json:
         *({"when": {"facing": way, "left": _yes(left), "right": _yes(right)}, "apply": _use(f"{name}_{_ends(left, right)}", y)} for left, right in OPEN), {"when": {"facing": way, "book": "true"}, "apply": _use(f"{name}_book", y)})]}
 
 
+def _by_ends(name: str) -> Json:
+    return {"variants": {f"facing={way},left={_yes(left)},right={_yes(right)}": _use(f"{name}_{_ends(left, right)}", y) for way, y in NORTH.items() for left, right in OPEN}}
+
+
 def _ring_state() -> Json:
     """A half by itself shows the left one."""
     return {"variants": {f"facing={way},left={_yes(left)},right={_yes(right)}": _use(f"fae_ring_door_{'right' if right and not left else 'left'}", y) for way, y in NORTH.items() for left, right in OPEN}}
+
+
+def _layer(of: str, wide: int, top: bool) -> Json:
+    """As thin as a carpet, with the part of the wide picture that belongs to its place."""
+    low, high = (15, 16) if top else (0, 1)
+    whole = {"uv": [0, 0, 16, 16], "texture": "#all"}
+    faces = {side: {"uv": [0, 15, 16, 16], "texture": "#all", "cullface": side} for side in ("north", "east", "south", "west")} | {"up": whole | ({"cullface": "up"} if top else {}), "down": whole | ({} if top else {"cullface": "down"})}
+    picture = f"{NS}:block/{of}"
+    return {"parent": "minecraft:block/block", "loader": f"{NS}:picture", "blocks": wide, "textures": {"all": picture, "particle": picture}, "shape": {"parent": "minecraft:block/block", "textures": {"all": picture, "particle": picture}, "elements": [{"from": [0, low, 0], "to": [16, high, 16], **({"shade": False} if of == "pale_ivory" else {}), "faces": faces}]}}
 
 
 def _icon(boxes: list[Box], size: float) -> Json:
@@ -324,15 +423,23 @@ def files() -> dict[str, Json]:
     assets, data = f"assets/{NS}", f"data/{NS}"
     out: dict[str, Json] = {f"{assets}/models/block/fae_reading/{name}.json": m for name, m in models().items()}
     states = {"fae_bookshelf": _shelf_state(), "fae_bench": _row_state("fae_bench"), "fae_table": _row_state("fae_table"), "fae_lectern": {"variants": {f"facing={way}": _use("fae_lectern", y) for way, y in NORTH.items()}},
-              "fae_ring_door": _ring_state(), "crystal_reading_lamp": {"variants": {f"facing={way},wall={_yes(wall)}": _use("crystal_reading_lamp" + "_wall" * wall, y) for way, y in NORTH.items() for wall in (False, True)}}}
-    icons = {"fae_bookshelf": ([*shell(True, True, True), *(b for row in ("lower", "arch") for n in range(3) for b in books(True, True, row, n, 0))], 0.62), "fae_bench": (bench(True, True), 0.62), "fae_table": (table(True, True), 0.62), "fae_lectern": (lectern(), 0.62), "crystal_reading_lamp": (lamp(False), 0.6), "fae_ring_door": (ring(False), 0.3)}
+              "fae_ring_door": _ring_state(), "fae_stair": _by_ends("fae_stair"), "fae_chandelier": _by_ends("fae_chandelier"), "crystal_reading_lamp": {"variants": {f"facing={way},{key}": _use("crystal_reading_lamp" + end, y) for way, y in NORTH.items() for key, end in (("wall=false", ""), *((f"aside={aside},wall=true", f"_wall_{aside}") for aside in ASIDE))}}}
+    icons = {"fae_bookshelf": ([*shell(True, True, True), *(b for row in ("lower", "arch") for n in range(3) for b in books(True, True, row, n, 0))], 0.62), "fae_bench": (bench(True, True), 0.62), "fae_table": (table(True, True), 0.62), "fae_lectern": (lectern(), 0.62), "crystal_reading_lamp": (lamp(False), 0.6), "fae_ring_door": (ring(False), 0.3), "fae_stair": (stair(True, True), 0.45), "fae_chandelier": (chandelier(True, True), 0.7)}
     pearl, slab, nugget = f"{NS}:pearl", f"{NS}:pearl_slab", "minecraft:gold_nugget"
     recipes = {"fae_bookshelf": _shaped(("PPP", "NBN", "PPP"), "fae_bookshelf", 2, P=slab, N=nugget, B="minecraft:chiseled_bookshelf"), "fae_bench": _shaped(("NWN", "PPP"), "fae_bench", 2, P=slab, N=nugget, W="minecraft:blue_wool"),
                "fae_table": _shaped(("PPP", "N N"), "fae_table", 2, P=slab, N=nugget), "fae_lectern": _shaped(("NLN", " P "), "fae_lectern", 1, P=pearl, N=nugget, L="minecraft:lectern"),
                "crystal_reading_lamp": _shaped(("C", "N", "S"), "crystal_reading_lamp", 2, C=f"{NS}:crystal_panel", N="minecraft:gold_ingot", S=slab),
-               "fae_ring_door": _shaped(("GGG", "GCG", "G G"), "fae_ring_door", 2, G="minecraft:gold_block", C=f"{NS}:crystal_panel")}
+               "fae_ring_door": _shaped(("GGG", "GCG", "G G"), "fae_ring_door", 2, G="minecraft:gold_block", C=f"{NS}:crystal_panel"),
+               "fae_chandelier": _shaped((" G ", "GCG", "CNC"), "fae_chandelier", 1, G="minecraft:gold_ingot", N=nugget, C=f"{NS}:crystal_panel"),
+               "fae_stair": _shaped(("N I", "NII", "III"), "fae_stair", 4, N=nugget, I=f"{NS}:court_ivory")}
+    for of, wide in LAYERS.items():
+        name = f"{of}_layer"
+        out |= {f"{assets}/models/block/fae_reading/{name}{'_top' * top}.json": _layer(of, wide, top) for top in (False, True)}
+        states[name] = {"variants": {f"half={half}": _use(name + "_top" * (half == "top"), 0) for half in ("bottom", "top")}}
+        icons[name], recipes[name] = None, _shaped(("XX",), name, 8, X=f"{NS}:{of}")
     for name in NAMES:
-        out |= {f"{assets}/blockstates/{name}.json": states[name], f"{assets}/models/item/{name}.json": _icon(*icons[name]), f"{data}/recipe/{name}.json": recipes[name]}
+        icon = _icon(*icons[name]) if icons[name] else {"parent": f"{NS}:block/fae_reading/{name}"}
+        out |= {f"{assets}/blockstates/{name}.json": states[name], f"{assets}/models/item/{name}.json": icon, f"{data}/recipe/{name}.json": recipes[name]}
         out[f"{data}/loot_table/blocks/{name}.json"] = {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": f"{NS}:{name}"}], "conditions": [{"condition": "minecraft:survives_explosion"}]}], "random_sequence": f"{NS}:blocks/{name}"}
     return out
 

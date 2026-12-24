@@ -24,12 +24,14 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class FaeBookshelfBlock extends ChiseledBookShelfBlock {
     /** Nothing of the same piece stands on it. */
     public static final BooleanProperty TOP = BooleanProperty.create("top");
+    /** Under a full block the wall is filled up to it, else one would look over the arch at whatever lies above. Only the uppermost shows it. */
+    public static final BooleanProperty CLOSED = BooleanProperty.create("closed");
     /** How far its frame stands back, in sixteenths; `FRONT` in `scripts/fae_reading.py`. */
-    private static final double FRONT = 4.5;
+    static final double FRONT = 4.5;
 
     FaeBookshelfBlock(Properties properties) {
         super(properties);
-        registerDefaultState(defaultBlockState().setValue(Ends.LEFT, true).setValue(Ends.RIGHT, true).setValue(TOP, true));
+        registerDefaultState(defaultBlockState().setValue(Ends.LEFT, true).setValue(Ends.RIGHT, true).setValue(TOP, true).setValue(CLOSED, false));
     }
 
     @Override
@@ -40,13 +42,7 @@ public final class FaeBookshelfBlock extends ChiseledBookShelfBlock {
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         super.createBlockStateDefinition(builder);
-        builder.add(Ends.LEFT, Ends.RIGHT, TOP);
-    }
-
-    /** Whether a shelf at `pos` can make a pair with the one to a side, which must still be alone. */
-    private static boolean pairs(BlockState state, BlockGetter level, BlockPos pos, Direction way) {
-        BlockState other = SubLevelAdapter.getNeighborState(level, pos, pos.relative(way));
-        return Ends.goesOn(state, other) && other.getValue(Ends.LEFT) && other.getValue(Ends.RIGHT);
+        builder.add(Ends.LEFT, Ends.RIGHT, TOP, CLOSED);
     }
 
     @Override
@@ -54,28 +50,19 @@ public final class FaeBookshelfBlock extends ChiseledBookShelfBlock {
         BlockState state = super.getStateForPlacement(context);
         BlockGetter level = context.getLevel();
         BlockPos pos = context.getClickedPos();
-        Direction left = Ends.left(state);
         BlockState below = SubLevelAdapter.getNeighborState(level, pos, pos.below());
         boolean led = Ends.goesOn(state, below) && below.getValue(Ends.LEFT) != below.getValue(Ends.RIGHT);
-        if ((!led || below.getValue(Ends.RIGHT)) && pairs(state, level, pos, left)) {
-            state = state.setValue(Ends.LEFT, false);
-        } else if ((!led || below.getValue(Ends.LEFT)) && pairs(state, level, pos, left.getOpposite())) {
-            state = state.setValue(Ends.RIGHT, false);
-        }
-        return state.setValue(TOP, Ends.endsAt(state, level, pos, Direction.UP));
+        return Ends.paired(state, level, pos, !led || below.getValue(Ends.RIGHT), !led || below.getValue(Ends.LEFT)).setValue(TOP, Ends.endsAt(state, level, pos, Direction.UP))
+            .setValue(CLOSED, closes(level, pos.above(), SubLevelAdapter.getNeighborState(level, pos, pos.above())));
     }
 
-    /** It goes on in a neighbour only if that one goes on in it. */
     @Override
     protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor, LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
-        if (direction == Direction.UP) {
-            return state.setValue(TOP, !Ends.goesOn(state, neighbor));
-        }
-        Direction left = Ends.left(state);
-        if (direction == left) {
-            return state.setValue(Ends.LEFT, !Ends.goesOn(state, neighbor) || neighbor.getValue(Ends.RIGHT));
-        }
-        return direction == left.getOpposite() ? state.setValue(Ends.RIGHT, !Ends.goesOn(state, neighbor) || neighbor.getValue(Ends.LEFT)) : state;
+        return direction == Direction.UP ? state.setValue(TOP, !Ends.goesOn(state, neighbor)).setValue(CLOSED, closes(level, neighborPos, neighbor)) : Ends.kept(state, direction, neighbor);
+    }
+
+    private static boolean closes(BlockGetter level, BlockPos pos, BlockState above) {
+        return above.isFaceSturdy(level, pos, Direction.DOWN);
     }
 
     @Override

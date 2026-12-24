@@ -46,6 +46,7 @@ class Material(NamedTuple):
     edge: str = ""             # texture of the thin sides of slabs, whose large sides show the whole picture
     pane_face: str = ""        # texture of the pane, where that of the full block has a frame
     wide: int = 0              # its picture covers so many blocks each way, and every block shows the part that belongs to its place
+    even: bool = False         # no side is darker than another, not even a ceiling; for a `wide` full block
     rim: bool = False          # over it lies a rim where the material ends, from the sheet named after it; see `plate_rims`
     shine: int = 0             # light level at which see-through sides are drawn at least, so that a window glows evenly at night; the world gets only `light`
 
@@ -121,6 +122,8 @@ BLOCKS: tuple[Material, ...] = (
     Material("pearl_ladder", "Pearl Ladder", ("block",), _r(6, "P P", "PPP", "P P", P=f"{NS}:pearl_slab"), "rungs", stone_tool=False),
     Material("pearl", "Pearl", (*FAMILY, "upright_slab"), _r(8, "CCC", "CAC", "CCC", C=f"{NS}:white_ceramic", A="amethyst_shard"), wide=16),
     Material("pearl_tiles", "Pearl Tiles", FAMILY, _r(4, "PP", "PP", P=f"{NS}:pearl"), wide=16),
+    Material("court_ivory", "Court Ivory", (*FAMILY, "upright_slab"), _r(8, "PPP", "PBP", "PPP", P=f"{NS}:pearl", B="bone_block"), wide=16),
+    Material("pale_ivory", "Pale Ivory", ("block",), _r(8, "III", "IDI", "III", I=f"{NS}:court_ivory", D="white_dye"), wide=16, even=True),   # for ceilings
     Material("gilded_ceramic", "Gilded Ceramic", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:white_ceramic", G="gold_ingot"), "column", "white_ceramic"),
     Material("gold_trim", "Gold Trim", (*FAMILY, "upright_slab"), _r(16, "CGC", "CGC", "CGC", C="copper_ingot", G="gold_ingot"), "column", "gold_trim", stone_tool=True),
     Material("vermilion_inlay", "Vermilion Inlay", ("block", "slab"), _r(6, "NNN", "RRR", "NNN", N="gold_nugget", R="red_terracotta")),
@@ -319,7 +322,12 @@ def _tex(name: str) -> str:
 def _by_place(m: Material, model: Json) -> Json:
     """The same shape, with the part of a wide picture that belongs to its place; `client/PictureModel` lays it on."""
     picture = {"all": _tex(m.id), "particle": _tex(m.id)}
-    return {"parent": "minecraft:block/block", "loader": f"{NS}:picture", "blocks": m.wide, "textures": picture} | ({} if model["parent"] == "minecraft:block/cube_all" else {"shape": model})
+    return {"parent": "minecraft:block/block", "loader": f"{NS}:picture", "blocks": m.wide, "textures": picture} | ({"shape": _even(picture)} if m.even else {} if model["parent"] == "minecraft:block/cube_all" else {"shape": model})
+
+
+def _even(picture: Json) -> Json:
+    faces = {side: {"texture": "#all", "cullface": side} for side in ("down", "up", "north", "south", "west", "east")}
+    return {"parent": "minecraft:block/block", "textures": picture, "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "shade": False, "faces": faces}]}
 
 
 def _rimmed(m: Material, model: Json) -> Json:

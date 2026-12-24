@@ -911,6 +911,54 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:court_ivory": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:court_ivory_stairs": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:court_ivory_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:court_ivory_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:pale_ivory": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:gilded_ceramic": {
       "default": {
         "axis": "y"
@@ -3737,6 +3785,98 @@
       ],
       "result": "neutron:pearl_tiles_slab",
       "count": 2
+    },
+    "neutron:court_ivory": {
+      "width": 3,
+      "grid": [
+        "neutron:pearl",
+        "neutron:pearl",
+        "neutron:pearl",
+        "neutron:pearl",
+        "minecraft:bone_block",
+        "neutron:pearl",
+        "neutron:pearl",
+        "neutron:pearl",
+        "neutron:pearl"
+      ],
+      "result": "neutron:court_ivory",
+      "count": 8
+    },
+    "neutron:court_ivory_stairs": {
+      "width": 3,
+      "grid": [
+        "neutron:court_ivory",
+        "minecraft:air",
+        "minecraft:air",
+        "neutron:court_ivory",
+        "neutron:court_ivory",
+        "minecraft:air",
+        "neutron:court_ivory",
+        "neutron:court_ivory",
+        "neutron:court_ivory"
+      ],
+      "result": "neutron:court_ivory_stairs",
+      "count": 4
+    },
+    "neutron:court_ivory_stairs_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:court_ivory"
+      ],
+      "result": "neutron:court_ivory_stairs",
+      "count": 1
+    },
+    "neutron:court_ivory_slab": {
+      "width": 3,
+      "grid": [
+        "neutron:court_ivory",
+        "neutron:court_ivory",
+        "neutron:court_ivory"
+      ],
+      "result": "neutron:court_ivory_slab",
+      "count": 6
+    },
+    "neutron:court_ivory_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:court_ivory"
+      ],
+      "result": "neutron:court_ivory_slab",
+      "count": 2
+    },
+    "neutron:court_ivory_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:court_ivory",
+        "neutron:court_ivory",
+        "neutron:court_ivory"
+      ],
+      "result": "neutron:court_ivory_upright_slab",
+      "count": 6
+    },
+    "neutron:court_ivory_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:court_ivory"
+      ],
+      "result": "neutron:court_ivory_upright_slab",
+      "count": 2
+    },
+    "neutron:pale_ivory": {
+      "width": 3,
+      "grid": [
+        "neutron:court_ivory",
+        "neutron:court_ivory",
+        "neutron:court_ivory",
+        "neutron:court_ivory",
+        "minecraft:white_dye",
+        "neutron:court_ivory",
+        "neutron:court_ivory",
+        "neutron:court_ivory",
+        "neutron:court_ivory"
+      ],
+      "result": "neutron:pale_ivory",
+      "count": 8
     },
     "neutron:gilded_ceramic": {
       "width": 3,

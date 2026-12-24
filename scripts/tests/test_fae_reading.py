@@ -29,12 +29,18 @@ class FaeReadingTest(unittest.TestCase):
 
     def test_models_fit_the_game(self) -> None:
         for name, model in reading.models().items():
-            self.assertLessEqual(len(model["elements"]), 80, name)
+            self.assertLessEqual(len(model["elements"]), 96, name)
             for e in model["elements"]:
                 self.assertTrue(all(-16 <= a < b <= 32 for a, b in zip(e["from"], e["to"])), f"{name}: {e}")
                 self.assertTrue(all(0 <= u <= 16 for face in e["faces"].values() for u in face["uv"]), f"{name}: {e}")
             for skin in model["textures"].values():
                 self.assertIn(skin.removeprefix("neutron:block/fae_reading_"), reading.PICTURES)
+
+    def test_the_steps_of_a_flight_go_on_in_the_next_block(self) -> None:
+        steps = [b for b in reading.stair(False, False) if b.skin == "ivory"]
+        self.assertEqual([(b.y[1], b.z[0]) for b in steps], [(8, 0), (16, 8), (24, 16), (32, 24)])
+        rail = [b for b in reading.stair(True, False) if b.skin == "ivory" and b.x == (0, 3)]
+        self.assertEqual([b.y[0] - 8 * k for k, b in enumerate(rail)], [rail[0].y[0]] * 4)
 
     def test_every_picture_has_32_pixels(self) -> None:
         for name, rows in reading.pictures().items():
@@ -56,7 +62,7 @@ class FaeReadingTest(unittest.TestCase):
     def test_no_two_colours_share_a_plane(self) -> None:
         """Else the two flicker through each other."""
         shapes = {f"shelf {left} {right} {top}": reading.shell(left, right, top) for left, right in reading.OPEN for top in (False, True)}
-        shapes |= {f"{draw.__name__} {ends}": draw(*ends) for draw in (reading.bench, reading.table) for ends in reading.OPEN} | {f"lamp {wall}": reading.lamp(wall) for wall in (False, True)} | {"ring": reading.ring(True)}
+        shapes |= {f"{draw.__name__} {ends}": draw(*ends) for draw in (reading.bench, reading.table, reading.stair) for ends in reading.OPEN} | {f"lamp {wall}": reading.lamp(wall) for wall in (False, True)} | {"ring": reading.ring(True)}
         sides = {"left": (0, 0), "right": (0, 1), "down": (1, 0), "up": (1, 1), "front": (2, 0), "back": (2, 1)}
         for name, boxes in shapes.items():
             for a, b in itertools.combinations(boxes, 2):
@@ -69,7 +75,8 @@ class FaeReadingTest(unittest.TestCase):
 
     def test_every_state_of_the_shelf_is_drawn_once(self) -> None:
         parts = reading.files()[f"{ASSETS}/blockstates/fae_bookshelf.json"]["multipart"]
-        ends = [p["when"] for p in parts if not any(k.startswith("slot") for k in p["when"])]
+        self.assertEqual(sum("closed" in p["when"] for p in parts), 4 * 3)
+        ends = [p["when"] for p in parts if not any(k == "closed" or k.startswith("slot") for k in p["when"])]
         self.assertEqual(len({json.dumps(w, sort_keys=True) for w in ends}), 4 * 4 * 2)
         for slot in range(6):
             mine = [p["when"] for p in parts if f"slot_{slot}_occupied" in p["when"]]

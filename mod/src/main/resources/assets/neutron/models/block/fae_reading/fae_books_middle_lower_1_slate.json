@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/fae_reading_gold",
+    "books": "neutron:block/fae_reading_books",
+    "crystal": "neutron:block/fae_reading_crystal"
+  },
+  "elements": [
+    {"from": [6.9, 1.0, 8.5], "to": [9.1, 5.0, 9.0], "rotation": {"origin": [8.0, 2.0, 8], "axis": "z", "angle": 22.5}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}, "faces": {"north": {"uv": [6.9, 11.0, 9.1, 15.0], "texture": "#crystal"}, "south": {"uv": [6.9, 11.0, 9.1, 15.0], "texture": "#crystal"}, "east": {"uv": [8.5, 11.0, 9.0, 15.0], "texture": "#crystal"}, "west": {"uv": [8.5, 11.0, 9.0, 15.0], "texture": "#crystal"}, "up": {"uv": [9.1, 9.0, 6.9, 8.5], "texture": "#crystal"}, "down": {"uv": [6.9, 8.5, 9.1, 9.0], "texture": "#crystal"}}},
+    {"from": [9.517, 1.0, 7.5], "to": [10.517, 5.5, 14.5], "faces": {"north": {"uv": [0.0, 0.0, 1.0, 4.5], "texture": "#books"}, "east": {"uv": [0.0, 2.5, 5.0, 6.5], "texture": "#books"}, "west": {"uv": [0.0, 2.5, 5.0, 6.5], "texture": "#books"}, "up": {"uv": [1.0, 6.5, 0.0, 2.5], "texture": "#books"}}},
+    {"from": [5.483, 1.0, 7.5], "to": [6.483, 5.0, 14.5], "faces": {"north": {"uv": [0.0, 8.0, 1.0, 12.0], "texture": "#books"}, "east": {"uv": [0.0, 10.5, 5.0, 14.5], "texture": "#books"}, "west": {"uv": [0.0, 10.5, 5.0, 14.5], "texture": "#books"}, "up": {"uv": [1.0, 14.5, 0.0, 10.5], "texture": "#books"}}}
+  ]
+}

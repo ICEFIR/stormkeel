@@ -420,5 +420,14 @@
   "block.neutron.fae_table": "Fae Table",
   "block.neutron.fae_lectern": "Fae Lectern",
   "block.neutron.crystal_reading_lamp": "Crystal Reading Lamp",
-  "block.neutron.fae_ring_door": "Fae Ring Door"
+  "block.neutron.fae_ring_door": "Fae Ring Door",
+  "block.neutron.court_ivory": "Court Ivory",
+  "block.neutron.court_ivory_stairs": "Court Ivory Stairs",
+  "block.neutron.court_ivory_slab": "Court Ivory Slab",
+  "block.neutron.court_ivory_upright_slab": "Court Ivory Upright Slab",
+  "block.neutron.court_ivory_layer": "Court Ivory Layer",
+  "block.neutron.fae_stair": "Fae Stair",
+  "block.neutron.fae_chandelier": "Fae Chandelier",
+  "block.neutron.pale_ivory": "Pale Ivory",
+  "block.neutron.pale_ivory_layer": "Pale Ivory Layer"
 }

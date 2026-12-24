@@ -213,6 +213,15 @@
     "neutron:fae_table",
     "neutron:fae_lectern",
     "neutron:crystal_reading_lamp",
-    "neutron:fae_ring_door"
+    "neutron:fae_ring_door",
+    "neutron:court_ivory",
+    "neutron:court_ivory_stairs",
+    "neutron:court_ivory_slab",
+    "neutron:court_ivory_upright_slab",
+    "neutron:court_ivory_layer",
+    "neutron:fae_stair",
+    "neutron:fae_chandelier",
+    "neutron:pale_ivory",
+    "neutron:pale_ivory_layer"
   ]
 }

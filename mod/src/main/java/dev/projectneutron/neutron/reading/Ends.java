@@ -32,6 +32,28 @@ final class Ends {
         return state.setValue(LEFT, endsAt(state, level, pos, left)).setValue(RIGHT, endsAt(state, level, pos, left.getOpposite()));
     }
 
+    /** Two beside each other make a pair; a third begins the next. `left` and `right` say on which side one is wanted. */
+    static BlockState paired(BlockState state, BlockGetter level, BlockPos pos, boolean left, boolean right) {
+        if (left && alone(state, level, pos, left(state))) {
+            return state.setValue(LEFT, false);
+        }
+        return right && alone(state, level, pos, left(state).getOpposite()) ? state.setValue(RIGHT, false) : state;
+    }
+
+    private static boolean alone(BlockState state, BlockGetter level, BlockPos pos, Direction way) {
+        BlockState other = SubLevelAdapter.getNeighborState(level, pos, pos.relative(way));
+        return goesOn(state, other) && other.getValue(LEFT) && other.getValue(RIGHT);
+    }
+
+    /** One of a pair goes on in its neighbour only if that one goes on in it. */
+    static BlockState kept(BlockState state, Direction way, BlockState neighbor) {
+        Direction left = left(state);
+        if (way == left) {
+            return state.setValue(LEFT, !goesOn(state, neighbor) || neighbor.getValue(RIGHT));
+        }
+        return way == left.getOpposite() ? state.setValue(RIGHT, !goesOn(state, neighbor) || neighbor.getValue(LEFT)) : state;
+    }
+
     static BlockState updated(BlockState state, Direction way, BlockState neighbor) {
         Direction left = left(state);
         return way == left ? state.setValue(LEFT, !goesOn(state, neighbor)) : way == left.getOpposite() ? state.setValue(RIGHT, !goesOn(state, neighbor)) : state;

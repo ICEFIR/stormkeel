@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "N I",
+    "NII",
+    "III"
+  ],
+  "key": {
+    "N": {
+      "item": "minecraft:gold_nugget"
+    },
+    "I": {
+      "item": "neutron:court_ivory"
+    }
+  },
+  "result": {
+    "id": "neutron:fae_stair",
+    "count": 4
+  }
+}

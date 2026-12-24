@@ -1,0 +1,91 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:picture",
+  "blocks": 16,
+  "textures": {
+    "all": "neutron:block/court_ivory",
+    "particle": "neutron:block/court_ivory"
+  },
+  "shape": {
+    "parent": "minecraft:block/block",
+    "textures": {
+      "all": "neutron:block/court_ivory",
+      "particle": "neutron:block/court_ivory"
+    },
+    "elements": [
+      {
+        "from": [
+          0,
+          15,
+          0
+        ],
+        "to": [
+          16,
+          16,
+          16
+        ],
+        "faces": {
+          "north": {
+            "uv": [
+              0,
+              15,
+              16,
+              16
+            ],
+            "texture": "#all",
+            "cullface": "north"
+          },
+          "east": {
+            "uv": [
+              0,
+              15,
+              16,
+              16
+            ],
+            "texture": "#all",
+            "cullface": "east"
+          },
+          "south": {
+            "uv": [
+              0,
+              15,
+              16,
+              16
+            ],
+            "texture": "#all",
+            "cullface": "south"
+          },
+          "west": {
+            "uv": [
+              0,
+              15,
+              16,
+              16
+            ],
+            "texture": "#all",
+            "cullface": "west"
+          },
+          "up": {
+            "uv": [
+              0,
+              0,
+              16,
+              16
+            ],
+            "texture": "#all",
+            "cullface": "up"
+          },
+          "down": {
+            "uv": [
+              0,
+              0,
+              16,
+              16
+            ],
+            "texture": "#all"
+          }
+        }
+      }
+    ]
+  }
+}
