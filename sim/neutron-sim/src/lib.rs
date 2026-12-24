@@ -15,11 +15,11 @@ pub mod factions;
 pub mod fire_control;
 pub mod fleet;
 pub mod flights;
+pub mod homing;
 pub mod fluid;
 pub mod great_works;
 pub mod handles;
 pub mod lag_comp;
-pub mod missile;
 mod number_scan;
 pub mod politics;
 pub mod relief;
@@ -71,7 +71,6 @@ use crate::economy::{evaluate_salvage_credits, Commodity};
 use crate::fire_control::{evaluate_shell_fuse, solve_ballistic_intercept};
 use crate::fluid::FluidVessel;
 use crate::lag_comp::PoseHistoryRing;
-use crate::missile::MissileBank;
 use crate::politics::EmpireId;
 use crate::flights::{FlightBank, FlightBatch, Shields};
 use crate::shield_bank::{ShieldBank, ShieldBatch, ShieldEntry, Shot};
@@ -115,7 +114,6 @@ pub struct CpuSimdBackend;
 #[derive(Debug, Serialize, Deserialize)]
 pub struct WorldSim {
     pub tick: u64,
-    pub missiles: MissileBank,
     pub flights: FlightBank,
     pub shields: ShieldBank,
     pub fluid_vessels: Vec<FluidVessel>,
@@ -180,7 +178,7 @@ fn any_number() -> usize {
 // Not in the hash: `balance` is built into the program, private and never changed, and every buffer is emptied before
 // it is filled again. What a buffer holds after a step was already told to the caller. A held shot lands in the next batch.
 hashed!(WorldSim {
-    tick, missiles, flights, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
+    tick, flights, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
 } leaves out {
     balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch, facts_scratch, held_shot, flight_batch, event_room,
 } if Self::fits);
@@ -204,7 +202,6 @@ impl WorldSim {
         let cfg = rules();
         Self {
             tick: 0,
-            missiles: MissileBank::with_capacity(256),
             flights: FlightBank::default(),
             shields: ShieldBank::default(),
             fluid_vessels: Vec::new(),
@@ -1195,7 +1192,7 @@ impl WorldSim {
         if !commands_only {
             // Ways before looks of shields: a round without one stands still.
             let room = self.event_room.saturating_sub(self.facts_scratch.len());
-            self.flights.step(&mut self.flight_batch, room, &mut self.events_scratch);
+            self.flights.step(&self.balance, &mut self.flight_batch, room, &mut self.events_scratch);
         }
         let room = self.event_room.saturating_sub(self.facts_scratch.len() + self.events_scratch.len());
         self.shields.tell(room, &mut self.events_scratch);
@@ -1205,7 +1202,7 @@ impl WorldSim {
                 abi_version: ABI_VERSION,
                 status_code: STATUS_OK,
                 step_micros: 0,
-                active_missiles: self.missiles.active_count() as u32,
+                active_missiles: self.flights.missiles() as u32,
                 active_shields: self.shields.placed.len() as u32,
                 active_fluid_vessels: self.fluid_vessels.len() as u32,
                 event_count: 0,
@@ -1257,9 +1254,6 @@ impl SimBackend for CpuSimdBackend {
 
     fn step_world(&mut self, world: &mut WorldSim, dt: f32) -> StepOutputHeader {
         let start = Instant::now();
-        let mut nan_sanitized = 0u32;
-
-        let detonated = world.missiles.step(dt, &mut nan_sanitized);
         world.shields.step(dt);
         for vessel in &mut world.fluid_vessels {
             vessel.step(dt, 0.0, Vec3::ZERO);
@@ -1274,11 +1268,11 @@ impl SimBackend for CpuSimdBackend {
             abi_version: ABI_VERSION,
             status_code: STATUS_OK,
             step_micros: start.elapsed().as_micros().min(u32::MAX as u128) as u32,
-            active_missiles: world.missiles.active_count() as u32,
+            active_missiles: world.flights.missiles() as u32,
             active_shields: world.shields.placed.len() as u32,
             active_fluid_vessels: world.fluid_vessels.len() as u32,
-            event_count: detonated,
-            nan_sanitized_count: nan_sanitized,
+            event_count: 0,
+            nan_sanitized_count: 0,
             state_hash,
         }
     }
@@ -1288,7 +1282,6 @@ impl SimBackend for CpuSimdBackend {
 mod tests {
     use super::*;
     use crate::fluid::FluidKind;
-    use crate::missile::{MissileKind, MissileSpawn};
     use crate::shield::ShieldVolume;
     use crate::voxel::VoxelChunkMask;
 
@@ -1334,41 +1327,6 @@ mod tests {
         let (cell, dist) = hit.unwrap();
         assert_eq!(cell, [5, 3, 7]);
         assert!((dist - 4.5).abs() < 0.05);
-    }
-
-    #[test]
-    fn swarm_missile_tracks_and_intercepts_moving_target() {
-        let mut world = WorldSim::new();
-        world.missiles.spawn(MissileSpawn {
-            pos: Vec3::new(0.0, 10.0, 0.0),
-            vel: Vec3::new(0.0, 12.0, 0.0),
-            target_pos: Vec3::new(40.0, 15.0, 0.0),
-            target_vel: Vec3::ZERO,
-            kind: MissileKind::KineticDirect,
-            max_speed: 65.0,
-            max_lateral_accel: 120.0,
-            fuel_seconds: 6.0,
-            boost_seconds: 0.15,
-        });
-
-        let mut hit = false;
-        for tick in 1..=120 {
-            let out = world.step_with_header(StepInputHeader {
-                abi_version: ABI_VERSION,
-                _pad0: 0,
-                tick,
-                dt_seconds: 0.05,
-                command_count: 0,
-                flags: 0,
-                _reserved: 0,
-            });
-            assert_eq!(out.nan_sanitized_count, 0);
-            if out.event_count > 0 && out.active_missiles == 0 {
-                hit = true;
-                break;
-            }
-        }
-        assert!(hit, "missile should intercept target within fuel budget");
     }
 
     #[test]
@@ -1705,7 +1663,7 @@ mod tests {
         assert_eq!(ship.nodes[8].emp_stun_seconds, 0.0);
     }
 
-    /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
+    /// Headless battle soak test (`just sim-soak`): 500 missiles at once, four times, shields, viscous fluid vessels,
     /// deterministic replay hash check, zero NaNs, and tight tick budget (D-008).
     ///
     /// Other jobs on the machine can hold up any single step. The battle is the same every time, so a step that is
@@ -1726,36 +1684,36 @@ mod tests {
                     0.75,
                 ));
             }
-            for m in 0..500 {
-                let angle = (m as f32) * 0.0125;
-                world.missiles.spawn(MissileSpawn {
-                    pos: Vec3::new(angle.cos() * 20.0, 20.0, angle.sin() * 20.0),
-                    vel: Vec3::new(angle.cos() * 10.0, 15.0, angle.sin() * 10.0),
-                    target_pos: Vec3::new(120.0, 35.0, -80.0),
-                    target_vel: Vec3::new(-4.0, 0.0, 3.0),
-                    kind: MissileKind::EnergyPlasma,
-                    max_speed: 70.0,
-                    max_lateral_accel: 110.0,
-                    fuel_seconds: 12.0,
-                    boost_seconds: 0.25,
-                });
-            }
-
             let (mut hashes, mut micros) = (Vec::with_capacity(2000), Vec::with_capacity(2000));
-            for tick in 1..=2000 {
-                let out = world.step_with_header(StepInputHeader {
+            let mut most = 0;
+            for tick in 1..=2000u32 {
+                let at = Vec3::new(120.0, 35.0, -80.0) + Vec3::new(-4.0, 0.0, 3.0) * (tick as f32 * 0.05);
+                let mut commands = vec![RawCommand::target(1, [0; 3], at), RawCommand::target_motion(1, Vec3::new(-4.0, 0.0, 3.0))];
+                commands.extend(crate::flights::tests::all_looks(&world));
+                if tick % 500 == 1 {
+                    for m in 0..500 {
+                        let (sin, cos) = (m as f32 * 0.0125).sin_cos();
+                        let nest = [(cos * 20.0) as i32, 20, (sin * 20.0) as i32];
+                        commands.push(RawCommand::launch_missile(m, 0, nest, 2, 10, 1));
+                        commands.push(RawCommand::launch_at(1, Vec3::ZERO, Vec3::new(cos, 1.5, sin)));
+                    }
+                }
+                let start = Instant::now();
+                let out = world.step_with_commands(StepInputHeader {
                     abi_version: ABI_VERSION,
                     _pad0: 0,
-                    tick,
+                    tick: tick.into(),
                     dt_seconds: 0.05,
-                    command_count: 0,
+                    command_count: commands.len() as u32,
                     flags: 0,
                     _reserved: 0,
-                });
+                }, &commands);
+                micros.push(start.elapsed().as_micros() as u32);
                 assert_eq!(out.nan_sanitized_count, 0, "NaN sanitized during soak at tick {tick}");
+                most = most.max(out.active_missiles);
                 hashes.push(out.state_hash);
-                micros.push(out.step_micros);
             }
+            assert_eq!(most, 500, "missiles in the air at once");
             (hashes, micros)
         }
 

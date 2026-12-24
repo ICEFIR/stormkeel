@@ -288,6 +288,53 @@ pub struct MissileWarheadSpec {
     pub interceptable: f32,
 }
 
+/// One missile that steers itself, see `homing.rs`. Blocks and seconds.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MissileSpec {
+    pub id: u8,
+    pub key: String,
+    pub name: String,
+    /// The key of its warhead.
+    pub warhead: String,
+    pub caliber_mm: f32,
+    pub penetration: f32,
+    pub damage: f32,
+    /// What it takes to shoot it down.
+    pub hull: f32,
+    /// Out of the nest, before its motor burns.
+    pub launch_speed: f32,
+    pub eject_seconds: f32,
+    pub burn_seconds: f32,
+    /// Speed it gains in a second.
+    pub thrust: f32,
+    pub top_speed: f32,
+    /// Its hardest turn, as the push to the side.
+    pub turn: f32,
+    pub arm_seconds: f32,
+    /// It bursts if it passes its target so close.
+    pub fuse_radius: f32,
+    /// From one launch of a salvo to the next. The launcher keeps this rhythm; here it is only checked.
+    pub ripple_seconds: f32,
+}
+
+impl MissileSpec {
+    /// Every value lies where flying with it works.
+    fn check(&self, check_f32: impl Fn(&str, f32, f32, f32) -> Result<(), String>) -> Result<(), String> {
+        let one_tick = crate::flights::TICK_SECONDS;
+        if !self.eject_seconds.is_finite() || self.eject_seconds < one_tick {
+            return Err(format!("missile {} eject_seconds ({}) must be at least one tick ({one_tick} s)", self.key, self.eject_seconds));
+        }
+        let ranges = [
+            ("caliber_mm", self.caliber_mm, 10.0, 3000.0), ("penetration", self.penetration, 1.0, 1e5), ("damage", self.damage, 1.0, 1e5),
+            ("hull", self.hull, 1.0, 1e5), ("launch_speed", self.launch_speed, 1.0, 200.0), ("eject_seconds", self.eject_seconds, one_tick, 5.0),
+            ("burn_seconds", self.burn_seconds, 0.1, 55.0), ("thrust", self.thrust, 1.0, 1e4), ("top_speed", self.top_speed, 1.0, 1000.0),
+            ("turn", self.turn, 1.0, 1e4), ("arm_seconds", self.arm_seconds, 0.0, 10.0), ("fuse_radius", self.fuse_radius, 0.0, 16.0),
+            ("ripple_seconds", self.ripple_seconds, 0.05, 60.0),
+        ];
+        ranges.into_iter().try_for_each(|(name, v, least, most)| check_f32(&format!("missile {} {name}", self.key), v, least, most))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TorpedoSpec {
     pub id: u8,
@@ -323,6 +370,7 @@ pub struct MunitionsConfig {
     pub gun: Vec<GunSpec>,
     pub shell: Vec<ShellSpec>,
     pub missile_warhead: Vec<MissileWarheadSpec>,
+    pub missile: Vec<MissileSpec>,
     pub torpedo: Vec<TorpedoSpec>,
 }
 
@@ -603,6 +651,13 @@ impl BalanceConfig {
                 check_f32(&format!("gun {} {name}", gun.key), v, least, most)?;
             }
         }
+        let missiles = &self.munitions.missile;
+        for (i, missile) in missiles.iter().enumerate() {
+            missile.check(check_f32)?;
+            if missiles[..i].iter().any(|m| m.id == missile.id || m.key == missile.key) || self.warhead_of(missile).is_none() {
+                return Err(format!("munitions.toml missile {}: an id and key of its own, and a warhead that is in the table", missile.key));
+            }
+        }
         if self.munitions.shell.is_empty()
             || self.munitions.missile_warhead.is_empty()
             || self.munitions.torpedo.is_empty()
@@ -814,6 +869,14 @@ impl BalanceConfig {
 
     pub fn find_shell(&self, key: &str) -> Option<&ShellSpec> {
         self.munitions.shell.iter().find(|s| s.key == key)
+    }
+
+    pub fn find_missile(&self, id: u8) -> Option<&MissileSpec> {
+        self.munitions.missile.iter().find(|m| m.id == id)
+    }
+
+    pub fn warhead_of(&self, missile: &MissileSpec) -> Option<&MissileWarheadSpec> {
+        self.munitions.missile_warhead.iter().find(|w| w.key == missile.warhead)
     }
 
     pub fn find_shell_by_id(&self, id: u8) -> Option<&ShellSpec> {

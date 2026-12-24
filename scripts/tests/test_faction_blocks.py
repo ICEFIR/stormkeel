@@ -53,24 +53,25 @@ class FactionBlockTiles(unittest.TestCase):
     def setUp(self) -> None:
         self.tiles = fb.shipped_tiles()
 
-    def test_every_tile_is_16_by_16_and_uses_only_its_own_inks(self) -> None:
+    def test_every_tile_is_a_square_of_an_allowed_size_and_uses_only_its_own_inks(self) -> None:
         for name, t in self.tiles.items():
             with self.subTest(name):
-                self.assertEqual([16] * 16, [len(r) for r in t.rows])
+                self.assertIn(t.size, fb.SIZES)
+                self.assertEqual([t.size] * t.size, [len(r) for r in t.rows])
                 self.assertLessEqual(set("".join(t.rows)), set(t.inks))
 
     def test_material_tiles_average_the_ship_color(self) -> None:
         for name, base in PLAIN.items():
             px = [p for row in self.tiles[name].pixels() for p in row]
             for c in range(3):
-                self.assertAlmostEqual(sum(p[c] for p in px) / 256 / 255, fb.BASE[base][c], delta=0.01, msg=name)
+                self.assertAlmostEqual(sum(p[c] for p in px) / len(px) / 255, fb.BASE[base][c], delta=0.01, msg=name)
 
     def test_contrast_and_color_count_stay_within_vanilla_range(self) -> None:
         for name, base in PLAIN.items():
             px = [p for row in self.tiles[name].pixels() for p in row]
             values = [light(p) for p in px]
-            mean = sum(values) / 256
-            spread = (sum((v - mean) ** 2 for v in values) / 256) ** 0.5
+            mean = sum(values) / len(px)
+            spread = (sum((v - mean) ** 2 for v in values) / len(px)) ** 0.5
             with self.subTest(name):  # quartz spreads 2, deepslate bricks 10
                 self.assertTrue(1.5 <= spread <= 11, spread)
                 self.assertLessEqual(len(set(px)), 9)
@@ -162,36 +163,25 @@ class FactionBlockTiles(unittest.TestCase):
         near = [(0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)]
         mask = {(x, y): sum(1 << i for i, (dx, dy) in enumerate(near) if (x + dx, y + dy) in shape) for x, y in shape}
         mask = {p: k & 15 | sum(corner for corner, sides in ((16, 3), (32, 6), (64, 12), (128, 9)) if k & corner and k & sides == sides) for p, k in mask.items()}   # as the client counts: a corner only between two joined sides
-        for name, draw in ((n, d) for n, d in fb.JOINED.items() if n != "lantern_side"):   # that one has a test of its own
+        larger = lambda draw: lambda k: (tile := draw(k)).enlarged(2 * tile.size)
+        drawn = [(n, d, self.tiles.get(n)) for n, d in fb.JOINED.items() if n != "lantern_side"]   # that one has a test of its own
+        drawn += [(n, larger(fb.JOINED[n]), larger(lambda k, n=n: self.tiles[n])(0)) for n in ("faeglass", "bronze_trim")]   # and in twice as many pixels
+        for name, draw, alone in drawn:
             if name.endswith("_hoop"):
                 continue    # a ring has no corners: round the barrel it never ends, so only its two rims are drawn
-            with self.subTest(name):
-                if name in self.tiles and not name.endswith("_window") and not name.startswith("petal"):   # these are framed when alone too
-                    self.assertEqual(draw(0).pixels(), self.tiles[name].pixels())
+            with self.subTest(name, size=draw(0).size):
+                if alone and not name.endswith("_window") and not name.startswith("petal"):   # these are framed when alone too
+                    self.assertEqual(draw(0).pixels(), alone.pixels())
                 middle = draw(255).pixels()
-                wall = {(16 * x + i, 16 * y + j): ink for (x, y), k in mask.items() for j, row in enumerate(draw(k).pixels()) for i, ink in enumerate(row)}
+                n = len(middle)
+                wall = {(n * x + i, n * y + j): ink for (x, y), k in mask.items() for j, row in enumerate(draw(k).pixels()) for i, ink in enumerate(row)}
                 rim = {p for p in wall if any((p[0] + dx, p[1] + dy) not in wall for dx, dy in near)}
-                same = [p for p in rim if wall[p] == middle[p[1] % 16][p[0] % 16]]
+                same = [p for p in rim if wall[p] == middle[p[1] % n][p[0] % n]]
                 if name == "amberglass_pane":   # the one without a frame: only its streak in the corner differs from the middle
                     self.assertGreater(len(same), 0.8 * len(rim))
                 else:
                     self.assertTrue(not same or name.endswith("_glow") or name in ("hearth_window", "brass_window") and len(same) < len(rim) / 2, f"the edge has a gap at {same[:3]}")
-                self.assertEqual([], [p for p in wall if self._depth(p, wall, near) > 13 and wall[p] != middle[p[1] % 16][p[0] % 16]][:3], "a mark lies far inside")
-
-    def test_a_plate_of_a_gun_has_one_bolt_in_each_corner_and_a_slope_one_at_each_end(self) -> None:
-        base = fb.GUN_METALS["dark_iron"]
-        glint = fb.rgba(tuple(1.69 * c for c in base))
-        def bolts(wide: int, high: int, bits: int = 15) -> list[tuple[int, int]]:
-            found = []
-            for x in range(wide):
-                for y in range(high):
-                    k = sum(1 << i for i, on in enumerate((y > 0, x < wide - 1, y < high - 1, x > 0)) if on)
-                    px = fb.gun_plate((k & bits) | 0b11110000, base).pixels()
-                    found += [(16 * x + i, 16 * y + j) for j in range(15) for i in range(15) if px[j][i] == px[j][i + 1] == px[j + 1][i] == glint]
-            return found
-        self.assertEqual([(7, 7)], bolts(1, 1))
-        self.assertEqual([(6, 7), (55, 7)], bolts(4, 1))
-        self.assertEqual([(6, 6), (6, 39), (39, 6), (39, 39)], bolts(3, 3))
+                self.assertEqual([], [p for p in wall if self._depth(p, wall, near) > 13 * n // 16 and wall[p] != middle[p[1] % n][p[0] % n]][:3], "a mark lies far inside")
 
     @staticmethod
     def _depth(p: tuple[int, int], wall: dict[tuple[int, int], object], near: list[tuple[int, int]]) -> int:
@@ -205,7 +195,7 @@ class FactionBlockTiles(unittest.TestCase):
         for name, t in fb.shipped_tiles().items():
             with Image.open(TEXTURES / f"{name}.png") as im:
                 rgba = im.convert("RGBA")
-                got = [[rgba.getpixel((x, y)) for x in range(16)] for y in range(16)]
+                got = [[rgba.getpixel((x, y)) for x in range(im.width)] for y in range(im.height)]
             self.assertEqual(t.pixels(), got, f"{name}: run `just assets-gen`")
         for name, sheet in fb.joined_sheets().items():
             with Image.open(TEXTURES / f"{name}.png") as im:
@@ -215,15 +205,14 @@ class FactionBlockTiles(unittest.TestCase):
     def test_wide_pictures_match_their_drawing_and_repeat_without_a_seam(self) -> None:
         import numpy as np
         from PIL import Image
-        self.assertEqual(set(gen.WIDE_SIZE), set(gen.wide_pictures()))
+        self.assertEqual(set(gen.WIDE), set(gen.wide_pictures()))
         for name, want in gen.wide_pictures().items():
             with Image.open(TEXTURES / f"{name}.png") as im:
-                self.assertEqual(gen.WIDE_SIZE[name], im.size)
                 self.assertTrue(np.array_equal(want, np.array(im.convert("RGB"))), f"{name}: run `just assets-gen`")
             p = want.astype(float)
             step = lambda a, b: abs(a - b).mean()
             for q in (p, p.swapaxes(0, 1)):   # over the end of the picture it changes no more than between two blocks inside
-                inside = [step(q[k], q[k - 1]) for k in range(16, len(q), 16)]
+                inside = [step(q[k], q[k - 1]) for k in range(len(q) // gen.WIDE[name], len(q), len(q) // gen.WIDE[name])]
                 self.assertLess(step(q[0], q[-1]), 1.2 * max(inside), name)
 
     def test_committed_lava_matches_the_drawing(self) -> None:
@@ -268,6 +257,15 @@ class CommittedScenes(unittest.TestCase):
 
 class BuildingBlocks(unittest.TestCase):
     RESOURCES = SCRIPTS.parent / "mod/src/main/resources"
+
+    def test_ladders_are_closed_towards_the_wall(self) -> None:
+        """They may hang on glass, through which one sees their ends."""
+        for name, ends in (("dark_iron_ladder", 4), ("pearl_ladder", 8)):
+            model = bb.SHAPES["block"](next(m for m in bb.BLOCKS if m.id == name))[1][name]
+            feet = [part for part in model["elements"] if part["to"][2] == 16]
+            self.assertEqual(ends, len(feet))
+            for foot in feet:
+                self.assertEqual("south", foot["faces"]["south"]["cullface"])
 
     def test_committed_files_match_the_catalogue(self) -> None:
         self.assertEqual([], gen.check_building_blocks(SCRIPTS.parent))
@@ -442,7 +440,7 @@ class BuildingBlocks(unittest.TestCase):
         for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
         pond = {name for name, (module, _) in gen.WATER.items() if module == "still_water"}   # a liquid, not a building block: see test_still_water
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE_SIZE), used)
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""

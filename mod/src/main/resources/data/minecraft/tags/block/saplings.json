@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "neutron:lunarel_sapling",
+    "neutron:cerisel_sapling"
+  ]
+}

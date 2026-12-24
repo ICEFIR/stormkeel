@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "P P",
+    "PPP",
+    "P P"
+  ],
+  "key": {
+    "P": {
+      "item": "neutron:pearl_slab"
+    }
+  },
+  "result": {
+    "id": "neutron:pearl_ladder",
+    "count": 6
+  }
+}

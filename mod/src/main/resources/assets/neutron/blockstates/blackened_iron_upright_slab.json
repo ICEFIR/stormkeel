@@ -1,0 +1,22 @@
+{
+  "variants": {
+    "side=north": {
+      "model": "neutron:block/blackened_iron_upright_slab"
+    },
+    "side=east": {
+      "model": "neutron:block/blackened_iron_upright_slab",
+      "y": 90
+    },
+    "side=south": {
+      "model": "neutron:block/blackened_iron_upright_slab",
+      "y": 180
+    },
+    "side=west": {
+      "model": "neutron:block/blackened_iron_upright_slab",
+      "y": 270
+    },
+    "side=double": {
+      "model": "neutron:block/blackened_iron"
+    }
+  }
+}
