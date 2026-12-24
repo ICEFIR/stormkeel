@@ -36,6 +36,7 @@ class Part:
     def __init__(self) -> None:
         self.cells: dict[tuple[int, int, int], tuple[str, str]] = {}
         self.teeth: list[tuple[np.ndarray, str]] = []  # corners of blocks that stand square to a rim
+        self.axle = "y"                                # about which that rim turns, y or x
 
     def fill(self, x: Range, y: Range, z: Range, kind: str, half: str = "") -> None:
         for i in range(*x):
@@ -85,6 +86,17 @@ class Part:
         for corners, kind in other.teeth:
             self.teeth.append((corners * (1, -1 if mirror else 1, 1) + at, kind))
 
+    def turned(self) -> "Part":
+        """The part a quarter to the left, seen from above: a gear about y becomes one about x."""
+        g, halves = Part(), {"-x": "-y", "+x": "+y", "-y": "+x", "+y": "-x"}
+        for (x, y, z), (kind, half) in self.cells.items():
+            if half in STAIRS or half in SLOPES:
+                raise ValueError(f"a {half} is not turned here")
+            g.cells[-y - 1, x, z] = (kind, halves.get(half, half))
+        g.teeth = [(np.stack([-c[..., 1], c[..., 0], c[..., 2]], -1), kind) for c, kind in self.teeth]
+        g.axle = "x" if self.axle == "y" else "y"
+        return g
+
     def recolour(self, kinds: dict[str, str]) -> None:
         """Every block of one kind in another, by a table of kinds."""
         self.cells = {c: (kinds.get(kind, kind), half) for c, (kind, half) in self.cells.items()}
@@ -117,10 +129,11 @@ class Part:
         return _placed(self.cells)
 
     def prisms(self) -> tuple[np.ndarray, np.ndarray]:
-        """Every block as seen along y, its four corners (x, z), and its two ends in y: the cells first, then the teeth."""
+        """Every block as seen along the axle, its four corners there and its two ends along it: the cells first, then the teeth."""
+        a, u = (1, 0) if self.axle == "y" else (0, 1)
         boxes = [box for box, _ in self.boxes()]
-        rings = [box[[0, 1, 1, 0], 0:1] * (1, 0) + box[[0, 0, 1, 1], 2:3] * (0, 1) for box in boxes] + [c[0][:, [0, 2]] for c, _ in self.teeth]
-        return np.array(rings).reshape(-1, 4, 2), np.array([box[:, 1] for box in boxes] + [c[:, 0, 1] for c, _ in self.teeth]).reshape(-1, 2)
+        rings = [box[[0, 1, 1, 0], u:u + 1] * (1, 0) + box[[0, 0, 1, 1], 2:3] * (0, 1) for box in boxes] + [c[0][:, [u, 2]] for c, _ in self.teeth]
+        return np.array(rings).reshape(-1, 4, 2), np.sort(np.array([box[:, a] for box in boxes] + [c[:, 0, a] for c, _ in self.teeth]).reshape(-1, 2), axis=1)
 
     def mesh(self) -> BlockMesh:
         """Rows of like blocks become one solid; textures repeat by the block, so the rows still read as blocks.
@@ -162,7 +175,7 @@ class Part:
                 box[1 - end, axis] = cell[axis] + 0.5
             m.box(*zip(*box), KINDS[what[0]].tile)
         for corners, kind in self.teeth:
-            m.loft(list(corners), (0, 2), KINDS[kind].tile)
+            m.loft(list(corners), (0, 2) if self.axle == "y" else (1, 2), KINDS[kind].tile)
         m.made = made
         return m
 
@@ -259,6 +272,8 @@ def loose(parts: dict[str, Part], nodes: list[Node]) -> list[str]:
                 at, top = at + top.at, tree[top.parent]
             moves = bool(top.travel or top.aim)
             rings, ends = parts[n.mesh].prisms()
+            if parts[n.mesh].axle != "y" and (not moves or len([k for k in nodes if k.mesh and k.parent == n.name])):
+                raise ValueError(f"{n.name}: a wheel about x is looked at alone, so it needs a joint of its own and carries nothing")
             at = at if moves else at + top.at
             bodies.setdefault(top.name if moves else "what stands still", []).append((rings + at[[0, 2]], ends + at[1]))
     out = []
