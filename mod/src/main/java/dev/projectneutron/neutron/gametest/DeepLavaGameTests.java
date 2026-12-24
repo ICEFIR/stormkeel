@@ -22,6 +22,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -30,12 +33,14 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeType;
@@ -45,6 +50,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
@@ -347,6 +354,90 @@ public final class DeepLavaGameTests {
             watch[0].letGo();
             helper.setBlock(other, Blocks.STONE);
         }).thenExecuteAfter(1000, () -> watch[0].empty("with both springs closed")).thenSucceed();
+    }
+
+    /** As the game does it on a right click: on the block behind the lava first, or, if there is none within reach, on nothing. */
+    private static InteractionResult clickLid(Player player, Vec3 eye, Vec3 at, boolean near) {
+        player.setPos(eye.subtract(0, player.getEyeHeight(), 0));
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, at);
+        ItemStack lids = player.getMainHandItem();
+        BlockHitResult behind = SubLevelAdapter.look(player, eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange())));
+        return near && behind.getType() == HitResult.Type.BLOCK ? lids.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, behind)) : lids.use(player.level(), player, InteractionHand.MAIN_HAND).getResult();
+    }
+
+    /** On the ground and aboard: one walks along an open gutter, looks at the lava ahead and lays a lid over it; the lava runs on under them to the end. */
+    private static void closesLidByLid(GameTestHelper helper, boolean aboard) {
+        ServerLevel level = helper.getLevel();
+        List<BlockPos> cells = way(new BlockPos(2, 40, 2), "eeeeeeee");
+        cut(helper, cells);
+        cells.forEach(cell -> helper.setBlock(cell.above(), Blocks.AIR));
+        BlockState lid = BuildingBlocks.HEAT_GLASS_LID.get().defaultBlockState();
+        helper.setBlock(cells.getFirst().above(), lid);
+        BlockPos dock = helper.absolutePos(cells.getFirst());
+        ServerSubLevel[] body = new ServerSubLevel[1];
+        Player player = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "[lids]"));
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(lid.getBlock(), 20));
+        Supplier<BlockPos> home = () -> aboard ? body[0].getPlot().getCenterBlock() : dock;
+        UnaryOperator<Vec3> world = at -> aboard ? body[0].logicalPose().transformPosition(at) : at;
+        var steps = helper.startSequence().thenExecuteAfter(REST, () -> {
+            if (aboard) {
+                BlockPos low = dock.offset(-1, -1, -1), high = dock.offset(cells.size(), 1, 1);
+                body[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).filter(at -> !level.getBlockState(at).isAir()).toList(), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ()));
+            }
+        });
+        for (int i = 1; i < cells.size(); i++) {
+            int step = i;
+            steps.thenWaitUntil(() -> {
+                FluidState there = level.getFluidState(home.get().east(step));
+                helper.assertTrue(there.getType() instanceof DeepLava, "the lava should have run on to block " + step);
+            }).thenExecute(() -> {
+                BlockPos lava = home.get().east(step);
+                Vec3 at = Vec3.atBottomCenterOf(lava).add(0, 0.1, 0);
+                InteractionResult laid = clickLid(player, world.apply(at.add(-1, 2.3, 0)), world.apply(at), step % 2 == 0);
+                helper.assertTrue(laid.consumesAction() && level.getBlockState(lava.above()).is(lid.getBlock()), "over block " + step + " stands " + level.getBlockState(lava.above()) + ", the click gave " + laid);
+                helper.assertTrue(level.getFluidState(lava).getType() instanceof DeepLava && player.getMainHandItem().getCount() == 20 - step, "one lid, and none into the lava itself");
+            });
+        }
+        steps.thenExecuteAfter(4 * REST, () -> {
+            FluidState last = level.getFluidState(home.get().east(cells.size() - 1));
+            helper.assertTrue(last.getType() instanceof DeepLava && last.getValue(DeepLava.RUN) == cells.size() - 1, "closed, it is one gutter to its end, not " + last);
+            if (aboard) {   // the ship goes, as another test would take it along
+                BlockPos.betweenClosed(home.get().offset(-1, -1, -1), home.get().offset(cells.size(), 1, 1)).forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+            }
+        }).thenSucceed();
+    }
+
+    @GameTest(template = "empty", batch = "deep_lava_lids", timeoutTicks = 1600)
+    public static void oneClosesAFullGutterLidByLid(GameTestHelper helper) {
+        closesLidByLid(helper, false);
+    }
+
+    @GameTest(template = "empty", batch = "deep_lava_lids_ship", timeoutTicks = 1600)
+    public static void oneClosesAFullGutterLidByLidAboardAShip(GameTestHelper helper) {
+        closesLidByLid(helper, true);
+    }
+
+    /** No lid goes over lava that something else covers, and looked at from above a floor beside it is still a floor. */
+    @GameTest(template = "empty", batch = "deep_lava_lids_else", timeoutTicks = 200)
+    public static void aLidGoesOnlyWhereThereIsRoom(GameTestHelper helper) {
+        BlockPos pool = new BlockPos(2, 20, 2), floor = pool.east(3);
+        clearAfter(helper, pool.offset(-2, -1, -2), floor.offset(2, 3, 2));
+        BlockPos.betweenClosed(pool.offset(-1, -1, -1), pool.offset(1, 0, 1)).forEach(at -> helper.setBlock(at, Blocks.STONE));
+        helper.setBlock(pool, source());
+        helper.setBlock(floor, Blocks.STONE);
+        Player player = FakePlayerFactory.get(helper.getLevel(), new GameProfile(UUID.randomUUID(), "[lid]"));
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(BuildingBlocks.HEAT_GLASS_LID.get(), 20));
+        for (BlockPos on : List.of(floor, pool)) {
+            Vec3 at = helper.absoluteVec(Vec3.atCenterOf(on));
+            InteractionResult laid = clickLid(player, at.add(0.1, 3, 0), at, true);
+            helper.assertTrue(laid.consumesAction() && helper.getBlockState(on.above()).is(BuildingBlocks.HEAT_GLASS_LID.get()), "over " + on + " stands " + helper.getBlockState(on.above()));
+        }
+        helper.setBlock(pool.above(), Blocks.STONE_PRESSURE_PLATE);
+        helper.setBlock(pool.west(), Blocks.AIR);   // from the side one sees the lava under the plate
+        Vec3 at = helper.absoluteVec(Vec3.atCenterOf(pool));
+        InteractionResult laid = clickLid(player, at.add(-2, 0, 0), at, true);
+        helper.assertTrue(!laid.consumesAction() && helper.getBlockState(pool.above()).is(Blocks.STONE_PRESSURE_PLATE) && helper.getBlockState(pool.above(2)).isAir() && helper.getBlockState(pool).getFluidState().isSource(), "nothing should be laid, but " + laid);
+        helper.succeed();
     }
 
     /** A wide field of crossing gutters, closed at once, is far more than a tick may look at: it takes its time, keeps to the limit and still drains to the last block. */
