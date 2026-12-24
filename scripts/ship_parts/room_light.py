@@ -41,6 +41,7 @@ LAMPS: dict[str, Shine] = {f"minecraft:{name}": shine for name, shine in {
 UNSURE = {"minecraft:trial_spawner", "minecraft:vault"}   # shine by what they are doing
 CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:lantern_glass", "neutron:faeglass", "neutron:petal_glass", "neutron:petal_glass_vein",
          *(f"minecraft:{dye}_stained_glass" for dye in "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()),
+         *(f"create:{frame}_window" for frame in "oak spruce birch jungle acacia dark_oak mangrove cherry bamboo crimson warped ornate_iron industrial_iron weathered_iron".split()),
          *(f"minecraft:{wax}{age}copper_grate" for wax in ("", "waxed_") for age in ("", "exposed_", "weathered_", "oxidized_"))}   # full blocks that light passes
 SHAPED = {"slab", "stairs", "upright", "steep", "shallow", "slope"}   # families whose filled sides stop light
 # What the material table does not have is told by its name, if it stands here; all else is named in the report.
