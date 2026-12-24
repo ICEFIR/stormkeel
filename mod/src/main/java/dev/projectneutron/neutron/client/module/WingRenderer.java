@@ -3,13 +3,14 @@ package dev.projectneutron.neutron.client.module;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.client.ShipLight;
 import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.module.WingPattern.Stuff;
 import dev.projectneutron.neutron.compat.ShaderPacks;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.Wing;
-import dev.projectneutron.neutron.module.WingShape;
 import dev.projectneutron.neutron.module.WingShape.Pose;
+import dev.projectneutron.neutron.module.WingShape;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -29,6 +30,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
@@ -99,13 +101,8 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
 
     /** The brightest of these places: a single one may lie in shade or in a solid block. */
     private static int light(ModuleFootEntity foot, Quaternionf turn, Vector3d from, float reach) {
-        int block = 0, sky = 0;
-        for (BlockPos at : around(turn, from, reach)) {
-            int here = LevelRenderer.getLightColor(foot.getLevel(), at);
-            block = Math.max(block, LightTexture.block(here));
-            sky = Math.max(sky, LightTexture.sky(here));
-        }
-        return LightTexture.pack(block, sky);
+        Vector3f middle = turn.transform(new Vector3f(0, Math.max(1, reach) / 2, 0));
+        return ShipLight.Around.of(foot.getLevel(), foot.getBlockPos()).light(around(turn, from, reach), new Vec3(from.x + middle.x, from.y + middle.y, from.z + middle.z));
     }
 
     /** One stiff piece of a wing: how it is turned, where it turns from the foot's corner, and the light on it. */

@@ -4,24 +4,23 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.client.ShipLight;
 import dev.projectneutron.neutron.module.Plate;
 import dev.projectneutron.neutron.module.PlateMesh;
 import dev.projectneutron.neutron.module.Plates;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -45,12 +44,12 @@ public final class PlateLook {
         if (!here.isEmpty()) {
             event.addRenderer(context -> {
                 VertexConsumer out = context.getOrCreateChunkBuffer(RenderType.solid());
-                here.forEach(plate -> draw(plate, here, bodies.get(plate), room, context.getRegion(), context.getPoseStack(), out));
+                here.forEach(plate -> draw(plate, here, bodies.get(plate), room, level, context.getPoseStack(), out));
             });
         }
     }
 
-    private static void draw(Plate plate, List<Plate> others, Set<BlockPos> bodies, AABB room, BlockAndTintGetter level, PoseStack pose, VertexConsumer out) {
+    private static void draw(Plate plate, List<Plate> others, Set<BlockPos> bodies, AABB room, Level level, PoseStack pose, VertexConsumer out) {
         boolean gilded = plate.look.is(BuildingBlocks.GILDED_CERAMIC.get());   // white in the middle, with a band of gold round it
         TextureAtlasSprite face = sprite(gilded ? BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState() : plate.look), edge = gilded ? sprite(BuildingBlocks.GOLD_TRIM.get().defaultBlockState()) : face;
         for (PlateMesh.Face each : PlateMesh.of(plate, others, gilded)) {
@@ -94,13 +93,11 @@ public final class PlateLook {
     }
 
     /** The brightest of three places before a face: one of them may lie inside a block that the plate runs into. */
-    private static int light(BlockAndTintGetter level, Vector3d middle, Vector3d normal) {
-        int block = 0, sky = 0;
+    private static int light(Level level, Vector3d middle, Vector3d normal) {
+        List<BlockPos> places = new ArrayList<>(3);
         for (double off : new double[] {0.1, 0.6, 1.1}) {
-            int here = LevelRenderer.getLightColor(level, BlockPos.containing(middle.x + off * normal.x, middle.y + off * normal.y, middle.z + off * normal.z));
-            block = Math.max(block, LightTexture.block(here));
-            sky = Math.max(sky, LightTexture.sky(here));
+            places.add(BlockPos.containing(middle.x + off * normal.x, middle.y + off * normal.y, middle.z + off * normal.z));
         }
-        return LightTexture.pack(block, sky);
+        return ShipLight.brightest(level, places);
     }
 }

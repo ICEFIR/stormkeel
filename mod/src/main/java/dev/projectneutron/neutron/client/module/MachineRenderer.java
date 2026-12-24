@@ -2,18 +2,19 @@ package dev.projectneutron.neutron.client.module;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.projectneutron.neutron.client.ShipLight;
 import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.module.MachineFaces.Face;
 import dev.projectneutron.neutron.client.module.MachineFaces.Shape;
 import dev.projectneutron.neutron.client.module.MachineFaces.Side;
 import dev.projectneutron.neutron.module.MachineFootEntity;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Function;
 import java.util.function.ToDoubleFunction;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -24,6 +25,7 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -123,16 +125,14 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
 
     /** The brightest of seven places in and around a part: a single one may lie in shade or in a solid block. They do not turn with it, or its light would flicker. */
     private static int light(MachineFootEntity foot, Vector3f middle, Vector3f half) {
-        int block = 0, sky = 0;
         float far = 0.6f + Math.max(half.x, Math.max(half.y, half.z));
-        BlockPos home = foot.getBlockPos();
+        Vec3 at = Vec3.atLowerCornerOf(foot.getBlockPos()).add(middle.x, middle.y, middle.z);
+        List<BlockPos> places = new ArrayList<>(7);
         for (int k = 0; k < 7; k++) {
             float way = k == 6 ? 0 : k < 3 ? far : -far;
-            int here = LevelRenderer.getLightColor(foot.getLevel(), BlockPos.containing((double) home.getX() + middle.x + (k % 3 == 0 ? way : 0), (double) home.getY() + middle.y + (k % 3 == 1 ? way : 0), (double) home.getZ() + middle.z + (k % 3 == 2 ? way : 0)));
-            block = Math.max(block, LightTexture.block(here));
-            sky = Math.max(sky, LightTexture.sky(here));
+            places.add(BlockPos.containing(at.x + (k % 3 == 0 ? way : 0), at.y + (k % 3 == 1 ? way : 0), at.z + (k % 3 == 2 ? way : 0)));
         }
-        return LightTexture.pack(block, sky);
+        return ShipLight.Around.of(foot.getLevel(), foot.getBlockPos()).light(places, at);
     }
 
     /** `brightness`: of a face that does not shine by itself, by the way it looks. */
