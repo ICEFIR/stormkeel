@@ -247,6 +247,16 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:dark_iron_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:umber_bronze": {
       "default": {},
       "light": {
@@ -2186,16 +2196,6 @@
       },
       "tool": "axe",
       "stone_tool": false
-    },
-    "neutron:dark_iron_chain": {
-      "default": {
-        "axis": "y"
-      },
-      "light": {
-        "": 0
-      },
-      "tool": "pickaxe",
-      "stone_tool": true
     }
   },
   "recipes": {
@@ -2644,6 +2644,16 @@
       ],
       "result": "neutron:riveted_umber_bronze_upright_slab",
       "count": 2
+    },
+    "neutron:dark_iron_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:iron_nugget",
+        "neutron:blackened_iron",
+        "minecraft:iron_nugget"
+      ],
+      "result": "neutron:dark_iron_chain",
+      "count": 4
     },
     "neutron:umber_bronze": {
       "width": 2,
@@ -5492,16 +5502,6 @@
         "minecraft:string"
       ],
       "result": "neutron:fishing_net",
-      "count": 4
-    },
-    "neutron:dark_iron_chain": {
-      "width": 1,
-      "grid": [
-        "minecraft:iron_nugget",
-        "neutron:blackened_iron",
-        "minecraft:iron_nugget"
-      ],
-      "result": "neutron:dark_iron_chain",
       "count": 4
     }
   },
