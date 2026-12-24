@@ -393,5 +393,7 @@
   "neutron.configuration.ownShader.full": "Full",
   "neutron.configuration.worldSpeedPercent": "Speed of the living world",
   "neutron.configuration.worldSpeedPercent.tooltip": "How fast trade, wars and Strain move while somebody is on the server, in percent. 0 switches it off.",
-  "block.neutron.dark_iron_chain": "Dark Iron Chain"
+  "block.neutron.dark_iron_chain": "Dark Iron Chain",
+  "block.neutron.gun_coil": "Gun Coil",
+  "block.neutron.gun_coil_half": "Gun Coil Half"
 }
