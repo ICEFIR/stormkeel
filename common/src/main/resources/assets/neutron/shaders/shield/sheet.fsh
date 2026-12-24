@@ -34,7 +34,7 @@ void main() {
         float melt = exp(-max(inn, 0.0) / (6.0 * s.x)), flow = exp(-pow(dot(p, p) / (576.0 * s.y * s.y), 2.0));
         ivec2 i = ivec2(floor(vec2(p.x, -p.y) / (2.1 * s.y) + vec2(4.5, 5.5)));
         float rune = i.x >= 0 && i.x < 9 && i.y >= 0 && i.y < 11 && (RUNE[i.y] >> i.x & 1) == 1 ? 1.0 : 0.0;
-        dense = (0.29 * line + 0.17 * melt + 0.060) * bright
+        dense = (0.29 * line + 0.115 * melt + 0.040) * bright
             + line * (0.50 * lit + 0.45 * near) + lit * (0.20 * melt + 0.24 * flow + 0.06) + 0.16 * near * melt + rune * 0.88 * lit;
         glow = clamp(line * (0.42 + 0.48 * lit) + rune * 0.90 * lit, 0.0, 1.0);
     }

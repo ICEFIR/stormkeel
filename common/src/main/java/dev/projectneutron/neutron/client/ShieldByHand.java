@@ -55,9 +55,9 @@ final class ShieldByHand {
             // Those beyond the ship show their backs and stand back.
             boolean back = seen.away().dot(seen.out()) > 0.0;
             double shown = seen.light() * (back ? 0.17 + 0.83 * seen.lit() : 1.0);
-            double inside = shown * (0.07 + 0.25 * seen.lit());
+            double inside = shown * (0.047 + 0.27 * seen.lit());
             double[][][] at = {seen.sheet().corners(0.0), seen.sheet().corners(1.6 * seen.fine()), seen.sheet().corners(7.0 * seen.fine())};
-            double[] dense = {shown * (0.36 + 0.5 * seen.lit() + 0.2 * seen.near()), shown * (0.18 + 0.3 * seen.lit()), inside};
+            double[] dense = {shown * (0.36 + 0.5 * seen.lit() + 0.2 * seen.near()), shown * (0.14 + 0.34 * seen.lit()), inside};
             int count = at[0].length;
             for (int ring = 0; ring < 2; ring++) {
                 for (int i = 0; i < count; i++) {
