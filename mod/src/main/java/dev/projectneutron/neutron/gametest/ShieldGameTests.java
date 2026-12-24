@@ -276,8 +276,9 @@ public final class ShieldGameTests {
                 // The ship moves on after the shield was hit, by less than a block in this tick.
                 BlockPos projector = ship[0].getPlot().getCenterBlock().above();
                 // As players are told of it, along her own axes: in the world she has moved on since shots were looked at.
+                long own = SubLevelAdapter.anchorOf(level, ship[0].getPlot().getCenterBlock()).subLevelId();
                 ShieldBody body = NeutronSimManager.getInstance().shieldDomes(level.dimension(), id -> true).stream()
-                    .filter(dome -> !dome.body().isBall()).findFirst().orElseThrow(() -> new GameTestAssertException("the ship must have a shield")).body();
+                    .filter(dome -> dome.subLevelId() == own).findFirst().orElseThrow(() -> new GameTestAssertException("the ship must have a shield")).body();
                 // Worked out by hand for 12 blocks in a row with one on top of the last, so that no wrong oval is taken as the measure.
                 helper.assertTrue(body.middle().distanceTo(new Vec3(-5.5, -0.5, 0.0)) < 0.5 && body.half().distanceTo(new Vec3(12.5, 6.9, 6.9)) < 0.5, "it must fit the ship, not be " + body);
                 for (Arrow arrow : below) {

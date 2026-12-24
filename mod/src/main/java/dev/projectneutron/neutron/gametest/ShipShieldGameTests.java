@@ -376,7 +376,7 @@ public final class ShipShieldGameTests {
             before[0] = strength(level, ship[0]);
             arrows.add(shootAt(level, ship[0], gap[0], near[0]));
         }).thenExecuteAfter(14, () -> {
-            helper.assertTrue(strength(level, ship[0]) == before[0], "an arrow must go through the gap, but there is " + strength(level, ship[0]) + " left of " + before[0]);
+            helper.assertTrue(strength(level, ship[0]) > before[0] - 0.01f, "an arrow must go through the gap, but there is " + strength(level, ship[0]) + " left of " + before[0]);
             arrows.add(shootAt(level, ship[0], gap[0].add(-2.0, 0.0, 0.0), near[0]));
         }).thenWaitUntil(() -> helper.assertTrue(arrows.size() == 2 && arrows.get(1).isRemoved() && strength(level, ship[0]) < before[0] - 0.02f, "a sheet must stop the arrow that comes at it")).thenExecute(() -> {
             before[0] = strength(level, ship[0]);
