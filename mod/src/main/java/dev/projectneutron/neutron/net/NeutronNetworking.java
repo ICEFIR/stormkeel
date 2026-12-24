@@ -63,7 +63,7 @@ public final class NeutronNetworking {
             NeutronLabActionPayload.STREAM_CODEC,
             NeutronNetworking::handleLabActionOnServer
         );
-        registrar.playBidirectional(MachineRiders.Payload.TYPE, MachineRiders.Payload.CODEC, (payload, context) -> context.enqueueWork(() -> MachineRiders.accept(payload, context.player())));
+        registrar.playToClient(MachineRiders.Payload.TYPE, MachineRiders.Payload.CODEC, (payload, context) -> context.enqueueWork(() -> MachineRiders.accept(payload, context.player())));
         registrar.playToServer(PlatePlacement.TYPE, PlatePlacement.CODEC, (payload, context) -> context.enqueueWork(() -> payload.handle(context.player())));
     }
 

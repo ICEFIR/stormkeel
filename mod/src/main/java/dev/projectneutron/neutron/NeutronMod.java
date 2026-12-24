@@ -63,6 +63,7 @@ public final class NeutronMod {
             Turbines.releaseShip(ship);
         });
         simManager.tellPlayersToo(Turbines::tell);
+        simManager.tellPlayersToo(MachineRiders::tell);
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Turbines.clear());
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(BodyWork::onLevelTick);
@@ -70,7 +71,9 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTick);
         NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTicked);
         NeoForge.EVENT_BUS.addListener(MachineRiders::onEntityTicked);
+        NeoForge.EVENT_BUS.addListener(MachineRiders::onEntityTick);
         NeoForge.EVENT_BUS.addListener(MachineRiders::onStartTracking);
+        NeoForge.EVENT_BUS.addListener(MachineRiders::onStopTracking);
         NeoForge.EVENT_BUS.addListener(StillWater::onFall);
         NeoForge.EVENT_BUS.addListener((AddReloadListenerEvent event) -> {
             Machines.listeners().forEach(event::addListener);

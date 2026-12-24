@@ -1,7 +1,5 @@
 package dev.projectneutron.neutron.gametest;
 
-import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
-
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -11,11 +9,17 @@ import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.MachineRiders;
 import dev.projectneutron.neutron.module.Machines;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -36,6 +40,8 @@ import org.joml.Matrix4f;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
 
 /** People at a machine on the ground, as the server moves them. */
 @GameTestHolder(Neutron.MOD_ID)
@@ -389,51 +395,72 @@ public final class MachineGameTests {
     @GameTest(template = "empty", batch = "machine_told", timeoutTicks = 200)
     public static void othersAreToldWhereOnThePartSomebodyIs(GameTestHelper helper) {
         MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        ServerPlayer near = SubLevelGameTests.joinWithRecordedPackets(level);
+        whenOver(helper, () -> level.getServer().getPlayerList().remove(near));
+        near.setNoGravity(true);
+        near.setPos(Vec3.atCenterOf(foot.getBlockPos()).add(0, 12, 0));
         ArmorStand one = someone(helper, foot, new Vec3(2.5, 3, 0)), beside = someone(helper, foot, new Vec3(-6, 0, 5));
-        helper.startSequence().thenExecuteAfter(20, () -> send(helper, foot, "bar", 90, 3)).thenExecuteFor(40, () -> {
-            helper.assertTrue(MachineRiders.told(beside) == null, "who is beside it rides on nothing");
-            Vec3 told = MachineRiders.told(one);
-            helper.assertTrue(told != null && told.distanceTo(one.position()) < 0.01, "told to be at " + told + " and not at " + one.position());
-        }).thenExecute(() -> one.setPos(one.position().add(0, 0, -6))).thenExecuteAfter(3, () -> helper.assertTrue(MachineRiders.told(one) == null, "they have left it")).thenSucceed();
+        MachineRiders.Place[] told = new MachineRiders.Place[1];
+        int[] messages = new int[1];
+        Runnable read = () -> ridersTold(near).forEach(news -> {
+            helper.assertTrue(news.who() != beside.getId(), "who is beside it rides on nothing");
+            if (news.who() == one.getId()) {
+                told[0] = news.place();
+                messages[0]++;
+            }
+        });
+        helper.startSequence().thenExecuteAfter(20, () -> {
+            read.run();
+            helper.assertTrue(told[0] != null, "whoever sees them must hear of them");
+            messages[0] = 0;
+            send(helper, foot, "bar", 90, 3);
+        }).thenExecuteFor(25, () -> {
+            Vec3 there = MachineRiders.world(level, told[0]);
+            helper.assertTrue(there != null && there.distanceTo(one.position()) < 0.01, "told to be at " + there + " and not at " + one.position());
+        }).thenExecute(() -> {
+            read.run();
+            helper.assertTrue(messages[0] == 0, "who stands still on a part that moves is told once, not " + messages[0] + " times more");
+            one.setPos(one.position().add(0, 0, -6));
+        }).thenExecuteAfter(3, () -> {
+            read.run();
+            helper.assertTrue(messages[0] == 1 && told[0] == null, "they have left it");
+        }).thenSucceed();
     }
 
-    /** A player's computer says where on a part they are. The server passes on what a delay can explain, and nothing else. */
-    @GameTest(template = "empty", batch = "machine_said", timeoutTicks = 100)
-    public static void aPlayersWordCountsOnlyAsFarAsADelayExplainsIt(GameTestHelper helper) {
+    /** Nobody hears more in a tick than there is room for, nobody is forgotten, and whoever comes near later hears of all. */
+    @GameTest(template = "empty", batch = "machine_told_many", timeoutTicks = 200)
+    public static void manyRidersAreToldOneAfterTheOther(GameTestHelper helper) {
         MachineFootEntity foot = machine(helper);
         ServerLevel level = helper.getLevel();
-        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
-        whenOver(helper, () -> level.getServer().getPlayerList().remove(player));
-        Vec3 stands = Vec3.atBottomCenterOf(foot.getBlockPos()).add(2.5, 2, 0);
-        Runnable stand = () -> {
-            player.setPos(stands);
-            player.setOnGround(true);
-        };
-        Vec3[] own = new Vec3[1];
-        helper.startSequence().thenExecuteFor(5, stand).thenExecute(() -> {
-            helper.assertTrue(MachineRiders.told(player) == null, "their computer has said nothing yet");
-            MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, new Vec3(50, 0, 0)), player);
-        }).thenExecuteFor(4, stand).thenExecute(() -> {
-            Vec3 told = MachineRiders.told(player);
-            helper.assertTrue(told != null && told.distanceTo(stands) < 0.01, "a lie is replaced by what the server sees, but told is " + told);
-            own[0] = MachineRiders.seenFrom(player);
-            MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, own[0].add(0.5, 0, 0)), player);
-        }).thenExecuteFor(4, stand).thenExecute(() -> {
-            helper.assertTrue(Math.abs(MachineRiders.told(player).distanceTo(stands) - 0.5) < 0.01, "half a block may be a delay, but told is " + MachineRiders.told(player));
-            MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, own[0].add(5, 0, 0)), player);
-        }).thenExecuteFor(4, stand).thenExecute(() -> {
-            helper.assertTrue(MachineRiders.told(player).distanceTo(stands) < 0.01, "five blocks are a lie, and told is " + MachineRiders.told(player));
-            MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, own[0].add(0, -0.6, 0)), player);
-        }).thenExecuteFor(4, stand).thenExecute(() -> {
-            helper.assertTrue(MachineRiders.told(player).distanceTo(stands) < 0.01, "nobody can be inside the part, and told is " + MachineRiders.told(player));
-            for (Vec3 bad : new Vec3[] {new Vec3(Double.NaN, 0, 0), new Vec3(1e30, 0, 0), new Vec3(0, Double.POSITIVE_INFINITY, 0)}) {
-                MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, bad), player);
-                helper.assertTrue(player.isAlive(), "no number");
+        Set<Integer> riders = new HashSet<>();
+        for (int i = 0; i < 40; i++) {
+            riders.add(someone(helper, foot, new Vec3(1.5 + i * 0.04, 3, 0)).getId());
+        }
+        ServerPlayer[] late = new ServerPlayer[1];
+        helper.startSequence().thenExecuteAfter(20, () -> {
+            late[0] = SubLevelGameTests.joinWithRecordedPackets(level);
+            whenOver(helper, () -> level.getServer().getPlayerList().remove(late[0]));
+            late[0].setNoGravity(true);
+            late[0].setPos(Vec3.atCenterOf(foot.getBlockPos()).add(0, 12, 0));
+        }).thenExecuteAfter(20, () -> {
+            List<Integer> heard = ridersTold(late[0]).stream().map(MachineRiders.One::who).filter(riders::contains).toList();
+            helper.assertTrue(new HashSet<>(heard).equals(riders), "of " + riders.size() + " only " + new HashSet<>(heard).size() + " were told");
+            helper.assertTrue(heard.size() == riders.size(), "each once, not " + heard.size() + " in all");
+        }).thenSucceed();
+    }
+
+    /** All that this player was sent of riders since the last time. */
+    private static List<MachineRiders.One> ridersTold(ServerPlayer player) {
+        EmbeddedChannel channel = (EmbeddedChannel) player.connection.getConnection().channel();
+        channel.flushOutbound();   // Minecraft writes at once, but flushes at the end of the tick
+        List<MachineRiders.One> all = new ArrayList<>();
+        for (Object message = channel.readOutbound(); message != null; message = channel.readOutbound()) {
+            if (message instanceof ClientboundCustomPayloadPacket packet && packet.payload() instanceof MachineRiders.Payload riders) {
+                all.addAll(riders.all());
             }
-        }).thenExecuteFor(4, stand).thenExecute(() -> {
-            helper.assertTrue(MachineRiders.told(player).distanceTo(stands) < 0.01, "what is no number does not count");
-            MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos().offset(100_000, 0, 0), 9999, Vec3.ZERO), player);
-        }).thenExecuteFor(4, stand).thenExecute(() -> helper.assertTrue(MachineRiders.told(player).distanceTo(stands) < 0.01, "there is no machine")).thenSucceed();
+        }
+        return all;
     }
 
     /** A machine that is just there in the next tick waits its second like any other before anybody is put aside. */

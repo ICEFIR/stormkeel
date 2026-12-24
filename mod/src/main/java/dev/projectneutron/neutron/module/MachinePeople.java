@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -82,12 +81,12 @@ public final class MachinePeople {
     }
 
     /** On which of the solid parts of a machine somebody rides. */
-    record On(BlockPos foot, int part) {}
+    record On(MachineBody body, int part) {}
 
     static @Nullable On on(LivingEntity one) {
         Ride ride = counts(one) ? RIDERS.get(one) : null;
         int part = ride == null ? -1 : ride.on.index(ride.part);
-        return part < 0 ? null : new On(ride.on.foot().getBlockPos(), part);
+        return part < 0 ? null : new On(ride.on, part);
     }
 
     static boolean counts(LivingEntity one) {

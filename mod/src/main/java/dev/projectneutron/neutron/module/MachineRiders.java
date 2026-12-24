@@ -3,6 +3,12 @@ package dev.projectneutron.neutron.module;
 import com.google.common.collect.MapMaker;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.module.Moved.Moving;
+import dev.projectneutron.neutron.module.Moved.Pose;
+import dev.projectneutron.neutron.net.PlayerSyncState;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
@@ -15,7 +21,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
@@ -24,50 +29,54 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * How others see somebody who rides on a machine. Everybody hears of a machine and of a person at different times, so a place in the world would
- * show them beside the part or in it. So the server tells on which part they are and where on it, and each computer draws them there, wherever
- * that part is just now. Who stands still on a part is told once.
+ * show them beside the part or in it. So the server alone decides who rides on which part and where on it, and tells whoever sees them; each
+ * computer then has them there, wherever that part is just now. Nothing that a player's computer says is passed on, and the server's own box and
+ * all that hits it stay as they are.
  */
 public final class MachineRiders {
+    /** Bytes for one player in a tick, and ticks from one small step of somebody to the next. */
+    private static final int SHARE = 512, PAUSE = 2;
+    /** Too small a step to tell. */
+    private static final double NOTHING = 1e-3;
     /** Ticks in which somebody goes to a new place, as the game does it for everybody. */
     private static final int STEPS = 3;
     /** From here on somebody was put elsewhere and does not glide there. */
     private static final double FAR = 8;
-    private static final double SAME = 1e-3;
-    /** Parts and people move between two messages, so somebody may touch what is beside them by so much. */
-    private static final double TOUCH = 0.1;
-    /** Of what the server believes of a player's word: what counts as no difference, how far one runs in a tick, and by how many ticks one may be late at most. */
-    private static final double TENTHS = 0.3, RUN = 0.3, QUICKEST = 2;
-    private static final int LATEST = 10, AHEAD = 3, A_TICK = 50;
 
-    /** `part` counts the solid parts of the machine at `foot`; `at` is seen from that part. */
-    private record Place(BlockPos foot, int part, Vec3 at) {
-        boolean near(@Nullable Place other) {
-            return other != null && foot.equals(other.foot) && part == other.part;
+    /** `part` counts the solid parts of the machine at `foot`, and `kind` says which machine that must be; `at` is seen from that part. */
+    public record Place(BlockPos foot, int kind, int part, Vec3 at) {
+        boolean on(@Nullable Place other) {
+            return other != null && foot.equals(other.foot) && kind == other.kind && part == other.part;
+        }
+
+        boolean same(@Nullable Place other) {
+            return on(other) && at.closerThan(other.at, NOTHING);
         }
     }
 
-    /** From the server: where somebody is. From a player: where they are themselves, and `who` does not count. Below 0 `part` says that they ride on nothing. */
-    public record Payload(int who, BlockPos foot, int part, Vec3 at) implements CustomPacketPayload {
-        public static final Type<Payload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "rider"));
-        public static final StreamCodec<FriendlyByteBuf, Payload> CODEC = StreamCodec.of((buf, one) -> {
-            buf.writeVarInt(one.who);
-            buf.writeVarInt(one.part + 1);
-            if (one.part >= 0) {
-                buf.writeBlockPos(one.foot);
-                buf.writeFloat((float) one.at.x).writeFloat((float) one.at.y).writeFloat((float) one.at.z);
+    /** Where somebody is now; `place` is null if they ride on nothing any more. */
+    public record One(int who, @Nullable Place place) {
+        /** The most that it takes on the wire. */
+        int bytes() {
+            return place == null ? 6 : 5 + 5 + 8 + 4 + 12;
+        }
+    }
+
+    public record Payload(List<One> all) implements CustomPacketPayload {
+        private static final int MOST = SHARE / 2;
+        public static final Type<Payload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "riders"));
+        public static final StreamCodec<FriendlyByteBuf, Payload> CODEC = StreamCodec.of((buf, payload) -> buf.writeCollection(payload.all, (b, one) -> {
+            b.writeVarInt(one.who);
+            b.writeVarInt(one.place == null ? 0 : one.place.part + 1);
+            if (one.place != null) {
+                b.writeBlockPos(one.place.foot);
+                b.writeInt(one.place.kind);
+                b.writeFloat((float) one.place.at.x).writeFloat((float) one.place.at.y).writeFloat((float) one.place.at.z);
             }
-        }, buf -> {
-            int who = buf.readVarInt(), part = buf.readVarInt() - 1;
-            return part < 0 ? new Payload(who, BlockPos.ZERO, -1, Vec3.ZERO) : new Payload(who, buf.readBlockPos(), part, new Vec3(buf.readFloat(), buf.readFloat(), buf.readFloat()));
-        });
-
-        private static Payload of(Entity who, @Nullable Place is) {
-            return is == null ? new Payload(who.getId(), BlockPos.ZERO, -1, Vec3.ZERO) : new Payload(who.getId(), is.foot, is.part, is.at);
-        }
-
-        private @Nullable Place place() {
-            return part < 0 ? null : new Place(foot, part, at);
-        }
+        }), buf -> new Payload(buf.readCollection(FriendlyByteBuf.limitValue(ArrayList::new, MOST), b -> {
+            int who = b.readVarInt(), part = b.readVarInt() - 1;
+            return new One(who, part < 0 ? null : new Place(b.readBlockPos(), b.readInt(), part, new Vec3(b.readFloat(), b.readFloat(), b.readFloat())));
+        })));
 
         @Override
         public Type<Payload> type() {
@@ -75,149 +84,242 @@ public final class MachineRiders {
         }
     }
 
-    /** Somebody else, as this computer draws them. */
+    /**
+     * Where on a part somebody stands whom the server hears of late. What a player's computer says of their place in the world belongs to where
+     * their ship was a tick ago and the part is now, and to so much earlier as the way to them takes; compared with any other moment they would
+     * slide about on it.
+     */
+    static final class Heard {
+        private static final int MOST = 12, RESTS = 5;
+        private static final double SAME = 0.02;
+        private final Deque<Pose> ships = new ArrayDeque<>(), parts = new ArrayDeque<>();
+        private @Nullable Vec3 at;
+        private int rests;
+
+        /** Once a tick. `late` counts the ticks of the way to them and back. */
+        Vec3 next(Pose ship, Pose part, Vec3 world, int late) {
+            ships.addFirst(ship);
+            parts.addFirst(part);
+            if (ships.size() > MOST) {
+                ships.removeLast();
+                parts.removeLast();
+            }
+            List<Pose> of = List.copyOf(ships), on = List.copyOf(parts);
+            Vec3 now = seen(of, on, world, late);
+            // One word that comes a tick early or late does not move somebody who stands still.
+            if (at != null && (now.closerThan(at, SAME) || rests >= RESTS && (seen(of, on, world, late + 1).closerThan(at, SAME) || late > 0 && seen(of, on, world, late - 1).closerThan(at, SAME)))) {
+                rests++;
+                return at;
+            }
+            rests = 0;
+            at = now;
+            return now;
+        }
+
+        private static Vec3 seen(List<Pose> ships, List<Pose> parts, Vec3 world, int late) {
+            Pose ship = ships.get(Math.min(late + 1, ships.size() - 1)), part = parts.get(Math.min(late, parts.size() - 1));
+            return ship.with(part.at(), part.turn()).in(world);
+        }
+    }
+
+    /** A player on a part, as the server knows them. */
+    private record Known(BlockPos foot, int kind, int part, Heard heard) {}
+
+    /** What a player was last told of somebody they see, and in which of their own ticks. */
+    private static final class Told {
+        private @Nullable Place place;
+        private int tick;
+    }
+
+    /** Somebody else on this computer. */
     private static final class Shown {
-        private Place goal;
-        private @Nullable Vec3 at;   // on the same part, null until it is known where they come from
-        private int steps = STEPS;
+        private @Nullable Place goal;   // null when they have left it
+        private Place on;
+        private Vec3 at;
+        private int steps;
+        private double share;   // 0: where the game has them, 1: on the part
+        private Vec3 off = Vec3.ZERO, set = Vec3.ZERO;
     }
 
     // By the very object, see `MachinePeople`.
-    private static final Map<Entity, Place> TOLD = new MapMaker().weakKeys().makeMap(), SAID = new MapMaker().weakKeys().makeMap();
+    private static final Map<Entity, Place> NOW = new MapMaker().weakKeys().makeMap();
+    private static final Map<Entity, Known> KNOWN = new MapMaker().weakKeys().makeMap();
+    private static final Map<Entity, Map<Entity, Told>> SEES = new MapMaker().weakKeys().makeMap();
     private static final Map<Entity, Shown> SHOWN = new MapMaker().weakKeys().makeMap();
 
     private MachineRiders() {}
+
+    /** Until their own tick is over, everybody is where the game has them. */
+    public static void onEntityTick(EntityTickEvent.Pre event) {
+        if (event.getEntity().level().isClientSide && SHOWN.get(event.getEntity()) instanceof Shown shown) {
+            if (!event.getEntity().position().equals(shown.set)) {
+                shown.off = Vec3.ZERO;   // they were put elsewhere since then
+            }
+            shift(event.getEntity(), shown.off.reverse(), shown.off.reverse());
+        }
+    }
 
     /** After {@link MachinePeople#onEntityTicked}. */
     public static void onEntityTicked(EntityTickEvent.Post event) {
         if (!(event.getEntity() instanceof LivingEntity one)) {
             return;
         }
-        if (one instanceof ServerPlayer player) {
-            Place said = SAID.get(player);
-            tell(one, said == null || believes(player, said) ? said : place(one));
-        } else if (!one.level().isClientSide || one instanceof Player player && player.isLocalPlayer()) {
-            tell(one, place(one));
-        } else {
-            show(one);
-        }
-    }
-
-    /** Whoever comes near hears of those who stand still, too. */
-    public static void onStartTracking(PlayerEvent.StartTracking event) {
-        if (event.getEntity() instanceof ServerPlayer player && TOLD.get(event.getTarget()) instanceof Place is) {
-            PacketDistributor.sendToPlayer(player, Payload.of(event.getTarget(), is));
-        }
-    }
-
-    /** On either side, in its own thread. */
-    public static void accept(Payload one, Player player) {
-        Place is = one.place();
-        if (player instanceof ServerPlayer) {
-            put(SAID, player, is);
-        } else if (player.level().getEntity(one.who) instanceof LivingEntity other && other != player) {
-            if (is == null) {
-                SHOWN.remove(other);
-                return;
+        if (one.level().isClientSide) {
+            if (SHOWN.get(one) instanceof Shown shown) {
+                show(one, shown);
             }
-            Shown shown = SHOWN.computeIfAbsent(other, k -> new Shown());
-            shown.at = is.near(shown.goal) ? shown.at : null;
-            shown.goal = is;
-            shown.steps = STEPS;
+            return;
         }
-    }
-
-    /** Where the others were told that somebody is, in the world as it is now; null if they ride on nothing. */
-    public static @Nullable Vec3 told(LivingEntity one) {
-        return TOLD.get(one) instanceof Place is && part(one.level(), is) instanceof Moving part ? part.to().out(is.at) : null;
-    }
-
-    /** The same as it was told, seen from the part. */
-    public static @Nullable Vec3 seenFrom(LivingEntity one) {
-        return TOLD.get(one) instanceof Place is ? is.at : null;
-    }
-
-    private static void put(Map<Entity, Place> map, Entity one, @Nullable Place is) {
-        if (is == null) {
-            map.remove(one);
+        Place now = place(one);
+        if (now == null) {
+            NOW.remove(one);
         } else {
-            map.put(one, is);
+            NOW.put(one, now);
         }
+    }
+
+    public static void onStartTracking(PlayerEvent.StartTracking event) {
+        if (event.getTarget() instanceof LivingEntity one) {
+            SEES.computeIfAbsent(event.getEntity(), k -> new MapMaker().weakKeys().makeMap()).put(one, new Told());
+        }
+    }
+
+    public static void onStopTracking(PlayerEvent.StopTracking event) {
+        if (SEES.get(event.getEntity()) instanceof Map<Entity, Told> sees) {
+            sees.remove(event.getTarget());
+        }
+    }
+
+    /** Tells a player what is new of those they see. What does not fit any more waits, and then it is told as it is by then. */
+    public static void tell(ServerPlayer player, PlayerSyncState sync) {
+        List<One> news = news(player, Math.min(SHARE, sync.remainingBytes()));
+        if (!news.isEmpty()) {
+            sync.spend(news.stream().mapToInt(One::bytes).sum());
+            PacketDistributor.sendToPlayer(player, new Payload(news));
+        }
+    }
+
+    /** The same, and takes it as told: whoever has waited longest comes first. */
+    public static List<One> news(ServerPlayer player, int bytes) {
+        Map<Entity, Told> sees = SEES.getOrDefault(player, Map.of());
+        List<Map.Entry<Entity, Told>> waiting = new ArrayList<>();
+        for (Map.Entry<Entity, Told> entry : sees.entrySet()) {
+            Place now = NOW.get(entry.getKey());
+            Told told = entry.getValue();
+            if ((now == null ? told.place != null : !now.same(told.place)) && (now == null || !now.on(told.place) || player.tickCount - told.tick >= PAUSE)) {
+                waiting.add(entry);
+            }
+        }
+        waiting.sort(Comparator.comparingInt(entry -> entry.getValue().tick));
+        List<One> news = new ArrayList<>();
+        for (Map.Entry<Entity, Told> entry : waiting) {
+            One one = new One(entry.getKey().getId(), NOW.get(entry.getKey()));
+            bytes -= one.bytes();
+            if (bytes < 0) {
+                break;
+            }
+            entry.getValue().place = one.place;
+            entry.getValue().tick = player.tickCount;
+            news.add(one);
+        }
+        return news;
+    }
+
+    /** On a client. */
+    public static void accept(Payload payload, Player player) {
+        for (One one : payload.all) {
+            if (!(player.level().getEntity(one.who) instanceof LivingEntity other) || other == player) {
+                continue;
+            }
+            Shown shown = SHOWN.get(other);
+            if (one.place == null) {
+                if (shown != null) {
+                    shown.goal = null;
+                }
+            } else if (one.place.at.lengthSqr() < Double.MAX_VALUE) {   // else it is no number
+                if (shown == null) {
+                    SHOWN.put(other, shown = new Shown());
+                }
+                if (!one.place.on(shown.on)) {
+                    // From one part to another they glide as well.
+                    Moving part = shown.share > 0 ? part(other.level(), one.place) : null;
+                    shown.at = part == null ? one.place.at : part.to().in(other.position());
+                    shown.on = one.place;
+                }
+                shown.goal = one.place;
+                shown.steps = STEPS;
+            }
+        }
+    }
+
+    /** Where on which part the server has somebody; null if they ride on nothing. */
+    public static @Nullable Place now(LivingEntity one) {
+        return NOW.get(one);
+    }
+
+    /** That place in the world, as the part is now; null if there is no such part. */
+    public static @Nullable Vec3 world(Level level, Place place) {
+        return part(level, place) instanceof Moving part ? part.to().out(place.at) : null;
     }
 
     private static @Nullable Place place(LivingEntity one) {
         MachinePeople.On on = MachinePeople.on(one);
-        return on == null || !(part(one.level(), new Place(on.foot(), on.part(), Vec3.ZERO)) instanceof Moving part) ? null : new Place(on.foot(), on.part(), part.to().in(one.position()));
+        MachineBody body = on == null ? null : on.body();
+        List<Pose> places = body == null ? List.of() : body.places();
+        if (on == null || on.part() >= places.size()) {
+            KNOWN.remove(one);
+            return null;
+        }
+        BlockPos foot = body.foot().getBlockPos();
+        Pose ship = body.ship(false), part = places.get(on.part());
+        if (!(one instanceof ServerPlayer player)) {
+            return new Place(foot, body.kind(), on.part(), ship.with(part.at(), part.turn()).in(one.position()));
+        }
+        Known known = KNOWN.get(one);
+        if (known == null || !known.foot.equals(foot) || known.kind != body.kind() || known.part != on.part()) {
+            KNOWN.put(one, known = new Known(foot, body.kind(), on.part(), new Heard()));
+        }
+        return new Place(foot, known.kind, known.part, known.heard.next(ship, part, one.position(), Math.round(player.connection.latency() / 50f)));
     }
 
-    /** This part from the last tick to this one, with its ship; null if it is not there. */
-    private static @Nullable Moving part(Level level, Place is) {
-        if (!level.isLoaded(is.foot) || !(level.getBlockEntity(is.foot) instanceof MachineFootEntity foot) || !foot.body().here() || !(is.at.lengthSqr() < Double.MAX_VALUE)) {
+    /** This part from the last tick to this one, with its ship; null if it is not there, or another machine is. */
+    private static @Nullable Moving part(Level level, Place place) {
+        if (!level.isLoaded(place.foot) || !(level.getBlockEntity(place.foot) instanceof MachineFootEntity foot) || !foot.body().ready() || foot.body().kind() != place.kind) {
             return null;
         }
         List<Moving> parts = foot.body().moving(foot.body().ship(true), foot.body().ship(false));
-        return is.part < parts.size() ? parts.get(is.part) : null;
+        return place.part < parts.size() ? parts.get(place.part) : null;
     }
 
-    /**
-     * A player's own computer knows best where they are, and the server hears of it late; but it may lie. So its word counts only as far as the
-     * delay explains the difference, and only for a place where one can be. Even then it is only what others are shown: where the player really
-     * is, and what hits them, is the server's business alone.
-     */
-    private static boolean believes(ServerPlayer player, Place said) {
-        if (!(part(player.level(), said) instanceof Moving part)) {
-            return false;
+    /** Their box goes along with the picture, so one hits what one sees. */
+    private static void show(LivingEntity one, Shown shown) {
+        Vec3 there = null;
+        if (shown.goal != null) {
+            shown.at = shown.steps > 0 && !shown.at.closerThan(shown.goal.at, FAR) ? shown.goal.at : shown.steps > 0 ? shown.at.lerp(shown.goal.at, 1.0 / shown.steps--) : shown.at;
         }
-        Vec3 there = part.to().out(said.at);
-        double carried = Math.min(part.from().out(said.at).distanceTo(there), QUICKEST), most = TENTHS + Math.clamp(player.connection.latency() / A_TICK + AHEAD, 1, LATEST) * (RUN + carried);
-        return there.distanceToSqr(player.position()) <= most * most && clear(player, there);
+        if (part(one.level(), shown.on) instanceof Moving part) {
+            there = part.to().out(shown.at);
+        }
+        boolean rides = shown.goal != null && there != null && there.closerThan(one.position(), FAR);
+        shown.share = Math.clamp(shown.share + (rides ? 1.0 : -1.0) / STEPS, 0, 1);
+        Vec3 before = shown.off;
+        // Who has left the part goes back to the game's own way from where they are, and does not follow the part.
+        shown.off = rides ? there.subtract(one.position()).scale(shown.share) : shown.share > 0 ? shown.off.scale(shown.share / (shown.share + 1.0 / STEPS)) : Vec3.ZERO;
+        if (shown.goal == null && shown.share == 0) {
+            SHOWN.remove(one);
+        }
+        shift(one, before, shown.off);
+        shown.set = one.position();
     }
 
-    /** Whether they would be in no block and in no part there. */
-    private static boolean clear(ServerPlayer player, Vec3 there) {
-        AABB person = player.getBoundingBox().move(there.subtract(player.position())).deflate(TOUCH);
-        List<MachineBody> about = MachineNear.about(player.level(), person);
-        return about.stream().noneMatch(body -> Moved.cuts(body.solid(), person) || body.aboard() && Moved.cuts(body.shipBlocks(body.ship(false), person), person)) && player.level().noBlockCollision(player, person);
-    }
-
-    /** The server tells whoever sees them, a player's computer the server. Only what is new, and small steps every other tick. */
-    private static void tell(LivingEntity one, @Nullable Place is) {
-        Place was = TOLD.get(one);
-        if (is == null ? was == null : is.near(was) && (is.at.distanceToSqr(was.at) < SAME * SAME || one.tickCount % 2 != 0)) {
-            return;
-        }
-        put(TOLD, one, is);
-        if (one.level().isClientSide) {
-            PacketDistributor.sendToServer(Payload.of(one, is));
-        } else {
-            PacketDistributor.sendToPlayersTrackingEntity(one, Payload.of(one, is));
-        }
-    }
-
-    private static void show(LivingEntity one) {
-        Shown shown = SHOWN.get(one);
-        Moving part = shown == null ? null : part(one.level(), shown.goal);
-        if (part != null) {
-            Vec3 at = shown.at == null ? part.to().in(one.position()) : shown.at;
-            if (at.distanceToSqr(shown.goal.at) > FAR * FAR) {
-                at = shown.goal.at;
-            }
-            shown.at = shown.steps > 0 ? at.lerp(shown.goal.at, 1.0 / shown.steps--) : at;
-            one.setPos(part.to().out(shown.at));
-            return;
-        }
-        // Whoever is only beside it is told as always, some ticks late, and the part has moved on: here it pushes them as it did for them.
-        if (!MachinePeople.counts(one)) {
-            return;
-        }
-        List<Turned> solid = MachineNear.about(one.level(), one.getBoundingBox()).stream().filter(MachineBody::moves).flatMap(body -> body.solid().stream()).toList();
-        AABB person = one.getBoundingBox();
-        for (int i = 0; i < 6 && Moved.outOf(solid, person) instanceof Vec3 out; i++) {
-            person = person.move(out);
-        }
-        Vec3 pushed = person.getMinPosition().subtract(one.getBoundingBox().getMinPosition());
-        if (pushed.lengthSqr() > 0) {
-            one.setPos(one.position().add(pushed));
-        }
+    /** Moves them, and where they were a tick ago as well, for from there to here the game draws them and lets their legs run. */
+    private static void shift(Entity one, Vec3 before, Vec3 now) {
+        one.setPos(one.position().add(now));
+        one.xo += before.x;
+        one.yo += before.y;
+        one.zo += before.z;
+        one.xOld += before.x;
+        one.yOld += before.y;
+        one.zOld += before.z;
     }
 }
