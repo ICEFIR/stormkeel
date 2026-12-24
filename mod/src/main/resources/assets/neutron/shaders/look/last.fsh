@@ -29,11 +29,10 @@ vec3 along(vec3 here, vec2 by) {
     return dot(on, on) < dot(back, back) ? on : back;
 }
 
-// How far a surface is turned to the sun, from 0 to 1. Far away the depths are too coarse for that.
-float turned(vec3 here, float guess) {
+// Which way a surface looks. Far away the depths are too coarse for that: see `sure`.
+vec3 side(vec3 here) {
     vec2 by = (1.0 + smoothstep(60.0, 250.0, -here.z)) * pixel;
-    vec3 out_ = normalize(cross(along(here, vec2(by.x, 0.0)), along(here, vec2(0.0, by.y))));
-    return mix(smoothstep(-0.2, 0.8, dot(out_, sunWay)), guess, smoothstep(250.0, 450.0, -here.z));
+    return normalize(cross(along(here, vec2(by.x, 0.0)), along(here, vec2(0.0, by.y))));
 }
 
 void main() {
@@ -43,8 +42,14 @@ void main() {
     float faded = gone == 0.0 ? 0.0 : sky ? 1.0 : smoothstep(0.85, 1.0, length(here) / gone);
     vec3 seen = c;
     if (faded < 1.0) {
-        float lit = guessLit(c);
-        seen = inLight(c, full && !sky && open > 0.0 ? turned(here, lit) : lit, texture(reached, at).r, low, night, open, shines(c));
+        float lit = guessLit(c), top = 0.0;   // turned to the sun or moon, and to the sky, each from 0 to 1
+        if (full && !sky && open > 0.0) {
+            float sure = 1.0 - smoothstep(250.0, 450.0, -here.z);
+            vec3 looks = side(here);
+            lit = mix(lit, smoothstep(-0.2, 0.8, dot(looks, sunWay)), sure);
+            top = smoothstep(0.2, 0.9, dot(looks, upWay)) * sure;
+        }
+        seen = inLight(c, lit, texture(reached, at).r, low, night, open, shines(c), top);
     }
     if (faded > 0.0) {
         seen = mix(seen, skyOf(c, low, night, dot(normalize(vec3((at * 2.0 - 1.0) * lens.xy, -1.0)), upWay)), faded);   // land that fades into the sky has to fade into this one
