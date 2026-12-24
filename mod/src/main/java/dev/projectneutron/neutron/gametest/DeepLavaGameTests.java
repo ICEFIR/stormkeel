@@ -166,7 +166,30 @@ public final class DeepLavaGameTests {
             helper.assertTrue(helper.getBlockState(hole).isAir(), "lava should not rise through the hole");
             rests(helper, cells);
             helper.setBlock(hole, Blocks.STONE);
-        }).thenWaitUntil(full).thenSucceed();
+        }).thenWaitUntil(full).thenExecute(() -> helper.setBlock(cells.getFirst(), Blocks.STONE))
+            .thenWaitUntil(() -> cells.stream().skip(1).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "the whole reach should drain; at " + cell + " stands " + helper.getBlockState(cell)))).thenSucceed();
+    }
+
+    /** Through a hole in its side it runs two blocks out onto a floor at its own height, and the gutter behind the hole runs dry but for two blocks. */
+    @GameTest(template = "empty", batch = "deep_lava_side", timeoutTicks = 900)
+    public static void aBrokenSideLeaksTwoBlocks(GameTestHelper helper) {
+        List<BlockPos> cells = way(new BlockPos(1, 30, 1), "e".repeat(12));
+        cut(helper, cells);
+        BlockPos hole = cells.get(6).south(), from = hole.offset(-6, 0, 0), to = hole.offset(6, 0, 6);
+        clearAfter(helper, from.offset(0, -4, 0), to.above(2));
+        BlockPos.betweenClosed(from.below(), to.below()).forEach(at -> helper.setBlock(at, Blocks.STONE));
+        helper.startSequence().thenWaitUntil(() -> lava(helper, cells.getLast())).thenExecuteAfter(REST, () -> helper.setBlock(hole, Blocks.AIR)).thenExecuteAfter(400, () -> {
+            for (BlockPos at : BlockPos.betweenClosed(from, to)) {
+                int away = at.distManhattan(hole);
+                int left = helper.getBlockState(at).getFluidState().getAmount(), wanted = at.getZ() == hole.getZ() ? (away == 0 ? 3 : 0) : away == 1 ? 1 : 0;
+                helper.assertTrue(left == wanted, away + " blocks from the hole it is " + left + " deep, not " + wanted);
+            }
+            int[] behind = {5, 3, 1, 0, 0, 0, 0};
+            for (int i = 6; i < cells.size(); i++) {
+                helper.assertTrue(helper.getBlockState(cells.get(i)).getFluidState().getAmount() == behind[i - 6], "behind the hole cell " + i + " holds " + helper.getBlockState(cells.get(i)));
+            }
+            rests(helper, cells);
+        }).thenSucceed();
     }
 
     /** On an open floor it covers what the game's own lava covers. */
