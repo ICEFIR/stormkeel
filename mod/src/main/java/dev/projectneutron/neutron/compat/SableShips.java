@@ -37,6 +37,16 @@ public final class SableShips extends Ships {
         }
 
         @Override
+        public long blocksMark() {
+            return SubLevelAdapter.blocksMark(world, id);
+        }
+
+        @Override
+        public void eachColumn(Columns visit) {
+            SubLevelAdapter.eachColumn(world, id, visit);
+        }
+
+        @Override
         public void shootAway(Collection<BlockPos> hostBlocks) {}
 
         @Override

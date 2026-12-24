@@ -306,6 +306,7 @@ public final class NeutronSimManager {
         bridge.begin();
         try {
             long start = System.nanoTime();
+            shields.shapeShips(serverTickCounter);
             shields.queueChanges(bridge);
             shields.queueShots(bridge, serverTickCounter);
             shields.addWork(System.nanoTime() - start);

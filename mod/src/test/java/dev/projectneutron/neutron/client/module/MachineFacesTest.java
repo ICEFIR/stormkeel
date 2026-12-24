@@ -81,6 +81,14 @@ class MachineFacesTest {
         assertTrue(faces.of(0).stream().noneMatch(f -> f.clear() || f.light() > 0));
     }
 
+    /** Still models have no list of clear materials beside their mesh, so the material says it. */
+    @Test
+    void aMaterialCanSayThatOneSeesThroughIt() {
+        var skins = MachineFaces.skins("newmtl a\nd 0\nKa 0 0 0\nmap_Kd x:y\nnewmtl b\nKa 1 1 1\nmap_Kd x:y\n", java.util.List.of());
+        assertTrue(skins.get("a").clear() && !skins.get("b").clear());
+        assertTrue(skins.get("b").light() == 15);
+    }
+
     /** Turned in any way, all faces of a side are equally bright, so one number is enough for them. */
     @Test
     void theSidesOfAPartAreAllItsSolidFacesByTheWayTheyLook() throws IOException {

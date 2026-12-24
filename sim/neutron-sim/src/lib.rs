@@ -25,6 +25,7 @@ pub mod politics;
 pub mod relief;
 pub mod shield;
 pub mod shield_bank;
+pub mod shield_oval;
 pub mod ship_csp;
 pub mod ship_graph;
 pub mod ship_router;
@@ -151,13 +152,13 @@ struct ShieldsForRounds<'a, 'b> {
 }
 
 impl Shields for ShieldsForRounds<'_, '_> {
-    fn entry(&self, id: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
-        self.bank.entry(id, from, to)
+    fn entry(&mut self, number: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
+        self.bank.entry(number, from, to, &mut self.batch.ships)
     }
 
-    fn take(&mut self, id: u32, entry: &ShieldEntry, kind: armor::DamageKind, damage: f32, tag: u32) -> bool {
+    fn take(&mut self, entry: &ShieldEntry, kind: armor::DamageKind, damage: f32, tag: u32) -> bool {
         // An arrow before it has landed: the bank works it off as soon as a command comes that is not about it.
-        self.bank.take(id, entry, kind, damage, tag, self.batch).is_some_and(|hit| hit.absorbed)
+        self.bank.take(entry, kind, damage, tag, self.batch).is_some_and(|hit| hit.absorbed)
     }
 
     fn facts(&mut self) -> &mut Vec<RawEvent> {
