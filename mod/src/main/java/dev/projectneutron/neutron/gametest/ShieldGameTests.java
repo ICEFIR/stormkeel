@@ -359,12 +359,15 @@ public final class ShieldGameTests {
             Vec3 blast = middle.add(body[0].middle()).add(0.0, 0.0, body[0].half().z + 1.0);
             BlockPos before = BlockPos.containing(blast.add(0.0, 0.0, 2.0));
             level.setBlockAndUpdate(before, Blocks.GLASS.defaultBlockState());
-            level.explode(null, blast.x, blast.y, blast.z, 6.0f, Level.ExplosionInteraction.TNT);
-            helper.assertTrue(level.getBlockState(projector.east(5)).is(Blocks.GLASS), "the block behind the ship's shield must stand");
+            // How far an explosion reaches is partly chance. With this power it always comes to the glass, unless the shield holds.
+            Runnable explode = () -> level.explode(null, blast.x, blast.y, blast.z, 10.0f, Level.ExplosionInteraction.TNT);
+            ShieldProjectorBlockEntity shield = aboard(helper, level, ship);
+            explode.run();
+            helper.assertTrue(!shield.isBroken() && level.getBlockState(projector.east(5)).is(Blocks.GLASS), "the block behind the ship's shield must stand, strength " + shield.strength());
             helper.assertTrue(level.getBlockState(before).isAir(), "the block before it must be gone");
-            for (int i = 0; i < 3; i++) {
-                level.explode(null, blast.x, blast.y, blast.z, 6.0f, Level.ExplosionInteraction.TNT);
-            }
+            explode.run();
+            helper.assertTrue(shield.isBroken() && level.getBlockState(projector.east(5)).is(Blocks.GLASS), "it must break and still swallow that blast, strength " + shield.strength());
+            explode.run();
             helper.assertTrue(level.getBlockState(projector.east(5)).isAir(), "once it is broken it must protect nothing");
             SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
         }).thenSucceed();

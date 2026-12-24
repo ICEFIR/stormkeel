@@ -8,7 +8,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 class MachineDriveTest {
@@ -116,6 +120,37 @@ class MachineDriveTest {
         assertEquals(stood, wheel(), 1e-6);
     }
 
+    /** The machine is held for somebody while its wheel is not where the loop begins. The drive goes on asking; the wheel stays, and then does what it was about to do. */
+    @Test
+    void whileItIsHeldNothingGoesHome() {
+        for (boolean rests : new boolean[] {true, false}) {
+            run = new MachineRun();
+            assertTrue(run.to(two, "wheel", 80, rests ? 100 : 1, now));
+            until(49, null, 0);
+            double stood = rests ? 80 : 79;     // one tick before it is there, so that a drive which asks for a later moment would take it for resting
+            assertEquals(stood, wheel(), 1e-6);
+            long held = now;
+            for (int k = 0; k < 200; k++) {     // as the server does it: every tick it tries, and is held again
+                now++;
+                run.goOn(now - 1);
+                run.waitAt(now - 1);
+                run.follow(two, "turn", 1, now);
+                run.tick(two, now);
+                assertEquals(stood, wheel(), 1e-6, "held since " + held + ", at " + now);
+                assertTrue(run.clock().idle(), "no loop begins from there");
+            }
+            run.goOn(now);
+            double most = wheel();
+            for (int k = 0; k < 250 && run.clock().idle(); k++) {
+                until(1, "turn", 1);
+                most = Math.max(most, wheel());
+            }
+            assertEquals(80, most, 0.1, "it first ends the way it was on");
+            assertEquals("turn", run.clock().sequence(), "then it goes home, and the loop begins");
+            assertEquals(30, wheel(), 1e-6);
+        }
+    }
+
     @Test
     void whatSomebodyElseStartedIsLeftAlone() {
         assertTrue(run.start(two, "back", now));
@@ -137,5 +172,30 @@ class MachineDriveTest {
         String said = assertThrows(JsonParseException.class, () -> MachineDrive.read(COGS, later, json("{\"loop\": \"turn\"}"))).getMessage();
         assertEquals("turn must begin at rest, but wheel rests at 0.0 and the loop begins at 90.0", said);
         assertEquals("back", MachineDrive.read(COGS, two, json("{\"loop\": \"back\"}")).loop());
+    }
+
+    /** As a reload does it, with files that are wrong in every way beside one that is good. */
+    @Test
+    void aFileThatIsNoGoodDoesNotStopTheOthers() {
+        String machine = "{\"foot\": [0, 0, 0], \"parts\": [{\"name\": \"base\", \"parent\": null, \"mesh\": \"base\", \"hinge\": [0, 0, 0]}, {\"name\": \"wheel\", \"parent\": \"base\", \"mesh\": \"base\", \"hinge\": [0, 0, 0], \"axis\": [1, 0, 0], \"turn\": [-180, 180]}]}";
+        String moves = "{\"format\": 1, \"machine\": \"m\", \"rest\": {\"wheel\": 0}, \"sequences\": {" + loop("turn", 0, 360, "\"loop\": true, ") + "}}";
+        Map<ResourceLocation, String> files = new TreeMap<>();
+        List<String> wrong = List.of("{\"loop\": \"turn\"}", "[]", "", "null", "3", "{", "\"turn\"", "{\"loop\": []}", "{\"loop\": null}", "{\"loop\": {\"a\": 1}}", "{\"loop\": \"spin\"}");
+        for (int k = 0; k <= wrong.size(); k++) {
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath("drivetest", "m" + k);
+            if (k > 0) {      // the first one belongs to no machine
+                Machines.learn(id, machine, moves);
+            }
+            files.put(id, k < wrong.size() ? wrong.get(k) : "{\"loop\": \"turn\"}");
+        }
+        for (var kind : List.of(new ServerFiles<Object>("machine_drives", MachineDrive::read, "none"), new ServerFiles<Object>("machine_guns", MachineGuns::read, "none"))) {
+            kind.apply(files, null, null);
+            for (int k = 0; k < wrong.size(); k++) {
+                assertEquals("none", kind.of(ResourceLocation.fromNamespaceAndPath("drivetest", "m" + k)), wrong.get(k));
+            }
+        }
+        ServerFiles<MachineDrive> drives = new ServerFiles<>("machine_drives", MachineDrive::read, MachineDrive.NONE);
+        drives.apply(files, null, null);
+        assertEquals("turn", drives.of(ResourceLocation.fromNamespaceAndPath("drivetest", "m" + wrong.size())).loop());
     }
 }

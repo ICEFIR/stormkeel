@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 import numpy as np
 from PIL import Image
 
+import heat_glass
 from ship_parts import plated
 from ship_parts.dwarven_kit import noise
 from ship_parts.game_textures import SIDES, THIN, GameFiles, _split, _turned, shown_texture
@@ -171,6 +172,9 @@ class Models:
         for choices in self._entries(state):
             e = choices[pick % len(choices)]
             skin, elements = self.files._model(e["model"])
+            if name in ("heat_glass", "kindled_heat_glass"):   # by its state, in code of the game
+                s = self.files.resolve(state)[1]
+                e, elements = {"model": e["model"], "y": 90 * (s["axis"] == "x")}, heat_glass.elements(s, name.startswith("kindled"))
             for el in elements:
                 out += self._element(el, e, skin, name)
             turn = _turn(e)

@@ -639,6 +639,51 @@ class MachineRunTest {
         refused("there is no joint tap", json -> json.getAsJsonObject("geared").add("tap", JsonParser.parseString("[\"wheel\", 1]")));
     }
 
+    /** Somebody has no room: goals and the sequence wait at one moment and go on from there as if nothing had been, with every mark in its turn. */
+    @Test
+    void allThatMovesWaitsTogetherAndGoesOn() {
+        MachineRun never = new MachineRun();
+        for (MachineRun one : new MachineRun[] {run, never}) {
+            assertTrue(one.start(works, "load", T) && one.to(works, "wheel", 90, 1, T));
+        }
+        List<String> marks = new ArrayList<>(), waited = new ArrayList<>();
+        long stands = T + 41, on = T + 71;   // between the marks at 36 and 42
+        Map<Integer, Double> there = Map.of();
+        for (long t = T + 1; t <= T + 59; t++) {
+            marks.addAll(names(never.tick(works, t).fires()));
+            there = t == stands ? never.at(machine, works, t) : there;
+        }
+        for (long t = T + 1; t <= T + 59 + on - stands; t++) {
+            if (t > stands && t <= on) {
+                run.goOn(t - 1);             // as the server does it: every tick it tries, and waits again
+                run.waitAt(t - 1);
+                assertEquals(there, run.at(machine, works, t + 0.5), "at " + t);
+            } else {
+                run.goOn(t - 1);
+            }
+            waited.addAll(names(run.tick(works, t).fires()));
+            if (t == T + 50) {
+                MachineRun late = new MachineRun(), stored = new MachineRun();
+                late.load(run.tell(works, t));
+                assertEquals(run.at(machine, works, t + 5), late.at(machine, works, t + 5), "one who comes late sees it wait");
+                stored.load(run.save(works, t));
+                stored.wake(t);
+                assertFalse(stored.waiting(), "the world does not keep a wait");
+                assertEquals(run.at(machine, works, t), stored.at(machine, works, t));
+            }
+            if (t == on) {
+                assertTrue(run.to(works, "tap", 3, 1, t));     // an order meanwhile begins afterwards
+            }
+        }
+        assertEquals(marks, waited);
+        assertEquals(3, at("tap", on + 3), 1e-9);
+        Map<Integer, Double> is = run.at(machine, works, T + 59 + on - stands), would = never.at(machine, works, T + 59);
+        is.remove(machine.part("tap"));
+        would.remove(machine.part("tap"));
+        assertEquals(would.keySet(), is.keySet());
+        would.forEach((part, value) -> assertEquals(value, is.get(part), 1e-9, machine.parts().get(part).name()));
+    }
+
     /** One calls for the loading and another for the venting that it waits for. Each mark belongs to whoever started its own run, also after the world was saved in between. */
     @Test
     void aMarkBelongsToWhoeverStartedItsRun() {
