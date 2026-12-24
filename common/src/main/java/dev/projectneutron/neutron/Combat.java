@@ -38,6 +38,7 @@ public final class Combat {
         NeoForge.EVENT_BUS.addListener(simManager::onEntityTickPost);
         NeoForge.EVENT_BUS.addListener(simManager::onProjectileImpact);
         NeoForge.EVENT_BUS.addListener(simManager::onChunkUnload);
+        NeoForge.EVENT_BUS.addListener(simManager::onLevelUnload);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStopping);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedOut);

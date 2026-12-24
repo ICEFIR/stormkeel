@@ -54,6 +54,7 @@ class GunHolesTest {
                 assertTrue(all.get(i - 1).share() <= all.get(i).share());
             }
             assertTrue(gone(all, 255).isEmpty(), "what is in no table stays");
+            assertTrue(GunHoles.looksAt(GREAT.blast()) <= 1000, "so many places for one ball: " + GunHoles.looksAt(GREAT.blast()));
         }
     }
 

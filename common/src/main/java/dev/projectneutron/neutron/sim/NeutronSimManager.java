@@ -29,6 +29,7 @@ import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -53,6 +54,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.IntConsumer;
 import java.util.function.LongPredicate;
 import java.util.function.Supplier;
 import java.util.zip.ZipException;
@@ -323,7 +325,7 @@ public final class NeutronSimManager {
         } finally {
             bridge.end();
         }
-        flights.carryOut();
+        flights.carryOut(server.tickRateManager().runsNormally());
     }
 
     /** More than one slab holds. What is queued goes off without passing time, and the order stays. */
@@ -352,9 +354,26 @@ public final class NeutronSimManager {
     }
 
     public void onChunkUnload(ChunkEvent.Unload event) {
-        if (event.getLevel() instanceof ServerLevel) {
+        if (event.getLevel() instanceof ServerLevel level) {
             shields.beforeSaving(event.getChunk());
+            flights.forget(level, event.getChunk().getPos());
         }
+    }
+
+    public void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            flights.forget(level, null);
+        }
+    }
+
+    /** Another block stands there now, also if it looks the same as the one before the last. */
+    public void onBlockReplaced(ServerLevel level, BlockPos pos) {
+        flights.replaced(level, pos);
+    }
+
+    /** The shields that stand and have this place in the world inside, by number, as after the last step. */
+    void shieldsRound(ServerLevel level, Vec3 at, IntConsumer visitor) {
+        shields.round(level, at, serverTickCounter, visitor);
     }
 
     public void onServerStopping(ServerStoppingEvent event) {

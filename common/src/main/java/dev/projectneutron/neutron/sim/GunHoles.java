@@ -62,14 +62,24 @@ record GunHoles(double bore, double blast) {
         return around(middle, width / 2.0, at -> Vec3.atCenterOf(at).distanceTo(middle));
     }
 
+    /** So many places are looked at for a hole of this width. */
+    static int looksAt(double width) {
+        int side = 2 * cube(width / 2.0) + 1;
+        return side * side * side;
+    }
+
+    /** Blocks to each side of the middle one: the middle of a hole may be at the edge of its block. */
+    private static int cube(double reach) {
+        return Mth.floor(reach * (1.0 + ROUGH) + 0.5);
+    }
+
     private interface Off {
         double of(BlockPos at);
     }
 
     /** All that could go if nothing resisted. */
     private static List<Around> around(Vec3 middle, double reach, Off off) {
-        double far = reach * (1.0 + ROUGH);
-        int cube = Mth.ceil(far) + 1;
+        int cube = cube(reach);
         BlockPos centre = BlockPos.containing(middle);
         return BlockPos.betweenClosedStream(centre.offset(-cube, -cube, -cube), centre.offset(cube, cube, cube))
             .map(at -> new Around(at.immutable(), off.of(at) / reach)).filter(a -> a.share <= 1.0 + ROUGH)

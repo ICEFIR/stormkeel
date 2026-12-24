@@ -1,89 +1,150 @@
 package dev.projectneutron.neutron.sim;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Iterator;
-import java.util.List;
-import java.util.Set;
+import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
- * Blocks that rounds have broken and that still have to go, only so many in a tick. What stood in the way of a round comes
- * first. The holes around such ways take turns, so a small one never waits for a large one, and each grows in its own order.
- * Nothing is ever dropped: what does not fit goes in one of the next ticks.
+ * Blocks that rounds have broken and that still have to go, only so many in a tick and the oldest first. When the list is
+ * full, new holes stay smaller; what is in it is never pushed out. It is called off if its block changes before its turn.
  *
- * @param <T> a block; equal ones are the same one
+ * @param <P> the place of a block; equal ones are the same one
+ * @param <J> what is to be done there
  */
-final class BreakQueue<T> {
-    private record Hole<T>(Iterator<T> blocks, int perTick) {}
+final class BreakQueue<P, J> {
+    private record Entry<P, J>(P place, J job, boolean passed) {}
 
-    private final Deque<T> inTheWay = new ArrayDeque<>();
-    private final Set<T> awaited = new HashSet<>();
-    private final Deque<Hole<T>> holes = new ArrayDeque<>();
+    /** Blocks that go together, the first of them first. */
+    static final class Hole<P, J> {
+        private final Deque<Entry<P, J>> blocks = new ArrayDeque<>();
+        private final int perTick;
 
-    /** A block that a round went through. */
-    void add(T block) {
-        if (awaited.add(block)) {
-            inTheWay.add(block);
+        private Hole(int perTick) {
+            this.perTick = perTick;
+        }
+    }
+
+    private final int cap;
+    private final Deque<Hole<P, J>> holes = new ArrayDeque<>();
+    private final Map<P, Entry<P, J>> waiting = new HashMap<>();
+    /** With those that were called off and have not been cleared away yet. */
+    private int size;
+
+    /** @param cap a hole finds no more room when so many wait */
+    BreakQueue(int cap) {
+        this.cap = cap;
+    }
+
+    boolean isFull() {
+        return size >= cap;
+    }
+
+    boolean isEmpty() {
+        return size == 0;
+    }
+
+    int size() {
+        return size;
+    }
+
+    /**
+     * A block that a round went through. It always finds room, as the round is past it; so ask {@link #isFull} before a round
+     * may go through more.
+     */
+    void addPassed(P place, J job) {
+        if (!hasPassed(place)) {
+            Hole<P, J> hole = new Hole<>(1);
+            put(hole, new Entry<>(place, job, true)); // instead of one that waited there as part of a hole
         }
     }
 
     /** Whether a round went through this block already, though it still stands. */
-    boolean awaits(T block) {
-        return awaited.contains(block);
+    boolean hasPassed(P place) {
+        Entry<P, J> entry = waiting.get(place);
+        return entry != null && entry.passed;
     }
 
-    /**
-     * Blocks around a way, in the order in which they go.
-     *
-     * @param perTick most of them in one tick, so that one can see the hole grow
-     */
-    void addHole(List<T> blocks, int perTick) {
+    /** @param perTick most of its blocks in one tick, so that one can see it grow */
+    Hole<P, J> open(int perTick) {
         if (perTick < 1) {
             throw new IllegalArgumentException("A hole has to grow, not by " + perTick);
         }
-        if (!blocks.isEmpty()) {
-            holes.add(new Hole<>(blocks.iterator(), perTick));
-        }
+        return new Hole<>(perTick);
     }
 
-    /** Whether everything is gone that had to go. */
-    boolean isEmpty() {
-        return inTheWay.isEmpty() && holes.isEmpty();
+    /** One more block of a hole that was just opened. False if there is no room, or if that block waits already. */
+    boolean add(Hole<P, J> hole, P place, J job) {
+        if (isFull() || waiting.containsKey(place)) {
+            return false;
+        }
+        put(hole, new Entry<>(place, job, false));
+        return true;
+    }
+
+    private void put(Hole<P, J> hole, Entry<P, J> entry) {
+        if (hole.blocks.isEmpty()) {
+            holes.add(hole); // only now: one with nothing in it takes no room
+        }
+        waiting.put(entry.place, entry);
+        hole.blocks.add(entry);
+        size++;
+    }
+
+    /** Whether this is still to be done. */
+    boolean awaits(P place, J job) {
+        Entry<P, J> entry = waiting.get(place);
+        return entry != null && entry.job == job;
+    }
+
+    /** The block there is another one now. */
+    void callOff(P place) {
+        waiting.remove(place);
+    }
+
+    void callOffAll(Predicate<P> places) {
+        waiting.keySet().removeIf(places);
     }
 
     void clear() {
-        inTheWay.clear();
-        awaited.clear();
         holes.clear();
+        waiting.clear();
+        size = 0;
     }
 
     /**
-     * Breaks blocks, but not more than so many.
-     *
-     * @param breaks breaks one. False if there was nothing to do, which costs nothing and does not count
+     * Breaks blocks, but not more than so many. Each one that is looked at counts, whatever comes of it; only those called off
+     * cost nothing.
      */
-    void work(int most, Predicate<T> breaks) {
+    void work(int most, Consumer<J> breaks) {
         int left = most;
-        while (left > 0 && !inTheWay.isEmpty()) {
-            T block = inTheWay.poll();
-            awaited.remove(block);
-            left -= breaks.test(block) ? 1 : 0;
-        }
-        for (int turns = holes.size(); left > 0 && turns > 0; turns--) {
-            Hole<T> hole = holes.poll();
-            // What is left is shared among those that have not had their turn, so each of them gets one.
-            int share = Math.min(hole.perTick, Math.max(1, left / turns));
-            while (share > 0 && hole.blocks.hasNext()) {
-                if (breaks.test(hole.blocks.next())) {
-                    share--;
-                    left--;
-                }
+        for (Iterator<Hole<P, J>> it = holes.iterator(); it.hasNext() && left > 0; ) {
+            Hole<P, J> hole = it.next();
+            int share = Math.min(hole.perTick, left);
+            while (share > 0 && next(hole) instanceof Entry<P, J> entry) {
+                share--;
+                left--;
+                breaks.accept(entry.job);
+                waiting.remove(entry.place, entry);
             }
-            if (hole.blocks.hasNext()) {
-                holes.add(hole); // behind the others, who may have had no turn
+            if (hole.blocks.isEmpty()) {
+                it.remove();
             }
         }
+    }
+
+    private @Nullable Entry<P, J> next(Hole<P, J> hole) {
+        while (hole.blocks.poll() instanceof Entry<P, J> entry) {
+            size--;
+            if (waiting.get(entry.place) == entry) {
+                return entry;
+            }
+        }
+        return null;
     }
 }

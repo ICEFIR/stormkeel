@@ -829,6 +829,25 @@ final class ShieldSystem {
         }
     }
 
+    /** See {@link NeutronSimManager#shieldsRound}. Ships are where this tick takes them. */
+    void round(ServerLevel level, Vec3 at, long tick, IntConsumer visit) {
+        if (shields.isEmpty()) {
+            return;
+        }
+        lookAtShips(tick);
+        for (Space space : spaces.values()) {
+            if (space.level == level && space.motion != null) {
+                Vec3 here = space.motion.onShipAt(at, 1.0);
+                findNear(space, here, here, 0.0);
+                for (Target target : near) {
+                    if (target.body.holds(here.subtract(target.center)) && stands(target)) {
+                        visit.accept(target.number);
+                    }
+                }
+            }
+        }
+    }
+
     /** Before anything moves: every way that leads near a shield in this tick. */
     void queueShots(NativeSimBridge bridge, long tick) {
         if (flights.isEmpty() || shields.isEmpty()) {
@@ -916,7 +935,7 @@ final class ShieldSystem {
         for (Path path : flight.guards) {
             double entry = ShieldWay.entry(path.seen, path.target.body);
             Shield one = path.target.one;
-            if (entry <= best && (one == null ? path.target.space.shields.stream().anyMatch(s -> isRoundShip(s) && stands(s)) : stands(one))) {
+            if (entry <= best && stands(path.target)) {
                 first = path;
                 best = entry;
             }
@@ -1204,6 +1223,10 @@ final class ShieldSystem {
     private boolean stands(Shield shield) {
         int at = byId.get(shield.id) == shield && shield.placed ? manager.bridge().mirrorIndex(shield.id) : -1;
         return at >= 0 && manager.bridge().mirrorStrength(at) > 0.0f;
+    }
+
+    private boolean stands(Target target) {
+        return target.one != null ? stands(target.one) : target.space.shields.stream().anyMatch(s -> isRoundShip(s) && stands(s));
     }
 
     /** Whether it surely stops nothing: Rust has it, nothing about it waits to be sent, and it is broken or empty. */
