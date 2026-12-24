@@ -440,13 +440,15 @@ def texts() -> dict[str, str]:
 WIDE = {m.id: m.wide for m in building_blocks.BLOCKS if m.wide}
 RIMS = tuple(f"{m.id}_rim" for m in building_blocks.BLOCKS if m.rim)
 SINGLE = ("dark_iron_tile", "dark_bronze_tile")   # one small plate, for parts that turn: these know no place
+FORGE_WINDOWS = {"heat_glass": 8, "heat_glass_frame": 2} | {f"forge_frame_{part}": 1 for part in ("corner", "side", *(f"{way}_{plate}" for way in ("up", "down", "left", "right") for plate in ("first", "second")))}   # of `heat_glass.py`, and the blocks each shows across
 
 
 def metal_pictures() -> dict[str, Any]:
-    """The rims of the forged metals, and their single plates, by texture name."""
+    """The rims of the forged metals, their single plates, and the glass and iron of the forge windows, by texture name."""
+    import heat_glass
     import plate_metals
     import plate_rims
-    return {name: plate_rims.sheet(plate_metals.ink(name.removesuffix("_rim"))) for name in RIMS} | {name: plate_metals.tile(name.removesuffix("_tile")) for name in SINGLE}
+    return {name: plate_rims.sheet(plate_metals.ink(name.removesuffix("_rim"))) for name in RIMS} | {name: plate_metals.tile(name.removesuffix("_tile")) for name in SINGLE} | heat_glass.pictures()
 
 
 def blocks_across(name: str) -> tuple[int, int]:
@@ -459,6 +461,8 @@ def blocks_across(name: str) -> tuple[int, int]:
         return drawn.BLOCKS, drawn.BLOCKS * drawn.FRAMES
     if name in faction_blocks.joined_names() or name in RIMS:
         return 16, 16
+    if name in FORGE_WINDOWS:
+        return FORGE_WINDOWS[name], FORGE_WINDOWS[name]
     wide = (WIDE | solaric_cogs.across()).get(name, 1)
     return wide, wide
 
@@ -572,7 +576,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *RIMS, *SINGLE, *solaric_cogs.across(), *fae_queen_wing_skin.pictures()))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *RIMS, *SINGLE, *FORGE_WINDOWS, *solaric_cogs.across(), *fae_queen_wing_skin.pictures()))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:

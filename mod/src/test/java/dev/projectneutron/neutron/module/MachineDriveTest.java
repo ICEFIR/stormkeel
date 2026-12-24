@@ -8,7 +8,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 class MachineDriveTest {
@@ -168,5 +172,30 @@ class MachineDriveTest {
         String said = assertThrows(JsonParseException.class, () -> MachineDrive.read(COGS, later, json("{\"loop\": \"turn\"}"))).getMessage();
         assertEquals("turn must begin at rest, but wheel rests at 0.0 and the loop begins at 90.0", said);
         assertEquals("back", MachineDrive.read(COGS, two, json("{\"loop\": \"back\"}")).loop());
+    }
+
+    /** As a reload does it, with files that are wrong in every way beside one that is good. */
+    @Test
+    void aFileThatIsNoGoodDoesNotStopTheOthers() {
+        String machine = "{\"foot\": [0, 0, 0], \"parts\": [{\"name\": \"base\", \"parent\": null, \"mesh\": \"base\", \"hinge\": [0, 0, 0]}, {\"name\": \"wheel\", \"parent\": \"base\", \"mesh\": \"base\", \"hinge\": [0, 0, 0], \"axis\": [1, 0, 0], \"turn\": [-180, 180]}]}";
+        String moves = "{\"format\": 1, \"machine\": \"m\", \"rest\": {\"wheel\": 0}, \"sequences\": {" + loop("turn", 0, 360, "\"loop\": true, ") + "}}";
+        Map<ResourceLocation, String> files = new TreeMap<>();
+        List<String> wrong = List.of("{\"loop\": \"turn\"}", "[]", "", "null", "3", "{", "\"turn\"", "{\"loop\": []}", "{\"loop\": null}", "{\"loop\": {\"a\": 1}}", "{\"loop\": \"spin\"}");
+        for (int k = 0; k <= wrong.size(); k++) {
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath("drivetest", "m" + k);
+            if (k > 0) {      // the first one belongs to no machine
+                Machines.learn(id, machine, moves);
+            }
+            files.put(id, k < wrong.size() ? wrong.get(k) : "{\"loop\": \"turn\"}");
+        }
+        for (var kind : List.of(new ServerFiles<Object>("machine_drives", MachineDrive::read, "none"), new ServerFiles<Object>("machine_guns", MachineGuns::read, "none"))) {
+            kind.apply(files, null, null);
+            for (int k = 0; k < wrong.size(); k++) {
+                assertEquals("none", kind.of(ResourceLocation.fromNamespaceAndPath("drivetest", "m" + k)), wrong.get(k));
+            }
+        }
+        ServerFiles<MachineDrive> drives = new ServerFiles<>("machine_drives", MachineDrive::read, MachineDrive.NONE);
+        drives.apply(files, null, null);
+        assertEquals("turn", drives.of(ResourceLocation.fromNamespaceAndPath("drivetest", "m" + wrong.size())).loop());
     }
 }
