@@ -46,7 +46,7 @@ CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutro
          *(f"create:{frame}_window" for frame in "oak spruce birch jungle acacia dark_oak mangrove cherry bamboo crimson warped ornate_iron industrial_iron weathered_iron".split()),
          *(f"minecraft:{wax}{age}copper_grate" for wax in ("", "waxed_") for age in ("", "exposed_", "weathered_", "oxidized_"))}   # full blocks that light passes
 CANVAS = re.compile(r"neutron:\w+_canvas(_seam)?(_upright_slab|_slab)?")   # whole to stand on, and no side of it stops light
-SHAPED = {"slab", "stairs", "upright", "steep", "shallow", "slope"}   # families whose filled sides stop light
+SHAPED = {"slab", "stairs", "upright", "steep", "shallow", "slope", "wedge"}   # families whose filled sides stop light
 # What the material table does not have is told by its name, if it stands here; all else is named in the report.
 OUR_FULL = {f"neutron:{name}" for name in ("aged_bronze", "riveted_umber_bronze", "umber_bronze", "ember_plate", "rune_plate", "rune_inlay", "ember_line", "pearl", "pearl_tiles", "gilded_ceramic", "vermilion_lacquer",
                                            "night_blue", "firelit_holdstone", "firelit_holdstone_bricks", "emberlit_holdstone", "emberlit_holdstone_bricks", "midnight_plate", "dusk_window", "crystal_window", "teal_canvas", "ochre_canvas", "hewn_stone", "dark_hewn_stone")}
@@ -130,9 +130,26 @@ def _layers(kin: str, upper: bool) -> list[tuple[Span, Span]]:
     return [((0, r), layer) if kin == "steep" else (layer, (0, r)) for r, layer in zip(reach, layers)]
 
 
+def _wedge(facing: str, half: str, axis: int, side: int) -> np.ndarray:
+    """What a wedge hides: its two walls to their edges, and above and below seven strips that stay behind its long side, as `WedgeBlock` has them."""
+    out, (low, high) = np.zeros((16, 16), bool), {"full": (0, 16), "lower": (0, 8), "upper": (8, 16)}[half]
+    walls = {"south": ((1, 0), (0, 0)), "east": ((0, 1), (1, 0)), "north": ((1, 1), (0, 1)), "west": ((0, 0), (1, 1))}[facing]     # axis and side
+    if axis < 2:
+        if (axis, side) in walls:
+            out[:, low:high] = True
+    elif (low, high)[side] == 16 * side:
+        near = np.zeros((16, 16), bool)     # by the way from the second wall, and from the one it faces
+        for n in range(7):
+            near[:14 - 2 * n, 2 * n:2 * n + 2] = True
+        out = {"south": near, "east": near.T[::-1], "north": near[::-1, ::-1], "west": near.T[:, ::-1]}[facing]
+    return out
+
+
 def _filled(state: str, axis: int, side: int) -> np.ndarray:
     """What light finds shut on one side of a block. For a slope that is not what a body feels: its whole sides reach to the edge, and its ends stay behind the slant."""
     _, kin, s = read(state)
+    if kin == "wedge":
+        return _wedge(s["facing"], s["half"], axis, side)
     if kin not in SLOPES or kin == "diagonal":
         return patch(state, axis, side)
     out, upper, (along, to) = np.zeros((16, 16), bool), s["half"] in ("upper", "top"), WAYS[s["facing"]]   # `along`: towards the back
