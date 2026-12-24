@@ -130,6 +130,7 @@ KINDS: dict[str, Kind] = {
     "heat_glass_pipe_ring": Kind("amberglass", "neutron:heat_glass_pipe[filled=true,ring=true]"),   # with a ring at its foot
     "forge_frame": Kind("iron_dk", "neutron:forge_frame[axis=?]"),   # round both; it turns to the glass by itself
     "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
+    "flame rune": Kind("iron_dk", "neutron:rune_plate[orientation=?,sign=flame,lit=true]"),   # a framed lamp for a wall or a post; only its facing side glows
     "sign": Kind("sign", "neutron:ember_line[glow=dark]"),   # a great rune at rest, and in use
     "sign_lit": Kind("sign_lit", "neutron:ember_line[glow=lit]"),
     "bars": Kind("iron_dk", other="create:andesite_bars"),
@@ -559,7 +560,7 @@ COMPASS = ("south", "east", "north", "west")  # game names of SOUTH, EAST, NORTH
 
 # A block id may leave a property open, as in `minecraft:barrel[facing=?]`; these fill it from how the block is placed.
 _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facing in (EAST, WEST) else "z", "half": lambda b: "top" if b.top else "bottom",
-         "riser": lambda b: COMPASS[(b.facing + 2) % 4], "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing])}
+         "orientation": lambda b: COMPASS[b.facing] + "_up", "riser": lambda b: COMPASS[(b.facing + 2) % 4], "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing])}
 
 
 _HANDED = re.compile(r"=((?:inner_|outer_)?)(left|right)\b")   # a hinge, a half of a double chest, a corner of stairs
