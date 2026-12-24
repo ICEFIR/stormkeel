@@ -297,13 +297,12 @@ public final class FlightGameTests {
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
         List<BlockPos> wall = new ArrayList<>();
         Consumer<BlockEvent.BreakEvent> protection = event -> event.setCanceled(true);
+        Consumer<BlockEvent.BreakEvent> swap = event -> swapGlass(level, event.getPos());
         List<Consumer<List<BlockPos>>> changes = List.of(
             stands -> { },
-            stands -> wall.forEach(at -> {
-                level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-                level.setBlock(at, GLASS, Block.UPDATE_CLIENTS);
-            }),
+            stands -> wall.forEach(at -> swapGlass(level, at)),
             stands -> NeoForge.EVENT_BUS.addListener(protection),
+            stands -> NeoForge.EVENT_BUS.addListener(swap), // just when it is asked, down to the last block
             stands -> wall.stream().map(ChunkPos::new).distinct().forEach(chunk -> NeutronSimManager.getInstance().onChunkUnload(new ChunkEvent.Unload(level.getChunk(chunk.x, chunk.z))))
         );
         GameTestSequence steps = ticking(helper, muzzle);
@@ -321,9 +320,50 @@ public final class FlightGameTests {
                 wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).forEach(stands::add);
             }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
                 NeoForge.EVENT_BUS.unregister(protection);
+                NeoForge.EVENT_BUS.unregister(swap);
                 int later = gone(level, stands);
                 wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
                 helper.assertTrue(change == 0 ? later > 50 : later == 0, "change " + change + ": " + later + " blocks went after it");
+            });
+        }
+        steps.thenSucceed();
+    }
+
+    /** Another block of the same kind. */
+    private static void swapGlass(ServerLevel level, BlockPos at) {
+        level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(at, GLASS, Block.UPDATE_CLIENTS);
+    }
+
+    /**
+     * Whoever is asked about a block may put another one there without saying no. That one has been asked about by nobody, so it
+     * stands: also if that happens when the next block on the same way is asked about.
+     */
+    @GameTest(template = "empty", batch = "flight_swapped", timeoutTicks = 1200)
+    public static void aBlockThatIsSwappedWhileSomebodyIsAskedStands(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = List.of(muzzle.east(12), muzzle.east(13), muzzle.east(14));
+        GameTestSequence steps = ticking(helper, muzzle);
+        for (int asked = 0; asked < 2; asked++) {
+            BlockPos about = wall.get(asked);
+            int[] times = new int[1];
+            Consumer<BlockEvent.BreakEvent> swap = event -> {
+                if (event.getPos().equals(about)) {
+                    times[0]++;
+                    swapGlass(level, wall.getFirst());
+                }
+            };
+            steps.thenExecute(() -> {
+                wall.forEach(at -> level.setBlockAndUpdate(at, GLASS));
+                NeoForge.EVENT_BUS.addListener(swap);
+                fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+            }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+                NeoForge.EVENT_BUS.unregister(swap);
+                boolean stands = level.getBlockState(wall.getFirst()).is(Blocks.GLASS);
+                clear(level, wall);
+                helper.assertTrue(times[0] == 1, "it must be asked about once, not " + times[0] + " times");
+                helper.assertTrue(stands, "swapped when " + about + " was asked about, it must stand");
             });
         }
         steps.thenSucceed();

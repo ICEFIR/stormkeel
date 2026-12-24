@@ -100,7 +100,7 @@ class BreakQueueTest {
         // Somebody who is asked about it may change it just then.
         hole(List.of(7), 1);
         queue.work(1, job -> {
-            assertTrue(queue.awaits(7, job));
+            assertTrue(queue.awaitsAny() && queue.awaits(7, job), "also the last one, while it is being done");
             queue.callOff(7);
             assertFalse(queue.awaits(7, job));
         });

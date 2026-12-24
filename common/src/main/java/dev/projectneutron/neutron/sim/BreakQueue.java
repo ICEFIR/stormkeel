@@ -96,6 +96,11 @@ final class BreakQueue<P, J> {
         size++;
     }
 
+    /** Whether there is anything to call off, also while the last of it is being done. */
+    boolean awaitsAny() {
+        return !waiting.isEmpty();
+    }
+
     /** Whether this is still to be done. */
     boolean awaits(P place, J job) {
         Entry<P, J> entry = waiting.get(place);

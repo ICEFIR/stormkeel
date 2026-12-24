@@ -119,6 +119,8 @@ final class FlightSystem {
         /** Its last way: where it began and led to. */
         Vec3 from = Vec3.ZERO;
         Vec3 to = Vec3.ZERO;
+        /** The blocks on it that it may break. */
+        final Map<BlockPos, Asked> mayBreak = new HashMap<>(2);
         /** The blocks that Rust was told of on it. */
         List<Contact> contacts = List.of();
 
@@ -182,8 +184,19 @@ final class FlightSystem {
     private final BreakQueue<Place, Break> breaking = new BreakQueue<>(MOST_AWAITED);
     /** Places looked at for the holes of this tick. */
     private int tried;
-    /** The blocks that may be broken in this tick, and what they were when that was asked. */
-    private final Map<ServerLevel, Map<BlockPos, BlockState>> allowed = new HashMap<>();
+    /** A block on the way of a round, from before somebody is asked whether it may be broken until it is decided whether it goes. */
+    private static final class Asked {
+        final BlockState was;
+        /** Another block has come there since, or its chunk has gone. */
+        boolean changed;
+
+        Asked(BlockState was) {
+            this.was = was;
+        }
+    }
+
+    /** Those of this tick. Rounds that meet the same block share it. */
+    private final Map<Place, Asked> asked = new HashMap<>();
     /** Those of them that Rust has broken by now. */
     private final Map<ServerLevel, Set<BlockPos>> broken = new HashMap<>();
     /** What players in each dimension have to know of this tick. */
@@ -220,7 +233,7 @@ final class FlightSystem {
         answered.clear();
         decided.clear();
         breaking.clear();
-        allowed.clear();
+        asked.clear();
         broken.clear();
         news.clear();
     }
@@ -267,7 +280,6 @@ final class FlightSystem {
     /** @param runs false while the game is frozen; then every round stands still, and nothing is launched */
     void queue(NativeSimBridge bridge, boolean runs) {
         long start = System.nanoTime();
-        allowed.clear();
         broken.clear();
         waysSearched = 0;
         blocksWalked = 0;
@@ -360,6 +372,7 @@ final class FlightSystem {
     private void find(Round round, Way way) {
         finds.clear();
         shields.clear();
+        round.mayBreak.clear();
         seenTo = 1.0;
         ServerLevel level = round.level;
         LoadedTerrain terrain = new LoadedTerrain(level);
@@ -396,8 +409,10 @@ final class FlightSystem {
         boolean own = round.own.test(block);
         Armour armour = Armour.of(state, terrain, block);
         if (!own && armour.isBreakable()) {
-            if (!breaking.isFull() && BreakPermission.given(level, block, state, round.shooter)) {
-                allowed.computeIfAbsent(level, l -> new HashMap<>()).put(block, state);
+            // Noted before somebody is asked, as they may change it just then.
+            Asked at = asked.computeIfAbsent(new Place(level, block), p -> new Asked(state));
+            if (!breaking.isFull() && BreakPermission.given(level, block, state, round.shooter) && !at.changed) {
+                round.mayBreak.put(block, at);
             } else {
                 armour = Armour.NEVER;
             }
@@ -510,12 +525,12 @@ final class FlightSystem {
                     tellHit(round, NeutronFlightsPayload.BROKE, Contact.with(round.contacts, block), round.to.subtract(round.from));
                     broken.computeIfAbsent(round.level, l -> new HashSet<>()).add(block);
                     round.news = NeutronFlightsPayload.FLIES_ON; // where the block stood, players let it wait
-                    BlockState was = allowed.getOrDefault(round.level, Map.of()).get(block);
-                    if (was != null) {
+                    Asked at = round.mayBreak.get(block);
+                    if (at != null) {
                         Vec3 way = round.to.subtract(round.from);
                         Vec3 on = middleOn(block, round.from, way);
                         round.lastBroken = on;
-                        decided.add(() -> pass(round, block, was));
+                        decided.add(() -> pass(round, block, at));
                         if (round.holes.bore() > 1.0) {
                             decided.add(() -> tear(round, on, round.holes.bore(), () -> GunHoles.beside(block, on, way, round.holes.bore())));
                         }
@@ -569,10 +584,10 @@ final class FlightSystem {
     }
 
     /** A block that a round went through. Rust has said that no shield was between, and somebody that it may be broken. */
-    private void pass(Round round, BlockPos block, BlockState was) {
-        if (round.level.isLoaded(block) && round.level.getBlockState(block).is(was.getBlock())) {
+    private void pass(Round round, BlockPos block, Asked asked) {
+        if (!asked.changed && round.level.isLoaded(block)) {
             Place at = new Place(round.level, block);
-            breaking.addPassed(at, new Break(at, was.getBlock(), true, round.shooter, shieldsRound(round.level, Vec3.atCenterOf(block)), ticks));
+            breaking.addPassed(at, new Break(at, asked.was.getBlock(), true, round.shooter, shieldsRound(round.level, Vec3.atCenterOf(block)), ticks));
         }
     }
 
@@ -651,15 +666,22 @@ final class FlightSystem {
 
     /** Another block stands there now. */
     void replaced(ServerLevel level, BlockPos block) {
-        if (!breaking.isEmpty()) {
-            breaking.callOff(new Place(level, block));
+        if (breaking.awaitsAny() || !asked.isEmpty()) {
+            Place at = new Place(level, block);
+            breaking.callOff(at);
+            if (asked.remove(at) instanceof Asked before) {
+                before.changed = true;
+            }
         }
     }
 
     /** What still had to go in this chunk stays, or in the whole level. */
     void forget(ServerLevel level, @Nullable ChunkPos chunk) {
-        if (!breaking.isEmpty()) {
-            breaking.callOffAll(at -> at.level == level && (chunk == null || chunk.equals(new ChunkPos(at.block))));
+        if (breaking.awaitsAny() || !asked.isEmpty()) {
+            Predicate<Place> gone = at -> at.level == level && (chunk == null || chunk.equals(new ChunkPos(at.block)));
+            breaking.callOffAll(gone);
+            asked.forEach((at, before) -> before.changed |= gone.test(at));
+            asked.keySet().removeIf(gone);
         }
     }
 
@@ -733,6 +755,7 @@ final class FlightSystem {
         answered.clear();
         decided.clear();
         now.forEach(Runnable::run);
+        asked.clear();
         if (runs) {
             breaking.work(MOST_BROKEN, this::carryOut);
         }
