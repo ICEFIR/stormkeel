@@ -7,6 +7,7 @@ import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.mesh.SolidMesh;
 import dev.projectneutron.neutron.client.module.MachineModels;
 import dev.projectneutron.neutron.client.module.MachineRenderer;
+import dev.projectneutron.neutron.client.module.StillModelRenderer;
 import dev.projectneutron.neutron.client.module.StillModels;
 import dev.projectneutron.neutron.client.module.WingGhost;
 import dev.projectneutron.neutron.client.module.WingRenderer;
@@ -57,6 +58,7 @@ public final class NeutronClientMod {
         modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new StillModels()));
         StillModelEntity.changed = StillModels::changed;
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MACHINE_FOOT_ENTITY.get(), context -> new MachineRenderer()));
+        modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.STILL_MODEL_ENTITY.get(), context -> new StillModelRenderer()));
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MODULE_FOOT_ENTITY.get(), context -> new WingRenderer()));
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
         NeutronNetworking.registerOpenLabHandler(NeutronLabScreen::openFromPayload);
