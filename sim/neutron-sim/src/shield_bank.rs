@@ -17,7 +17,7 @@ use crate::abi::*;
 use crate::armor::DamageKind;
 use crate::balance::{ShieldMakerSpec, ShieldRules, ShieldTypeSpec, ShieldsConfig};
 use crate::shield_oval::{self, MOST_HALF};
-use crate::shield_sheets::Sheets;
+use crate::shield_sheets::{self, Sheets};
 use crate::shield::{ShieldFieldType, ShieldHitResult, ShieldState, ShieldVolume};
 use crate::state_hash::{hashed, must};
 
@@ -343,7 +343,7 @@ impl ShieldBank {
     /// Sheets of light instead of the smooth oval, or the oval again.
     fn cut(&mut self, cmd: &RawCommand, batch: &mut ShieldBatch) {
         let ship = cmd.first_pos();
-        let sound = ship.is_finite() && ship.min_element() >= 0.5 && ship.max_element() <= MOST_HALF;
+        let sound = shield_sheets::is_sound(ship);
         if ship != Vec3::ZERO && !sound {
             return batch.refuse_numbers();
         }

@@ -26,7 +26,7 @@ class ShieldSheetsTest {
             double sum = 0.0;
             int i = 0;
             for (Sheet s : sheets) {
-                for (Vec3 v : new Vec3[] {s.middle(), s.right(), s.up(), s.out(), new Vec3(s.width() / 2.0, s.height() / 2.0, s.cutAlong())}) {
+                for (Vec3 v : new Vec3[] {s.middle(), s.right(), s.up(), s.out(), new Vec3(s.width() / 2.0, s.height() / 2.0, (s.width() + s.height()) / 2.0 - s.edges()[1][2] * Math.sqrt(2.0))}) {
                     for (double number : new double[] {v.x, v.y, v.z}) {
                         sum += (i++ % 97 + 1) * number;
                     }
@@ -49,16 +49,23 @@ class ShieldSheetsTest {
         assertEquals(sheets.all().indexOf(side), sheets.at(side.middle().add(side.right().scale(9.0))));
     }
 
-    /** As in Rust: nothing is there where a corner is cut off, also if hardly more than the slants are left. */
+    /** As in Rust: only its real outline counts, also of one with slanted sides that stands aslant itself. */
     @Test
     void whatIsBesideASlantedEdgeIsBesideTheSheet() {
-        Vec3 z = new Vec3(0, 0, 1);
-        Sheet hexagon = new Sheet(Vec3.ZERO, new Vec3(1, 0, 0), new Vec3(0, 1, 0), z, 72.0, 26.0, 13.0, 12.0);
-        assertTrue(hexagon.past(new Vec3(30, 5, 0)) < 0.0 && hexagon.past(new Vec3(30, 9, 0)) > 0.0);
-        assertEquals(0.0, hexagon.past(new Vec3(36, 1, 0)), 1.0e-9);
-        assertEquals(0.0, hexagon.past(new Vec3(-23, -13, 0)), 1.0e-9);
-        assertEquals(2.0, hexagon.past(new Vec3(0, 15, 0)), 1.0e-9);
-        assertEquals(2.0, hexagon.past(new Vec3(38, 0, 0)), 1.0e-9);
+        Vec3 right = new Vec3(0.6, 0.0, 0.8);
+        Vec3 up = new Vec3(0.0, 1.0, 0.0);
+        Sheet trapezoid = Sheet.of(new Vec3(5, 6, 7), right, up, right.cross(up), new double[][] {{34, -10}, {34, 10}, {-34, 20}, {-34, -20}});
+        double[][] over = {{0, 0}, {33, 9}, {-33, 19}, {-33, -19}, {0, 14}};
+        double[][] beside = {{33, 12}, {0, 16}, {35, 0}, {-35, 0}, {0, -16}};
+        for (double[] at : over) {
+            assertTrue(trapezoid.past(trapezoid.middle().add(right.scale(at[0])).add(up.scale(at[1]))) < 0.0, "over it: " + at[0] + ", " + at[1]);
+        }
+        for (double[] at : beside) {
+            assertTrue(trapezoid.past(trapezoid.middle().add(right.scale(at[0])).add(up.scale(at[1]))) > 0.0, "beside it: " + at[0] + ", " + at[1]);
+        }
+        assertEquals(1.0, trapezoid.past(trapezoid.middle().add(right.scale(35.0))), 1.0e-9);
+        assertEquals(68.0, trapezoid.width());
+        assertEquals(40.0, trapezoid.height());
     }
 
     @Test

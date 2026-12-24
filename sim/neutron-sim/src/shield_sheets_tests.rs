@@ -20,6 +20,12 @@ fn numbers() -> impl FnMut() -> f64 {
     }
 }
 
+/// Half the width and height of a rectangle without corners, and how much was cut off.
+fn measures(sheet: &Sheet) -> DVec3 {
+    let [wide, slanted, high] = [0, 1, 2].map(|i| sheet.outline.edges[i].1);
+    DVec3::new(wide, high, wide + high - slanted * 2f64.sqrt())
+}
+
 /// The same table is in `ShieldSheetsTest.java`: ships, how many sheets each has, and all numbers of these added up with weights.
 #[test]
 fn java_draws_the_same_sheets() {
@@ -29,29 +35,33 @@ fn java_draws_the_same_sheets() {
     ];
     for (ship, count, sum) in SHIPS {
         let sheets = round(ship.into());
-        let numbers = sheets.iter().flat_map(|s| [s.middle, s.right, s.up, s.out, s.outline.half.extend(s.outline.half.x + s.outline.half.y - s.outline.reach * 2f64.sqrt())]).flat_map(|v| v.to_array());
+        let numbers = sheets.iter().flat_map(|s| [s.middle, s.right, s.up, s.out, measures(s)]).flat_map(|v| v.to_array());
         let found: f64 = numbers.enumerate().map(|(i, v)| (i % 97 + 1) as f64 * v).sum();
         assert!(sheets.len() == count && (found - sum).abs() < 1e-5, "{ship:?}: {} sheets, {found:.9}", sheets.len());
     }
 }
 
-/// Today's sheet, a standing diamond with blunt tips, a long hexagon and a stretched octagon.
-fn outlines() -> [Outline; 4] {
-    [((22.0, 26.0), (7.0, 7.0)), ((21.0, 28.0), (19.6, 26.0)), ((36.4, 13.0), (13.4, 11.6)), ((29.5, 17.5), (15.0, 10.0))].map(|(half, cut)| Outline::new(half.into(), cut.into()))
+/// A rectangle without corners, and faces of a body with slanted sides: a trapezoid, one that leans, a six-cornered end, a triangle.
+fn shapes() -> Vec<Vec<DVec2>> {
+    let cut = [(22.0, -19.0), (22.0, 19.0), (15.0, 26.0), (-15.0, 26.0), (-22.0, 19.0), (-22.0, -19.0), (-15.0, -26.0), (15.0, -26.0)];
+    let faces: [&[(f64, f64)]; 5] = [
+        &cut, &[(34.0, -10.0), (34.0, 9.0), (-34.0, 19.0), (-34.0, -19.0)], &[(30.0, 2.0), (22.0, 18.0), (-31.0, 11.0), (-25.0, -20.0)],
+        &[(23.0, 0.0), (9.0, 11.0), (-9.0, 11.0), (-23.0, 0.0), (-9.0, -11.0), (9.0, -11.0)], &[(20.0, -12.0), (0.0, 24.0), (-20.0, -12.0)],
+    ];
+    faces.iter().map(|face| face.iter().map(|&corner| corner.into()).collect()).collect()
 }
 
-/// The corners of the outline moved in by so much, found by cutting a large square with each edge.
-fn corners(outline: &Outline, room: f64) -> Vec<DVec2> {
-    let mut all = vec![DVec2::new(99.0, 99.0), DVec2::new(-99.0, 99.0), DVec2::new(-99.0, -99.0), DVec2::new(99.0, -99.0)];
-    let slants = [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].map(|s| (outline.slant * DVec2::from(s), outline.reach));
-    let straight = [(DVec2::X, outline.half.x), (-DVec2::X, outline.half.x), (DVec2::Y, outline.half.y), (-DVec2::Y, outline.half.y)];
-    for (out, reach) in slants.into_iter().chain(straight) {
-        let past = |p: DVec2| p.dot(out) - (reach - room);
+/// The shape with every edge moved in by so much, found by cutting it along each of them.
+fn moved_in(shape: &[DVec2], room: f64) -> Vec<DVec2> {
+    let mut all = shape.to_vec();
+    for i in 0..shape.len() {
+        let (a, b) = (shape[i], shape[(i + 1) % shape.len()]);
+        let inside = |p: DVec2| (b - a).normalize().perp_dot(p - a) - room;
         all = (0..all.len()).flat_map(|i| {
-            let (a, b) = (all[i], all[(i + 1) % all.len()]);
-            let (pa, pb) = (past(a), past(b));
-            let crossing = ((pa > 0.0) != (pb > 0.0)).then(|| a.lerp(b, pa / (pa - pb)));
-            [(pa <= 0.0).then_some(a), crossing].into_iter().flatten()
+            let (p, q) = (all[i], all[(i + 1) % all.len()]);
+            let (ip, iq) = (inside(p), inside(q));
+            let crossing = ((ip < 0.0) != (iq < 0.0)).then(|| p.lerp(q, ip / (ip - iq)));
+            [(ip >= 0.0).then_some(p), crossing].into_iter().flatten()
         }).collect();
     }
     all
@@ -61,31 +71,69 @@ fn corners(outline: &Outline, room: f64) -> Vec<DVec2> {
 #[test]
 fn a_sheet_has_its_real_outline_and_takes_the_shortest_way() {
     let mut r = numbers();
-    for (n, outline) in outlines().iter().enumerate() {
+    for (n, shape) in shapes().iter().enumerate() {
+        let outline = Outline::new(shape);
         for room in [0.0, 0.5, 1.5] {
-            let corners = corners(outline, room);
+            let corners = moved_in(shape, room);
+            let edges = || (0..corners.len()).map(|i| (corners[i], corners[(i + 1) % corners.len()])).filter(|(a, b)| a.distance(*b) > 1e-9);
             let (mut inside, mut beside) = (0, 0);
             for _ in 0..3000 {
-                let at = DVec2::new(r() - 0.5, r() - 0.5) * 2.0 * (outline.half + 9.0);
-                let edges = || (0..corners.len()).map(|i| (corners[i], corners[(i + 1) % corners.len()]));
+                let at = DVec2::new(r() - 0.5, r() - 0.5) * 80.0;
                 let within = edges().all(|(a, b)| (b - a).perp_dot(at - a) >= -1e-9);
                 let way = outline.way_to(at, room);
                 if room == 0.0 {
-                    assert_eq!(outline.holds(at), within, "outline {n}: {at}");
+                    assert_eq!(outline.holds(at), within, "shape {n}: {at}");
                 }
                 if within {
                     inside += 1;
-                    assert!(way.length() < 1e-9, "outline {n}, room {room}: {at} is inside, but it would go {way}");
+                    assert!(way.length() < 1e-9, "shape {n}, room {room}: {at} is inside, but it would go {way}");
                     continue;
                 }
                 beside += 1;
                 let nearest = edges().map(|(a, b)| at.distance(a + (b - a) * ((at - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0))).fold(f64::INFINITY, f64::min);
-                assert!((way.length() - nearest).abs() < 1e-6, "outline {n}, room {room}: from {at} it goes {way}, but {nearest} is enough");
-                assert!(edges().all(|(a, b)| (b - a).normalize().perp_dot(at - way - a) >= -1e-6), "outline {n}, room {room}: {at} is not caught after {way}");
+                assert!((way.length() - nearest).abs() < 1e-6, "shape {n}, room {room}: from {at} it goes {way}, but {nearest} is enough");
+                assert!(edges().all(|(a, b)| (b - a).normalize().perp_dot(at - way - a) >= -1e-6), "shape {n}, room {room}: {at} is not caught after {way}");
             }
-            assert!(inside > 500 && beside > 500, "outline {n}: {inside} and {beside} prove little");
+            assert!(inside > 200 && beside > 500, "shape {n}: {inside} and {beside} prove little");
         }
     }
+}
+
+/// The same with sheets that stand in space in any direction: only what goes through the shape from outside is stopped.
+#[test]
+fn a_slanted_sheet_stops_what_goes_through_it() {
+    let mut r = numbers();
+    for shape in shapes() {
+        let turn = glam::DQuat::from_euler(glam::EulerRot::YXZ, r() * 6.0, r() * 6.0, r() * 6.0);
+        let sheet = Sheet { middle: DVec3::new(3.0, -8.0, 40.0), right: turn * DVec3::X, up: turn * DVec3::Y, out: turn * DVec3::Z, outline: Outline::new(&shape) };
+        let sheets = Sheets { ship: BIG, pushes: vec![Push { sheet: 0, now: [2.0, -3.0], goal: [2.0, -3.0], waits: 5, told: REST }], places: vec![sheet] };
+        let mut stopped = 0;
+        for _ in 0..2000 {
+            let over = DVec2::new(r() - 0.5, r() - 0.5) * 80.0;
+            let through = sheet.middle + sheet.right * (over.x + 2.0) + sheet.up * (over.y - 3.0);
+            let way = turn * DVec3::new((r() - 0.5) * 3.0, (r() - 0.5) * 3.0, -1.0) * 20.0;
+            let within = (0..shape.len()).all(|i| (shape[(i + 1) % shape.len()] - shape[i]).perp_dot(over - shape[i]) >= 0.0);
+            let found = sheets.entry(through - way * 0.5, through + way * 0.5);
+            assert_eq!(found.map(|(share, _)| (share - 0.5).abs() < 1e-9), within.then_some(true), "at {over}");
+            assert_eq!(sheets.entry(through + way * 0.5, through - way * 0.5), None, "from inside everything goes out");
+            assert_eq!(sheets.away(through + sheet.out * 4.0).is_some_and(|(gap, _)| (gap - 4.0).abs() < 1e-9), within);
+            stopped += usize::from(within);
+        }
+        assert!(stopped > 200, "{stopped} prove little");
+    }
+}
+
+/// What was read from a save knows its places again, and a ship that cannot be is refused instead of being worked out.
+#[test]
+fn a_saved_shield_knows_its_places_again() {
+    let mut sheets = Sheets::new(BIG);
+    sheets.pushes.push(Push { sheet: 27, now: [1.0, 0.0], goal: [2.0, 0.0], waits: 3, told: REST });
+    assert_eq!(Sheets::from(Stored::from(sheets.clone())), sheets);
+    for ship in [Vec3::splat(f32::INFINITY), Vec3::splat(f32::NAN), Vec3::splat(-3.0), Vec3::splat(9e9)] {
+        assert!(Sheets::from(Stored { ship, pushes: vec![] }).fits().is_err());
+    }
+    sheets.pushes[0].sheet = 28;
+    assert!(sheets.fits().is_err(), "she has only 28");
 }
 
 /// Where a corner is cut off nobody sees a sheet, so nothing is stopped there, and a light shot goes through.
@@ -122,8 +170,8 @@ fn slowly(sheets: &Sheets, from: DVec3, to: DVec3) -> Option<f64> {
             let push = sheets.now(n).as_dvec2();
             let flat = (at(i) - s.middle).dot(s.right) - push.x;
             let high = (at(i) - s.middle).dot(s.up) - push.y;
-            let cut = CUT * (s.outline.half.x * 2.0 / WIDE).min(s.outline.half.y * 2.0 / HIGH);
-            s.before(at(i - 1)) > 0.0 && s.before(at(i)) <= 0.0 && flat.abs() <= s.outline.half.x && high.abs() <= s.outline.half.y && flat.abs() + high.abs() <= s.outline.half.x + s.outline.half.y - cut
+            let DVec3 { x: wide, y: tall, z: cut } = measures(s);
+            s.before(at(i - 1)) > 0.0 && s.before(at(i)) <= 0.0 && flat.abs() <= wide && high.abs() <= tall && flat.abs() + high.abs() <= wide + tall - cut
         })
     }).map(|i| (f64::from(i) - 0.5) / f64::from(STEPS))
 }
@@ -213,7 +261,7 @@ fn from_far_most_gaps_are_closed_and_from_close_by_few() {
 fn one_sheet_catches_one_shot_at_a_time() {
     let sheet = round(BOAT).into_iter().find(|s| s.out.z > 0.9).unwrap();
     let way = DVec3::new(0.0, 0.0, -2.0);
-    let beside = |side: f64| sheet.middle + sheet.right * side * (sheet.outline.half.x + 1.0) - way * 8.0;
+    let beside = |side: f64| sheet.middle + sheet.right * side * (measures(&sheet).x + 1.0) - way * 8.0;
     for side in [-1.0, 1.0] {
         assert_eq!(fly(&mut Sheets::new(BOAT), BOAT_OVAL, &mut [(beside(side), way)], 30), [true]);
     }

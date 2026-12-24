@@ -31,22 +31,44 @@ public final class ShieldSheets {
     private static final double LEAN = Math.tan(Math.toRadians(5.0));
 
     /**
-     * @param middle   from the middle of the ship, along her axes as the three directions; `out` is away from her
-     * @param cutAlong what the slanted edge takes away of each corner, along the width, and `cutUp` along the height. With large ones it is
-     *                 a diamond or a pointed hexagon
+     * @param middle from the middle of the ship, along her axes as the three directions; `out` is away from her
+     * @param width  of all of it, as `height`
+     * @param edges  of each straight edge of its outline the direction out of it, along the width and the height, and how far it is from the middle
      */
-    public record Sheet(Vec3 middle, Vec3 right, Vec3 up, Vec3 out, double width, double height, double cutAlong, double cutUp) {
+    public record Sheet(Vec3 middle, Vec3 right, Vec3 up, Vec3 out, double width, double height, double[][] edges) {
+        /** @param corners of its outline from its middle, counter-clockwise as seen from outside; it nowhere bends inwards */
+        static Sheet of(Vec3 middle, Vec3 right, Vec3 up, Vec3 out, double[][] corners) {
+            double[][] edges = new double[corners.length][];
+            double width = 0.0;
+            double height = 0.0;
+            for (int i = 0; i < corners.length; i++) {
+                double[] from = corners[i];
+                double[] to = corners[(i + 1) % corners.length];
+                double x = to[1] - from[1];
+                double y = from[0] - to[0];
+                double length = Math.hypot(x, y);
+                edges[i] = new double[] {x / length, y / length, (x * from[0] + y * from[1]) / length};
+                width = Math.max(width, 2.0 * Math.abs(from[0]));
+                height = Math.max(height, 2.0 * Math.abs(from[1]));
+            }
+            return new Sheet(middle, right, up, out, width, height, edges);
+        }
+
         /** How far a place is before it; below 0 behind it. */
         double before(Vec3 place) {
             return place.subtract(middle).dot(out);
         }
 
-        /** How far beside its edge; 0 or less over it. */
+        /** By how much a place is past the edge that it is past most; 0 or less over the sheet. */
         double past(Vec3 place) {
             Vec3 from = place.subtract(middle);
-            double x = Math.abs(from.dot(right)) - width / 2.0;
-            double y = Math.abs(from.dot(up)) - height / 2.0;
-            return Math.max(Math.max(x, y), (cutUp * x + cutAlong * y + cutAlong * cutUp) / Math.hypot(cutAlong, cutUp));
+            double x = from.dot(right);
+            double y = from.dot(up);
+            double most = Double.NEGATIVE_INFINITY;
+            for (double[] edge : edges) {
+                most = Math.max(most, x * edge[0] + y * edge[1] - edge[2]);
+            }
+            return most;
         }
     }
 
@@ -201,7 +223,10 @@ public final class ShieldSheets {
         Vec3 about = turned(alongZ, upwards);
         Vec3 up = about.subtract(away.scale(about.dot(away))).normalize();
         double cut = CUT * Math.min(width / WIDE, height / HIGH);
-        return new Sheet(turned(alongZ, middle), up.cross(away), up, away, width, height, cut, cut);
+        double x = width / 2.0;
+        double y = height / 2.0;
+        double[][] corners = {{x, cut - y}, {x, y - cut}, {x - cut, y}, {cut - x, y}, {-x, y - cut}, {-x, cut - y}, {cut - x, -y}, {x - cut, -y}};
+        return Sheet.of(turned(alongZ, middle), up.cross(away), up, away, corners);
     }
 
     private static Vec3 turned(boolean alongZ, Vec3 v) {

@@ -43,7 +43,7 @@ const STAYS: u8 = 8;
 const ROUNDED: f64 = 1e-4;
 
 /// Where one sheet stands, seen from the middle of the shield.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sheet {
     pub middle: DVec3,
     pub right: DVec3,
@@ -52,46 +52,69 @@ pub struct Sheet {
     pub outline: Outline,
 }
 
-/// The outline of a sheet: straight edges, the same to the left and right and above and below. An upright edge at each side, a level one
-/// above and below, and one slanted edge between them. With long slants that is a diamond or a pointed hexagon, with short ones a
-/// rectangle without corners. So a place is over the sheet after three comparisons.
+/// No sheet has more edges.
+pub const MOST_EDGES: usize = 8;
+
+/// The outline of a sheet: any flat shape with straight edges that nowhere bends inwards. A place is over it if it lies on the inner side
+/// of every edge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Outline {
-    /// Half its width and height.
-    pub half: DVec2,
-    /// Straight out from the slanted edge, both parts 0 or more, and how far that edge is from the middle.
-    slant: DVec2,
-    reach: f64,
+    /// Of each edge the direction straight out, one long, and how far it is from the middle of the sheet.
+    edges: [(DVec2, f64); MOST_EDGES],
+    count: usize,
 }
 
 impl Outline {
-    /// @param cut what the slanted edge takes away of the corner, along the width and the height; both more than 0
-    pub fn new(half: DVec2, cut: DVec2) -> Self {
-        let slant = DVec2::new(cut.y, cut.x).normalize();
-        Self { half, slant, reach: slant.dot(DVec2::new(half.x - cut.x, half.y)) }
+    /// @param corners in order, counter-clockwise as seen from outside, three to eight of them, round the middle of the sheet
+    pub fn new(corners: &[DVec2]) -> Self {
+        let mut edges = [(DVec2::ZERO, 0.0); MOST_EDGES];
+        for (i, edge) in edges.iter_mut().enumerate().take(corners.len()) {
+            let along = (corners[(i + 1) % corners.len()] - corners[i]).normalize();
+            let out = DVec2::new(along.y, -along.x);
+            *edge = (out, out.dot(corners[i]));
+        }
+        Self { edges, count: corners.len() }
+    }
+
+    fn edges(&self) -> &[(DVec2, f64)] {
+        &self.edges[..self.count]
+    }
+
+    /// By how much a place is past the edge that it is past most; below 0 inside.
+    pub fn past(&self, at: DVec2) -> f64 {
+        self.edges().iter().map(|(out, reach)| out.dot(at) - reach).fold(f64::NEG_INFINITY, f64::max)
     }
 
     pub fn holds(&self, at: DVec2) -> bool {
-        let at = at.abs();
-        at.x <= self.half.x && at.y <= self.half.y && at.dot(self.slant) <= self.reach
+        self.edges().iter().all(|(out, reach)| out.dot(at) <= *reach)
     }
 
-    /// The shortest way that the sheet has to go until this place is so far inside its edge. All 0 if it is.
+    /// The shortest way that the sheet has to go until this place is so far inside its edge. All 0 if it is. A sheet that is nowhere
+    /// so wide comes with its middle.
     pub fn way_to(&self, at: DVec2, room: f64) -> DVec2 {
-        let (from, reach) = (at.abs(), self.reach - room);
-        // At a pointed end the slanted edges meet before the upright one is reached.
-        let most = (self.half - room).min(reach / self.slant.max(DVec2::splat(1e-9)));
-        let mut nearest = from.min(most);
-        if nearest.dot(self.slant) > reach {
-            // On the slanted edge, no farther than to its ends.
-            nearest = from - self.slant * (from.dot(self.slant) - reach);
-            if nearest.x > most.x {
-                nearest = DVec2::new(most.x, (reach - self.slant.x * most.x) / self.slant.y);
-            } else if nearest.y > most.y {
-                nearest = DVec2::new((reach - self.slant.y * most.y) / self.slant.x, most.y);
+        let past = |place: DVec2, (out, reach): &(DVec2, f64)| out.dot(place) - (reach - room);
+        if self.past(at) <= -room {
+            return DVec2::ZERO;
+        }
+        let mut best = (f64::INFINITY, at);
+        let mut take = |place: DVec2| {
+            let away = at.distance_squared(place);
+            if away < best.0 && self.edges().iter().all(|edge| past(place, edge) <= 1e-9) {
+                best = (away, at - place);
+            }
+        };
+        // The nearest place inside lies on an edge that this one is past, or at one of its ends.
+        for (i, edge) in self.edges().iter().enumerate().filter(|(_, edge)| past(at, edge) > 0.0) {
+            take(at - edge.0 * past(at, edge));
+            for (_, other) in self.edges().iter().enumerate().filter(|(k, _)| *k != i) {
+                let across = edge.0.perp_dot(other.0);
+                if across.abs() > 1e-9 {
+                    let (a, b) = (edge.1 - room, other.1 - room);
+                    take(DVec2::new(a * other.0.y - b * edge.0.y, b * edge.0.x - a * other.0.x) / across);
+                }
             }
         }
-        (from - nearest) * at.signum()
+        best.1
     }
 }
 
@@ -133,8 +156,14 @@ impl Row {
     }
 }
 
+/// A rectangle whose corners are cut off.
+fn without_corners(half: DVec2, cut: f64) -> Outline {
+    let (x, y) = (half.x, half.y);
+    Outline::new(&[(x, cut - y), (x, y - cut), (x - cut, y), (cut - x, y), (-x, y - cut), (-x, cut - y), (cut - x, -y), (x - cut, -y)].map(DVec2::from))
+}
+
 /// All sheets of a ship: a row along each side, some before bow and stern, and some flat above and below.
-pub fn round(ship: Vec3) -> Vec<Sheet> {
+fn round(ship: Vec3) -> Vec<Sheet> {
     let half = ship.as_dvec3();
     let along_z = half.z > half.x;
     let (length, width) = (half.x.max(half.z), half.x.min(half.z));
@@ -157,7 +186,7 @@ pub fn round(ship: Vec3) -> Vec<Sheet> {
     let sheet = |middle: DVec3, out: DVec3, upwards: DVec3, width: f64, height: f64| {
         let (out, about) = (turned(out).normalize(), turned(upwards));
         let up = (about - out * about.dot(out)).normalize();
-        Sheet { middle: turned(middle), right: up.cross(out), up, out, outline: Outline::new(DVec2::new(width, height) / 2.0, DVec2::splat(CUT * (width / WIDE).min(height / HIGH))) }
+        Sheet { middle: turned(middle), right: up.cross(out), up, out, outline: without_corners(DVec2::new(width, height) / 2.0, CUT * (width / WIDE).min(height / HIGH)) }
     };
     let mut all = Vec::with_capacity(MOST_SHEETS);
     for way in [-1.0, 1.0] {
@@ -191,18 +220,47 @@ pub struct Push {
     pub told: [f32; 2],
 }
 
-/// The sheets of one shield. Only those that are not at rest are kept, sorted by their number.
+/// The sheets of one shield.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "Stored", into = "Stored")]
 pub struct Sheets {
     /// Half the length of the ship along each axis.
     pub ship: Vec3,
+    /// Only those that are not at rest, sorted by their number.
     pub pushes: Vec<Push>,
+    /// Where all of them rest. It follows from the ship, and is worked out once.
+    places: Vec<Sheet>,
+}
+
+/// What is saved of them.
+#[derive(Clone, Serialize, Deserialize)]
+struct Stored {
+    ship: Vec3,
+    pushes: Vec<Push>,
+}
+
+impl From<Stored> for Sheets {
+    fn from(Stored { ship, pushes }: Stored) -> Self {
+        // Whoever reads a save asks whether it is sound only afterwards, and then this one is refused.
+        Self { ship, pushes, places: if is_sound(ship) { round(ship) } else { vec![] } }
+    }
+}
+
+impl From<Sheets> for Stored {
+    fn from(Sheets { ship, pushes, .. }: Sheets) -> Self {
+        Self { ship, pushes }
+    }
+}
+
+/// Whether there can be a ship of this size.
+pub fn is_sound(ship: Vec3) -> bool {
+    ship.is_finite() && ship.min_element() >= 0.5 && ship.max_element() <= MOST_HALF
 }
 
 const REST: [f32; 2] = [0.0; 2];
 const PUSHED: std::ops::RangeInclusive<f64> = -MOST_PUSH as f64..=MOST_PUSH as f64;
 hashed!(Push { sheet, now in PUSHED, goal in PUSHED, waits, told in PUSHED });
-hashed!(Sheets { ship in 0.0..=1e6, pushes } if Self::fits);
+hashed!(Sheets { ship in 0.5..=MOST_HALF as f64, pushes } leaves out { places } if Self::fits);
 
 /// So far, and no farther than this in one step.
 fn towards(from: [f32; 2], to: [f32; 2], step: f32) -> [f32; 2] {
@@ -212,13 +270,14 @@ fn towards(from: [f32; 2], to: [f32; 2], step: f32) -> [f32; 2] {
 }
 
 impl Sheets {
+    /// @param ship half her length along each axis; must be [sound](is_sound)
     pub fn new(ship: Vec3) -> Self {
-        Self { ship, pushes: Vec::new() }
+        Self { ship, pushes: Vec::new(), places: round(ship) }
     }
 
     fn fits(&self) -> Result<(), String> {
-        must(self.ship.min_element() >= 0.5 && self.ship.max_element() <= MOST_HALF, || format!("no ship is {} long", self.ship * 2.0))?;
-        must(self.pushes.iter().all(|p| usize::from(p.sheet) < MOST_SHEETS), || "a sheet has too high a number".into())?;
+        must(is_sound(self.ship), || format!("no ship is {} long", self.ship * 2.0))?;
+        must(self.pushes.iter().all(|p| usize::from(p.sheet) < self.places.len()), || "a sheet has too high a number".into())?;
         must(self.pushes.is_sorted_by(|a, b| a.sheet < b.sheet), || "sheets are out of order".into())
     }
 
@@ -234,7 +293,7 @@ impl Sheets {
     /// out freely.
     pub fn entry(&self, from: DVec3, to: DVec3) -> Option<(f64, Vec3)> {
         let mut first: Option<(f64, Vec3)> = None;
-        for (i, sheet) in round(self.ship).iter().enumerate() {
+        for (i, sheet) in self.places.iter().enumerate() {
             let (before, after) = (sheet.before(from), sheet.before(to));
             if before < -ROUNDED || after > 0.0 || after >= before {
                 continue;
@@ -249,8 +308,7 @@ impl Sheets {
 
     /// How far a place is before the nearest sheet that it is right before, and the place on that one.
     pub fn away(&self, from: DVec3) -> Option<(f64, Vec3)> {
-        let sheets = round(self.ship);
-        let gaps = sheets.iter().enumerate().filter_map(|(i, sheet)| {
+        let gaps = self.places.iter().enumerate().filter_map(|(i, sheet)| {
             let gap = sheet.before(from);
             (gap >= 0.0 && sheet.holds(self.now(i), sheet.across(from))).then(|| (gap, (from - sheet.out * gap).as_vec3()))
         });
@@ -265,7 +323,7 @@ impl Sheets {
             return;
         }
         let mut best: Option<(f32, usize, Vec2, u8)> = None;
-        for (i, sheet) in round(self.ship).iter().enumerate() {
+        for (i, sheet) in self.places.iter().enumerate() {
             let (before, closing) = (sheet.before(at), -way.dot(sheet.out));
             if before < 0.0 || closing <= 0.0 || before > closing * LOOK_AHEAD {
                 continue;

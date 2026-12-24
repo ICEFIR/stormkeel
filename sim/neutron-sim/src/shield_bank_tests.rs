@@ -483,6 +483,36 @@ fn soak_a_thousand_shields() {
     assert!(fastest[1] < 2000.0 && fastest[2] < 2000.0, "{fastest:?} us");
 }
 
+/// `just sim-soak`: a thousand heavy shots that each come at two dwarven ships, some stopped and most calling sheets, stay a small part of a tick.
+#[test]
+#[ignore = "run via `just sim-soak`"]
+fn soak_a_thousand_shots_at_sheets() {
+    const SHIPS: u32 = 100;
+    let mut w = WorldSim::new();
+    let sheets = (1..=SHIPS).flat_map(|id| {
+        let oval = RawCommand::shield_oval(id, M, Vec3::new(118.5, 37.4, 46.0));
+        placed(id, 1, [id as i32 * 400, 0, 0], 0).into_iter().chain([oval, RawCommand::shield_sheets(id, Vec3::new(84.5, 23.5, 36.0))])
+    });
+    run(&mut w, 0.0, &sheets.collect::<Vec<_>>());
+    let way = Vec3::new(0.0, 0.0, -7.0);
+    // Along her side, near and far, so that some come through a sheet in this tick and others would pass through a gap in some of the next.
+    let from = |i: u32| M + Vec3::new((i % 37) as f32 * 4.0 - 72.0, (i % 11) as f32 * 4.0 - 20.0, 50.0 + (i % 9) as f32 * 7.0);
+    let fire: Vec<_> = (0..1000).flat_map(|i| shot(i, AP, 60.0, &[0, 1].map(|n| (1 + (i + n) % SHIPS, from(i + n), from(i + n) + way)))).collect();
+    let mut fastest = f64::INFINITY;
+    let (mut stopped, mut moved) = (0, 0);
+    for _ in 0..200 {
+        w.shield_batch((1..=SHIPS).map(|id| RawCommand::shield_restore(id, 1.0, 0.0, 0.0, false)));
+        let start = std::time::Instant::now();
+        let events = run(&mut w, 0.05, &fire);
+        fastest = fastest.min(start.elapsed().as_secs_f64() * 1e6);
+        stopped = hits(&events).len();
+        moved = w.shields.placed.iter().map(|s| s.sheets.as_ref().unwrap().pushes.len()).sum();
+    }
+    println!("1000 heavy shots, each at two of {SHIPS} dwarven ships: {fastest:.0} us a tick, {stopped} stopped, {moved} sheets on their way");
+    assert!(stopped > 50 && moved > 50, "{stopped} stopped and {moved} moved prove little");
+    assert!(fastest < 2000.0, "{fastest:.0} us");
+}
+
 /// A long oval round a ship: shots, blasts and another crystal all meet the same one.
 #[test]
 fn a_ships_shield_has_the_oval_it_was_given() {
