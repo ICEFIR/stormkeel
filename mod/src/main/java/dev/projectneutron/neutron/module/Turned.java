@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.module;
 
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.AABB;
 import org.joml.Quaterniond;
@@ -17,8 +19,20 @@ public record Turned(Vector3d middle, Vector3d half, Vector3d[] edges) {
         return of(box, new Quaterniond(), new Vector3d(), new Vector3d());
     }
 
-    private double reach(Vector3d axis) {
+    double reach(Vector3d axis) {
         return half.x * Math.abs(axis.dot(edges[0])) + half.y * Math.abs(axis.dot(edges[1])) + half.z * Math.abs(axis.dot(edges[2]));
+    }
+
+    /** All directions that can part two boxes, each one block long. */
+    List<Vector3d> partings(Turned other) {
+        List<Vector3d> all = new ArrayList<>(15);
+        for (int i = 0; i < 15; i++) {
+            Vector3d axis = i < 3 ? new Vector3d(edges[i]) : i < 6 ? new Vector3d(other.edges[i - 3]) : new Vector3d(edges[(i - 6) / 3]).cross(other.edges[(i - 6) % 3]);
+            if (axis.lengthSquared() > 1e-6) {
+                all.add(axis.normalize());
+            }
+        }
+        return all;
     }
 
     /** Whether two boxes share more than a touch: none of the fifteen directions that can part two boxes does. */

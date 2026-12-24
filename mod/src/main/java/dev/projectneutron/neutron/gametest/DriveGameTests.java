@@ -15,9 +15,12 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.WeightedPressurePlateBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Matrix4f;
@@ -147,6 +150,62 @@ public final class DriveGameTests {
             .thenWaitUntil(() -> turns(helper, deck[0], 1, "with the new file")).thenExecute(() -> MachineDrive.learn(ID, "{\"loop\": \"slow\"}"))
             .thenExecuteAfter(3, () -> helper.assertTrue(!foot(level, deck[0]).clock().sequence().equals("turn"), "the old loop must be left when only the drive's file changes"))
             .thenWaitUntil(() -> helper.assertTrue(foot(level, deck[0]).clock().sequence().equals("slow") && foot(level, deck[0]).clock().pace() == 1, "the other loop must take over")).thenSucceed();
+    }
+
+    /** A ram goes to and fro with the drive, and somebody is between it and a wall, high in the air, where there is no place for them. It waits, and neither a wait nor another pace meanwhile costs it its place. */
+    @GameTest(template = "empty", batch = "drive_waits", timeoutTicks = 800)
+    public static void aDrivenMachineWaitsForSomebodyAndKeepsItsPlace(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = deck(helper);
+        Machines.learn(ID, """
+            {"foot": [0, 0, 0], "parts": [{"name": "base", "parent": null, "mesh": "base", "hinge": [0, 0, 0]},
+              {"name": "large", "parent": "base", "mesh": "base", "hinge": [0, 0, 0], "axis": [1, 0, 0], "slide": [0, 1]}],
+             "boxes": [{"part": "large", "from": [-1, 12, -2], "to": [0, 15, 2]}, {"part": "base", "from": [1.2, 12, -2], "to": [2, 15, 2]}]}""", """
+            {"format": 1, "machine": "gametest_cogs", "rest": {"large": 0}, "sequences": {"turn": {"length": 80, "loop": true, "steps": [
+              {"name": "turn", "start": 0, "length": 80, "moves": [{"joint": "large", "from": 0, "to": 1, "start": 0, "length": 40, "curve": "even"},
+                {"joint": "large", "from": 1, "to": 0, "start": 40, "length": 40, "curve": "even"}]}]}}}""");
+        MachineDrive.learn(ID, "{\"loop\": \"turn\"}");
+        BlockPos[] deck = new BlockPos[1];
+        ArmorStand one = new ArmorStand(EntityType.ARMOR_STAND, level);
+        double[] at = new double[2];
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        // The ship falls to the ground meanwhile, and nobody takes along who hangs in the air. So they are kept where they are aboard, before the ram.
+        Runnable aboard = () -> one.setPos(MachineGameTests.world(foot[0], new Vec3(Math.max(0.6, slid(level, deck[0]) + 0.25), 12.5, 0)));
+        BlockPos low = dock.offset(-5, 0, -5), high = dock.offset(9, 0, 9);     // a wide deck about the foot, or it would tip over when it lands
+        whenOver(helper, () -> BlockPos.betweenClosed(low, high).forEach(p -> level.setBlockAndUpdate(p, NONE)));
+        BlockPos.betweenClosed(low, high).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
+        helper.startSequence().thenExecuteAfter(2, () -> {
+            deck[0] = ModuleGameTests.launch(helper, dock).getPlot().getCenterBlock();
+        }).thenExecuteAfter(20, () -> {
+            one.setNoGravity(true);
+            one.setPos(MachineGameTests.world(foot(level, deck[0]), new Vec3(0.6, 12.5, 0)));
+            level.addFreshEntity(one);
+            foot[0] = foot(level, deck[0]);
+            whenOver(helper, one::discard);
+            level.setBlockAndUpdate(deck[0].offset(SIGNAL), FULL);
+        }).thenExecuteFor(160, aboard).thenExecute(() -> {
+            at[0] = slid(level, deck[0]);
+            Vec3 up = MachineGameTests.world(foot[0], new Vec3(0, 1, 0)).subtract(MachineGameTests.world(foot[0], Vec3.ZERO));
+            helper.assertTrue(up.y > 0.97, "the ship itself must lie upright, not with its deck facing " + up);
+            helper.assertTrue(foot(level, deck[0]).waiting() && at[0] > 0.6 && at[0] < 0.8, "it must wait before them, not be at " + at[0] + "; they are at " + one.position() + ", the foot is at " + MachineGameTests.world(foot[0], Vec3.ZERO) + ", waits " + foot[0].waiting());
+            turns(helper, deck[0], 1, "while it waits");
+            level.setBlockAndUpdate(deck[0].offset(SIGNAL), HALF);
+        }).thenExecuteFor(60, aboard).thenExecute(() -> {
+            turns(helper, deck[0], 0.5, "while it waits, with half of the drive");
+            helper.assertTrue(Math.abs(slid(level, deck[0]) - at[0]) < 1e-3, "it must stay at " + at[0] + ", not go to " + slid(level, deck[0]));
+            one.discard();
+        }).thenExecuteAfter(2, () -> {
+            helper.assertTrue(!foot(level, deck[0]).waiting() && Math.abs(slid(level, deck[0]) - at[0]) < 0.05, "it goes on from " + at[0] + " and does not jump to " + slid(level, deck[0]));
+        }).thenExecuteFor(200, () -> at[1] = Math.max(at[1], slid(level, deck[0]))).thenExecute(() -> {
+            turns(helper, deck[0], 0.5, "afterwards");
+            helper.assertTrue(at[1] > 0.95, "it must go all the way again, not only to " + at[1]);
+        }).thenSucceed();
+    }
+
+    private static double slid(ServerLevel level, BlockPos deck) {
+        Machine machine = Machines.get(level, ID);
+        Matrix4f[] places = foot(level, deck).placesAt(machine, level.getGameTime());
+        return places[machine.part("large")].m30() - places[0].m30();
     }
 
     @GameTest(template = "empty", batch = "drive_land", timeoutTicks = 400)

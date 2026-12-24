@@ -39,7 +39,7 @@ LAMPS: dict[str, Shine] = {f"minecraft:{name}": shine for name, shine in {
     "respawn_anchor": ("charges=0", (("charges=1", 3), ("charges=2", 7), ("charges=3", 11), ("charges=4", 15))),
     "sea_pickle": ("pickles=1,waterlogged=true", (("waterlogged=false", 0), ("pickles=1", 6), ("pickles=2", 9), ("pickles=3", 12), ("pickles=4", 15)))}.items()}
 UNSURE = {"minecraft:trial_spawner", "minecraft:vault"}   # shine by what they are doing
-CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:lantern_glass", "neutron:faeglass", "neutron:petal_glass", "neutron:petal_glass_vein",
+CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:heat_glass", "neutron:kindled_heat_glass", "neutron:lantern_glass", "neutron:faeglass", "neutron:petal_glass", "neutron:petal_glass_vein",
          *(f"minecraft:{dye}_stained_glass" for dye in "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()),
          *(f"minecraft:{wax}{age}copper_grate" for wax in ("", "waxed_") for age in ("", "exposed_", "weathered_", "oxidized_"))}   # full blocks that light passes
 SHAPED = {"slab", "stairs", "upright", "steep", "shallow", "slope"}   # families whose filled sides stop light
@@ -57,7 +57,7 @@ FULL = re.compile(r"""minecraft:(
 PASSES = re.compile(r"""minecraft:(
     .*_(leaves|stained_glass_pane|carpet|bed|banner|sign|button|pressure_plate|torch|door|candle|sapling|tulip|skull|(?<!piston_)head)
     | glass_pane | (soul_)?torch | soul_lantern | (trapped_|ender_)?chest | ladder | lever | (chipped_|damaged_)?anvil | grindstone | bell | cauldron | flower_pot | potted_.* | decorated_pot | brewing_stand | hopper | iron_bars | rail | tripwire_hook
-)|neutron:(dark_iron_ladder|pearl_ladder|sash_window|brass_sash_window|clock_face|great_clock_face|ceramic_barrel|fishing_net|vermilion_border|gold_border|petal_glass_panel|\w+_pane)""", re.VERBOSE)   # no floor to stand on, and light passes
+)|neutron:(dark_iron_ladder|pearl_ladder|sash_window|brass_sash_window|clock_face|great_clock_face|ceramic_barrel|fishing_net|dark_iron_chain|vermilion_border|gold_border|petal_glass_panel|\w+_pane)""", re.VERBOSE)   # no floor to stand on, and light passes
 HIDDEN = "minecraft:light"   # shines without a lamp that one could see
 REACH = 15   # no lamp shines farther
 LOW, GOOD, HIGH = 5, 7, 10   # no floor below the first; most of it between the other two

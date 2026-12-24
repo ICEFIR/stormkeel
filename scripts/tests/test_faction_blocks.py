@@ -18,6 +18,7 @@ sys.path.insert(0, str(SCRIPTS))
 import building_blocks as bb  # noqa: E402
 import faction_blocks as fb  # noqa: E402
 import generate_assets as gen  # noqa: E402
+from ship_parts import fae_queen_quad_guns as quad_guns  # noqa: E402
 from ship_parts.game_textures import GameFiles  # noqa: E402
 from ship_parts.block_grid import written  # noqa: E402
 from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFACES  # noqa: E402
@@ -438,10 +439,11 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {}), *r.get("children", {}).values()) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
-        for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
+        for renderer in (p for folder in ("mod", "common") for p in (SCRIPTS.parent / folder / "src/main/java").rglob("*Renderer.java")):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
+        used |= {look.tile.removeprefix("neutron:block/") for look in quad_guns.LOOKS.values()}  # and what turns on a ship names its tiles in its looks
         pond = {name for name, (module, _) in gen.WATER.items() if module == "still_water"}   # a liquid, not a building block: see test_still_water
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS), used)
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS) | set(gen.FORGE_WINDOWS), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""
@@ -458,7 +460,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_model_of_ours_begins_its_faces_in_one_place(self) -> None:
         """`Faces.begin` asks for smooth light; a model that makes a face by itself can forget it."""
-        made = [p.name for p in (SCRIPTS.parent / "mod/src/main/java").rglob("*.java") if "new QuadBakingVertexConsumer(" in p.read_text(encoding="utf-8")]
+        made = [p.name for folder in ("mod", "common") for p in (SCRIPTS.parent / folder / "src/main/java").rglob("*.java") if "new QuadBakingVertexConsumer(" in p.read_text(encoding="utf-8")]
         self.assertEqual(["Faces.java"], made)
 
     def test_copper_slabs_have_the_roof_top_of_their_full_block(self) -> None:

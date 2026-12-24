@@ -31,7 +31,7 @@ class Material(NamedTuple):
     title: str
     shapes: tuple[str, ...]
     recipe: Recipe = Recipe((), {}, 0)   # of the full block
-    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, lantern, seam, rune, inlay, lights, line, half_line, band, half_band, trim, half_trim, stream, crust, tank, fitting, clock, great_clock, shell, sign, net, sash or rungs: how the full block picks its textures
+    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, lantern, seam, rune, inlay, lights, line, half_line, band, half_band, trim, half_trim, stream, crust, tank, fitting, clock, great_clock, shell, sign, net, sash, heat_glass, forge_frame or rungs: how the full block picks its textures
     end: str = ""              # texture of a column's ends, or of the top and bottom of shapes with a `base`
     pane_edge: str = ""
     clear: bool = False        # see-through
@@ -76,6 +76,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("blackened_iron", "Blackened Iron", ("block", "slab", "upright_slab"), _r(8, "III", "ICI", "III", I=f"{NS}:riveted_iron", C="coal"), stone_tool=True, edge="blackened_iron_slab"),
     Material("aged_bronze", "Aged Bronze", ("block", "slab"), _r(8, "BBB", "BHB", "BBB", B=f"{NS}:riveted_bronze", H="honeycomb"), stone_tool=True),
     Material("riveted_umber_bronze", "Riveted Umber Bronze", (*FAMILY, "upright_slab"), _r(8, "BBB", "BDB", "BBB", B=f"{NS}:riveted_bronze", D="brown_dye"), stone_tool=True),
+    Material("dark_iron_chain", "Dark Iron Chain", ("block",), _r(4, "N", "I", "N", N="iron_nugget", I=f"{NS}:blackened_iron"), "chain", stone_tool=True),
     Material("umber_bronze", "Umber Bronze", (*FAMILY, "upright_slab"), _r(4, "BB", "BB", B=f"{NS}:riveted_umber_bronze"), stone_tool=True, cut_from="riveted_umber_bronze"),
     Material("holdstone", "Holdstone", ("block",), _r(4, "TD", "DT", T="tuff", D="dripstone_block")),
     Material("holdstone_bricks", "Holdstone Bricks", (*FAMILY, "wall"), _r(4, "HH", "HH", H=f"{NS}:holdstone"), cut_from="holdstone"),
@@ -86,6 +87,9 @@ BLOCKS: tuple[Material, ...] = (
     Material("clearglass", "Clearglass", ("block",), _r(8, "GGG", "GBG", "GGG", G="glass", B=f"{NS}:riveted_bronze"), clear=True),
     Material("dark_iron_ladder", "Dark Iron Ladder", ("block",), _r(6, "N N", "NIN", "N N", N="iron_nugget", I=f"{NS}:blackened_iron"), "rungs"),
     Material("gun_shell", "Gun Shell", ("block",), _r(8, "III", "III", "BBB", I=f"{NS}:blackened_iron", B=f"{NS}:riveted_bronze"), "shell", stone_tool=True),
+    Material("heat_glass", "Heat Glass", ("block",), _r(8, "GBG", "GMG", "GBG", G=f"{NS}:amberglass", B=f"{NS}:riveted_bronze", M="magma_block"), "heat_glass", clear=True),
+    Material("kindled_heat_glass", "Kindled Heat Glass", ("block",), _r(8, "GGG", "GLG", "GGG", G=f"{NS}:heat_glass", L="glowstone_dust"), "heat_glass", clear=True, light=10),
+    Material("forge_frame", "Forge Frame", ("block",), _r(8, "III", "IBI", "III", I=f"{NS}:blackened_iron", B=f"{NS}:riveted_bronze"), "forge_frame", stone_tool=True),
     Material("chalk_marks", "Chalk Marks", ("block",), _r(8, "C", C="calcite"), "sign", clear=True),
     Material("kettle", "Kettle", ("block",), _r(1, " N ", "I I", " I ", N="iron_nugget", I="iron_ingot"), "sign"),
     Material("tool_board", "Tool Board", ("block",), _r(1, "PIP", "PLP", "PLP", P="dark_oak_planks", I="iron_ingot", L="leather"), "sign", tool="axe"),
@@ -258,12 +262,18 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
         look = {"facing": "north", "hour": "0", "quarter": "0"} | ({"part": "4"} if m.cube == "great_clock" else {})
     if m.cube == "rungs":
         look |= {"facing": "north"}
+    if m.cube == "chain":
+        look = {"axis": "y"}
     if m.cube == "sign":
         look = {"facing": "north"} | {"kettle": {"sunk": "0"}, "mugs": {"mugs": "1", "sunk": "0"}, "wood_carving": {"carving": "ship"}}.get(m.id, {})
     if m.cube == "shell":
         look = {"facing": "up", "corner": "0", "part": "base"}
     if m.cube == "net":
         look = {"facing": "north", "form": "heap", "loose": "false"}
+    if m.cube == "heat_glass":
+        look = {"axis": "z", "gleam": "0"} | dict.fromkeys(("left", "right", "up", "down", "turned"), "false")
+    if m.cube == "forge_frame":
+        look = {"axis": "z", "opening": "up", "plate": "first"}
     if m.cube == "sash":
         look = {"facing": "north", "curtain": "none"}
     return SHAPE_DEFAULTS[shape] | look
@@ -407,6 +417,8 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return _clock(m)
     if m.cube == "rungs":
         return _ladder(m)
+    if m.cube == "chain":
+        return {"variants": {"axis=x": _use(m.id, 90, 90), "axis=y": _use(m.id), "axis=z": _use(m.id, 90)}}, {m.id: _chain(m)}
     if m.cube == "sign":
         variants, models = store_signs.models(m.id)
         return {"variants": {state: _use(*uses[0]) if len(uses) == 1 else [_use(*u) for u in uses] for state, uses in variants.items()}}, models
@@ -415,6 +427,10 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"variants": {f"corner={c},facing={f},part={part}": _use(f"{m.id}_{part}_{c}", x, y) for f, (x, y) in FROM_UP.items() for part in gun_shell.LAYERS for c in range(4)}}, models
     if m.cube == "net":
         return {"variants": {f"facing={side},form={form}": _use(f"{m.id}_{form}", 0, 90 * i) for i, side in enumerate(_SIDES) for form in NET_FORMS}}, {f"{m.id}_{form}": _net_model(form) for form in NET_FORMS}
+    if m.cube == "heat_glass":   # drawn by its state and its place, see `client/HeatGlassModel`; the tools read here which states there are
+        return {"variants": {f"axis={axis},gleam={gleam}": _use(m.id) for axis in "xz" for gleam in range(4)}}, {m.id: {"parent": "minecraft:block/block", "loader": f"{NS}:heat_glass", "kindled": m.id.startswith("kindled"), "textures": {"glass": _tex("heat_glass"), "frame": _tex("heat_glass_frame"), "particle": _tex("forge_frame_side")}}}
+    if m.cube == "forge_frame":
+        return _forge_frame(m)
     if m.cube == "sash":   # the model turns with `facing` and joins its neighbours; see `client/SashModel.java`
         frame = _tex("sash_paint" if m.id == "sash_window" else "sash_brass")
         skin = lambda c: {"frame": frame, "glass": _tex("sash_glass"), "glint": _tex("sash_glint"), "particle": frame} | ({} if c == "none" else {"curtain": _tex(f"curtain_{c}")})
@@ -442,6 +458,19 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
 
 
 _ENDS = ("west", "east")   # the narrow sides of a burning window that looks south
+
+
+def _forge_frame(m: Material) -> tuple[Json, dict[str, Json]]:
+    """Iron round a forge window, the same from both sides. The picture on the back is that of the other hand, so the bronze lies along the opening there too."""
+    hands, plates = {"left": "right", "right": "left"}, {"first": "second", "second": "first"}
+    models = {f"{m.id}_corner": _box_model({"front": "forge_frame_corner", "back": "forge_frame_corner", "side": "forge_frame_side"}, False)}
+    for way in ("up", "down", "left", "right"):
+        for plate in plates:
+            back = f"{hands.get(way, way)}_{plate if way in hands else plates[plate]}"
+            models[f"{m.id}_{way}_{plate}"] = _box_model({"front": f"forge_frame_{way}_{plate}", "back": f"forge_frame_{back}", "side": "forge_frame_side"}, False)
+    openings = {way: way for way in ("up", "down", "left", "right")} | dict.fromkeys(("up_left", "up_right", "down_left", "down_right"), "corner")
+    use = lambda part, plate, y: _use(f"{m.id}_{part}" + ("" if part == "corner" else f"_{plate}"), 0, y)
+    return {"variants": {f"axis={axis},opening={opening},plate={plate}": use(part, plate, y) for axis, y in (("z", 0), ("x", 90)) for opening, part in openings.items() for plate in plates}}, models
 
 
 def _lantern(m: Material, clear: tuple[str, ...]) -> Json:
@@ -868,6 +897,27 @@ def _ladder(m: Material) -> tuple[Json, dict[str, Json]]:
     return _hung(m, parts, "blackened_iron")
 
 
+def _chain(m: Material) -> Json:
+    """Two links to a block, crossed and hooked into each other, each 9 wide and 10 high of bars 3 thick. The end of the second one that would reach
+    into the block above lies at the foot of this one instead: so a run of chain has no seam, and nothing stands out at its upper end."""
+    near, bar, mid, far = (3.5, 6.5), 3, (6.5, 9.5), (9.5, 12.5)
+    light, dark = [8, 0, 11, 3], [12, 0, 15, 3]
+    def box(x: tuple[float, float], y: tuple[float, float], z: tuple[float, float], hidden: str = "") -> Json:
+        upright = {f: [0, 16 - y[1], bar, 16 - y[0]] for f in _SIDES}
+        return {"from": [x[0], y[0], z[0]], "to": [x[1], y[1], z[1]], "faces": {f: {"texture": "#side", "uv": uv} for f, uv in (upright | {"up": light, "down": dark}).items() if f not in hidden.split()}}
+    def end(low: float, high: float, hidden: str, first: float) -> Json:
+        """The middle piece of a link's end, from the row `first` of the picture of a bar that lies level."""
+        piece = box(mid, (low, high), mid, hidden)
+        for f in _SIDES:
+            if f in piece["faces"]:
+                piece["faces"][f]["uv"] = [4, first, 7, first + high - low]
+        return piece
+    parts = [box(x, (0, 10), mid) for x in (near, far)] + [box(mid, (8, 16), z) for z in (near, far)]       # the sides of both links
+    parts += [box(mid, (0, 2), near, "south"), box(mid, (0, 2), far, "north")]                               # the head of the second link of the block below
+    parts += [end(0, 3, "east west", 0), end(7, 8, "east west up", 2), end(10, 11, "north south down", 0), end(15, 16, "north south", 2)]   # between 8 and 10 both links fill it, and nobody sees it
+    return {"parent": "minecraft:block/block", "textures": {"side": _tex(m.id), "particle": _tex(m.id)}, "elements": parts}
+
+
 def _hung(m: Material, parts: list[Json], dust: str) -> tuple[Json, dict[str, Json]]:
     """A model on the wall behind it, turned to each of the four sides. Its ends at the wall show through glass only."""
     for part in parts:
@@ -926,7 +976,7 @@ def _item(m: Material, shape: str) -> Json:
         return {"parent": _tex(m.id + {"kettle": "_0", "mugs": "_3_0"}.get(m.id, ""))}
     if m.cube == "shell":
         return gun_shell.icon()
-    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "crust": "_lake", "fitting": {"crystal_spire": "_tip", "crystal_blade": "_bud", **{name: "_0" for name in block_meshes.ROUND}, "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "temper": "_plain", "strake": "_butt", "crest": "_east_5", "clock": "_whole", "great_clock": "_whole", "net": "_heap", "sash": "_none"}.get(m.cube, "")
+    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "crust": "_lake", "fitting": {"crystal_spire": "_tip", "crystal_blade": "_bud", **{name: "_0" for name in block_meshes.ROUND}, "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "temper": "_plain", "strake": "_butt", "crest": "_east_5", "clock": "_whole", "great_clock": "_whole", "net": "_heap", "sash": "_none", "forge_frame": "_up_first"}.get(m.cube, "")
     out: Json = {"parent": _tex((m.id if m.cube != "half_line" else "crystal_conduit") + look)} if m.cube in ("line", "half_line") else {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower", "slope": "_bottom"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
     if m.id == "light_band_half":
         out["parent"] = _tex("light_band")
