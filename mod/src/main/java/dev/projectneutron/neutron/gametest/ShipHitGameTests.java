@@ -18,8 +18,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
@@ -55,6 +57,9 @@ public final class ShipHitGameTests {
         final Set<BlockPos> stands = new HashSet<>();
         final double startX;
         double wantsX;
+        /** Where she was when the shells of this tick flew: later in the same tick she has moved on. */
+        ShipPose before;
+        ShipPose after;
 
         Target(GameTestHelper helper, BlockPos dock, int x, int y, int z) {
             level = helper.getLevel();
@@ -69,6 +74,14 @@ public final class ShipHitGameTests {
             local = new Vec3(middle.x, middle.y, middle.z).subtract(Vec3.atLowerCornerOf(home));
             mass = ship.getMassTracker().getMass();
             startX = dock.getX();
+            Consumer<ServerTickEvent.Pre> look = event -> {
+                if (now() instanceof Ships.Ship seen) {
+                    before = seen.before();
+                    after = seen.now();
+                }
+            };
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, look);
+            ModuleGameTests.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(look));
         }
 
         Ships.Ship now() {
@@ -107,10 +120,9 @@ public final class ShipHitGameTests {
      */
     private static Map<BlockPos, Integer> meets(Target target, Vec3 from, Vec3 to) {
         Map<BlockPos, Integer> met = new LinkedHashMap<>();
-        ShipPose before = target.now().before(), now = target.now().now();
         for (int i = 0; i <= STEPS; i++) {
             double time = (double) i / STEPS;
-            BlockPos at = BlockPos.containing(ShipPose.lerp(before, now, time).toHost(from.lerp(to, time)));
+            BlockPos at = BlockPos.containing(ShipPose.lerp(target.before, target.after, time).toHost(from.lerp(to, time)));
             if (target.stands.contains(at)) {
                 met.merge(at, 1, Integer::sum);
             }
@@ -221,6 +233,24 @@ public final class ShipHitGameTests {
             target.push(new Vec3(0.0, 0.0, 3.0), new Vec3(0.0, 1.5, 0.0));
             target.push(new Vec3(0.0, 0.0, -3.0), new Vec3(0.0, -1.5, 0.0));
         });
+    }
+
+    /** What is taken from a ship in the air is gone at once, and only that. Everything that shoots at ships stands on this. */
+    @GameTest(template = "empty", batch = "ship_hit_taken", timeoutTicks = 400)
+    public static void whatIsShotAwayFromAShipIsGone(GameTestHelper helper) {
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 160, 0));
+        Target[] target = new Target[1];
+        ShieldGameTests.ticking(helper, dock, 32).thenExecute(() -> target[0] = new Target(helper, dock, 3, 2, 3)).thenExecuteAfter(5, () -> {
+            Ships.Ship ship = target[0].now();
+            List<BlockPos> some = List.of(target[0].home.offset(3, 0, 0), target[0].home.offset(0, 2, -1));
+            String is = "ship " + ship.id() + ", " + ship.getClass().getSimpleName() + ", host " + ship.host().dimension().location() + ", has them " + some.stream().map(ship::contains).toList() + ", blocks " + some.stream().map(ship.host()::getBlockState).toList();
+            ship.shootAway(some);
+            Set<BlockPos> gone = target[0].gone();
+            helper.assertTrue(gone.equals(Set.copyOf(some)), is + "; after shootAway gone are " + gone);
+        }).thenExecuteAfter(5, () -> {
+            Set<BlockPos> gone = target[0].gone();
+            helper.assertTrue(gone.isEmpty() && target[0].now() != null, "nothing else may go later: " + gone);
+        }).thenSucceed();
     }
 
     /** Where nobody may break anything a ship stays whole. A volley breaks no more of one in a tick than of the ground, and all of it goes. */
