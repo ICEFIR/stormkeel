@@ -48,6 +48,7 @@ GLOW = {
     "crystal_spire": (0.5, ""),
     "crystal_window": (0.3, "uvmn"),
     "cut_crystal": (0.5, ""),
+    "deep_lava": (0.9, ""),
     "dusk_window": (0.9, "wlg"),
     "ember_line": (0.3, "abc"),
     "ember_plate": (0.9, "st"),

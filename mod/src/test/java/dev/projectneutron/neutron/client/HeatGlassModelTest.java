@@ -120,7 +120,7 @@ class HeatGlassModelTest {
     }
 
     private static String text(Face f) {
-        String ways = "xyz", skin = f.skin() == Skin.GLASS ? "glass" : f.skin() == Skin.DEPTH ? "particle" : "frame";
+        String ways = "xyz", skin = f.skin() == Skin.GLASS ? "glass" : f.skin() == Skin.DEPTH ? "particle" : f.skin() == Skin.AMBER ? "amber" : "frame";
         String box = DoubleStream.of(f.x0(), f.y0(), f.z0(), f.x1(), f.y1(), f.z1()).mapToObj(v -> v == (int) v ? String.valueOf((int) v) : String.valueOf(v)).collect(Collectors.joining(" "));
         String hidden = f.hidden() < 0 ? "-" : (f.hidden() % 2 == 1 ? "+" : "-") + ways.charAt(f.hidden() / 2);
         return skin + " " + (f.far() ? "+" : "-") + ways.charAt(f.axis()) + " " + box + " " + hidden + (f.skin() == Skin.GLASS ? " " + f.u() + " " + f.v() : "");
