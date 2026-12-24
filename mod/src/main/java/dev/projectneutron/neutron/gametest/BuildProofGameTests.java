@@ -61,14 +61,14 @@ public final class BuildProofGameTests {
                 chunks.add(new ChunkPos(at.relative(side)));
             }
         }
-        chunks.forEach(c -> level.setChunkForced(c.x, c.z, true));
+        chunks.forEach(c -> Awake.hold(level, c.x, c.z, true));
         // Forced chunks start to tick only after they have loaded, so place the ship when all of them do.
         helper.startSequence()
                 .thenWaitUntil(() -> chunks.forEach(c -> helper.assertTrue(level.shouldTickBlocksAt(c.toLong()), "chunk " + c + " does not tick yet")))
                 .thenExecute(() -> place(level, ship))
                 .thenIdle(SETTLE)
                 .thenExecute(() -> compare(helper, level, ship, file, origin))
-                .thenExecute(() -> chunks.forEach(c -> level.setChunkForced(c.x, c.z, false)))
+                .thenExecute(() -> chunks.forEach(c -> Awake.hold(level, c.x, c.z, false)))
                 .thenSucceed();
     }
 

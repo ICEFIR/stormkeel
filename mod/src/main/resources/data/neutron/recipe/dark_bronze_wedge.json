@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XX",
+    "X "
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:dark_bronze"
+    }
+  },
+  "result": {
+    "id": "neutron:dark_bronze_wedge",
+    "count": 6
+  }
+}

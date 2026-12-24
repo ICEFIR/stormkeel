@@ -26,6 +26,8 @@
     "neutron:dark_iron_slab",
     "neutron:dark_bronze_slab",
     "neutron:worn_iron_slab",
-    "neutron:pearl_tiles_slab"
+    "neutron:pearl_tiles_slab",
+    "neutron:hewn_stone_slab",
+    "neutron:dark_hewn_stone_slab"
   ]
 }

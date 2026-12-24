@@ -1,0 +1,49 @@
+{
+  "variants": {
+    "facing=north,half=full": {
+      "model": "neutron:block/dark_bronze_wedge_full"
+    },
+    "facing=east,half=full": {
+      "model": "neutron:block/dark_bronze_wedge_full",
+      "y": 90
+    },
+    "facing=south,half=full": {
+      "model": "neutron:block/dark_bronze_wedge_full",
+      "y": 180
+    },
+    "facing=west,half=full": {
+      "model": "neutron:block/dark_bronze_wedge_full",
+      "y": 270
+    },
+    "facing=north,half=lower": {
+      "model": "neutron:block/dark_bronze_wedge_lower"
+    },
+    "facing=east,half=lower": {
+      "model": "neutron:block/dark_bronze_wedge_lower",
+      "y": 90
+    },
+    "facing=south,half=lower": {
+      "model": "neutron:block/dark_bronze_wedge_lower",
+      "y": 180
+    },
+    "facing=west,half=lower": {
+      "model": "neutron:block/dark_bronze_wedge_lower",
+      "y": 270
+    },
+    "facing=north,half=upper": {
+      "model": "neutron:block/dark_bronze_wedge_upper"
+    },
+    "facing=east,half=upper": {
+      "model": "neutron:block/dark_bronze_wedge_upper",
+      "y": 90
+    },
+    "facing=south,half=upper": {
+      "model": "neutron:block/dark_bronze_wedge_upper",
+      "y": 180
+    },
+    "facing=west,half=upper": {
+      "model": "neutron:block/dark_bronze_wedge_upper",
+      "y": 270
+    }
+  }
+}

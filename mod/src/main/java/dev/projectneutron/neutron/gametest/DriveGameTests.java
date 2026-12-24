@@ -87,7 +87,7 @@ public final class DriveGameTests {
         BlockPos[] deck = new BlockPos[1];
         float[][] stood = new float[1][];
         helper.startSequence().thenExecuteAfter(2, () -> {
-            ServerSubLevel ship = ModuleGameTests.launch(helper, dock);
+            ServerSubLevel ship = ModuleGameTests.launchAtRest(helper, dock);
             deck[0] = ship.getPlot().getCenterBlock();
             helper.assertTrue(foot(level, deck[0]) != null, "the machine must be aboard");
         }).thenExecuteAfter(20, () -> {
@@ -128,7 +128,7 @@ public final class DriveGameTests {
         BlockPos dock = deck(helper);
         BlockPos[] deck = new BlockPos[1];
         helper.startSequence().thenExecuteAfter(2, () -> {
-            deck[0] = ModuleGameTests.launch(helper, dock).getPlot().getCenterBlock();
+            deck[0] = ModuleGameTests.launchAtRest(helper, dock).getPlot().getCenterBlock();
             level.setBlockAndUpdate(deck[0].offset(SIGNAL), FULL);
         }).thenExecuteAfter(75, () -> {
             turns(helper, deck[0], 1, "with all of the drive");
@@ -169,13 +169,10 @@ public final class DriveGameTests {
         ArmorStand one = new ArmorStand(EntityType.ARMOR_STAND, level);
         double[] at = new double[2];
         MachineFootEntity[] foot = new MachineFootEntity[1];
-        // The ship falls to the ground meanwhile, and nobody takes along who hangs in the air. So they are kept where they are aboard, before the ram.
+        // Nobody takes along who hangs in the air. So they are kept where they are aboard, before the ram.
         Runnable aboard = () -> one.setPos(MachineGameTests.world(foot[0], new Vec3(Math.max(0.6, slid(level, deck[0]) + 0.25), 12.5, 0)));
-        BlockPos low = dock.offset(-5, 0, -5), high = dock.offset(9, 0, 9);     // a wide deck about the foot, or it would tip over when it lands
-        whenOver(helper, () -> BlockPos.betweenClosed(low, high).forEach(p -> level.setBlockAndUpdate(p, NONE)));
-        BlockPos.betweenClosed(low, high).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
         helper.startSequence().thenExecuteAfter(2, () -> {
-            deck[0] = ModuleGameTests.launch(helper, dock).getPlot().getCenterBlock();
+            deck[0] = ModuleGameTests.launchAtRest(helper, dock).getPlot().getCenterBlock();
         }).thenExecuteAfter(20, () -> {
             one.setNoGravity(true);
             one.setPos(MachineGameTests.world(foot(level, deck[0]), new Vec3(0.6, 12.5, 0)));

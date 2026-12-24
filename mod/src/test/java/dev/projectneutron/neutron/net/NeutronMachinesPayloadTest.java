@@ -20,7 +20,7 @@ class NeutronMachinesPayloadTest {
     }
 
     private static Files files(String machine) {
-        return new Files(machine, "");
+        return new Files(machine, "", "");
     }
 
     private static NeutronMachinesPayload sent(NeutronMachinesPayload one) {
@@ -31,7 +31,7 @@ class NeutronMachinesPayloadTest {
 
     @Test
     void allMachinesArriveTogether() {
-        Map<ResourceLocation, Files> all = new TreeMap<>(Map.of(id("wheel"), files("{}"), id("turret"), new Files("{\"parts\":[]}", "{\"format\":1}"), id("large"), new Files("x".repeat(NeutronMachinesPayload.MOST_LETTERS), "y".repeat(NeutronMachinesPayload.MOST_LETTERS_OF_MOVES))));
+        Map<ResourceLocation, Files> all = new TreeMap<>(Map.of(id("wheel"), files("{}"), id("turret"), new Files("{\"parts\":[]}", "{\"format\":1}", "{\"zero\":[]}"), id("large"), new Files("x".repeat(NeutronMachinesPayload.MOST_LETTERS), "y".repeat(NeutronMachinesPayload.MOST_LETTERS_OF_MOVES), "z".repeat(NeutronMachinesPayload.MOST_LETTERS_OF_CRANE))));
         Arriving arriving = new Arriving();
         for (int round = 0; round < 2; round++) {   // again after a reload
             List<NeutronMachinesPayload> row = NeutronMachinesPayload.all(all);
