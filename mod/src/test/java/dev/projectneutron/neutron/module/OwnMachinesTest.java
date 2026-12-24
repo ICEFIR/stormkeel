@@ -39,13 +39,16 @@ class OwnMachinesTest {
             Path name = file.getFileName(), own = data.resolve("machine_moves").resolve(name);
             Machine machine = Machine.read(name.toString(), json(file));
             MachineMoves moves = Files.exists(own) ? MachineMoves.read(machine, json(own)) : null;
+            if (Files.exists(data.resolve("machine_cranes").resolve(name))) {
+                MachineCrane.read(machine, moves, json(data.resolve("machine_cranes").resolve(name)));
+            }
             for (var form : List.of(MachineGuns.FILES, MachineDrive.FILES)) {
                 if (Files.exists(data.resolve(form.folder()).resolve(name))) {
                     form.read(machine, moves, json(data.resolve(form.folder()).resolve(name)));
                 }
             }
         }
-        for (String folder : List.of("machine_moves", "machine_guns", "machine_drives", "machine_racks", "machine_orders")) {
+        for (String folder : List.of("machine_moves", "machine_guns", "machine_drives", "machine_cranes")) {
             for (Path file : in(data.resolve(folder))) {
                 assertTrue(Files.exists(machines.resolve(file.getFileName())), folder + "/" + file.getFileName() + " belongs to no machine");
             }

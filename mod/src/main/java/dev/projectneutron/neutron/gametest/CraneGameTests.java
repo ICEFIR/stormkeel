@@ -162,6 +162,29 @@ public final class CraneGameTests {
         steps.thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2, "it arrives all the same")).thenSucceed();
     }
 
+    /** A file that cannot be used takes the crane away, but no shell: with the next good one everything is there again. */
+    @GameTest(template = "empty", batch = "crane_refused", timeoutTicks = 400)
+    public static void aRefusedFileCostsNoShell(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper);
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        CraneTrip.Pose[] left = new CraneTrip.Pose[1];
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> foot[0] = build(helper, at, new CompoundTag())).thenExecuteAfter(2, () -> {
+            foot[0].lay("iron", 12, -4);
+            foot[0].lay("iron", 9, 4);
+        }).thenExecuteAfter(15, () -> {
+            left[0] = pose(foot[0]);
+            helper.assertTrue(foot[0].crane().busy(), "it is on its way");
+            Machines.learn(CRANE, MACHINE, MOVES, FILE.replace("\"yoke 1\"", "\"yoke 7\""));
+            helper.assertTrue(foot[0].crane() == null, "there is no crane without its file");
+        }).thenExecuteAfter(20, () -> {
+            CompoundTag saved = foot[0].saveWithoutMetadata(level.registryAccess());
+            foot[0].loadCustomOnly(saved, level.registryAccess());
+            learn();
+            helper.assertTrue(numbers(foot[0]).equals(Set.of(1, 2)) && left[0].equals(pose(foot[0])), "it goes on where it was: " + numbers(foot[0]) + " " + pose(foot[0]) + ", not " + left[0]);
+        }).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2, "and brings both")).thenSucceed();
+    }
+
     /** Something is built in its way while it rolls: it stops, looks again and goes over it; what is too high closes the way. */
     @GameTest(template = "empty", batch = "crane_blocked", timeoutTicks = 2400)
     public static void itSeesWhatIsBuiltInItsWay(GameTestHelper helper) {
