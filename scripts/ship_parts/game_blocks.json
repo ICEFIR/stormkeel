@@ -176,6 +176,7 @@
   "neutron:blue_light_band_half": {"color": ["blue", "gold"], "corner": ["false", "true"], "face": ["down", "east", "north", "south", "up", "west"], "glow": ["0", "1", "2", "3", "4", "5"], "side": ["down", "east", "north", "south", "up", "west"]},
   "neutron:bolted_steel": {},
   "neutron:brass_hoop": {"axis": ["x", "y", "z"]},
+  "neutron:brass_lantern": {"hanging": ["false", "true"]},
   "neutron:brass_plate": {},
   "neutron:brass_plate_slab": {"type": ["bottom", "double", "top"]},
   "neutron:brass_plate_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},

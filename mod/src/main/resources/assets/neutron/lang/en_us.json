@@ -414,5 +414,6 @@
   "block.neutron.emberlit_holdstone": "Emberlit Holdstone",
   "block.neutron.emberlit_holdstone_bricks": "Emberlit Holdstone Bricks",
   "subtitles.neutron.lava.flow": "Lava flows",
-  "subtitles.neutron.lava.drain": "Lava runs dry"
+  "subtitles.neutron.lava.drain": "Lava runs dry",
+  "block.neutron.brass_lantern": "Brass Lantern"
 }
