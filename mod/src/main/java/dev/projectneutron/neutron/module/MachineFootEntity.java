@@ -109,7 +109,10 @@ public final class MachineFootEntity extends BlockEntity {
 
     /** The value of every joint that leads, whatever moves it. */
     Map<Integer, Double> values(Machine of, double tick) {
-        Map<Integer, Double> out = run.at(of, moves(), tick);
+        return withCrane(of, run.at(of, moves(), tick), tick);
+    }
+
+    private Map<Integer, Double> withCrane(Machine of, Map<Integer, Double> out, double tick) {
         CraneWork crane = crane();
         if (crane != null) {
             out.putAll(MachineMoves.joints(of, craneFile().values(crane.at(run.time(tick)))));
@@ -403,7 +406,7 @@ public final class MachineFootEntity extends BlockEntity {
             if (!loads && !fires) {
                 continue;
             }
-            Map<Integer, Double> then = run.at(of, moves(), fired, level.getGameTime());
+            Map<Integer, Double> then = withCrane(of, run.at(of, moves(), fired, level.getGameTime()), level.getGameTime());
             MachineGuns.Bore bore = gun.bore(places(of, then));
             if (loads) {
                 tell(true);

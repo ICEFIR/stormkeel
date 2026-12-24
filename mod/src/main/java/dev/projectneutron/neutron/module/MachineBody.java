@@ -4,6 +4,7 @@ import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +39,8 @@ final class MachineBody {
     private Map<Integer, Double> lastJoints = Map.of(), joints = Map.of();
     /** By group; null while its part is not there, see {@link Machine#there}. */
     private List<Pose> last = List.of(), now = List.of();
+    /** By group: in which tick it appeared; far back if it was there from the start. */
+    private long[] came = {};
     private List<Turned> solid = List.of();
     private @Nullable AABB around, room;
     private boolean leapt;
@@ -97,6 +100,8 @@ final class MachineBody {
             around = room = null;
             shown = null;
             now = List.of();
+            came = new long[groups.size()];
+            Arrays.fill(came, Long.MIN_VALUE / 2);
             solid = List.of();
             stepped = false;
         }
@@ -130,6 +135,11 @@ final class MachineBody {
             joints = foot.values(machine, to);
             List<Pose> next = at(joints);
             if (!next.equals(now)) {   // most machines stand still most of the time
+                for (int i = 0; i < now.size(); i++) {
+                    if (now.get(i) == null && next.get(i) != null) {
+                        came[i] = to;
+                    }
+                }
                 now = next;
                 shown = null;
             }
@@ -197,8 +207,11 @@ final class MachineBody {
         return solid;
     }
 
-    /** The same if the ship is somewhere else. */
-    List<Turned> solid(Pose ship) {
+    /** What is solid of it for somebody, see {@link Moved#around}, if the ship is there. */
+    List<Turned> solid(Pose ship, AABB person) {
+        if (Arrays.stream(came).anyMatch(at -> tick - at < Moving.NEW)) {
+            return Moved.around(still(ship), person).stream().flatMap(part -> part.to().of(part.boxes()).stream()).toList();
+        }
         return ship.equals(shown) ? solid : moving(ship, now, ship, now).stream().flatMap(part -> part.to().of(part.boxes()).stream()).toList();
     }
 
@@ -207,7 +220,7 @@ final class MachineBody {
         for (int i = 0; i < groups.size(); i++) {
             Pose was = from.get(i), is = to.get(i);
             if (is != null) {
-                out.add(was == null ? Moving.appears(groups.get(i).boxes, on(shipTo, is)) : new Moving(groups.get(i).boxes, on(shipFrom, was), on(shipTo, is)));
+                out.add(new Moving(groups.get(i).boxes, on(shipFrom, was == null ? is : was), on(shipTo, is), was == null ? 0 : (int) Math.clamp(tick - came[i], 1, Moving.NEW)));
             }
         }
         return out;

@@ -147,10 +147,13 @@ public final class MachineManners {
                 later.addAll(about.get(i).ahead(ships.get(i), AHEAD));
             }
         }
+        if (Moved.comesInto(parts, person)) {
+            return Trouble.NO_ROOM;
+        }
         Moving with = MachinePeople.rides(one, parts);
         Vec3 moved = Moved.carry(blocks, parts, person, with);
         Vec3 then = moved == null ? null : later.isEmpty() ? Vec3.ZERO : Moved.carry(blocks, later, person.move(moved), with == null ? null : MachineBody.again(later, with));
-        if (moved == null || then == null) {
+        if (moved == null || then == null || Moved.comesInto(later, person.move(moved))) {
             return Trouble.NO_ROOM;
         }
         Vec3 way = moved.add(then);

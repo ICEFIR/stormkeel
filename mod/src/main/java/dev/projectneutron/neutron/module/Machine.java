@@ -90,12 +90,14 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
     }
 
     /** A part is there only while this joint stands at `from` or above it, and below `to`. */
-    public record Span(int joint, double from, double to) {
-        /** A value may be off by a hair after a long way. */
-        private static final double HAIR = 1e-6;
-
+    public record Span(int joint, float from, float to) {
+        /** As exact as the limits of a joint are. A value may be off by a hair after a long way. */
         boolean holds(double value) {
-            return value >= from - HAIR && value < to - HAIR;
+            return reaches(value, from) && !reaches(value, to);
+        }
+
+        private static boolean reaches(double value, float limit) {
+            return (float) value >= limit - (1e-6 + Math.ulp(limit));
         }
     }
 
@@ -223,7 +225,7 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             Part joint = parts.get(of(index, row.get(0).getAsString()));
             check(joint.axis != null, name + " is shown by " + joint.name + ", which does not move");
             check(!joint.endless(), name + " is shown by " + joint.name + ", which turns without end");
-            double from = exact(row.get(1)), to = row.size() == 3 ? exact(row.get(2)) : Double.POSITIVE_INFINITY;
+            float from = number(row.get(1)), to = row.size() == 3 ? number(row.get(2)) : Float.POSITIVE_INFINITY;
             check(from < to, name + " is shown from a value to a higher one, not " + row);
             check(from <= joint.most, name + " is never shown: " + joint.name + " goes only to " + joint.most);
             check(from >= joint.least && (row.size() == 2 || to <= joint.most), name + " is shown from " + from + " to " + to + ", but " + joint.name + " goes from " + joint.least + " to " + joint.most);

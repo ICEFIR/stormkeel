@@ -179,14 +179,16 @@ public final class Moved {
     }
 
     /** Boxes that go together, from one place to the next. Of a gun each part is one of these: the house, the cradle, every barrel. */
-    public record Moving(List<AABB> boxes, Pose from, Pose to, boolean appears) {
-        public Moving(List<AABB> boxes, Pose from, Pose to) {
-            this(boxes, from, to, false);
-        }
+    public record Moving(List<AABB> boxes, Pose from, Pose to, int age) {
+        /** Until this age something may be in somebody. By then a player has long heard whether the machine waits. */
+        static final int NEW = 60;
 
-        /** What was not there a moment ago. It comes from nowhere, so it pushes nobody, and cannot come while somebody is in its place. */
-        static Moving appears(List<AABB> boxes, Pose at) {
-            return new Moving(boxes, at, at, true);
+        /** @param age ticks since it appeared, see {@link Machine#there}; 0 for what was not there a tick ago. That one counts as if it had been there, so that `from` and `to` say only how its ship and its carriers go */
+        public Moving {}
+
+        /** What has always been there. */
+        public Moving(List<AABB> boxes, Pose from, Pose to) {
+            this(boxes, from, to, NEW);
         }
 
         double farthest() {
@@ -205,6 +207,19 @@ public final class Moved {
         }
     }
 
+    /** Whether something would appear in somebody. It comes from nowhere, so it pushes nobody and has to wait until they are gone. */
+    static boolean comesInto(List<Moving> parts, AABB person) {
+        return parts.stream().anyMatch(part -> part.age == 0 && cuts(part.from.of(part.boxes), person));
+    }
+
+    /**
+     * What is solid for somebody: not a part that has just appeared in them. The server lets none do that, but a player's own game is some ticks ahead and
+     * shows it before it hears that the machine waits.
+     */
+    static List<Moving> around(List<Moving> parts, AABB person) {
+        return parts.stream().filter(part -> part.age >= Moving.NEW || !cuts(part.from.of(part.boxes), person)).toList();
+    }
+
     /**
      * Takes somebody along as parts go from one place to the next, all at the same time. Who stands on a part goes with it; if they stand on
      * two, with the one listed last, which rides on the others. Returns how they are moved, or null if they would be squeezed: then the
@@ -217,7 +232,7 @@ public final class Moved {
     /** The same for somebody who has jumped from the part `from` and goes along with it in the air. */
     static @Nullable Vec3 carry(World world, List<Moving> parts, AABB person, @Nullable Moving from) {
         double far = parts.stream().mapToDouble(Moving::farthest).max().orElse(0);
-        if (!(far <= FARTHEST) || parts.stream().anyMatch(part -> part.appears && cuts(part.to.of(part.boxes), person))) {
+        if (!(far <= FARTHEST)) {
             return null;   // also what is no number
         }
         int bits = (int) Math.ceil(far / STRIDE);   // a quick slide would jump over somebody

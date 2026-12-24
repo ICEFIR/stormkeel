@@ -189,7 +189,7 @@ public final class MachinePeople {
             ships |= !before.equals(now);
             from.add(before);
             to.add(now);
-            add(parts, of, body, body.moving(before, now));
+            add(parts, of, body, Moved.around(body.moving(before, now), person));
         }
         Moving under = MachineBody.under(parts, person);
         if (under == null && onDeck(about, one)) {   // the ship moves them later in this tick; until then all is as it was
@@ -200,7 +200,7 @@ public final class MachinePeople {
             for (MachineBody body : about) {
                 Pose before = shipOf(body, about, one);
                 to.add(before);
-                add(parts, of, body, body.moving(before, before));
+                add(parts, of, body, Moved.around(body.moving(before, before), person));
             }
         }
         Moving with = rides(one, parts);
@@ -272,7 +272,7 @@ public final class MachinePeople {
             return false;
         }
         AABB added = new AABB(person.minX, person.maxY, person.minZ, person.maxX, person.minY + height, person.maxZ);
-        return MachineNear.about(one.level(), added).stream().anyMatch(body -> Moved.cuts(body.solid(), added));
+        return MachineNear.about(one.level(), added).stream().anyMatch(body -> Moved.cuts(body.solid(body.ship(false), person), added));
     }
 
     /** How far somebody gets who walks this way. `blocks` says it for blocks alone, for where they are when it is asked. */
@@ -283,7 +283,7 @@ public final class MachinePeople {
         AABB person = entity.getBoundingBox(), all = person.expandTowards(way).inflate(0.2);
         List<MachineBody> about = MachineNear.about(entity.level(), all);
         List<Pose> ships = about.stream().map(body -> shipOf(body, about, one)).toList();
-        List<Turned> solid = IntStream.range(0, about.size()).boxed().flatMap(i -> about.get(i).solid(ships.get(i)).stream()).filter(box -> box.around().intersects(all)).toList();
+        List<Turned> solid = IntStream.range(0, about.size()).boxed().flatMap(i -> about.get(i).solid(ships.get(i), person).stream()).filter(box -> box.around().intersects(all)).toList();
         if (solid.isEmpty()) {
             return blocks.apply(way);
         }
