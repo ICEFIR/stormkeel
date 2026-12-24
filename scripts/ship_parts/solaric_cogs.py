@@ -277,6 +277,11 @@ def machine(mirrored: bool = False) -> PartModel:
                       mirrored=mirrored, untouched=[n.name for n in all_], geared={small: (large, ratio())})
 
 
+def across() -> dict[str, int]:
+    """How many blocks each drawing is wide."""
+    return dict.fromkeys(SMOOTH.values(), 1) | {f"cog_{w.name.replace(' ', '_')}": w.size for w in WHEELS} | {"hall_glow": GLOW}
+
+
 @lru_cache
 def files() -> dict[str, str]:
     """Text files of both machines, by path under src/main/resources."""

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X",
+    "X",
+    "X"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:blackened_iron"
+    }
+  },
+  "result": {
+    "id": "neutron:blackened_iron_upright_slab",
+    "count": 6
+  }
+}

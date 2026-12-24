@@ -8,6 +8,7 @@ Axes: x from bow to stern (east), y to starboard (north in the game), z up, one 
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from functools import lru_cache
 import gzip
@@ -283,6 +284,13 @@ class Pin:
     turns: bool = False                # whether its joint turns it about that line, in this eye
 
 
+def carry(carried: dict[str, Cell], foot: Cell, parts: Collection[str]) -> None:
+    """Enters the drawn parts that the machine on a foot shows. No part hangs on two feet: the game would show it twice."""
+    if twice := [p for p in parts if p in carried]:
+        raise ValueError(f"{twice[0]} is carried by the foot at {carried[twice[0]]} already and cannot be by that at {foot} too")
+    carried |= dict.fromkeys(parts, foot)
+
+
 class Still(NamedTuple):
     """A shape of a mesh file in its place, in the game's axes: from the corner of the block that names it, and turned by a quaternion."""
 
@@ -308,6 +316,8 @@ class Placed:
     cap: int = CAP
     feet: dict[Cell, tuple[str, tuple[float, float, float]]] = field(default_factory=dict)   # which machine a foot carries, and how far it stands off
     stills: dict[Cell, list[Still]] = field(default_factory=dict)      # still models by the unseen block that names them, as `still_models.place` gives them
+    still: set[str] = field(default_factory=set)                       # the drawn parts that they are
+    carried: dict[str, Cell] = field(default_factory=dict)             # the drawn parts that those machines show, each with its foot; see `carry`
 
 
 @dataclass

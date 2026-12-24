@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from ship_parts.koldrun_parts import Ship
 
 CUBE = 16
+LONG = 32     # a shape that reaches further is cut into cubes, or all of a pipe along the ship would hang on one block
 MODEL = np.array([(0, 1, 0), (0, 0, 1), (1, 0, 0)], float)    # of a mesh file, see `part_model.GAME`
 WORLD = np.array([(1, 0, 0), (0, 0, 1), (0, -1, 0)], float)   # of a structure file, see `build_check.structure`
 FLIP = np.diag([1.0, -1.0, 1.0])
@@ -34,6 +35,21 @@ def _flipped(mesh: BlockMesh) -> BlockMesh:
             faces[look] = [f[:, ::-1] for f in some]
     out.made.clear()
     return out
+
+
+def _cut(mesh: BlockMesh) -> dict[str, BlockMesh]:
+    """The pieces of a shape that is too long, by the cube of its own axes that the middle of each face lies in; else the whole of it."""
+    points = np.concatenate([f.reshape(-1, 3) for faces in (mesh.quads, mesh.tris) for some in faces.values() for f in some if len(f)])
+    if (points.max(0) - points.min(0)).max() <= LONG:
+        return {"": mesh}
+    out: dict[tuple, BlockMesh] = defaultdict(BlockMesh)
+    for kind in ("quads", "tris"):
+        for look, some in getattr(mesh, kind).items():
+            faces = np.concatenate([f for f in some if len(f)])
+            cube = np.floor(faces.mean(1) / CUBE).astype(int)
+            for c in np.unique(cube, axis=0):
+                getattr(out[tuple(c.tolist())], kind)[look] = [faces[(cube == c).all(1)]]
+    return {f" piece {n}": out[c] for n, c in enumerate(sorted(out))}
 
 
 def _quaternion(m: np.ndarray) -> tuple[float, float, float, float]:
@@ -71,14 +87,18 @@ def _joined(name: str, models: list[tuple[str, dict[str, str]]]) -> dict[str, st
 
 
 def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Sheet], textures: Textures, leave: Collection[str] = ()) -> dict[str, str]:
-    """Fills `placed.stills` with every machine part but those to `leave`, and gives the two mesh files. Parts stand as they do at rest."""
+    """Fills `placed.stills` with every drawn part but those to `leave` and those that a machine's foot carries, and gives the two mesh files.
+    Parts stand as they do at rest."""
     if not re.fullmatch("[a-z0-9_]+", name):
         raise ValueError(f"the game takes no file called {name!r}: only small letters, digits and _")
+    if strange := set(placed.carried) - {m.name for m in placed.machines}:
+        raise ValueError(f"a foot carries {min(strange)}, which the ship does not draw")
     by, world = {n.name: n for n in ship.nodes}, world_matrices(ship.nodes, {})
     shapes: dict[str, BlockMesh] = {}
+    placed.still = {m.name for m in placed.machines} - set(leave) - set(placed.carried)
     stand: list[tuple[str, np.ndarray, np.ndarray]] = []
     for part in placed.machines:
-        if part.name in leave:
+        if part.name not in placed.still:
             continue
         mesh, way = by[part.name].mesh, world[part.name]
         turn = way[:3, :3]
@@ -90,6 +110,9 @@ def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Shee
             shapes[shape] = _flipped(ship.meshes[mesh]) if mirrored else ship.meshes[mesh].mapped(lambda v: v)
             shapes[shape].made.clear()   # what lies behind clear faces was made for the ship as a whole
         stand.append((shape, turn @ FLIP if mirrored else turn, way[:3, 3]))
+    pieces = {shape: {shape + end: one for end, one in _cut(mesh).items()} for shape, mesh in shapes.items()}
+    shapes = {name: one for some in pieces.values() for name, one in some.items()}
+    stand = [(piece, turn, at) for shape, turn, at in stand for piece in pieces[shape]]
     models, middle = [], {}
     for shape, mesh in sorted(shapes.items()):
         nodes = [Node("rest"), Node("shape", "rest", "shape", axis="z", travel="none")]

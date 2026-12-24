@@ -316,15 +316,18 @@ def build_textures() -> dict[str, Any]:
 
 def tile_image(tile: faction_blocks.Tile) -> Any:
     Image, _ = _pil()
-    return Image.frombytes("RGBA", (16, 16), bytes(v for row in tile.pixels() for color in row for v in color))
+    return Image.frombytes("RGBA", (tile.size, tile.size), bytes(v for row in tile.pixels() for color in row for v in color))
 
 
 def sheet_image(tiles: list[faction_blocks.Tile]) -> Any:
-    """Tiles side by side, 16 to a row."""
+    """Tiles of one size side by side, 16 to a row."""
     Image, _ = _pil()
-    img = Image.new("RGBA", (256, 16 * (len(tiles) // 16)))
+    if len(sizes := {tile.size for tile in tiles}) != 1:
+        raise ValueError(f"tiles of {sorted(sizes)} pixels cannot share a sheet")
+    size, = sizes
+    img = Image.new("RGBA", (16 * size, size * (len(tiles) // 16)))
     for i, tile in enumerate(tiles):
-        img.paste(tile_image(tile), (16 * (i % 16), 16 * (i // 16)))
+        img.paste(tile_image(tile), (size * (i % 16), size * (i // 16)))
     return img
 
 
@@ -337,7 +340,7 @@ def joined_file(draw: Callable[[int], faction_blocks.Tile]) -> bytes:
 
 
 def write_tiling_sheet(out_path: Path) -> None:
-    """Every building-block tile laid 3x3 at 4x size, one band per empire."""
+    """Every building-block tile laid three by three, one band per empire."""
     Image, ImageDraw = _pil()
     cols, side, cell_w, cell_h, top = 6, 192, 208, 222, 34
     bands = []
@@ -351,10 +354,10 @@ def write_tiling_sheet(out_path: Path) -> None:
         draw.text((16, y + 12), empire.upper(), fill=(228, 186, 92, 255))
         y += top
         for i, (name, tile) in enumerate(tiles.items()):
-            wall = Image.new("RGBA", (48, 48), (92, 112, 138, 255))  # a sky tone shows through glass
+            wall = Image.new("RGBA", (3 * tile.width, 3 * tile.width), (92, 112, 138, 255))  # a sky tone shows through glass
             for a in range(3):
                 for b in range(3):
-                    wall.alpha_composite(tile, (16 * a, 16 * b))
+                    wall.alpha_composite(tile, (tile.width * a, tile.width * b))
             at = (16 + i % cols * cell_w, y + i // cols * cell_h)
             sheet.paste(wall.resize((side, side), Image.Resampling.NEAREST), at)
             draw.text((at[0], at[1] + side + 4), name, fill=(196, 212, 224, 255))
@@ -425,7 +428,7 @@ def water_files() -> dict[str, bytes]:
 def wide_pictures() -> dict[str, Any]:
     """Pictures that cover many blocks, of which each block shows its part, by texture name."""
     import pearl_tile
-    return {"pearl": pearl_tile.picture()}
+    return {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles()}
 
 
 def texts() -> dict[str, str]:
@@ -433,8 +436,121 @@ def texts() -> dict[str, str]:
     return building_blocks.meshes() | solaric_cogs.files()
 
 
-WIDE_SIZE = {m.id: (16 * m.wide, 16 * m.wide) for m in building_blocks.BLOCKS if m.wide}
-MACHINE_SIZE = {name: (picture.shape[1], picture.shape[0]) for name, picture in solaric_cogs.pictures().items()}   # drawings that only a machine shows
+WIDE = {m.id: m.wide for m in building_blocks.BLOCKS if m.wide}
+
+
+def blocks_across(name: str) -> tuple[int, int]:
+    """How many blocks a texture shows side by side and one below the other, pictures of a loop included."""
+    if name in LAVA:
+        from ship_parts import forge_lava
+        return tuple(pixels // forge_lava.PX for pixels in lava_size(name))
+    if name in WATER:
+        drawn = importlib.import_module(WATER[name][0])
+        return drawn.BLOCKS, drawn.BLOCKS * drawn.FRAMES
+    if name in faction_blocks.joined_names():
+        return 16, 16
+    wide = (WIDE | solaric_cogs.across()).get(name, 1)
+    return wide, wide
+
+
+def families() -> list[set[str]]:
+    """Block textures that lie side by side and so must have pixels of one size: all of a material's own, with every shape and joined sheet of it, and materials that go on in each other."""
+    ids = sorted((m.id for m in building_blocks.BLOCKS), key=len, reverse=True)
+    owner = lambda texture: next((i for i in ids if texture == i or texture.startswith(i + "_")), "")
+    of = {m.id: {m.id} for m in building_blocks.BLOCKS}
+    for m in building_blocks.BLOCKS:
+        for shape in m.shapes:
+            models = building_blocks.SHAPES[shape](m)[1].values()
+            used = {t.removeprefix("neutron:block/") for model in models for t in _textures(model) if t.startswith("neutron:block/")}
+            of[m.id] |= {t for t in used if owner(t) in (m.id, "")}
+    for group in building_blocks.TOUCHING:
+        whole = set().union(*(of[i] for i in group))
+        of |= {i: whole for i in group}
+    joined = set(faction_blocks.joined_names())
+    return [family | {f"{t}_joined" for t in family} & joined for family in {id(f): f for f in of.values()}.values()]
+
+
+def _textures(model: Any) -> list[str]:
+    """All that a model shows as textures, in its parts too. The texture of its breaking particles is not part of its look."""
+    if isinstance(model, dict):
+        own = [v for k, v in model.get("textures", {}).items() if isinstance(v, str) and k != "particle"]
+        return own + [t for k, v in model.items() if k != "textures" for t in _textures(v)]
+    return [t for v in model for t in _textures(v)] if isinstance(model, list) else []
+
+
+def _look(name: str, models: dict[str, Any]) -> set[str]:
+    """All textures that a model of ours shows: its own, those of its parts, and what it takes over from the models above it, with every slot filled in."""
+    def shown(model: Any, slots: dict[str, str]) -> set[str]:
+        if isinstance(model, list):
+            return set().union(*(shown(part, slots) for part in model))
+        if not isinstance(model, dict):
+            return set()
+        line, above = [model], model.get("parent")
+        while isinstance(above, str) and above.startswith("neutron:") and above.removeprefix("neutron:") in models and len(line) < 50:
+            line.append(models[above.removeprefix("neutron:")])
+            above = line[-1].get("parent")
+        for one in reversed(line):   # the nearest word on a slot counts
+            slots = slots | {k: v for k, v in one.get("textures", {}).items() if isinstance(v, str)}
+        def filled(texture: str) -> str:
+            for _ in range(50):
+                if not texture.startswith("#"):
+                    break
+                texture = slots.get(texture[1:], "")
+            return texture
+        own = {filled(slots[k]) for one in line for k in one.get("textures", {}) if k != "particle" and k in slots}
+        return own.union(*(shown(part, slots) for one in line for k, part in one.items() if k != "textures"))
+    return shown(models[name], {})
+
+
+def check_texture_sizes(textures: Path) -> list[str]:
+    """Every texture has one of our sizes, counted in pixels for each block it shows, and those of one family, one model or one block have the same (D-084).
+
+    From 128 upwards it needs a reason in `faction_blocks.LARGE`. 512 is for one single picture on a model that our own code draws, so it is
+    refused in the folders `block` and `item`, whose pictures all go into the one atlas of the blocks.
+    """
+    plain = {f"block/{name}" for name, tile in faction_blocks.shipped_tiles().items() if len({ink for row in tile.rows for ink in row}) == 1}   # one color all over shows no pixels, so it fits beside any size
+    errors, pixels = [], {}
+    for png in sorted(textures.rglob("*.png")):
+        name, where = png.relative_to(textures).with_suffix("").as_posix(), f"{png.relative_to(textures.parent)}"
+        try:
+            wide, high = _png_dimensions(png)
+        except Exception as exc:
+            errors.append(f"{where}: invalid PNG ({exc})")
+            continue
+        across, down = blocks_across(name.removeprefix("block/")) if name.startswith("block/") else (1, 1)
+        size = wide // across
+        if size not in faction_blocks.SIZES or (wide, high) != (size * across, size * down):
+            wanted = ", ".join(f"{s * across}x{s * down}" for s in faction_blocks.SIZES)
+            errors.append(f"{where}: {wide}x{high} pixels; it may have {wanted}")
+            continue
+        if size >= 128 and not faction_blocks.LARGE.get(name, "").strip():
+            errors.append(f"{where}: {size} pixels a block need a reason in faction_blocks.LARGE")
+        if size == 512 and name.startswith(("block/", "item/")):
+            errors.append(f"{where}: 512 pixels are for one single picture outside the atlas of the blocks, not for blocks and items")
+        if name not in plain:
+            pixels[name] = size
+
+    def mixed(used: Any) -> str:
+        sizes = {t: pixels[t] for t in sorted({t.removeprefix("neutron:") for t in used}) if t in pixels}
+        return ", ".join(f"{t.removeprefix('block/')} {s}" for t, s in sizes.items()) if len(set(sizes.values())) > 1 else ""
+
+    for family in families():
+        if found := mixed(f"block/{t}" for t in family):
+            errors.append(f"textures of one family have pixels of different size: {found}")
+    for group in building_blocks.DRAWN_TOGETHER:
+        if found := mixed(f"block/{t}" for t in group):
+            errors.append(f"textures that the game's code puts on one thing have pixels of different size: {found}")
+    folder = textures.parent / "models"
+    models = {path.relative_to(folder).with_suffix("").as_posix(): json.loads(path.read_text(encoding="utf-8")) for path in sorted(folder.rglob("*.json"))}
+    looks = {name: _look(name, models) for name in models}
+    for name, used in looks.items():
+        if found := mixed(used):
+            errors.append(f"models/{name}.json: one model has pixels of different size: {found}; draw a copy in the model's own size")
+    for path in sorted((textures.parent / "blockstates").glob("*.json")):
+        parts = {ref.removeprefix("neutron:") for ref in state_models(json.loads(path.read_text(encoding="utf-8")))}
+        if not any(mixed(looks.get(part, ())) for part in parts) and (found := mixed(t for part in parts for t in looks.get(part, ()))):
+            errors.append(f"blockstates/{path.name}: one block has pixels of different size: {found}")
+    return errors
 
 
 OWNED = Path("assets-src") / "building_blocks.json"
@@ -445,7 +561,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE_SIZE, *MACHINE_SIZE))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *solaric_cogs.across()))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -745,7 +861,7 @@ def build_bbmodel(name: str, model: dict, mod_assets: Path) -> dict:
 
 
 def write_preview_atlas(textures: dict[str, Any], out_path: Path) -> None:
-    """Render an 8x nearest-neighbor showcase atlas of all generated 16x16 game textures."""
+    """A showcase of all generated game textures, each as large as the others."""
     Image, ImageDraw = _pil()
     scale = 8
     tile = 16 * scale
@@ -759,7 +875,7 @@ def write_preview_atlas(textures: dict[str, Any], out_path: Path) -> None:
 
     sheet = Image.new("RGBA", (w, h), (22, 26, 34, 255))
     draw = ImageDraw.Draw(sheet)
-    draw.text((pad, 10), "Stormkeel - Procedural 16x16 Create-Palette Texture Atlas (8x Nearest-Neighbor)", fill=(228, 186, 92, 255))
+    draw.text((pad, 10), "Stormkeel - Procedural Create-Palette Texture Atlas (Nearest-Neighbor)", fill=(228, 186, 92, 255))
 
     for i, key in enumerate(keys):
         col = i % cols
@@ -784,7 +900,7 @@ def _draw_textured_quad(
     quad_depths: list[float],
     shade: float,
 ) -> None:
-    """Affine-map a 16x16 nearest-neighbor pixel texture onto a 3D isometric face with exact Z-buffering."""
+    """Affine-map a nearest-neighbor pixel texture onto a 3D isometric face with exact Z-buffering."""
     xs = [p[0] for p in quad_pts]
     ys = [p[1] for p in quad_pts]
     min_x = max(0, int(math.floor(min(xs))))
@@ -1073,18 +1189,10 @@ def check_all(root: Path) -> list[str]:
     if not mod_assets.is_dir():
         return [f"missing mod assets directory: {mod_assets}"]
 
-    # 1. Verify every PNG texture is valid power-of-two (16x16 or 32x32)
-    tex_files = sorted((mod_assets / "textures").rglob("*.png"))
-    if not tex_files:
+    # 1. Verify the size of every texture
+    if not any((mod_assets / "textures").rglob("*.png")):
         errors.append("no PNG textures found under mod assets")
-    for png in tex_files:
-        try:
-            size = _png_dimensions(png)
-            allowed = (lava_size(png.stem),) if png.stem in LAVA else (water_size(png.stem),) if png.stem in WATER else (WIDE_SIZE[png.stem],) if png.stem in WIDE_SIZE else (MACHINE_SIZE[png.stem],) if png.stem in MACHINE_SIZE else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
-            if size not in allowed:
-                errors.append(f"{png.relative_to(root)}: expected {' or '.join(f'{w}x{h}' for w, h in allowed)} texture, got {size}")
-        except Exception as exc:
-            errors.append(f"{png.relative_to(root)}: invalid PNG ({exc})")
+    errors += check_texture_sizes(mod_assets / "textures")
 
     # 2. Verify every blockstate points to a real model
     for bstate_file in sorted((mod_assets / "blockstates").glob("*.json")):

@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:pearl_tiles"
+  },
+  "result": {
+    "id": "neutron:pearl_tiles_stairs",
+    "count": 1
+  }
+}
