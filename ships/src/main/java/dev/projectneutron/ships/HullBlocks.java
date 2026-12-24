@@ -56,6 +56,7 @@ final class HullBlocks {
     private final int layer;
     /** The most steps that all of it can take. */
     private final int most;
+    private final int mostBlocks;
 
     // First, section by section: the place of each cell's material in the list, from 1, or 0 where the engine knows no block.
     private final byte[] cells;
@@ -82,8 +83,10 @@ final class HullBlocks {
     private double mass;
     private boolean read;
 
-    HullBlocks(ServerShip ship) {
+    /** @param mostBlocks that may hang together, see {@link #read} */
+    HullBlocks(ServerShip ship, int mostBlocks) {
         this.ship = ship;
+        this.mostBlocks = mostBlocks;
         chunks = ship.chunks();
         wide = ship.size.getX();
         layer = wide * ship.size.getZ();
@@ -103,7 +106,11 @@ final class HullBlocks {
         return most;
     }
 
-    /** Reads on as far as the budget of this tick goes. */
+    /**
+     * Reads on as far as the budget of this tick goes.
+     *
+     * @throws IllegalArgumentException if the engine could never take this ship. Reading on makes no sense then.
+     */
     void read(Budget budget) {
         while (!read && budget.allows(this)) {
             budget.left -= readOn();
@@ -196,6 +203,9 @@ final class HullBlocks {
         Byte number = known.get(state);
         if (number == null) {
             number = isHull(state, ship.host, pos) ? numbers.computeIfAbsent(HullMaterial.of(state), material -> {
+                if (materials.size() == EngineWorld.MAX_MATERIALS) {
+                    throw new IllegalArgumentException("its blocks are of more than " + EngineWorld.MAX_MATERIALS + " kinds");
+                }
                 materials.add(material.toEngine());
                 return (byte) materials.size();
             }) : 0;
@@ -223,6 +233,9 @@ final class HullBlocks {
             if (next - pieceStart > largestEnd - largestStart) {
                 largestStart = pieceStart;
                 largestEnd = next;
+            }
+            if (largestEnd - largestStart > mostBlocks) {
+                throw new IllegalArgumentException("more than " + mostBlocks + " of its blocks hang together");
             }
             pieceStart = next;
             // The cells before the start of the last piece are all found, so this never looks twice at the same.

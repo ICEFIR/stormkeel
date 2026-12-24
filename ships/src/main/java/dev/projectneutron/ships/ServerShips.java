@@ -103,6 +103,11 @@ public final class ServerShips {
                 stopped.slipway.close();
             }
         });
+        NeoForge.EVENT_BUS.addListener((LevelEvent.Unload event) -> {
+            if (instance != null && event.getLevel() instanceof ServerLevel level) {
+                instance.closeFleet(level);
+            }
+        });
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> FlightCommand.register(event.getDispatcher()));
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Pre event) -> get().advance());
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> get().sync());
@@ -336,10 +341,23 @@ public final class ServerShips {
         return closed != null ? closed : fleets.get(dimension).whyNoLaunch();
     }
 
+    /** This level goes. Its ships stand where they are, and if the dimension comes back it is another level with another engine. */
+    void closeFleet(ServerLevel level) {
+        ShipFleet fleet = fleets.get(level.dimension());
+        if (fleet != null && fleet.ground.level == level) {
+            fleets.remove(level.dimension());
+            fleet.close();
+        }
+    }
+
     @Nullable
     private String openFleet(ResourceKey<Level> dimension) {
+        ServerLevel level = server.getLevel(dimension);
+        if (level == null) {
+            return "this dimension is not loaded";
+        }
         try {
-            fleets.computeIfAbsent(dimension, world -> new ShipFleet(readingBudget, slipway, server.getLevel(dimension)));
+            fleets.computeIfAbsent(dimension, world -> new ShipFleet(readingBudget, slipway, level));
             return null;
         } catch (LinkageError | IllegalStateException | UnsupportedOperationException missing) { // No library for this machine, or an old one.
             NeutronShips.LOGGER.error("The ship engine cannot start", missing);

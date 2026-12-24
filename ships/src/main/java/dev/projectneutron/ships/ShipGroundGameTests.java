@@ -8,6 +8,7 @@ import static dev.projectneutron.ships.ShipTargetGameTests.loadLand;
 import static dev.projectneutron.ships.ShipTargetGameTests.target;
 
 import dev.projectneutron.neutron.ship.EngineFault;
+import dev.projectneutron.neutron.ship.EngineWorld;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +23,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -30,11 +32,13 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Quaterniond;
+import org.joml.Vector3d;
 
 /** Ships and the blocks of the world. */
 @GameTestHolder(NeutronShips.MOD_ID)
@@ -43,6 +47,9 @@ public final class ShipGroundGameTests {
     private static final Vec3i SIZE = new Vec3i(8, 4, 8);
     private static final int BLOCKS = 8 * 4 * 8;
     private static final Course DOWN = Course.fly(new Vec3(0, -4, 0), new Quaterniond());
+
+    /** Holds land for a test that must not depend on how fast it comes from the real disk. */
+    private static final TicketType<ChunkPos> STRIP = TicketType.create("neutron_test_strip", (a, b) -> Long.compare(a.toLong(), b.toLong()));
 
     private ShipGroundGameTests() {}
 
@@ -186,6 +193,79 @@ public final class ShipGroundGameTests {
             .thenSucceed();
     }
 
+    /** Writes a whole section without telling anyone. */
+    private static void write(ServerLevel level, int x, int y, int z, Block block, boolean hole) {
+        LevelChunk chunk = level.getChunk(x, z);
+        LevelChunkSection section = chunk.getSection(chunk.getSectionIndexFromSectionY(y));
+        for (int cell = hole ? 1 : 0; cell < 4096; cell++) {
+            section.setBlockState(cell & 15, cell >> 8, cell >> 4 & 15, block.defaultBlockState());
+        }
+    }
+
+    /** Iron blocks weigh four tonnes each. */
+    private static void throwDown(GameTestHelper helper, ServerShip ship, double speed) {
+        helper.assertTrue(target(ship).push(Vec3.atLowerCornerOf(ship.origin).add(4, 2, 4), new Vec3(0, -speed * BLOCKS * 4000, 0)), "push");
+    }
+
+    private static void hasHit(GameTestHelper helper, ServerShip ship, double top) {
+        helper.assertTrue(ServerShips.get().byId(ship.id) == null || ship.pose().position().y < top + 0.6, "it must come down, is at " + ship.pose().position().y);
+    }
+
+    /**
+     * Twenty-five sections of bedrock with one hole in each: far more than the engine can be told in one tick. A ship is thrown
+     * onto them in the very tick of its launch, and not one block may break.
+     */
+    @GameTest(template = "empty", timeoutTicks = 600)
+    public static void bedrockHoldsFromTheFirstTick(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos middle = new ChunkPos(place(helper, 5));
+        for (int x = middle.x - 2; x <= middle.x + 2; x++) {
+            for (int z = middle.z - 2; z <= middle.z + 2; z++) {
+                write(level, x, -1, z, Blocks.BEDROCK, true);
+            }
+        }
+        ServerShip ship = above(helper, new BlockPos(middle.getMiddleBlockX(), -1, middle.getMiddleBlockZ()), 3, Blocks.IRON_BLOCK);
+        launch(helper, ship, Course.fly(Vec3.ZERO, new Quaterniond()));
+        throwDown(helper, ship, 25);
+        helper.startSequence()
+            .thenWaitUntil(() -> hasHit(helper, ship, 0))
+            .thenIdle(20)
+            .thenExecute(() -> {
+                long left = BlockPos.betweenClosedStream(middle.getMinBlockX() - 32, -16, middle.getMinBlockZ() - 32, middle.getMaxBlockX() + 32, -1, middle.getMaxBlockZ() + 32)
+                    .filter(pos -> level.getBlockState(pos).is(Blocks.BEDROCK)).count();
+                helper.assertTrue(left == 25 * 4095, "bedrock never breaks, but " + (25 * 4095 - left) + " blocks are gone");
+                ServerShips.get().remove(ship);
+            })
+            .thenSucceed();
+    }
+
+    /** Some code makes bedrock out of stone and tells nobody. The place was solid before and still is, but now nothing may break it. */
+    @GameTest(template = "empty", timeoutTicks = 1200)
+    public static void groundThatHasBecomeBedrockHolds(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos middle = place(helper, 6);
+        floor(level, middle, 1, Blocks.STONE);
+        ServerShip ship = above(helper, middle, 10, Blocks.IRON_BLOCK);
+        launch(helper, ship, Course.fly(Vec3.ZERO, new Quaterniond()));
+        List<BlockPos> floor = BlockPos.betweenClosedStream(middle.offset(-6, 0, -6), middle.offset(5, 0, 5)).map(BlockPos::immutable).toList();
+        ShipGround ground = ServerShips.get().fleet(ship.world).ground;
+        helper.startSequence()
+            .thenIdle(40)
+            .thenExecute(() -> floor.forEach(pos -> {
+                LevelChunk chunk = level.getChunkAt(pos);
+                chunk.getSection(chunk.getSectionIndex(pos.getY())).setBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15, Blocks.BEDROCK.defaultBlockState());
+            }))
+            .thenWaitUntil(() -> helper.assertTrue(floor.stream().allMatch(ground::isHard), "the engine must hear of it"))
+            .thenExecute(() -> throwDown(helper, ship, 25))
+            .thenWaitUntil(() -> hasHit(helper, ship, middle.getY() + 1))
+            .thenIdle(20)
+            .thenExecute(() -> {
+                helper.assertTrue(floor.stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.BEDROCK)), "bedrock never breaks");
+                ServerShips.get().remove(ship);
+            })
+            .thenSucceed();
+    }
+
     /** Far too fast for iron on bedrock: nothing is left of the ship, in the engine or in the level. */
     @GameTest(template = "empty", timeoutTicks = 400)
     public static void groundCrushesAShipWhole(GameTestHelper helper) {
@@ -248,6 +328,138 @@ public final class ShipGroundGameTests {
             .thenSucceed();
     }
 
+    /**
+     * A push far from the centre makes a small ship spin wildly, and so it needs far more land than its speed says. For one of
+     * two ships that land is missing. It gets its push when the land is there, once, and exactly as the other one.
+     */
+    @GameTest(batch = "groundPush", template = "empty", timeoutTicks = 1200)
+    public static void groundUnknownKeepsATurningPush(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        List<ServerShip> ships = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            BlockPos middle = helper.absolutePos(BlockPos.ZERO).offset(9000, 60, -18000 - 1600 * i);
+            loadLand(helper, Vec3.atCenterOf(middle), i == 0 ? 88 : 64);
+            ships.add(above(helper, middle, 0, Blocks.STONE));
+            launch(helper, ships.get(i), Course.fly(Vec3.ZERO, new Quaterniond()));
+        }
+        ShipFleet fleet = ServerShips.get().fleet(level.dimension());
+        Vec3 late = ships.get(1).pose().position();
+        fleet.ground.missing = chunk -> {
+            double x = Math.max(ChunkPos.getX(chunk) * 16 - late.x, late.x - ChunkPos.getX(chunk) * 16 - 16);
+            double z = Math.max(ChunkPos.getZ(chunk) * 16 - late.z, late.z - ChunkPos.getZ(chunk) * 16 - 16);
+            return Math.max(x, z) > 48 && Math.max(x, z) < 400;
+        };
+        Awake.whenOver(helper, () -> fleet.ground.missing = null);
+        EngineWorld.State[] first = new EngineWorld.State[2];
+        double[] fastest = new double[2];
+        helper.onEachTick(() -> {
+            for (int i = 0; i < 2; i++) {
+                if (!fleet.carries(ships.get(i)) || helper.getTick() < 5) {
+                    continue;
+                }
+                EngineWorld.State now = fleet.stateOf(ships.get(i));
+                fastest[i] = Math.max(fastest[i], new Vector3d(now.velocity()).length());
+                if (first[i] == null && fastest[i] > 10) {
+                    first[i] = now;
+                }
+            }
+        });
+        helper.startSequence()
+            .thenIdle(40)
+            .thenExecute(() -> ships.forEach(ship -> helper.assertTrue(
+                target(ship).push(Vec3.atLowerCornerOf(ship.origin).add(4, 2, 8), new Vec3(50.0 * BLOCKS * 2000, 0, 0)), "push")))
+            .thenWaitUntil(() -> helper.assertTrue(first[0] != null, "nothing holds the first one"))
+            .thenWaitUntil(() -> helper.assertTrue(fleet.keepsAPush(ships.get(1)), "the engine must see that this land is not enough"))
+            .thenIdle(20)
+            .thenExecute(() -> {
+                helper.assertTrue(fastest[1] < 0.1 && fleet.keepsAPush(ships.get(1)), "it must wait for the land, but moved at " + fastest[1]);
+                helper.assertTrue(!fleet.isHeld(ships.get(1)), "it must not be held up while the land is loaded");
+                fleet.ground.missing = null;
+            })
+            .thenWaitUntil(() -> helper.assertTrue(first[1] != null, "the push must come now: " + fleet.howItFlies(ships.get(1))))
+            .thenIdle(20)
+            .thenExecute(() -> {
+                double velocity = new Vector3d(first[0].velocity()).distance(first[1].velocity());
+                double spin = new Vector3d(first[0].spin()).distance(first[1].spin());
+                NeutronShips.LOGGER.info("A push makes {} m/s and {} rad/s, a late one differs by {} and {}", first[0].velocity(), first[0].spin(), velocity, spin);
+                helper.assertTrue(first[0].spin().length() > 5, "it must turn");
+                helper.assertTrue(velocity < 0.001 && spin < 0.001, "a late push must do the same, but differs by " + velocity + " m/s and " + spin + " rad/s");
+                helper.assertTrue(fastest[1] < fastest[0] + 0.1, "it must come only once, but made " + fastest[1] + " and not " + fastest[0] + " m/s");
+                ships.forEach(ServerShips.get()::remove);
+            })
+            .thenSucceed();
+    }
+
+    /** One that the engine could never take is refused as soon as that shows. Another ship flies on, and nothing is left waiting. */
+    @GameTest(batch = "groundTooLarge", template = "empty", timeoutTicks = 1200)
+    public static void tooLargeAShipHurtsNoOther(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        ServerShip small = ships.create(Level.END, new Vec3(3000, 200, 3000), SIZE);
+        fill(small, BlockPos.ZERO, new BlockPos(7, 3, 7), Blocks.STONE);
+        ServerShip large = ships.create(Level.END, new Vec3(3200, 200, 3000), new Vec3i(32, 8, 32));
+        fill(large, BlockPos.ZERO, new BlockPos(31, 7, 31), Blocks.STONE);
+        launch(helper, small, Course.fly(new Vec3(0, 0, 3), new Quaterniond()));
+        ShipFleet fleet = ships.fleet(Level.END);
+        fleet.mostBlocks = 32 * 8 * 32 - 1;
+        Awake.whenOver(helper, () -> fleet.mostBlocks = EngineWorld.MAX_BLOCKS);
+        String said = ships.launch(large, Course.fly(Vec3.ZERO, new Quaterniond()));
+        double[] before = new double[1];
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(!fleet.isReading(large), "it must be refused, was told " + said))
+            .thenExecute(() -> {
+                helper.assertTrue(!fleet.carries(large) && large.unfitUntil > 0, "the engine cannot have it");
+                before[0] = small.pose().position().z;
+            })
+            .thenWaitUntil(() -> helper.assertTrue(small.pose().position().z > before[0] + 5, "the other one must fly on"))
+            .thenExecute(() -> {
+                fleet.mostBlocks++;
+                helper.assertTrue(ships.launch(large, Course.fly(Vec3.ZERO, new Quaterniond())) == null, "one block less would do");
+            })
+            .thenWaitUntil(() -> helper.assertTrue(fleet.carries(large), "this one the engine can have"))
+            .thenExecute(() -> {
+                ships.remove(small);
+                ships.remove(large);
+            })
+            .thenSucceed();
+    }
+
+    /** A dimension is closed while one ship flies there and another is still read. Both stand, and can be launched when it is back. */
+    @GameTest(batch = "groundLevelGoes", template = "empty", timeoutTicks = 1200)
+    public static void shipsStandWhenTheirLevelGoes(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        ServerShip small = ships.create(Level.END, new Vec3(3000, 200, 3000), SIZE);
+        fill(small, BlockPos.ZERO, new BlockPos(7, 3, 7), Blocks.STONE);
+        ServerShip large = ships.create(Level.END, new Vec3(3200, 200, 3000), new Vec3i(32, 8, 32));
+        fill(large, BlockPos.ZERO, new BlockPos(31, 7, 31), Blocks.STONE);
+        Course course = Course.fly(new Vec3(0, 0, 3), new Quaterniond());
+        launch(helper, small, course);
+        Vec3[] at = new Vec3[1];
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(small.pose().position().z > 3005, "it must fly"))
+            .thenExecute(() -> {
+                launch(helper, large, course);
+                ShipFleet old = ships.fleet(Level.END);
+                helper.assertTrue(old.isReading(large), "it must still be read");
+                ships.closeFleet(helper.getLevel().getServer().getLevel(Level.END));
+                helper.assertTrue(ships.fleet(Level.END) == null && old.ground.isIdle(), "nothing may be left of the engine");
+                helper.assertTrue(small.motion instanceof ShipMotion.Standing && large.motion instanceof ShipMotion.Standing, "both must stand");
+                at[0] = small.pose().position();
+            })
+            .thenIdle(20)
+            .thenExecute(() -> {
+                helper.assertTrue(small.pose().position().distanceTo(at[0]) < 0.5, "it must stand where it was");
+                at[0] = small.pose().position();
+                launch(helper, small, course);
+                launch(helper, large, course);
+            })
+            .thenWaitUntil(() -> helper.assertTrue(small.pose().position().z > at[0].z + 5 && large.pose().position().z > 3005, "both must fly again"))
+            .thenExecute(() -> {
+                ships.remove(small);
+                ships.remove(large);
+            })
+            .thenSucceed();
+    }
+
     /** In a dimension of its own, so that no other ship keeps land there. Once the last one has gone, nothing may stay loaded. */
     @GameTest(template = "empty", timeoutTicks = 1200)
     public static void groundIsLetGoWithTheLastShip(GameTestHelper helper) {
@@ -267,8 +479,8 @@ public final class ShipGroundGameTests {
     }
 
     /**
-     * A player rides at 60 m/s over land that nobody has seen, and the disk needs two seconds for every chunk. Then it brings
-     * nothing at all for ten seconds. The ship slows down gently, rests before the edge, and goes on when the land comes. The
+     * A player rides at 60 m/s over land that comes from a disk that needs two seconds for every chunk. The test plays that
+     * disk: the real one has brought all of it before. Then the disk brings nothing at all for a while. The ship slows down gently, rests before the edge, and goes on when the land comes. The
      * server never waits, the player is never left behind, and the engine never has to stop the ship.
      */
     @GameTest(batch = "groundRider", template = "empty", timeoutTicks = 3600)
@@ -276,6 +488,9 @@ public final class ShipGroundGameTests {
         ServerLevel level = helper.getLevel();
         ServerShips ships = ServerShips.get();
         BlockPos start = helper.absolutePos(BlockPos.ZERO).offset(-20000, 100, -9000);
+        List<ChunkPos> strip = ChunkPos.rangeClosed(new ChunkPos(start.offset(-64, 0, -64)), new ChunkPos(start.offset(2400, 0, 64))).toList();
+        strip.forEach(chunk -> level.getChunkSource().addRegionTicket(STRIP, chunk, 0, chunk));
+        Awake.whenOver(helper, () -> strip.forEach(chunk -> level.getChunkSource().removeRegionTicket(STRIP, chunk, 0, chunk)));
         ServerShip ship = above(helper, start, 0, Blocks.STONE);
         ServerPlayer rider = ShipIsolationGameTests.member(helper);
         ships.board(rider, ship, Vec3.atLowerCornerOf(ship.origin).add(4, 4, 4));
@@ -314,6 +529,7 @@ public final class ShipGroundGameTests {
         helper.startSequence()
             .thenIdle(2) // Whether it has to wait is known after its first step.
             .thenWaitUntil(() -> helper.assertTrue(fleet.carries(ship) && !fleet.isHeld(ship), "still waiting for the first land"))
+            .thenWaitUntil(() -> helper.assertTrue(strip.stream().allMatch(chunk -> level.getChunkSource().getChunkNow(chunk.x, chunk.z) != null), "the real disk is not done"))
             .thenExecute(() -> {
                 // Only from here on, so that the beginning is quick.
                 fleet.ground.missing = chunk -> {
@@ -349,10 +565,12 @@ public final class ShipGroundGameTests {
                 NeutronShips.LOGGER.info("Before land that does not come a ship came to rest after {} blocks and {} ticks, by at most {} m/s in a second",
                     ship.pose().position().x - from[0], tick[0] - 100 - from[1], hardest[0]);
                 helper.assertTrue(ship.pose().position().x - from[0] < 600, "it must rest before the land that is missing, but flew on for " + (ship.pose().position().x - from[0]));
+                helper.assertTrue(fleet.whatHolds(ship) != null, "the rider must be told why it rests");
                 dead[0] = false;
             })
             .thenWaitUntil(() -> helper.assertTrue(before[0].length() > 30, "it must go on, has " + before[0]))
             .thenExecute(() -> {
+                helper.assertTrue(fleet.whatHolds(ship) == null, "nothing holds it any more");
                 fleet.ground.missing = null;
                 watching[0] = false;
                 helper.assertTrue(faults.isEmpty(), String.join("; ", faults));

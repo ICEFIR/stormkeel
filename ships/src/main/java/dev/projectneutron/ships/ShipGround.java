@@ -3,12 +3,11 @@ package dev.projectneutron.ships;
 import dev.projectneutron.neutron.ship.EngineFault;
 import dev.projectneutron.neutron.ship.EngineWorld;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -52,16 +51,48 @@ final class ShipGround {
     private static final int AHEAD_TICKS = 60;
     private static final TicketType<ChunkPos> AHEAD = TicketType.create("neutron_ship_ahead", (a, b) -> Long.compare(a.toLong(), b.toLong()), AHEAD_TICKS);
 
-    private static final long[] NOTHING = new long[0];
+    /** Half of the room for single cells is for changes, so that new land never holds them up. The hard cells of any section fit into the rest. */
+    private static final int FOR_CHANGES = EngineWorld.MAX_PLAIN / 2;
 
-    private final ServerLevel level;
+    /**
+     * What a section holds, one bit for each cell.
+     *
+     * @param solid cells that are not empty
+     * @param hard  those of them that nothing breaks
+     */
+    private record Cells(long[] solid, long[] hard) {
+        private static final long[] NONE = new long[64];
+        private static final Cells NOTHING = new Cells(NONE, NONE);
+
+        private int hardCells() {
+            int count = 0;
+            for (long word : hard) {
+                count += Long.bitCount(word);
+            }
+            return count;
+        }
+
+        /** The same with another cell. Those that others share are not written to. */
+        private Cells with(int cell, EngineWorld.Ground ground) {
+            Cells own = this == NOTHING ? new Cells(new long[64], new long[64]) : this;
+            put(own.solid, cell, ground != EngineWorld.Ground.EMPTY);
+            put(own.hard, cell, ground == EngineWorld.Ground.HARD);
+            return own;
+        }
+
+        private static void put(long[] bits, int cell, boolean is) {
+            bits[cell >> 6] = is ? bits[cell >> 6] | 1L << cell : bits[cell >> 6] & ~(1L << cell);
+        }
+    }
+
+    final ServerLevel level;
     private final EngineWorld engine;
-    /** What was sent: one bit for each cell that is not empty, or no words if all are empty. */
-    private final Long2ObjectLinkedOpenHashMap<long[]> sent = new Long2ObjectLinkedOpenHashMap<>();
+    /** What was sent. */
+    private final Long2ObjectLinkedOpenHashMap<Cells> sent = new Long2ObjectLinkedOpenHashMap<>();
     /** Chunks that are kept loaded for this. */
     private final LongSet tickets = new LongOpenHashSet();
-    /** Cells that have changed since the last tick, and what is there now is asked when they are told. */
-    private final LongSet changed = new LongOpenHashSet();
+    /** Cells that have changed and that the engine has not been told of, the oldest first. What is there now is asked when they are told. */
+    private final LongSet changed = new LongLinkedOpenHashSet();
     private final Map<BlockState, EngineWorld.Ground> known = new IdentityHashMap<>();
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
     /** Cells that the engine has taken out itself in the last tick. It must not be told that they are gone. */
@@ -211,8 +242,11 @@ final class ShipGround {
         boolean all = forget(kept);
         missing.sort((a, b) -> a[1] != b[1] ? Long.compare(a[1], b[1]) : Long.compare(a[0], b[0]));
         for (long[] section : missing) {
-            // Half of the room is for changes.
-            all &= engine.roughLeft() > 0 && engine.plainLeft() > EngineWorld.MAX_PLAIN / 2 && send(section[0]);
+            Sent now = send(section[0]);
+            all &= now == Sent.YES;
+            if (now == Sent.NO_ROOM) {
+                break; // The nearest come first, also next time.
+            }
         }
         return all;
     }
@@ -275,8 +309,16 @@ final class ShipGround {
         return all;
     }
 
-    /** False if its chunk is not there yet. Then it is asked for, and the ship waits when it comes that far. */
-    private boolean send(long section) {
+    private enum Sent {
+        YES,
+        /** Its chunk is not there yet. It has been asked for, and the ship waits when it comes that far. */
+        NOT_LOADED,
+        /** Too much for this tick. */
+        NO_ROOM
+    }
+
+    /** All or nothing: once a section is known, a ship may touch it, so its hard cells have to be told with it. */
+    private Sent send(long section) {
         int x = SectionPos.x(section);
         int y = SectionPos.y(section);
         int z = SectionPos.z(section);
@@ -286,30 +328,37 @@ final class ShipGround {
         }
         LevelChunk chunk = chunkNow(x, z);
         if (chunk == null) {
-            return false;
+            return Sent.NOT_LOADED;
         }
-        LongArrayList hard = new LongArrayList();
-        long[] bits = read(chunk, section, hard);
-        sent.put(section, bits);
-        if (bits == NOTHING) {
-            engine.sendSection(x, y, z, EngineWorld.Ground.EMPTY);
-        } else if (hard.size() == 4096) {
+        int room = engine.plainLeft() - FOR_CHANGES;
+        if (engine.roughLeft() == 0 || room < 1) {
+            return Sent.NO_ROOM;
+        }
+        Cells cells = read(chunk, section);
+        int hard = cells.hardCells();
+        if (hard == 4096) {
             engine.sendSection(x, y, z, EngineWorld.Ground.HARD);
+        } else if (hard > room) {
+            return Sent.NO_ROOM;
         } else {
-            engine.sendSection(x, y, z, bits);
-            changed.addAll(hard); // A section is soft all over. These follow one by one.
+            engine.sendSection(x, y, z, cells.solid);
+            // A section is soft all over. In a tick the engine takes sections before cells, so it never sees it without these.
+            for (int cell = 0; cell < 4096 && hard > 0; cell++) {
+                if ((cells.hard[cell >> 6] >>> cell & 1) != 0) {
+                    engine.setCell(x * 16 + (cell & 15), y * 16 + (cell >> 8), z * 16 + (cell >> 4 & 15), EngineWorld.Ground.HARD);
+                }
+            }
         }
-        return true;
+        sent.put(section, cells);
+        return Sent.YES;
     }
 
-    /** One bit for each cell that is not empty. */
-    private long[] read(LevelChunk chunk, long section, LongArrayList hard) {
+    private Cells read(LevelChunk chunk, long section) {
         LevelChunkSection blocks = chunk.getSection(chunk.getSectionIndexFromSectionY(SectionPos.y(section)));
         if (blocks.hasOnlyAir()) {
-            return NOTHING;
+            return Cells.NOTHING;
         }
-        long[] bits = new long[64];
-        long any = 0;
+        Cells cells = Cells.NOTHING;
         for (int cell = 0; cell < 4096; cell++) {
             BlockState state = blocks.getBlockState(cell & 15, cell >> 8, cell >> 4 & 15);
             if (state.isAir()) {
@@ -318,14 +367,10 @@ final class ShipGround {
             pos.set(SectionPos.x(section) * 16 + (cell & 15), SectionPos.y(section) * 16 + (cell >> 8), SectionPos.z(section) * 16 + (cell >> 4 & 15));
             EngineWorld.Ground ground = groundOf(state);
             if (ground != EngineWorld.Ground.EMPTY) {
-                bits[cell >> 6] |= 1L << cell;
-                any = 1;
-                if (ground == EngineWorld.Ground.HARD) {
-                    hard.add(pos.asLong());
-                }
+                cells = cells.with(cell, ground);
             }
         }
-        return any == 0 ? NOTHING : bits;
+        return cells;
     }
 
     /** By the same rule as the blocks of a hull. Call with {@link #pos} set. */
@@ -358,12 +403,15 @@ final class ShipGround {
         for (LongIterator all = changed.iterator(); all.hasNext() && engine.plainLeft() > 0;) {
             long at = all.nextLong();
             long section = SectionPos.blockToSection(at);
-            LevelChunk chunk = chunkNow(BlockPos.getX(at) >> 4, BlockPos.getZ(at) >> 4);
-            if (chunk != null && sent.containsKey(section)) {
+            if (sent.containsKey(section)) {
+                LevelChunk chunk = chunkNow(BlockPos.getX(at) >> 4, BlockPos.getZ(at) >> 4);
+                if (chunk == null) {
+                    continue; // Told when it is back, or never if the section is forgotten before.
+                }
                 pos.set(at);
                 EngineWorld.Ground ground = groundOf(chunk.getBlockState(pos));
                 engine.setCell(pos.getX(), pos.getY(), pos.getZ(), ground);
-                note(section, pos, ground != EngineWorld.Ground.EMPTY);
+                note(pos, ground);
             }
             all.remove();
         }
@@ -373,14 +421,15 @@ final class ShipGround {
     private void compare() {
         for (int i = 0; i < Math.min(COMPARED, sent.size()); i++) {
             long section = sent.firstLongKey();
-            long[] before = sent.getAndMoveToLast(section);
+            Cells before = sent.getAndMoveToLast(section);
             LevelChunk chunk = chunkNow(SectionPos.x(section), SectionPos.z(section));
             if (chunk == null) {
                 continue;
             }
-            long[] now = read(chunk, section, new LongArrayList());
+            Cells now = read(chunk, section);
             for (int cell = 0; cell < 4096 && before != now; cell++) {
-                if (isSet(before, cell) != isSet(now, cell)) {
+                int word = cell >> 6;
+                if (((before.solid[word] ^ now.solid[word] | before.hard[word] ^ now.hard[word]) >>> cell & 1) != 0) {
                     changed.add(BlockPos.asLong(
                         SectionPos.x(section) * 16 + (cell & 15), SectionPos.y(section) * 16 + (cell >> 8), SectionPos.z(section) * 16 + (cell >> 4 & 15)
                     ));
@@ -389,31 +438,37 @@ final class ShipGround {
         }
     }
 
-    private static boolean isSet(long[] bits, int cell) {
-        return bits != NOTHING && (bits[cell >> 6] >>> cell & 1) != 0;
+    private void note(BlockPos at, EngineWorld.Ground ground) {
+        long section = SectionPos.asLong(at);
+        sent.put(section, sent.get(section).with(cellOf(at), ground));
     }
 
-    private void note(long section, BlockPos at, boolean solid) {
-        long[] bits = sent.get(section);
-        if (bits == NOTHING) {
-            if (!solid) {
-                return;
-            }
-            bits = new long[64];
-            sent.put(section, bits);
-        }
-        int cell = (at.getY() & 15) << 8 | (at.getZ() & 15) << 4 | at.getX() & 15;
-        bits[cell >> 6] = solid ? bits[cell >> 6] | 1L << cell : bits[cell >> 6] & ~(1L << cell);
+    private static int cellOf(BlockPos at) {
+        return (at.getY() & 15) << 8 | (at.getZ() & 15) << 4 | at.getX() & 15;
     }
 
-    /** Right after a tick: what ships have crushed goes from the level too. It drops nothing, but what it held falls out. */
+    /** For tests: whether the engine has been told that nothing breaks this block. */
+    boolean isHard(BlockPos at) {
+        Cells cells = sent.get(SectionPos.asLong(at));
+        return cells != null && (cells.hard[cellOf(at) >> 6] >>> cellOf(at) & 1) != 0;
+    }
+
+    /**
+     * Right after a tick: what ships have crushed goes from the level too. It drops nothing, but what it held falls out. What
+     * has become a block that nothing breaks, before the engine heard of it, stays and is told again.
+     */
     void dig() throws EngineFault {
         List<BlockPos> gone = new ArrayList<>();
         engine.dug((x, y, z) -> gone.add(new BlockPos(x, y, z)));
         for (BlockPos at : gone) {
-            dug.add(at.asLong());
-            note(SectionPos.asLong(at), at, false);
+            note(at, EngineWorld.Ground.EMPTY);
         }
+        gone.removeIf(at -> {
+            pos.set(at);
+            boolean stays = groundOf(level.getBlockState(at)) == EngineWorld.Ground.HARD;
+            (stays ? changed : dug).add(at.asLong());
+            return stays;
+        });
         gone.forEach(at -> ShipTargets.takeOut(level, at));
     }
 
