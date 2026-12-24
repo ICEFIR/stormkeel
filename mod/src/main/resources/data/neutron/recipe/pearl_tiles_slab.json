@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:pearl_tiles"
+    }
+  },
+  "result": {
+    "id": "neutron:pearl_tiles_slab",
+    "count": 6
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X",
+    "X",
+    "X"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:dark_iron"
+    }
+  },
+  "result": {
+    "id": "neutron:dark_iron_upright_slab",
+    "count": 6
+  }
+}
