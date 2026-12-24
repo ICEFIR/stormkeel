@@ -93,7 +93,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("honeyglass", "Honeyglass", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True, light=8),
     Material("quenchglass", "Quenchglass", ("block", "pane"), _r(8, "GCG", "GWG", "GCG", G="glass", C="copper_ingot", W="water_bucket"), "tank", "quenchglass_end", "bronze_trim", True, pane_face="quenchglass_glass"),
     Material("amberglass", "Amberglass", ("block", "pane"), _r(8, "GGG", "GHG", "GGG", G="glass", H="honeycomb"), pane_edge="amberglass_edge", pane_face="amberglass_pane", clear=True, light=6, shine=15),
-    Material("clearglass", "Clearglass", ("block",), _r(8, "GGG", "GBG", "GGG", G="glass", B=f"{NS}:riveted_bronze"), clear=True),
+    Material("clearglass", "Clearglass", ("block", "upright_diagonal"), _r(8, "GGG", "GBG", "GGG", G="glass", B=f"{NS}:riveted_bronze"), clear=True),
     Material("dark_iron_ladder", "Dark Iron Ladder", ("block",), _r(6, "N N", "NIN", "N N", N="iron_nugget", I=f"{NS}:blackened_iron"), "rungs"),
     Material("gun_shell", "Gun Shell", ("block",), _r(8, "III", "III", "BBB", I=f"{NS}:blackened_iron", B=f"{NS}:riveted_bronze"), "shell", stone_tool=True),
     Material("heat_glass", "Heat Glass", ("block",), _r(8, "GBG", "GMG", "GBG", G=f"{NS}:amberglass", B=f"{NS}:riveted_bronze", M="magma_block"), "heat_glass", clear=True),
@@ -169,8 +169,10 @@ BLOCKS: tuple[Material, ...] = (
     Material("dark_brass_strake", "Dark Brass Strake", ("block",), _r(6, "BB", "BB", "BB", B=f"{NS}:forged_dark_brass"), "strake", stone_tool=True),
     Material("cog_crest", "Cog Crest", ("block",), _r(8, "SBS", "B B", "SBS", S=f"{NS}:forged_steel", B=f"{NS}:forged_brass"), "crest", stone_tool=True),
     *(Material(name, title, shapes, _r(8, "MMM", "MNM", "MMM", M=f"{NS}:{of}", N="iron_nugget"), stone_tool=True, wide=8, rim=True) for name, title, of, shapes in (
-        ("dark_iron", "Dark Iron", "blackened_iron", (*FAMILY, "upright_slab", "slope")), ("dark_bronze", "Dark Bronze", "riveted_umber_bronze", (*FAMILY, "upright_slab", "slope")),
+        ("dark_iron", "Dark Iron", "blackened_iron", (*FAMILY, "upright_slab", "slope", "wedge")), ("dark_bronze", "Dark Bronze", "riveted_umber_bronze", (*FAMILY, "upright_slab", "slope", "wedge")),
         ("worn_iron", "Worn Iron", "riveted_iron", ("block", "slab", "slope")), ("old_bronze", "Old Bronze", "aged_bronze", ("block", "slope")))),
+    *(Material(name, title, (*FAMILY, "upright_slab", "slope", "wedge"), _r(8, "SSS", "SNS", "SSS", S=of, N="iron_nugget"), stone_tool=True, wide=16, rim=True) for name, title, of in (
+        ("hewn_stone", "Hewn Stone", "smooth_stone"), ("dark_hewn_stone", "Dark Hewn Stone", "polished_deepslate"))),
     Material("brass_window", "Brass Window", ("block", "pane"), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:brass_plate", G="glass", L="glowstone_dust"), pane_edge="brass_plate", light=13),
     Material("sash_window", "Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P="birch_planks", G="glass"), "sash", tool="axe", clear=True),
     Material("brass_sash_window", "Brass Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P=f"{NS}:brass_plate", G="glass"), "sash", clear=True),
@@ -203,8 +205,8 @@ DRAWN_TOGETHER = (   # textures that code of the game, not a model, puts on one 
     ("dusk_plate", "dusk_rib", "fiorwing_pale", "fiorwing_pane", "gold_trim", "white_ceramic"),   # the wing and its drum
     ("gold_trim", "white_ceramic"),   # an armour plate of gilded ceramic
 )
-SHAPE_RECIPES = {"slope": (("X ", "XX"), 6), "diagonal": (("  X", " X ", "X  "), 6), "steep_slope": (("X ", "X ", "XX"), 8), "shallow_slope": (("X  ", "XXX"), 8), "stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "upright_slab": (("X", "X", "X"), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
-CUT = {"slope": 2, "diagonal": 2, "stairs": 1, "slab": 2, "upright_slab": 2, "wall": 1, "trapdoor": 1, "steep_slope": 2, "shallow_slope": 2}   # shapes a stonecutter also makes
+SHAPE_RECIPES = {"slope": (("X ", "XX"), 6), "wedge": (("XX", "X "), 6), "diagonal": (("  X", " X ", "X  "), 6), "upright_diagonal": (("X  ", " X ", "  X"), 6), "steep_slope": (("X ", "X ", "XX"), 8), "shallow_slope": (("X  ", "XXX"), 8), "stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "upright_slab": (("X", "X", "X"), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
+CUT = {"slope": 2, "wedge": 2, "diagonal": 2, "upright_diagonal": 2, "stairs": 1, "slab": 2, "upright_slab": 2, "wall": 1, "trapdoor": 1, "steep_slope": 2, "shallow_slope": 2}   # shapes a stonecutter also makes
 TONES = ("calm", "amber", "gold")
 # Pieces of a vein, and each as seen from behind.
 VEINS = {f"{a}_{k}": f"{b}_{k}" for a, b in (("left", "right"), ("right", "left")) for k in range(1, 5)} | {k: k for k in ("point_down", "arms_down", "point_up", "arms_up")}
@@ -249,7 +251,7 @@ FROM_UP = {"up": (0, 0), "down": (180, 0), "north": (90, 0), "east": (90, 90), "
 SHAPE_DEFAULTS: dict[str, dict[str, str]] = {
     "block": {}, "stairs": {"facing": "north", "half": "bottom", "shape": "straight"}, "slab": {"type": "bottom"}, "upright_slab": {"side": "north"}, "wall": dict.fromkeys(_SIDES, "none") | {"up": "true"},
     "pane": dict.fromkeys(_SIDES, "false"), "trapdoor": {"facing": "north", "half": "bottom", "open": "false", "powered": "false"}, "panel": {"facing": "north"},
-    "diagonal": {"facing": "north"}, "slope": {"facing": "north", "half": "bottom"}, "steep_slope": {"facing": "north", "half": "lower"}, "shallow_slope": {"facing": "north", "half": "lower"},
+    "diagonal": {"facing": "north"}, "upright_diagonal": {"facing": "north"}, "slope": {"facing": "north", "half": "bottom"}, "wedge": {"facing": "north", "half": "full"}, "steep_slope": {"facing": "north", "half": "lower"}, "shallow_slope": {"facing": "north", "half": "lower"},
 }
 
 
@@ -825,6 +827,32 @@ def slope_mesh(shape: str, half: str, lights: bool) -> str:
     return "\n".join(out) + "\n"
 
 
+WEDGES = {"full": (0.0, 1.0), "lower": (0.0, 0.5), "upper": (0.5, 1.0)}   # from what height to what height
+
+
+def wedge_mesh(half: str) -> str:
+    """Half a block, cut upright from corner to corner: its walls are north and east, and its long side looks between south and west."""
+    low, high = WEDGES[half]
+    corners = ((0, 0), (1, 0), (1, 1))   # seen from above, along x and z
+    faces = [([(x, high, z) for x, z in corners[::-1]], (0, 1, 0)), ([(x, low, z) for x, z in corners], (0, -1, 0))]
+    for (a, b), way in zip(((0, 1), (1, 2), (2, 0)), ((0, 0, -1), (1, 0, 0), (-0.6, 0, 0.8))):   # the game takes the long side for one that looks south
+        (x0, z0), (x1, z1) = corners[a], corners[b]
+        faces.append(([(x0, low, z0), (x0, high, z0), (x1, high, z1), (x1, low, z1)], way))
+    out, count = ["# Generated by scripts/building_blocks.py", "mtllib slope.mtl", "usemtl side"], 0
+    for n, (points, way) in enumerate(faces):
+        out += [f"v {x:g} {y:g} {z:g}" for x, y, z in points] + [f"vt {1 - z if way == (1, 0, 0) else 1 - x if way == (0, 0, -1) else x:g} {z if way[1] else 1 - y:g}" for x, y, z in points]
+        out += ["vn " + " ".join(f"{v:g}" for v in way), "f " + " ".join(f"{count + i}/{count + i}/{n + 1}" for i in range(1, len(points) + 1))]
+        count += len(points)
+    return "\n".join(out) + "\n"
+
+
+def _wedge(m: Material) -> tuple[Json, dict[str, Json]]:
+    """An upright wedge; `facing` is the wall on the left as one looks at its long side, the other wall is the next one clockwise."""
+    name = block_id(m, "wedge")
+    models = {f"{name}_{half}": {"parent": "minecraft:block/block", "loader": "neoforge:obj", "model": f"{NS}:models/block/wedge_{half}.obj", "textures": {"side": _tex(m.id), "slant": _tex(m.id), "particle": _tex(m.id)}} for half in WEDGES}
+    return {"variants": {f"facing={side},half={half}": _use(f"{name}_{half}", 0, 90 * i) for half in WEDGES for i, side in enumerate(_SIDES)}}, models
+
+
 def slant_mesh(shape: str, half: str) -> str:
     """Only the slanted face, once from outside and once from inside: for clear glass, behind which no steps may show."""
     (z0, y0), (z1, y1) = SLANTS[shape][half]
@@ -837,6 +865,17 @@ def slant_mesh(shape: str, half: str) -> str:
     return "\n".join(out) + "\n"
 
 
+def upright_mesh() -> str:
+    """A pane in the plane of the long side of `wedge_mesh`, once from outside and once from inside."""
+    out = ["# Generated by scripts/building_blocks.py", "mtllib slope.mtl", "usemtl slant"]
+    corners = [(0, 0), (0, 1), (1, 1), (1, 0)]   # along the line and up
+    for n, turn in enumerate((1, -1)):
+        at = corners[::-turn]
+        out += [f"v {a:g} {y:g} {a:g}" for a, y in at] + [f"vt {a if turn > 0 else 1 - a:g} {1 - y:g}" for a, y in at]
+        out += [f"vn {-0.6 * turn:g} 0 {0.8 * turn:g}", "f " + " ".join(f"{4 * n + i}/{4 * n + i}/{n + 1}" for i in range(1, 5))]   # the game takes the outer side for one that looks south
+    return "\n".join(out) + "\n"
+
+
 def _glass(m: Material, model: str) -> Json:
     return {"parent": "minecraft:block/block", "render_type": "minecraft:translucent", "loader": "neoforge:obj", "shade_quads": False, "model": f"{NS}:models/block/{model}_glass.obj", "textures": {k: _tex(m.id) for k in ("slant", "particle")}}
 
@@ -844,6 +883,11 @@ def _glass(m: Material, model: str) -> Json:
 def _diagonal(m: Material) -> tuple[Json, dict[str, Json]]:
     name = block_id(m, "diagonal")
     return {"variants": {f"facing={side}": _use(name, 0, 90 * i) for i, side in enumerate(_SIDES)}}, {name: _glass(m, "diagonal")}
+
+
+def _upright_diagonal(m: Material) -> tuple[Json, dict[str, Json]]:
+    name = block_id(m, "upright_diagonal")
+    return {"variants": {f"facing={side}": _use(name, 0, 90 * i) for i, side in enumerate(_SIDES)}}, {name: _glass(m, "upright_diagonal")}
 
 
 def _slope(m: Material, shape: str) -> tuple[Json, dict[str, Json]]:
@@ -1050,11 +1094,12 @@ def meshes() -> dict[str, str]:
     used = {(s, m.cube == "lights") for m in BLOCKS for s in m.shapes if s in SLOPES}
     fittings = {f"{at}/{m.id}{part and '_'}{part}.obj": mesh.obj("fittings.mtl") for m in BLOCKS if m.cube == "fitting" for part, mesh in block_meshes.FITTINGS[m.id].items()} | {f"{at}/fittings.mtl": block_meshes.library()}
     clocks = {f"{at}/{name}": text for name, text in _clock_meshes().items()}
-    glass = {f"{at}/{shape}_{half}_glass.obj": slant_mesh(shape, half) for shape in sorted({s for m in BLOCKS if m.clear for s in m.shapes if s in SLOPES}) for half in SLOPES[shape]} | {f"{at}/diagonal_glass.obj": slant_mesh("diagonal", "") for m in BLOCKS if "diagonal" in m.shapes}
-    return fittings | clocks | glass | {f"{at}/slope.mtl": SLOPE_MATERIALS} | {f"{at}/{shape}_{half}{'_lights' if lit else ''}.obj": slope_mesh(shape, half, lit) for shape, lit in sorted(used) for half in SLOPES[shape]}
+    glass = {f"{at}/{shape}_{half}_glass.obj": slant_mesh(shape, half) for shape in sorted({s for m in BLOCKS if m.clear for s in m.shapes if s in SLOPES}) for half in SLOPES[shape]} | {f"{at}/diagonal_glass.obj": slant_mesh("diagonal", "") for m in BLOCKS if "diagonal" in m.shapes} | {f"{at}/upright_diagonal_glass.obj": upright_mesh() for m in BLOCKS if "upright_diagonal" in m.shapes}
+    wedges = {f"{at}/wedge_{half}.obj": wedge_mesh(half) for half in WEDGES if any("wedge" in m.shapes for m in BLOCKS)}
+    return fittings | clocks | glass | wedges | {f"{at}/slope.mtl": SLOPE_MATERIALS} | {f"{at}/{shape}_{half}{'_lights' if lit else ''}.obj": slope_mesh(shape, half, lit) for shape, lit in sorted(used) for half in SLOPES[shape]}
 
 
-SHAPES = {"diagonal": _diagonal, "block": _cube, "stairs": _stairs, "slab": _slab, "upright_slab": _upright_slab, "wall": _wall, "pane": _pane, "trapdoor": _trapdoor, "panel": _panel, "steep_slope": lambda m: _slope(m, "steep_slope"), "shallow_slope": lambda m: _slope(m, "shallow_slope"), "slope": lambda m: _slope(m, "slope")}
+SHAPES = {"diagonal": _diagonal, "upright_diagonal": _upright_diagonal, "block": _cube, "stairs": _stairs, "slab": _slab, "upright_slab": _upright_slab, "wall": _wall, "pane": _pane, "trapdoor": _trapdoor, "panel": _panel, "steep_slope": lambda m: _slope(m, "steep_slope"), "shallow_slope": lambda m: _slope(m, "shallow_slope"), "slope": lambda m: _slope(m, "slope"), "wedge": _wedge}
 
 
 def _item(m: Material, shape: str) -> Json:
@@ -1073,7 +1118,7 @@ def _item(m: Material, shape: str) -> Json:
     if m.cube == "shell":
         return gun_shell.icon()
     look = {"heat": "_2", "coil": "_2_north", "half_coil": "_2_north", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "crust": "_lake", "fitting": {"crystal_spire": "_tip", "crystal_blade": "_bud", **{name: "_0" for name in block_meshes.ROUND}, "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "temper": "_plain", "strake": "_butt", "crest": "_east_5", "clock": "_whole", "great_clock": "_whole", "net": "_heap", "sash": "_none", "forge_frame": "_up_first", "glass_floor": "_alone", "glass_lid": "_alone"}.get(m.cube, "")
-    out: Json = {"parent": _tex((m.id if m.cube != "half_line" else "crystal_conduit") + look)} if m.cube in ("line", "half_line") else {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower", "slope": "_bottom"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
+    out: Json = {"parent": _tex((m.id if m.cube != "half_line" else "crystal_conduit") + look)} if m.cube in ("line", "half_line") else {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower", "slope": "_bottom", "wedge": "_full"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
     if m.id == "light_band_half":
         out["parent"] = _tex("light_band")
     if m.cube in ("band", "half_band"):
@@ -1086,7 +1131,7 @@ def _item(m: Material, shape: str) -> Json:
     if m.cube in CLOCKS:
         wide = 0.9 if m.cube == "clock" else 0.33
         out["display"] = {"gui": {"rotation": [0, 180, 0], "scale": [wide] * 3}, "fixed": {"rotation": [0, 180, 0], "scale": [wide] * 3}}
-    if m.cube == "framed" or shape in (*SLOPES, "diagonal"):   # an icon shows the north and east sides, and the picture is on the south
+    if m.cube == "framed" or shape in (*SLOPES, "diagonal", "upright_diagonal", "wedge"):   # an icon shows the north and east sides, and the picture is on the south
         out["display"] = {"gui": {"rotation": [30, 45, 0], "scale": [0.625, 0.625, 0.625]}}
     return out
 
@@ -1198,5 +1243,5 @@ def files() -> dict[str, Json]:
 
 
 def names() -> dict[str, str]:
-    words = {"block": "", "diagonal": " Diagonal", "stairs": " Stairs", "slab": " Slab", "upright_slab": " Upright Slab", "wall": " Wall", "pane": " Pane", "trapdoor": " Trapdoor", "panel": " Panel", "steep_slope": " Steep Slope", "shallow_slope": " Shallow Slope", "slope": " Slope"}
+    words = {"block": "", "diagonal": " Diagonal", "upright_diagonal": " Upright Diagonal", "stairs": " Stairs", "slab": " Slab", "upright_slab": " Upright Slab", "wall": " Wall", "pane": " Pane", "trapdoor": " Trapdoor", "panel": " Panel", "steep_slope": " Steep Slope", "shallow_slope": " Shallow Slope", "slope": " Slope", "wedge": " Wedge"}
     return {f"block.{NS}.{block_id(m, s)}": (_one(m.title) + words[s] if words[s] else m.title) for m in BLOCKS for s in m.shapes} | {f"itemGroup.{NS}.building": "Stormkeel Building Blocks"}

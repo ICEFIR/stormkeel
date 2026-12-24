@@ -246,6 +246,13 @@ public final class BuildingBlocks {
         add("fishing_net", FishingNetBlock::new, () -> Properties.of().mapColor(MapColor.WOOD).strength(0.3f).sound(SoundType.WOOL).noCollission().noOcclusion().ignitedByLava());
 
     static {
+        add("clearglass_upright_diagonal", UprightPaneBlock::new, () -> glass(MapColor.NONE));
+        for (String stone : List.of("hewn_stone", "dark_hewn_stone")) {
+            stairsAndSlab(block(stone, BuildingBlocks::holdstone), BuildingBlocks::holdstone);
+            add(stone + "_upright_slab", UprightSlabBlock::new, BuildingBlocks::holdstone);
+            add(stone + "_slope", EvenSlopeBlock::new, BuildingBlocks::holdstone);
+            add(stone + "_wedge", WedgeBlock::new, BuildingBlocks::holdstone);
+        }
         for (String metal : GUN_METALS) {
             Supplier<Properties> properties = metal.endsWith("iron") ? BuildingBlocks::iron : BuildingBlocks::bronze;
             DeferredBlock<Block> plate = block(metal, properties);
@@ -253,6 +260,7 @@ public final class BuildingBlocks {
             if (metal.startsWith("dark")) {
                 stairsAndSlab(plate, properties);
                 add(metal + "_upright_slab", UprightSlabBlock::new, properties);
+                add(metal + "_wedge", WedgeBlock::new, properties);
             } else if (metal.equals("worn_iron")) {
                 add(metal + "_slab", SlabBlock::new, properties);
             }

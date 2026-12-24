@@ -273,7 +273,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_shapes_cost_and_give_what_vanilla_players_expect(self) -> None:
         made = bb.recipes()
-        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("steep_slope", 4, 8, 2), ("shallow_slope", 4, 8, 2), ("slope", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
+        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("steep_slope", 4, 8, 2), ("shallow_slope", 4, 8, 2), ("slope", 3, 6, 2), ("wedge", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
             for m in (m for m in bb.BLOCKS if shape in m.shapes):
                 r = made[f"neutron:{bb.block_id(m, shape)}"]
                 self.assertEqual((cells, count), (r["grid"].count(bb.full_block(m)), r["count"]), r)
@@ -281,12 +281,12 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_slopes_are_closed_solids_of_the_right_size(self) -> None:
         """Every edge is walked once each way, so no face is missing or inside out, and the volume is that of the outline."""
-        for (shape, half), volume in {("steep_slope", "lower"): 0.75, ("steep_slope", "upper"): 0.25, ("shallow_slope", "lower"): 0.25, ("shallow_slope", "upper"): 0.75, ("slope", "bottom"): 0.5, ("slope", "top"): 0.5}.items():
+        for (shape, half), volume in {("steep_slope", "lower"): 0.75, ("steep_slope", "upper"): 0.25, ("shallow_slope", "lower"): 0.25, ("shallow_slope", "upper"): 0.75, ("slope", "bottom"): 0.5, ("slope", "top"): 0.5, ("wedge", "full"): 0.5, ("wedge", "lower"): 0.25, ("wedge", "upper"): 0.25}.items():
             with self.subTest(shape=shape, half=half):
                 points: list[tuple[float, ...]] = []
                 edges: dict[tuple[tuple[float, ...], tuple[float, ...]], int] = {}
                 size = 0.0
-                for line in bb.slope_mesh(shape, half, False).splitlines():
+                for line in (bb.wedge_mesh(half) if shape == "wedge" else bb.slope_mesh(shape, half, False)).splitlines():
                     kind, _, rest = line.partition(" ")
                     if kind == "v":
                         points.append(tuple(map(float, rest.split())))

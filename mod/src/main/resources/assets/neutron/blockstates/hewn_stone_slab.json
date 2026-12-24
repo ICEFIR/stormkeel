@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/hewn_stone_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/hewn_stone"
+    },
+    "type=top": {
+      "model": "neutron:block/hewn_stone_slab_top"
+    }
+  }
+}
