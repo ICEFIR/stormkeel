@@ -342,6 +342,42 @@ class CraneWorkTest {
         }
     }
 
+    /** Three real trips in one: into the trays, for new shells, and into the same trays again, which nobody has emptied. */
+    @Test
+    void noTrayTakesASecondShell() {
+        List<CompoundTag> trips = new ArrayList<>();
+        for (int x = 20; x <= 30; x += 10) {
+            for (int y = -8; y <= 8; y += 8) {
+                crane.put("iron", x, y, 3);
+            }
+            if (x == 20) {
+                run(0, false);
+            }
+        }
+        for (int i = 0; i < 3; i++) {
+            long now = 5000 * (i + 1);
+            assertTrue(crane.next(field, true, now));
+            trips.add(crane.save(now));
+            while (crane.busy()) {
+                crane.tick(now++);
+            }
+            for (int g = 0; i == 0 && g < 3; g++) {
+                crane.feed(g);
+            }
+        }
+        CompoundTag all = trips.getFirst();
+        for (CompoundTag more : trips.subList(1, 3)) {
+            all.getList("stops", 10).addAll(more.getList("stops", 10));
+        }
+        all.put("takes", trips.get(1).getCompound("takes"));
+        CraneWork read = CraneWork.read(KIND, all);
+        read.wake(0);
+        for (int now = 0; now < 5000; now++) {
+            read.tick(now);
+        }
+        assertEquals(Set.of(1, 2, 3, 4, 5, 6), all(read, 5000));
+    }
+
     @Test
     void aTripWithoutStopsIsNone() {
         crane.put("iron", 20, 0, 3);

@@ -441,7 +441,7 @@ public final class CraneWork {
     private CraneTrip trip(Pose start, CompoundTag tag) {
         List<Stop> stops = new ArrayList<>();
         Map<Integer, Integer> take = new HashMap<>();
-        Set<Integer> full = new HashSet<>(held.keySet());
+        Set<Integer> full = new HashSet<>(held.keySet()), filled = new HashSet<>(trays.keySet());      // which grabs and trays have a shell by then
         for (int g = 0; g < start.grabs().size(); g++) {
             must(start.grabs().get(g).shut() == (full.contains(g) ? 1 : 0));
         }
@@ -460,7 +460,7 @@ public final class CraneWork {
                     must(shell != null && full.add(g) && !take.containsValue(shell.id()) && shell.x() == stop.x() && shell.y() == grabs.get(g).y() && shell.z() == grabs.get(g).z());
                     take.put(g, shell.id());
                 } else if (grabs.get(g).work() == Work.SET) {
-                    must(full.remove(g) && !trays.containsKey(g) && stop.x() == kind.x() && grabs.get(g).y() == kind.trays().get(g) && grabs.get(g).z() == kind.tray());
+                    must(full.remove(g) && filled.add(g) && stop.x() == kind.x() && grabs.get(g).y() == kind.trays().get(g) && grabs.get(g).z() == kind.tray());
                 }
             }
             stops.add(stop);
