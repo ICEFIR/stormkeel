@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.client.look;
 
+import dev.projectneutron.neutron.client.module.StillModels;
 import dev.projectneutron.neutron.compat.BlocksMark;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -23,6 +24,7 @@ import org.lwjgl.system.MemoryUtil;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,7 +50,8 @@ final class ShipMaps implements AutoCloseable {
     private record Known(LevelChunk chunk, long mark) {}
 
     private static final Reference2IntOpenHashMap<BlockState> HALVES = new Reference2IntOpenHashMap<>();
-    private static final BlockPos.MutableBlockPos AT = new BlockPos.MutableBlockPos();
+    /** What drawn parts add in the section that is read just now. */
+    private static final byte[] DRAWN = new byte[SECTION * SECTION * SECTION];
 
     static {
         HALVES.defaultReturnValue(-1);
@@ -81,6 +84,7 @@ final class ShipMaps implements AutoCloseable {
         final int cells = GL33C.glGenTextures();
         final int coarse = GL33C.glGenTextures();
         private final Long2ObjectOpenHashMap<Known> known = new Long2ObjectOpenHashMap<>();
+        private int stills = StillModels.changes();
         private final ObjectLinkedOpenHashSet<SectionPos> unread = new ObjectLinkedOpenHashSet<>();
 
         ShipMap(BlockPos low, BlockPos high) {
@@ -89,6 +93,12 @@ final class ShipMaps implements AutoCloseable {
             bits = new BlockBits(end.getX() - zero.getX(), end.getY() - zero.getY(), end.getZ() - zero.getZ());
             empty(cells, GL33C.GL_R32UI, bits.wide, bits.high / 2, bits.deep / 2, GL33C.GL_UNSIGNED_INT, 4);
             empty(coarse, GL33C.GL_R8UI, bits.wide / BlockBits.PIECE, bits.high / BlockBits.PIECE, bits.deep / BlockBits.PIECE, GL33C.GL_UNSIGNED_BYTE, 1);
+            readAll();
+        }
+
+        private void readAll() {
+            BlockPos.betweenClosedStream(0, 0, 0, bits.wide / SECTION - 1, bits.high / SECTION - 1, bits.deep / SECTION - 1)
+                .forEach(at -> unread.add(SectionPos.of(zero).offset(at.getX(), at.getY(), at.getZ())));
         }
 
         private static void empty(int texture, int kind, int wide, int high, int deep, int number, int bytes) {
@@ -123,21 +133,27 @@ final class ShipMaps implements AutoCloseable {
             }
         }
 
-        void read(long until, IntBuffer numbers, ByteBuffer bytes) {
+        void read(Level level, long until, IntBuffer numbers, ByteBuffer bytes) {
+            if (stills != StillModels.changes()) {
+                stills = StillModels.changes();
+                readAll();
+            }
             while (!unread.isEmpty() && System.nanoTime() < until) {
                 SectionPos at = unread.removeFirst();
                 Known from = known.get(at.chunk().toLong());
                 int x0 = at.minBlockX() - zero.getX(), y0 = at.minBlockY() - zero.getY(), z0 = at.minBlockZ() - zero.getZ();
-                if (from == null || x0 < 0 || z0 < 0 || x0 >= bits.wide || z0 >= bits.deep) {
+                if (x0 < 0 || z0 < 0 || x0 >= bits.wide || z0 >= bits.deep) {
                     continue;
                 }
-                int index = from.chunk.getSectionIndexFromSectionY(at.y());
+                int index = from == null ? -1 : from.chunk.getSectionIndexFromSectionY(at.y());
                 LevelChunkSection section = index < 0 || index >= from.chunk.getSectionsCount() ? null : from.chunk.getSection(index);
                 boolean air = section == null || section.hasOnlyAir(), changed = false;
+                Arrays.fill(DRAWN, (byte) 0);
+                StillModels.solids(level, at, (face, normal) -> HalfFaces.mark(face, normal.x, normal.y, normal.z, DRAWN));
                 for (int y = 0; y < SECTION; y++) {
                     for (int z = 0; z < SECTION; z++) {
                         for (int x = 0; x < SECTION; x++) {
-                            changed |= bits.set(x0 + x, y0 + y, z0 + z, air ? 0 : halves(section.getBlockState(x, y, z)));
+                            changed |= bits.set(x0 + x, y0 + y, z0 + z, (air ? 0 : halves(section.getBlockState(x, y, z))) | DRAWN[HalfFaces.index(x, y, z)] & 255);
                         }
                     }
                 }
@@ -208,15 +224,16 @@ final class ShipMaps implements AutoCloseable {
         List<Seen> seen = new ArrayList<>();
         for (SubLevelAdapter.DrawnShip ship : near) {
             ShipMap map = maps.get(ship.id());
-            if (map == null || !map.holds(ship.low(), ship.high())) {
+            BlockPos[] box = StillModels.reach(now, ship.low(), ship.high());
+            if (map == null || !map.holds(box[0], box[1])) {
                 if (map != null) {
                     map.delete();
                 }
-                map = new ShipMap(ship.low(), ship.high());
+                map = new ShipMap(box[0], box[1]);
                 maps.put(ship.id(), map);
             }
             ship.chunks().forEach(map::look);
-            map.read(until, numbers, bytes);
+            map.read(now, until, numbers, bytes);
             seen.add(new Seen(map.cells, map.coarse, new Vector3f(map.bits.wide, map.bits.high, map.bits.deep).mul(2.0f), toCells(ship, map.zero, eye, back)));
         }
         return seen;
