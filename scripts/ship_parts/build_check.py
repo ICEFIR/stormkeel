@@ -84,8 +84,11 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "neutron:forged_steel": {"temper": ("plain", "black", "soot", "smoke", "warm", "straw", "violet", "dusk", "blue")},
     "neutron:gallery_window": {"lights": ("white", "blue", "amber")},
     "neutron:gold_trim": {"axis": ("y", "x", "z")},
+    "neutron:forge_frame": {"axis": ("z", "x"), "opening": ("up", "down", "left", "right", "up_left", "up_right", "down_left", "down_right"), "plate": ("first", "second")},
+    "neutron:heat_glass": {"axis": ("z", "x"), "gleam": ("0", "1", "2", "3")} | dict.fromkeys(("left", "right", "up", "down", "turned"), _OFF),
     "neutron:holdstone_pillar": {"axis": ("y", "x", "z")},
     "neutron:honeyglass": {"axis": ("y", "x", "z")},
+    "neutron:kindled_heat_glass": {"axis": ("z", "x"), "gleam": ("0", "1", "2", "3")} | dict.fromkeys(("left", "right", "up", "down", "turned"), _OFF),
     "neutron:lantern_glass": {"facing": SIDES},
     "neutron:quenchglass": {"axis": ("y", "x", "z"), "boiling": ("false", "true")},
     "neutron:red_canvas_seam": {"axis": ("y", "x", "z")},
@@ -227,7 +230,8 @@ def boxes(state: str) -> list[np.ndarray]:
     elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
         out = [((turns + 2) % 4, flat, (13, 16), flat)]
     elif kin == "chain":
-        out = [(0, *((flat if a == s["axis"] else (7, 9)) for a in "xzy"))]
+        thin = (4, 12) if state.startswith("neutron:dark_iron_chain") else (7, 9)
+        out = [(0, *((flat if a == s["axis"] else thin) for a in "xzy"))]
     else:
         out = []
     for n, (turn, x, y, z) in enumerate(out):
