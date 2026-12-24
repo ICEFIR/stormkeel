@@ -414,5 +414,10 @@
   "block.neutron.emberlit_holdstone": "Emberlit Holdstone",
   "block.neutron.emberlit_holdstone_bricks": "Emberlit Holdstone Bricks",
   "subtitles.neutron.lava.flow": "Lava flows",
-  "subtitles.neutron.lava.drain": "Lava runs dry"
+  "subtitles.neutron.lava.drain": "Lava runs dry",
+  "block.neutron.crane_lever": "Crane Lever",
+  "neutron.crane_lever.ready": "Deck ready: the crane lays shells out and loads from them",
+  "neutron.crane_lever.clear": "Deck clear: the crane loads from the store and stows the deck",
+  "neutron.crane_lever.stop": "The crane stops",
+  "neutron.crane_lever.alone": "This lever finds no crane"
 }

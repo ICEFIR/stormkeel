@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 /** An invented crane with three grabs over a deck with a hatch, a house and whatever chance puts there. */
 class CranePlannerTest {
     private static final int LONG = 60, WIDE = 28;
-    static final CraneShape SHAPE = new CraneShape(3, 8, 50, 15, 7, 26, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13);
+    static final CraneShape SHAPE = new CraneShape(3, 8, 50, 15, 7, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13);
 
     /** The same deck twice: once for the planner, once as plain columns for the check, which shares no code with it. */
     private static final class Deck {
@@ -257,9 +257,9 @@ class CranePlannerTest {
 
     @Test
     void aCraneThatWouldTouchItselfIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> new CraneShape(3, 8, 50, 15, 5, 26, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13));
-        assertThrows(IllegalArgumentException.class, () -> new CraneShape(6, 8, 50, 15, 7, 26, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13));
-        assertThrows(IllegalArgumentException.class, () -> new CraneShape(3, 8, 50, 17, 7, 26, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13));
-        assertThrows(IllegalArgumentException.class, () -> new CraneShape(3, 8, Double.NaN, 15, 7, 26, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13));
+        assertThrows(IllegalArgumentException.class, () -> new CraneShape(3, 8, 50, 15, 5, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13));
+        assertThrows(IllegalArgumentException.class, () -> new CraneShape(6, 8, 50, 15, 7, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13));
+        assertThrows(IllegalArgumentException.class, () -> new CraneShape(3, 8, 50, 17, 7, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13));
+        assertThrows(IllegalArgumentException.class, () -> new CraneShape(3, 8, Double.NaN, 15, 7, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13));
     }
 }

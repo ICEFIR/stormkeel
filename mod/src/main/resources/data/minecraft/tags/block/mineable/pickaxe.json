@@ -207,6 +207,7 @@
     "neutron:firelit_holdstone",
     "neutron:firelit_holdstone_bricks",
     "neutron:emberlit_holdstone",
-    "neutron:emberlit_holdstone_bricks"
+    "neutron:emberlit_holdstone_bricks",
+    "neutron:crane_lever"
   ]
 }

@@ -72,7 +72,7 @@ class CraneSearchTest {
     private static Case make(Random chance) {
         int grabs = 1 + chance.nextInt(4);
         double apart = grabs == 4 ? 7 : 7 + chance.nextInt(3), side = 15 + chance.nextInt(2);
-        CraneShape shape = new CraneShape(grabs, 8, 50, side, apart, 26, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13);
+        CraneShape shape = new CraneShape(grabs, 8, 50, side, apart, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13);
         double[][] columns = new double[LONG][2 * WIDE];
         for (int i = chance.nextInt(7); i > 0; i--) {
             block(columns, 5 + chance.nextInt(48), -17 + chance.nextInt(34), 1 + chance.nextInt(4), .5 * (1 + chance.nextInt(chance.nextInt(3) == 0 ? 46 : 12)));
@@ -141,7 +141,7 @@ class CraneSearchTest {
                 }
             }
         }
-        return new Case(shape, columns, shells, new Pose(x, hangs), holding, new Goal(goalX, goalZ, goals), wrong);
+        return new Case(shape, columns, shells, new Pose(x, hangs), holding, new Goal(goalX, goalZ, goals, false), wrong);
     }
 
     private static double[] places(Random chance, int grabs, double apart, double side) {
@@ -210,7 +210,7 @@ class CraneSearchTest {
     }
 
     private static CraneFetch plan(Case c, CraneField field) {
-        return CraneFetch.plan(new CraneDeck(c.shape, field, c.shells), c.from, c.holding, c.goal, "iron");
+        return CraneFetch.plan(new CraneDeck(c.shape, field, c.shells), c.from, c.holding, c.goal, shell -> shell.kind().equals("iron"));
     }
 
     /** One order as somebody at the levers gives it, right or wrong. The checker says beforehand whether it can be carried out. */
@@ -321,6 +321,10 @@ class CraneSearchTest {
     }
 
     private static double highest(double[][] columns, Collection<Shell> shells, double x0, double x1, double y0, double y1) {
+        return highest(columns, shells, SHELL_LONG, SHELL_ROUND, x0, x1, y0, y1);
+    }
+
+    static double highest(double[][] columns, Collection<Shell> shells, double longHalf, double roundHalf, double x0, double x1, double y0, double y1) {
         double top = -1000;
         for (int x = 0; x < LONG; x++) {
             for (int y = -WIDE; y < WIDE; y++) {
@@ -330,8 +334,8 @@ class CraneSearchTest {
             }
         }
         for (Shell s : shells) {
-            if (meet(s.x() - SHELL_LONG, s.x() + SHELL_LONG, x0, x1) && meet(s.y() - SHELL_ROUND, s.y() + SHELL_ROUND, y0, y1)) {
-                top = Math.max(top, s.z() + SHELL_ROUND);
+            if (meet(s.x() - longHalf, s.x() + longHalf, x0, x1) && meet(s.y() - roundHalf, s.y() + roundHalf, y0, y1)) {
+                top = Math.max(top, s.z() + roundHalf);
             }
         }
         return top;

@@ -40,7 +40,7 @@ public record CraneDeck(CraneShape shape, CraneField field, CraneShells shells) 
 
     /** Why this grab cannot go down to this place from right above it; null if it can. Whether the crane can roll there is not asked here. */
     String hinders(int grab, double x, double y, double z, Collection<Integer> gone) {
-        if (grab < 0 || grab >= shape.grabs() || !(on(x, shape.near(), shape.far()) && on(y, shape.from(grab), shape.to(grab)) && on(z, -1000, shape.high()))) {
+        if (grab < 0 || grab >= shape.grabs() || !(on(x, shape.near(), shape.far()) && on(y, shape.from(grab), shape.to(grab)) && on(z, shape.low(), shape.high()))) {
             return CranePlanner.OUT_OF_REACH;
         }
         return under(x, x, y, y, gone) > z - shape.feet() ? CranePlanner.COVERED : null;
