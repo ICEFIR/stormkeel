@@ -293,8 +293,8 @@ public final class ShipFlightGameTests {
         ServerShip other = gunboat(helper, 20);
         Course ahead = Course.fly(new Vec3(0, 0, -SPEED), new Quaterniond());
         Vec3[] at = new Vec3[2];
-        Lifetime life = ServerLives.ofShip(ship.world, ship.id);
-        Lifetime othersLife = ServerLives.ofShip(other.world, other.id);
+        Lifetime life = ServerLives.ofShip(helper.getLevel(), ship.id);
+        Lifetime othersLife = ServerLives.ofShip(helper.getLevel(), other.id);
         helper.startSequence()
             .thenExecute(() -> helper.assertTrue(ships.launch(ship, ahead) == null && ships.launch(other, ahead) == null, "launch"))
             .thenIdle(60)
@@ -334,7 +334,7 @@ public final class ShipFlightGameTests {
         int tickets = tickets();
         helper.assertTrue(ships.launch(now, ahead) == null, "launch after the restart");
         helper.assertTrue(!ships.steer(old, Course.hover(new Quaterniond())) && !ships.fleet(now.world).carries(old), "the old one is nobody");
-        Lifetime life = ServerLives.ofShip(now.world, now.id);
+        Lifetime life = ServerLives.ofShip(helper.getLevel(), now.id);
         ships.load(old);
         ships.unload(old);
         ships.drop(old);

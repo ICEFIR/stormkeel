@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/** A list that never holds more than so many and is empty when its lifetime ends. After that it takes nothing more. */
+/** A list that never holds more than so many and is empty when its lifetime ends. After that it takes nothing more. Only the thread of its lifetime changes it. */
 public final class LimitedList<T> {
     private final Lifetime life;
     private final int most;
@@ -32,6 +32,7 @@ public final class LimitedList<T> {
 
     /** Whether it was taken. If not, {@code gone} was told of it at once. */
     public boolean add(T fresh) {
+        life.mustBeHere();
         T goes = life.isClosed() ? fresh : all.size() >= most ? full.goes(view(), fresh) : null;
         if (goes != fresh) {
             if (goes != null) {
@@ -50,8 +51,9 @@ public final class LimitedList<T> {
     }
 
     public void removeIf(Predicate<? super T> test) {
+        life.mustBeHere();
         List<T> go = new ArrayList<>();
-        all.removeIf(one -> test.test(one) && go.add(one));
+        all.removeIf(one -> test.test(one) && go.add(one)); // a list asks about all of them before it takes one out
         Lifetime.each(go, gone);
     }
 
@@ -66,6 +68,7 @@ public final class LimitedList<T> {
 
     /** The last one goes first. */
     public void clear() {
+        life.mustBeHere();
         List<T> go = new ArrayList<>(all.reversed());
         all.clear();
         Lifetime.each(go, gone);

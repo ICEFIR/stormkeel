@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -71,6 +72,8 @@ final class RawThings {
     private static final Pattern STILL = Pattern.compile("java/util/(List|Set|Map|Map\\$Entry|EnumSet|Collections|Arrays)\\.(of|copyOf|ofEntries|entry|unmodifiable\\w+|empty\\w*|singleton\\w*)"
         + "|java/util/stream/Stream\\.toList|com/google/common/collect/Immutable\\w+(\\$Builder)?\\.\\w+");
     private static final Pattern CHANGES = Pattern.compile("(put|add|offer|push|enqueue|compute|merge|remove|poll|pop|clear|replace|retain|set)\\w*");
+    /** Static methods of libraries that change what they are given, or give back another way to change it. */
+    private static final Pattern FILLS = Pattern.compile(CHANGES.pattern() + "|(synchronized|checked|newSetFromMap|asLifoQueue|fill|setAll)\\w*");
     private static final Pattern NAME = Pattern.compile("L(" + OURS + "[\\w/$]+)");
     /** Whatever extends one of these lives as long as a piece of the world does, and may lie about in thousands. */
     private static final Set<String> LONG_LIVED = Set.of(
@@ -149,17 +152,15 @@ final class RawThings {
     // --- Things that are made ---
 
     private void calls(ClassNode node, MethodNode method) {
-        Deque<String> begun = new ArrayDeque<>(); // `new` is said before the arguments, the constructor is called after them
+        Deque<TypeInsnNode> begun = new ArrayDeque<>(); // `new` is said before the arguments, the constructor is called after them
         for (AbstractInsnNode at : method.instructions) {
             if (at instanceof TypeInsnNode type && type.getOpcode() == Opcodes.NEW) {
-                begun.push(type.desc);
+                begun.push(type);
             } else if (at instanceof MethodInsnNode call) {
-                boolean isNew = call.name.equals("<init>") && call.owner.equals(begun.peek());
-                if (isNew) {
-                    begun.pop();
-                }
+                boolean isNew = call.name.equals("<init>") && !begun.isEmpty() && call.owner.equals(begun.peek().desc);
+                AbstractInsnNode made = isNew ? begun.pop() : at;
                 boolean isOurs = isFactory(call.owner, node, method); // whoever calls this method has to own what it gives back
-                if ((isNew ? isMade(call.owner) || loops(call) : makes(call)) && !isOurs && !isKept(at) && !endsHere(call, method)) {
+                if ((isNew ? isMade(call.owner) || loops(call) : makes(call)) && !isOurs && !isKept(at, made, node, method) && !(closes(call.owner) && endsHere(made, node, method))) {
                     fault(node, method.name, shorter(call.owner) + "." + (isNew ? "new" : call.name));
                 }
             } else if (at instanceof InvokeDynamicInsnNode lambda) {
@@ -216,8 +217,12 @@ final class RawThings {
     }
 
     /** What is closed in the same method, as in a `try` with it in brackets. Whether that happens on every way out is not looked at. */
-    private boolean endsHere(MethodInsnNode made, MethodNode method) {
-        return closes(made.owner) && Arrays.stream(method.instructions.toArray()).anyMatch(at -> at instanceof MethodInsnNode end && end.owner.equals(made.owner) && end.name.equals("close"));
+    private static boolean endsHere(AbstractInsnNode made, ClassNode node, MethodNode method) {
+        return at(method, at -> at instanceof MethodInsnNode end && end.name.equals("close") && end.desc.equals("()V")).anyMatch(end -> comesFrom(made, end, 0, node, method));
+    }
+
+    private static Stream<AbstractInsnNode> at(MethodNode method, Predicate<AbstractInsnNode> which) {
+        return Arrays.stream(method.instructions.toArray()).filter(which);
     }
 
     /** The one way to have Minecraft's plain sound repeat itself: it says whether it loops. */
@@ -225,15 +230,15 @@ final class RawThings {
         return call.owner.equals("net/minecraft/client/resources/sounds/SimpleSoundInstance") && call.desc.contains("ZI");
     }
 
-    /** The very next call that takes it is the one that keeps it. Between them there is only the way to free it. */
-    private static boolean isKept(AbstractInsnNode made) {
-        for (AbstractInsnNode at = made.getNext(); at != null; at = at.getNext()) {
-            if (at instanceof MethodInsnNode call) {
-                if (call.name.equals("valueOf") && call.owner.startsWith("java/lang/")) {
+    /** The very next call has to be the one that keeps it, and in the place of what is kept. Between them there is only the way to free it. */
+    private static boolean isKept(AbstractInsnNode call, AbstractInsnNode made, ClassNode node, MethodNode method) {
+        for (AbstractInsnNode at = call.getNext(); at != null; at = at.getNext()) {
+            if (at instanceof MethodInsnNode next) {
+                if (next.name.equals("valueOf") && next.owner.startsWith("java/lang/")) {
                     continue; // a number that is put into a box
                 }
-                return call.owner.equals(LIFE + "Lifetime") && call.name.equals("keep") || call.owner.equals(LIFE + "LimitedList") && call.name.equals("add")
-                    || call.owner.equals(LIFE + "LimitedMap") && call.name.equals("put");
+                return next.owner.equals(LIFE + "Lifetime") && next.name.equals("keep") && comesFrom(made, at, 1, node, method)
+                    || (next.owner.equals(LIFE + "LimitedList") && next.name.equals("add") || next.owner.equals(LIFE + "LimitedMap") && next.name.equals("put")) && comesFrom(made, at, 0, node, method);
             }
             boolean isHarmless = at instanceof InvokeDynamicInsnNode || at.getOpcode() < 0 || at.getOpcode() == Opcodes.CHECKCAST || at.getOpcode() == Opcodes.GETSTATIC
                 || at.getOpcode() >= Opcodes.ACONST_NULL && at.getOpcode() <= Opcodes.ALOAD;
@@ -242,6 +247,39 @@ final class RawThings {
             }
         }
         return false;
+    }
+
+    // --- Where a value comes from ---
+
+    /** Which instructions may have made each value, for each instruction of a method. What is only stored, loaded or cast is still the same. */
+    private static Frame<SourceValue>[] values(ClassNode node, MethodNode method) {
+        try {
+            return new Analyzer<>(new SourceInterpreter(Opcodes.ASM9) {
+                @Override
+                public SourceValue copyOperation(AbstractInsnNode at, SourceValue value) {
+                    return value;
+                }
+
+                @Override
+                public SourceValue unaryOperation(AbstractInsnNode at, SourceValue value) {
+                    return at.getOpcode() == Opcodes.CHECKCAST ? value : super.unaryOperation(at, value);
+                }
+
+                @Override
+                public SourceValue naryOperation(AbstractInsnNode at, List<? extends SourceValue> values) {
+                    boolean isBox = at instanceof MethodInsnNode call && call.name.equals("valueOf") && call.owner.startsWith("java/lang/") && values.size() == 1;
+                    return isBox ? new SourceValue(1, values.getFirst().insns) : super.naryOperation(at, values);
+                }
+            }).analyze(node.name, method);
+        } catch (AnalyzerException e) {
+            throw new IllegalStateException(node.name + "." + method.name, e);
+        }
+    }
+
+    /** @param down so many values lie on top of the one that is meant, when `at` is done */
+    private static boolean comesFrom(AbstractInsnNode made, AbstractInsnNode at, int down, ClassNode node, MethodNode method) {
+        Frame<SourceValue> frame = values(node, method)[method.instructions.indexOf(at)];
+        return frame != null && frame.getStack(frame.getStackSize() - 1 - down).insns.contains(made);
     }
 
     // --- Fields that outlive a world ---
@@ -283,22 +321,7 @@ final class RawThings {
 
     /** Follows the value itself through one method: whether it is given back, put into a field or given to somebody who may change it. */
     private static boolean handsOn(ClassNode user, ClassNode owner, FieldNode field, MethodNode method) {
-        Frame<SourceValue>[] frames;
-        try {
-            frames = new Analyzer<>(new SourceInterpreter(Opcodes.ASM9) {
-                @Override
-                public SourceValue copyOperation(AbstractInsnNode at, SourceValue value) {
-                    return value;
-                }
-
-                @Override
-                public SourceValue unaryOperation(AbstractInsnNode at, SourceValue value) {
-                    return at.getOpcode() == Opcodes.CHECKCAST ? value : super.unaryOperation(at, value);
-                }
-            }).analyze(user.name, method);
-        } catch (AnalyzerException e) {
-            throw new IllegalStateException(user.name + "." + method.name, e);
-        }
+        Frame<SourceValue>[] frames = values(user, method);
         for (int i = 0; i < frames.length; i++) {
             AbstractInsnNode at = method.instructions.get(i);
             int taken; // so many of the uppermost values go to somebody who may do anything with them
@@ -307,7 +330,7 @@ final class RawThings {
             } else if (at instanceof InvokeDynamicInsnNode lambda) {
                 boolean isReading = Arrays.stream(lambda.bsmArgs).anyMatch(to -> to instanceof Handle its && isLibrary(its.getOwner()) && !CHANGES.matcher(its.getName()).matches());
                 taken = isReading ? 0 : Type.getArgumentTypes(lambda.desc).length;
-            } else if (at instanceof MethodInsnNode call && !isLibrary(call.owner)) {
+            } else if (at instanceof MethodInsnNode call && (!isLibrary(call.owner) || call.getOpcode() == Opcodes.INVOKESTATIC && FILLS.matcher(call.name).matches())) {
                 taken = Type.getArgumentTypes(call.desc).length;
             } else {
                 continue;

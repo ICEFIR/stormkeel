@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/** A map that never holds more than so many and is empty when its lifetime ends; after that it takes nothing more. Its values stay in the order in which their keys came. */
+/** A map that never holds more than so many and is empty when its lifetime ends; after that it takes nothing more. Only the thread of its lifetime changes it. Its values stay in the order in which their keys came. */
 public final class LimitedMap<K, V> {
     private final Lifetime life;
     private final int most;
@@ -36,6 +36,7 @@ public final class LimitedMap<K, V> {
 
     /** Whether it was taken. If not, {@code gone} was told of it at once. */
     public boolean put(K key, V value) {
+        life.mustBeHere();
         V goes;
         if (life.isClosed()) {
             goes = value;
@@ -63,6 +64,7 @@ public final class LimitedMap<K, V> {
     }
 
     public boolean remove(Object key) {
+        life.mustBeHere();
         V value = all.remove(key);
         if (value != null) {
             gone.accept(value);
@@ -71,9 +73,9 @@ public final class LimitedMap<K, V> {
     }
 
     public void removeIf(Predicate<? super V> test) {
-        List<V> go = new ArrayList<>();
-        all.values().removeIf(value -> test.test(value) && go.add(value));
-        Lifetime.each(go, gone);
+        life.mustBeHere();
+        List<K> keys = all.entrySet().stream().filter(one -> test.test(one.getValue())).map(Map.Entry::getKey).toList(); // all are asked before one goes
+        Lifetime.each(keys.stream().map(all::remove).toList(), gone);
     }
 
     /** To look at only. */
@@ -87,6 +89,7 @@ public final class LimitedMap<K, V> {
 
     /** The last one goes first. */
     public void clear() {
+        life.mustBeHere();
         List<V> go = new ArrayList<>(all.sequencedValues().reversed());
         all.clear();
         Lifetime.each(go, gone);

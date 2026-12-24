@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
@@ -15,7 +17,7 @@ import java.util.function.IntConsumer;
  * own with {@link #within}.
  *
  * <p>Each belongs to the thread that opened it, and nobody else may keep something in it or end it. So what was made on the render thread
- * is also freed there.
+ * is also freed there. What another thread brings is refused all the same, and freed when the lifetime ends.
  *
  * <p>A check of the compiled classes lets nobody make a buffer, a thread, a native handle or the like except right inside {@link #keep}.
  */
@@ -43,7 +45,10 @@ public final class Lifetime implements AutoCloseable {
     /** In the order of making. */
     private final LinkedHashSet<Kept> all = new LinkedHashSet<>();
     private @Nullable Kept inAround;
-    private boolean closed;
+    /** What other threads brought. */
+    private final Queue<Kept> strange = new ConcurrentLinkedQueue<>();
+    private volatile boolean closed;
+    private volatile boolean over;
 
     Lifetime(String name, int most, @Nullable Lifetime around) {
         this.name = name;
@@ -64,7 +69,8 @@ public final class Lifetime implements AutoCloseable {
 
     /**
      * @param free called once, when this lifetime ends
-     * @throws IllegalStateException if it has ended, is full or belongs to another thread. The thing is freed before that, so nothing is left of it
+     * @throws IllegalStateException if it has ended or is full: then the thing is freed before that. Or if it belongs to another thread: then that one
+     *                               frees it at the end
      */
     public <T> T keep(T thing, Consumer<? super T> free) {
         put(new Kept(thing.getClass().getSimpleName(), null, () -> free.accept(thing), IS_TEST ? new Throwable("made here") : null));
@@ -78,7 +84,11 @@ public final class Lifetime implements AutoCloseable {
     }
 
     private Kept put(Kept kept) {
-        String fault = Thread.currentThread() != thread ? belongs() : closed ? " has ended" : all.size() >= most ? " may not hold more than " + most : null;
+        if (Thread.currentThread() != thread) {
+            strange.add(kept);
+            throw new IllegalStateException(this + belongs() + ": " + kept.what);
+        }
+        String fault = closed ? " has ended" : all.size() >= most ? " may not hold more than " + most : null;
         if (fault != null) {
             IllegalStateException refused = new IllegalStateException(this + fault + ": " + kept.what);
             try {
@@ -96,9 +106,20 @@ public final class Lifetime implements AutoCloseable {
         return " belongs to the thread " + thread.getName() + ", not to " + Thread.currentThread().getName();
     }
 
+    void mustBeHere() {
+        if (Thread.currentThread() != thread) {
+            throw new IllegalStateException(this + belongs());
+        }
+    }
+
     /** From the moment on when it begins to end. */
     public boolean isClosed() {
         return closed;
+    }
+
+    /** Whether everything is freed as well. */
+    boolean isOver() {
+        return over;
     }
 
     /**
@@ -108,9 +129,7 @@ public final class Lifetime implements AutoCloseable {
      */
     @Override
     public void close() {
-        if (Thread.currentThread() != thread) {
-            throw new IllegalStateException(this + belongs());
-        }
+        mustBeHere();
         if (closed) {
             return;
         }
@@ -119,10 +138,15 @@ public final class Lifetime implements AutoCloseable {
             around.all.remove(inAround);
         }
         List<Kept> ends = new ArrayList<>(all.reversed());
-        each(ends, kept -> {
-            all.remove(kept);
-            kept.free.run();
-        });
+        ends.addAll(strange);
+        try {
+            each(ends, kept -> {
+                all.remove(kept);
+                kept.free.run();
+            });
+        } finally {
+            over = true;
+        }
     }
 
     /** Does it with each, also if it fails with some. @throws RuntimeException or an error, the first one with the others in it, after all are done */

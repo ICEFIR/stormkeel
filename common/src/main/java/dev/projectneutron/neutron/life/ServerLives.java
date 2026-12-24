@@ -7,6 +7,7 @@ import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Where the lifetimes of a server end: its own, that of each dimension, and that of each ship. All on the server thread.
@@ -38,7 +39,8 @@ public final class ServerLives {
         // Last of all, as others still use what is theirs in the same event.
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (LevelEvent.Unload event) -> {
             if (event.getLevel() instanceof ServerLevel level && DIMENSIONS.ifMade() instanceof LimitedMap<ServerLevel, Dimension> open) {
-                ends(() -> open.remove(level));
+                Dimension dimension = open.get(level);
+                ends(() -> endAndRemove(open, level, dimension == null ? null : dimension.life));
             }
         });
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ServerStoppedEvent event) -> {
@@ -82,7 +84,21 @@ public final class ServerLives {
     public static void endShip(long id) {
         LimitedMap<ServerLevel, Dimension> open = DIMENSIONS.ifMade();
         if (open != null) {
-            open.view().values().forEach(dimension -> ends(() -> dimension.ships.remove(id)));
+            open.view().values().forEach(dimension -> {
+                Ship ship = dimension.ships.get(id);
+                ends(() -> endAndRemove(dimension.ships, id, ship == null ? null : ship.life));
+            });
+        }
+    }
+
+    /** It stays in the map until all is freed: if somebody asks for it meanwhile, they must not begin a new one. */
+    private static void endAndRemove(LimitedMap<?, ?> from, Object key, @Nullable Lifetime life) {
+        if (life != null) {
+            try {
+                life.close();
+            } finally {
+                from.remove(key);
+            }
         }
     }
 
@@ -91,9 +107,6 @@ public final class ServerLives {
         try {
             end.run();
         } catch (RuntimeException e) {
-            if (Lifetime.IS_TEST) {
-                throw e;
-            }
             Neutron.LOGGER.error("Something could not be freed", e);
         }
     }

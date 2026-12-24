@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -107,18 +108,23 @@ class LifetimeTest {
     @Test
     void anotherThreadMayNeitherKeepNorEnd() throws InterruptedException {
         keep(world, "a");
+        LimitedList<String> list = new LimitedList<>(world, 1, Full.refuseNew(), freed::add);
+        LimitedMap<String, String> map = new LimitedMap<>(world, 1, Full.refuseNew(), freed::add);
         List<Class<?>> thrown = new ArrayList<>();
         Thread other = new Thread(() -> {
             thrown.add(assertThrows(IllegalStateException.class, world::close).getClass());
             thrown.add(assertThrows(IllegalStateException.class, () -> keep(world, "b")).getClass());
+            thrown.add(assertThrows(IllegalStateException.class, () -> list.add("c")).getClass());
+            thrown.add(assertThrows(IllegalStateException.class, () -> map.put("d", "d")).getClass());
         });
         other.start();
         other.join();
-        assertEquals(2, thrown.size());
-        assertEquals(List.of("b"), freed, "it is not kept, so it is freed at once");
+        assertEquals(4, thrown.size());
+        assertEquals(0, list.size() + map.size());
+        assertEquals(List.of(), freed, "the other thread may not free it either");
         assertFalse(world.isClosed());
         world.close();
-        assertEquals(List.of("b", "a"), freed);
+        assertEquals(List.of("a", "b"), freed);
     }
 
     @Test
@@ -139,6 +145,51 @@ class LifetimeTest {
         assertThrows(IllegalStateException.class, world::close);
         assertEquals(List.of(0, 1, 2, 7, 5, 4, 3), told, "each once, the last first");
         assertEquals(0, list.size() + map.size());
+    }
+
+    @Test
+    void aQuestionThatFailsTakesNothingOut() {
+        LimitedList<Integer> list = new LimitedList<>(world, 9, Full.refuseNew(), freed::add);
+        LimitedMap<Integer, Integer> map = new LimitedMap<>(world, 9, Full.refuseNew(), freed::add);
+        for (int i = 0; i < 3; i++) {
+            list.add(i);
+            map.put(i, i);
+        }
+        Predicate<Integer> fails = i -> {
+            if (i == 2) {
+                throw new IllegalStateException("cannot say");
+            }
+            return true;
+        };
+        assertThrows(IllegalStateException.class, () -> list.removeIf(fails));
+        assertThrows(IllegalStateException.class, () -> map.removeIf(fails));
+        assertEquals(6, list.size() + map.size());
+        assertEquals(List.of(), freed);
+    }
+
+    @Test
+    void aServerThatWasClosedByHandIsFollowedByANewOne() {
+        Lifetime server = Scope.SERVER.get();
+        server.close();
+        assertNotSame(server, Scope.SERVER.get());
+        assertFalse(Scope.SERVER.get().isClosed());
+    }
+
+    @Test
+    void aKeeperGivesNothingWhileItEnds() {
+        List<Keeper<Object>> itself = new ArrayList<>();
+        Keeper<Object> keeper = new Keeper<>(Scope.SERVER, "a card", 3, life -> {
+            life.keep("older", older -> {
+                assertNull(itself.getFirst().ifMade());
+                assertThrows(IllegalStateException.class, itself.getFirst()::get);
+                freed.add(older);
+            });
+            return keep(life, "card");
+        });
+        itself.add(keeper);
+        keeper.get();
+        Scope.SERVER.end();
+        assertEquals(List.of("card", "older"), freed);
     }
 
     @Test

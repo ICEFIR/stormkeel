@@ -35,6 +35,9 @@ public final class Keeper<T> {
     }
 
     public T get() {
+        if (life != null && life.isClosed()) {
+            throw new IllegalStateException(name + " is ending");
+        }
         if (kept == null) {
             if (isMaking) {
                 throw new IllegalStateException(name + " is asked for while it is made");
@@ -61,7 +64,7 @@ public final class Keeper<T> {
 
     /** What there is now. Null if nobody has asked for it since the last end. */
     public @Nullable T ifMade() {
-        return kept;
+        return life != null && life.isClosed() ? null : kept;
     }
 
     private void forget() {

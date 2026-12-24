@@ -13,7 +13,10 @@ public enum Scope implements Supplier<Lifetime> {
     GAME("the game"),
     /** What was made of files that a resource pack may change. Ends with each reload, also in the middle of a world. */
     RESOURCES("loaded resources"),
-    /** One world as the player sees it. Another dimension is another world. */
+    /**
+     * One world as the player sees it. Another dimension is another world. It begins when the game shows that world: `LevelEvent.Load` comes earlier,
+     * while the last one is still there, and what is kept then ends with the last one.
+     */
     CLIENT_WORLD("the world on the client"),
     SERVER("the server");
 
@@ -28,7 +31,7 @@ public enum Scope implements Supplier<Lifetime> {
 
     @Override
     public synchronized Lifetime get() {
-        if (open == null) {
+        if (open == null || open.isOver()) {
             open = new Lifetime(called, OWNERS, null);
         }
         return open;
@@ -37,15 +40,8 @@ public enum Scope implements Supplier<Lifetime> {
     /** Frees all that is in it. Whoever asks for it meanwhile gets the one that is ending, which takes nothing more. */
     public void end() {
         Lifetime ends = open;
-        if (ends == null || ends.isClosed()) {
-            return;
-        }
-        try {
-            ends.close();
-        } finally {
-            if (ends.isClosed()) { // not if another thread asked for it
-                open = null; // only now, so nothing that is freed can begin a new one by asking
-            }
+        if (ends != null) {
+            ends.close(); // and as long as that takes, nothing that is freed can begin a new one by asking
         }
     }
 }
