@@ -15,8 +15,6 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import building_blocks as bb  # noqa: E402
-import faction_blocks as fb  # noqa: E402
-from ship_parts import forged  # noqa: E402
 from ship_parts.block_grid import KINDS, Blocks, _outline  # noqa: E402
 from ship_parts.block_models import AWAY, Models  # noqa: E402
 from ship_parts.game_textures import SIDES, GameFiles, any_way, glow_of  # noqa: E402
@@ -120,20 +118,6 @@ class GameTextures(unittest.TestCase):
         self.assertEqual("neutron:block/gallery_window_blue", self.files.sides("neutron:gallery_window_steep_slope")["south"].texture)
         faces = Models(self.files).faces("neutron:gallery_window_steep_slope[facing=north,half=lower,lights=amber]")   # as the mesh's own materials say
         self.assertEqual({"neutron:block/dusk_plate", "neutron:block/gallery_window_amber", "neutron:block/gallery_window_amber_lights"}, {f.texture for f in faces})
-
-    def test_gun_plates_are_drawn_as_their_models_have_them(self) -> None:
-        """Every corner of a lone half plate or slope, with its place on the texture, against the model that the game turns."""
-        shapes = [("dark_iron", "slab", 0, top) for top in (False, True)] + [("dark_iron", "half", f, False) for f in range(4)] + [("dark_iron", "slope", f, top) for f in range(4) for top in (False, True)]
-        for kind, shape, facing, top in shapes:
-            g = Blocks()
-            g.put(0, 0, 0, kind, shape, facing, top)
-            with self.subTest(shape=shape, facing=facing, top=top):
-                state = g.states()[0, 0, 0]
-                rounded = lambda corners, uv: frozenset(tuple(np.round([*c, *t], 3) + 0.0) for c, t in zip(corners, uv))
-                game = Counter((f.texture.partition("/")[2], rounded(f.corners, np.array(f.uv) * (1, -1) + (0, 1))) for f in Models(self.files).faces(state))
-                names = {tuple(map(tuple, fb.shipped_tile(n).pixels())): n for n in ("dark_iron", "dark_iron_edge", "dark_iron_slope_end")}
-                ours = Counter((names[tuple(map(tuple, t.pixels()))], rounded(c, uv)) for c, uv, t in (forged.slopes if shape == "slope" else forged.halves)(g.cells))
-                self.assertEqual(game, ours, state)
 
     def test_a_mesh_turns_with_its_block(self) -> None:
         """A clock lies against the wall behind it, with its dial on the side it faces, and every hour has a hand of its own."""

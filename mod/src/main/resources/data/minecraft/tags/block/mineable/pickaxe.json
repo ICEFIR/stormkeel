@@ -162,9 +162,13 @@
     "neutron:machine_foot",
     "neutron:crystal_blade",
     "neutron:midnight_plate",
-    "neutron:pearl_tiles",
-    "neutron:pearl_tiles_stairs",
-    "neutron:pearl_tiles_slab",
+    "neutron:dark_iron_stairs",
+    "neutron:dark_iron_slab",
+    "neutron:dark_iron_upright_slab",
+    "neutron:dark_bronze_stairs",
+    "neutron:dark_bronze_slab",
+    "neutron:dark_bronze_upright_slab",
+    "neutron:worn_iron_slab",
     "neutron:pearl_pot",
     "neutron:pearl_urn",
     "neutron:pearl_planter",
@@ -175,11 +179,11 @@
     "neutron:forged_dark_brass",
     "neutron:bolted_steel",
     "neutron:dark_brass_strake",
-    "neutron:dark_iron_ladder",
-    "neutron:pearl_ladder",
     "neutron:blackened_iron_upright_slab",
-    "neutron:dark_iron_slab",
-    "neutron:dark_iron_upright_slab",
-    "neutron:worn_iron_slab"
+    "neutron:pearl_tiles",
+    "neutron:pearl_tiles_stairs",
+    "neutron:pearl_tiles_slab",
+    "neutron:dark_iron_ladder",
+    "neutron:pearl_ladder"
   ]
 }
