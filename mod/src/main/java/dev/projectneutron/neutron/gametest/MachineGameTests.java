@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -475,6 +475,8 @@ public final class MachineGameTests {
         ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
         whenOver(helper, () -> level.getServer().getPlayerList().remove(player));
         player.setPos(middle);
+        ServerPlayer walker = SubLevelGameTests.joinWithRecordedPackets(level);
+        whenOver(helper, () -> level.getServer().getPlayerList().remove(walker));
         Pig mount = new Pig(EntityType.PIG, level);
         mount.setPos(middle.add(0, -1, 0));
         List<LivingEntity> people = new ArrayList<>(List.of(mount));
@@ -502,12 +504,19 @@ public final class MachineGameTests {
             }
             Vec3 from = random.nextInt(3) == 0 ? people.get(random.nextInt(6)).getEyePosition().add(0, -0.2, 0) : middle.add(near.get()), to = from.add(near.get().normalize().scale(4));
             double most = random.nextInt(4) == 0 ? 0 : 16;
-            Function<Double, EntityHitResult> game = further -> ProjectileUtil.getEntityHitResult(player, from, to, new AABB(from, to).inflate(1 + further), one -> people.contains(one), most);
+            if (round >= 1500 && round % 3 == 0) {   // at the mount itself, from outside
+                to = mount.getBoundingBox().getCenter().add(shifts.getOrDefault(mount, Vec3.ZERO));
+                from = to.add(near.get().normalize().scale(3));
+                most = 16;
+            }
+            Vec3 start = from, end = to;
+            double range = most;
+            BiFunction<Entity, Double, EntityHitResult> game = (looks, further) -> ProjectileUtil.getEntityHitResult(looks, start, end, new AABB(start, end).inflate(1 + further), one -> people.contains(one), range);
             List<AABB> boxes = people.stream().map(Entity::getBoundingBox).toList();
-            EntityHitResult drawn = MachineRiders.aimed(shifts, game::apply);
+            EntityHitResult drawn = MachineRiders.aimed(shifts, further -> game.apply(player, further));
             helper.assertTrue(boxes.equals(people.stream().map(Entity::getBoundingBox).toList()), "their own boxes must be as they were");
             shifts.forEach((one, shift) -> one.setPos(one.position().add(shift)));
-            EntityHitResult there = game.apply(3.0);
+            EntityHitResult there = game.apply(player, 3.0);
             helper.assertTrue(drawn == null ? there == null : there != null && drawn.getEntity() == there.getEntity() && drawn.getLocation().closerThan(there.getLocation(), 1e-6), "in round " + round + " it finds " + drawn + " and the game " + there);
             if (drawn != null) {
                 Vec3 on = MachineRiders.onThem(drawn).getLocation().add(shifts.getOrDefault(drawn.getEntity(), Vec3.ZERO)).subtract(drawn.getLocation());
@@ -515,9 +524,10 @@ public final class MachineGameTests {
                 hits++;
                 inside += drawn.getLocation().equals(from) ? 1 : 0;
             }
-            own += round >= 1500 && mount.getBoundingBox().clip(from, to).isPresent() ? 1 : 0;
+            EntityHitResult onFoot = game.apply(walker, 3.0);   // whoever sits on it looks past it, and whoever walks does not
+            own += onFoot != null && onFoot.getEntity() == mount && (drawn == null || drawn.getEntity() != mount) ? 1 : 0;
         }
-        helper.assertTrue(hits > 500 && inside > 50 && own > 100, "too few tries say something: " + hits + ", from inside " + inside + ", at the own mount " + own);
+        helper.assertTrue(hits > 500 && inside > 50 && own > 100, "too few tries say something: " + hits + ", from inside " + inside + ", past the own mount " + own);
         player.stopRiding();
         helper.succeed();
     }
@@ -542,6 +552,14 @@ public final class MachineGameTests {
             stand.interactAt(player, hit.getLocation().subtract(stand.position()), InteractionHand.MAIN_HAND);
             helper.assertTrue(player.getMainHandItem().is(Items.IRON_CHESTPLATE), "drawn " + up + " higher it gave " + player.getMainHandItem());
         }
+        // Whoever is drawn here and is far from where one looks.
+        ArmorStand far = new ArmorStand(EntityType.ARMOR_STAND, level);
+        far.setPos(at.add(0, 0, 40));
+        level.addFreshEntity(far);
+        whenOver(helper, far::discard);
+        Vec3 from = at.add(0, 1, 2), to = from.add(0, 0, -4);
+        EntityHitResult hit = MachineRiders.aimed(Map.of(far, new Vec3(0, 0, -40)), further -> ProjectileUtil.getEntityHitResult(player, from, to, new AABB(from, to).inflate(1 + further), one -> one == far, 16));
+        helper.assertTrue(hit != null && hit.getEntity() == far, "who is drawn far from their place must be found as well");
         helper.succeed();
     }
 
