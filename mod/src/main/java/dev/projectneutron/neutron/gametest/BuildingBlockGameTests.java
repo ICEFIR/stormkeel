@@ -944,8 +944,8 @@ public final class BuildingBlockGameTests {
 
     /** State by state the game's chain, along every axis and under water, but as wide as its links. */
     @GameTest(template = "empty")
-    public static void theHeavyChainIsAChain(GameTestHelper helper) {
-        Block chain = BuildingBlocks.HEAVY_CHAIN.get();
+    public static void theDarkIronChainIsAChain(GameTestHelper helper) {
+        Block chain = BuildingBlocks.DARK_IRON_CHAIN.get();
         helper.assertTrue(chain.getStateDefinition().getProperties().equals(Blocks.CHAIN.getStateDefinition().getProperties()), "its states differ from a chain's");
         BlockPos middle = new BlockPos(2, 2, 2), at = helper.absolutePos(middle);
         for (Direction.Axis axis : Direction.Axis.values()) {

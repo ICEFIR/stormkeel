@@ -7,7 +7,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "neutron:heavy_chain"
+          "name": "neutron:dark_iron_chain"
         }
       ],
       "conditions": [
@@ -17,5 +17,5 @@
       ]
     }
   ],
-  "random_sequence": "neutron:blocks/heavy_chain"
+  "random_sequence": "neutron:blocks/dark_iron_chain"
 }

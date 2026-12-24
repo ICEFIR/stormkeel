@@ -217,7 +217,7 @@ def dark_iron_ladder() -> Tile:
     return solid(g, "ladder_iron", (0.62, 0.80, 1.0, 1.45, 1.75), extra={"-": (0, 0, 0, 0)})
 
 
-def heavy_chain() -> Tile:
+def dark_iron_chain() -> Tile:
     """Bars of forged iron for the links of a chain, no picture of one: an upright bar on the left, level ones beside it, and what looks up and down."""
     g = Grid("c", 32)
     for k, ink in enumerate("edccba"):   # a light edge, so that each link reads from afar
@@ -1411,7 +1411,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "shell_groove": shell_groove,
         "shell_iron": shell_iron,
         "dark_iron_ladder": dark_iron_ladder,
-        "heavy_chain": heavy_chain,
+        "dark_iron_chain": dark_iron_chain,
         "tool_board": tool_board,
         "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)),
         **{name: (lambda base=base: gun_plate(0, base)) for name, base in GUN_METALS.items()},

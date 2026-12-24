@@ -247,7 +247,7 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
-    "neutron:heavy_chain": {
+    "neutron:dark_iron_chain": {
       "default": {
         "axis": "y"
       },
@@ -2443,14 +2443,14 @@
       "result": "neutron:riveted_umber_bronze_upright_slab",
       "count": 2
     },
-    "neutron:heavy_chain": {
+    "neutron:dark_iron_chain": {
       "width": 1,
       "grid": [
         "minecraft:iron_nugget",
         "neutron:blackened_iron",
         "minecraft:iron_nugget"
       ],
-      "result": "neutron:heavy_chain",
+      "result": "neutron:dark_iron_chain",
       "count": 4
     },
     "neutron:umber_bronze": {
