@@ -2098,6 +2098,7 @@
    "neutron:light_band_half",
    "neutron:blue_light_band",
    "neutron:blue_light_band_half",
+   "neutron:bare_blue_light_band",
    "neutron:wide_blue_light_band",
    "neutron:crystal_spire",
    "neutron:cut_crystal",
@@ -2146,8 +2147,7 @@
    "neutron:copper_shingle_upright_slab",
    "neutron:weathered_copper_shingle_upright_slab",
    "neutron:clock_face",
-   "neutron:great_clock_face",
-   "neutron:bare_blue_light_band"
+   "neutron:great_clock_face"
   ],
   "data/minecraft/tags/block/mineable/axe.json": [
    "neutron:tool_board",

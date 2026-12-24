@@ -1317,6 +1317,28 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:bare_blue_light_band": {
+      "default": {
+        "glow": "5",
+        "color": "blue",
+        "up": "false",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "down": "true"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 2,
+        "glow=2": 4,
+        "glow=3": 6,
+        "glow=4": 8,
+        "glow=5": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:wide_blue_light_band": {
       "default": {
         "glow": "5",
@@ -2030,28 +2052,6 @@
         "": 0
       },
       "tool": "axe",
-      "stone_tool": false
-    },
-    "neutron:bare_blue_light_band": {
-      "default": {
-        "glow": "5",
-        "color": "blue",
-        "up": "false",
-        "north": "false",
-        "east": "false",
-        "south": "false",
-        "west": "false",
-        "down": "true"
-      },
-      "light": {
-        "glow=0": 0,
-        "glow=1": 2,
-        "glow=2": 4,
-        "glow=3": 6,
-        "glow=4": 8,
-        "glow=5": 10
-      },
-      "tool": "pickaxe",
       "stone_tool": false
     }
   },
@@ -4095,6 +4095,15 @@
       "result": "neutron:blue_light_band_half",
       "count": 2
     },
+    "neutron:bare_blue_light_band": {
+      "width": 2,
+      "grid": [
+        "neutron:blue_light_band",
+        "neutron:blue_light_band"
+      ],
+      "result": "neutron:bare_blue_light_band",
+      "count": 2
+    },
     "neutron:wide_blue_light_band": {
       "width": 1,
       "grid": [
@@ -5203,15 +5212,6 @@
       ],
       "result": "neutron:fishing_net",
       "count": 4
-    },
-    "neutron:bare_blue_light_band": {
-      "width": 2,
-      "grid": [
-        "neutron:blue_light_band",
-        "neutron:blue_light_band"
-      ],
-      "result": "neutron:bare_blue_light_band",
-      "count": 2
     }
   },
   "borrowed_textures": [
