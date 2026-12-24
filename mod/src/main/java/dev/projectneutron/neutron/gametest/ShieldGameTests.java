@@ -24,6 +24,7 @@ import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
@@ -549,6 +550,7 @@ public final class ShieldGameTests {
         ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
         player.setNoGravity(true);
         player.setPos(Vec3.atCenterOf(corner));
+        PUT_BACK.add(() -> level.getServer().getPlayerList().remove(player));
         SubLevelGameTests.ClientReplay client = new SubLevelGameTests.ClientReplay(helper, player);
         ticking(helper, corner, 48).thenExecute(() -> fill(level, corner, all, NeutronShieldsPayload.MAX_SHIELDS - manager.trackedShieldCount() + 2)).thenWaitUntil(() -> {
             client.replay();
@@ -571,12 +573,25 @@ public final class ShieldGameTests {
             client.replay();
             helper.assertTrue(!manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(all.getLast())), "then it is the turn of the last one");
             helper.assertTrue(client.domes.size() == NeutronShieldsPayload.MAX_SHIELDS, "and it must be seen: " + client.domes.size());
-            level.getServer().getPlayerList().remove(player);
-            all.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
         }).thenSucceed();
     }
 
+    /** What the tests that take all places leave behind. It goes when their batch ends, also when they fail, or every later shield would wait. */
+    private static final List<Runnable> PUT_BACK = new ArrayList<>();
+
+    @AfterBatch(batch = "shield_full")
+    public static void putBack(ServerLevel level) {
+        PUT_BACK.forEach(Runnable::run);
+        PUT_BACK.clear();
+    }
+
+    @AfterBatch(batch = "shield_full_ship")
+    public static void putBackTheShip(ServerLevel level) {
+        putBack(level);
+    }
+
     private static void fill(ServerLevel level, BlockPos corner, List<BlockPos> all, int count) {
+        PUT_BACK.add(() -> all.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
         CompoundTag tuned = new CompoundTag();
         tuned.putInt("shield_type", BALANCED);
         while (all.size() < count) {
@@ -602,6 +617,7 @@ public final class ShieldGameTests {
             level.setBlockAndUpdate(dock.east(2), Blocks.IRON_BLOCK.defaultBlockState());
             ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock, dock.east(), dock.east(2), dock.offset(3, -1, 0), dock.east(3)),
                 new BoundingBox3i(dock.getX(), dock.getY() - 1, dock.getZ(), dock.getX() + 3, dock.getY(), dock.getZ()));
+            PUT_BACK.add(() -> SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED));
         }).thenExecuteAfter(3, () -> { // by now her projectors are known
             // The untuned one is not counted and takes no place yet, and one of these has to wait.
             fill(level, corner, all, NeutronShieldsPayload.MAX_SHIELDS - manager.trackedShieldCount() + 1);
@@ -632,8 +648,6 @@ public final class ShieldGameTests {
             level.removeBlock(all.getFirst(), false);
             level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
             helper.assertTrue(alone.strength() < 0.85f, "it must hold as soon as there is a place: " + alone.strength());
-            SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
-            all.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
         }).thenSucceed();
     }
 
