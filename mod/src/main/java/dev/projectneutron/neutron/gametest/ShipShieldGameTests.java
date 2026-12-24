@@ -342,6 +342,7 @@ public final class ShipShieldGameTests {
         ServerSubLevel[] ship = new ServerSubLevel[1];
         float[] before = new float[1];
         Vec3[] gap = new Vec3[1];
+        double[] near = new double[1];
         List<Entity> arrows = new ArrayList<>();
         ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
         player.setNoGravity(true);
@@ -371,12 +372,13 @@ public final class ShipShieldGameTests {
                 helper.assertTrue(body.sheets().holds(Vec3.atLowerCornerOf(block).subtract(toMiddle)), "all of her must be behind them, also " + block + ": " + body);
             }
             gap[0] = toMiddle.add(firstGap(body.sheets()), 0.0, 0.0);
+            near[0] = body.half().z + 4.0;
             before[0] = strength(level, ship[0]);
-            arrows.add(shootAt(level, ship[0], gap[0]));
+            arrows.add(shootAt(level, ship[0], gap[0], near[0]));
         }).thenExecuteAfter(14, () -> {
             helper.assertTrue(strength(level, ship[0]) == before[0], "an arrow must go through the gap, but there is " + strength(level, ship[0]) + " left of " + before[0]);
-            arrows.add(shootAt(level, ship[0], gap[0].add(-2.0, 0.0, 0.0)));
-        }).thenWaitUntil(() -> helper.assertTrue(arrows.get(1).isRemoved() && strength(level, ship[0]) < before[0] - 0.02f, "a sheet must stop the arrow that comes at it")).thenExecute(() -> {
+            arrows.add(shootAt(level, ship[0], gap[0].add(-2.0, 0.0, 0.0), near[0]));
+        }).thenWaitUntil(() -> helper.assertTrue(arrows.size() == 2 && arrows.get(1).isRemoved() && strength(level, ship[0]) < before[0] - 0.02f, "a sheet must stop the arrow that comes at it")).thenExecute(() -> {
             before[0] = strength(level, ship[0]);
             Vec3 muzzle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship[0].getPlot().getCenterBlock()).add(gap[0])).add(0.0, 0.0, 75.0);
             manager.launch(new Launch(level, muzzle, new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
@@ -411,12 +413,15 @@ public final class ShipShieldGameTests {
         return ((ShieldProjectorBlockEntity) level.getBlockEntity(ship.getPlot().getCenterBlock().above(2))).strength();
     }
 
-    /** Flies straight at the side of the ship, at this place from the middle of the block at the dock. */
-    private static Entity shootAt(ServerLevel level, ServerSubLevel ship, Vec3 place) {
-        Vec3 at = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship.getPlot().getCenterBlock()).add(place)).add(0.0, 0.0, 26.0);
+    /** Flies straight at the side of the ship, at this place from the middle of the block at the dock. She falls, so it falls with her, and it starts close by. */
+    private static Entity shootAt(ServerLevel level, ServerSubLevel ship, Vec3 place, double near) {
+        Vec3 at = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship.getPlot().getCenterBlock()).add(place)).add(0.0, 0.0, near);
+        Vec3 local = Vec3.atCenterOf(BlockPos.ZERO).add(place);
+        SubLevelAdapter.Motion motion = SubLevelAdapter.motionOf(level, SubLevelAdapter.anchorOf(level, ship.getPlot().getCenterBlock()).subLevelId());
+        Vec3 with = motion.worldAt(local, 1.0).subtract(motion.worldAt(local, 0.0));
         Arrow arrow = new Arrow(level, at.x, at.y, at.z, new ItemStack(Items.ARROW), null);
         arrow.setNoGravity(true);
-        arrow.setDeltaMovement(0.0, 0.0, -2.5);
+        arrow.setDeltaMovement(with.add(0.0, 0.0, -2.5));
         level.addFreshEntity(arrow);
         return arrow;
     }

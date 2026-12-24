@@ -17,8 +17,8 @@ final class SheetLight {
     private static final double RUNE_WIDE = 26.0;
     private static final double RUNE_HIGH = 38.0;
     private static final double LARGEST_RUNE = 1.15;
-    /** Seven places in each row, as in the shader. */
-    static final int[] RUNE = {65, 99, 54, 28, 20, 20, 28, 54, 99, 65};
+    /** Nine places in each row, as in the shader: a square between two hammer heads. It shows only while a sheet glows from a hit. */
+    static final int[] RUNE = {511, 511, 16, 124, 68, 84, 68, 124, 16, 511, 511};
 
     /**
      * One sheet as the camera sees it.

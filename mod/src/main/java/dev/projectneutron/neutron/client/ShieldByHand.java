@@ -52,7 +52,7 @@ final class ShieldByHand {
         }
     }
 
-    /** As the shader draws them: a line at the edge that melts inwards, and a rune in the middle. */
+    /** As the shader draws them: a line at the edge that melts inwards, and a rune in the middle of one that is hit. */
     static void sheets(List<SheetLight.Seen> sheets, Matrix4f pose) {
         if (sheets.isEmpty()) {
             return;
@@ -66,7 +66,7 @@ final class ShieldByHand {
             double shown = seen.light() * (back ? 0.17 + 0.83 * seen.lit() : 1.0);
             double inside = shown * (0.07 + 0.25 * seen.lit());
             double[][][] at = {seen.sheet().corners(0.0), seen.sheet().corners(1.6 * seen.fine()), seen.sheet().corners(7.0 * seen.fine())};
-            double[] dense = {shown * (0.30 + 0.5 * seen.lit() + 0.2 * seen.near()), shown * (0.18 + 0.3 * seen.lit()), inside};
+            double[] dense = {shown * (0.36 + 0.5 * seen.lit() + 0.2 * seen.near()), shown * (0.18 + 0.3 * seen.lit()), inside};
             int count = at[0].length;
             for (int ring = 0; ring < 2; ring++) {
                 for (int i = 0; i < count; i++) {
@@ -82,13 +82,13 @@ final class ShieldByHand {
                     corner(out, pose, seen, at[2][k], inside);
                 }
             }
-            double cell = 2.3 * rune;
-            for (int row = 0; row < SheetLight.RUNE.length; row++) {
-                for (int i = 0; i < 7; i++) {
+            double cell = 2.1 * rune;
+            for (int row = 0; seen.lit() > 0.0f && row < SheetLight.RUNE.length; row++) {
+                for (int i = 0; i < 9; i++) {
                     if ((SheetLight.RUNE[row] >> i & 1) == 1) {
-                        double x = (i - 3.5) * cell;
-                        double y = (4.0 - row) * cell;
-                        box(out, pose, seen, x, y, x + cell, y + cell, seen.style().pale(), shown * (0.26 + 0.6 * seen.lit()));
+                        double x = (i - 4.5) * cell;
+                        double y = (4.5 - row) * cell;
+                        box(out, pose, seen, x, y, x + cell, y + cell, seen.style().pale(), shown * 0.86 * seen.lit());
                     }
                 }
             }

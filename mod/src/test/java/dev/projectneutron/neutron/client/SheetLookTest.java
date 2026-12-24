@@ -59,4 +59,18 @@ class SheetLookTest {
         assertEquals(0.0f, look.lit(ONE, 1.0f + ShieldLook.GLOWS));
         assertEquals(0.0, away(look, ONE, 1.0f + ShieldLook.GLOWS));
     }
+
+    /** With a shader pack the sheets are drawn by hand, without the shader. */
+    @Test
+    void theRuneIsTheSameInTheShaderAndFromAllSides() throws java.io.IOException {
+        int[] rune = SheetLight.RUNE;
+        String numbers = java.util.stream.IntStream.of(rune).mapToObj(String::valueOf).collect(java.util.stream.Collectors.joining(", "));
+        try (var file = SheetLight.class.getResourceAsStream("/assets/neutron/shaders/shield/sheet.fsh")) {
+            assertTrue(new String(file.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).contains("(" + numbers + ")"));
+        }
+        for (int row = 0; row < rune.length; row++) {
+            assertEquals(rune[row], rune[rune.length - 1 - row]);
+            assertEquals(rune[row], Integer.reverse(rune[row]) >>> 32 - 9);
+        }
+    }
 }
