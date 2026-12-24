@@ -1,0 +1,154 @@
+package dev.projectneutron.neutron.client.look;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import it.unimi.dsi.fastutil.longs.LongSet;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.junit.jupiter.api.Test;
+
+class DrawnPartTest {
+    private static final DrawnThing.Mesh PLATE = FakeThing.plate(2, 3, 6, 7, 5);
+    private final DrawnPart.Room room = new DrawnPart.Room(64);
+
+    private static LongSet all(DrawnPart part) {
+        part.look();
+        LongSet changed = LongSet.of();
+        for (int i = 0; part.works(); i++) {
+            assertTrue(i < 100_000, "never ends");
+            changed = part.step(50, at -> true);
+        }
+        return changed;
+    }
+
+    private static int count(DrawnPart part) {
+        int count = 0;
+        for (long section : part.sections()) {
+            for (byte halves : part.in(section)) {
+                count += Integer.bitCount(halves & 255);
+            }
+        }
+        return count;
+    }
+
+    @Test
+    void aLevelFaceMarksTheHalfBlocksRightBelowItHoweverFarOut() {
+        for (BlockPos home : new BlockPos[] {new BlockPos(0, 64, 0), new BlockPos(20_480_016, 64, -20_480_000), new BlockPos(-29_999_984, -64, 29_999_984)}) {
+            DrawnPart part = new DrawnPart(new FakeThing(home).with(PLATE, new Matrix4f()), room);
+            assertEquals(LongSet.of(SectionPos.of(home).asLong()), all(part));
+            byte[] halves = part.in(SectionPos.of(home).asLong());
+            for (int i = 0; i < 4096; i++) {
+                int x = i & 15, z = i >> 4 & 15, y = i >> 8;
+                boolean whole = y == 4 && x >= 2 && x < 6 && z >= 3 && z < 7, rim = y == 4 && x >= 2 && x <= 6 && z >= 3 && z <= 7;
+                if (whole) {
+                    assertEquals(0b11001100, halves[i] & 255, home + ": " + x + " " + z);
+                } else if (!rim) {
+                    assertEquals(0, halves[i], home + ": " + x + " " + y + " " + z);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aFaceAcrossSectionsLosesNothing() {
+        BlockPos home = new BlockPos(-3, 0, 14);
+        DrawnPart across = new DrawnPart(new FakeThing(home).with(PLATE, new Matrix4f().translation(0, -6, -4)), room);
+        assertEquals(4, all(across).size());
+        DrawnPart within = new DrawnPart(new FakeThing(new BlockPos(0, 0, 0)).with(PLATE, new Matrix4f()), room);
+        all(within);
+        assertEquals(count(within), count(across));
+    }
+
+    @Test
+    void aSlantedFaceHasNoHoles() {
+        float[] slope = {0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 15.9f, 15.9f, 15.9f, 15.9f, 15.9f, 15.9f, 0.1f};
+        DrawnPart part = new DrawnPart(new FakeThing(BlockPos.ZERO).with(new FakeThing.Flat(new Object(), List.of(slope), new Vector3f(0.7071f, -0.7071f, 0)), new Matrix4f()), room);
+        all(part);
+        byte[] halves = part.in(0);
+        for (int x = 0; x < 32; x++) {
+            for (int z = 0; z < 32; z++) {
+                int marked = 0;
+                for (int y = 0; y < 32; y++) {
+                    marked += halves[(x >> 1) + 16 * ((z >> 1) + 16 * (y >> 1))] >> (x & 1) + 2 * (y & 1) + 4 * (z & 1) & 1;
+                }
+                assertTrue(marked > 0, x + " " + z);
+            }
+        }
+    }
+
+    @Test
+    void onlyWhatOneCanSeeCountsAsMoved() {
+        List<DrawnThing.Piece> at = List.of(new DrawnThing.Piece(PLATE, new Matrix4f().translation(3, 0, 0)));
+        assertTrue(DrawnPart.changed(List.of(), at), "new");
+        assertTrue(DrawnPart.changed(at, List.of()), "gone");
+        assertFalse(DrawnPart.changed(at, List.of(new DrawnThing.Piece(PLATE, new Matrix4f().translation(3.1f, 0, 0).rotateY(0.01f)))), "a breath");
+        assertTrue(DrawnPart.changed(at, List.of(new DrawnThing.Piece(PLATE, new Matrix4f().translation(3.3f, 0, 0)))), "slid");
+        assertTrue(DrawnPart.changed(at, List.of(new DrawnThing.Piece(PLATE, new Matrix4f().translation(3, 0, 0).rotateY(0.05f)))), "a long barrel shows a small turn");
+        assertTrue(DrawnPart.changed(at, List.of(new DrawnThing.Piece(FakeThing.plate(2, 3, 6, 9, 5), new Matrix4f().translation(3, 0, 0)))), "other faces at the same place");
+    }
+
+    @Test
+    void slowMovementAddsUp() {
+        FakeThing thing = new FakeThing(BlockPos.ZERO).with(PLATE, new Matrix4f());
+        DrawnPart part = new DrawnPart(thing, room);
+        all(part);
+        int times = 0;
+        for (int tick = 1; tick <= 100; tick++) {
+            thing.with(PLATE, new Matrix4f().translation(0.05f * tick, 0, 0));
+            part.look();
+            times += part.works() ? 1 : 0;
+            while (part.works()) {
+                part.step(5000, at -> true);
+            }
+        }
+        assertTrue(times >= 15 && times <= 20, times + " times on a way of 5 blocks");
+    }
+
+    @Test
+    void whatWasKnownStaysUntilTheNewIsDone() {
+        FakeThing thing = new FakeThing(BlockPos.ZERO).with(PLATE, new Matrix4f());
+        DrawnPart part = new DrawnPart(thing, room);
+        all(part);
+        byte[] before = part.in(0).clone();
+        thing.with(PLATE, new Matrix4f().translation(5, 0, 0));
+        part.look();
+        assertTrue(part.step(20, at -> true).isEmpty() && part.works());
+        assertArrayEquals(before, part.in(0));
+        assertEquals(LongSet.of(0L), all(part));
+        thing.with(PLATE, new Matrix4f().translation(5, 32, 0));
+        assertEquals(LongSet.of(0L, SectionPos.asLong(0, 2, 0)), all(part), "where it was and where it is");
+    }
+
+    @Test
+    void withoutRoomItCastsNoneAndGivesAllBack() {
+        DrawnPart.Room small = new DrawnPart.Room(3);
+        FakeThing thing = new FakeThing(BlockPos.ZERO).with(PLATE, new Matrix4f());
+        DrawnPart part = new DrawnPart(thing, small);
+        all(part);
+        assertEquals(2, small.left());
+        thing.with(FakeThing.plate(0, 0, 100, 100, 5), new Matrix4f());
+        assertEquals(LongSet.of(0L), all(part), "what it showed goes");
+        assertTrue(part.sections().isEmpty());
+        assertEquals(3, small.left());
+        part.look();
+        assertFalse(part.works(), "it does not try again and again");
+        thing.with(PLATE, new Matrix4f());
+        all(part);
+        part.delete();
+        assertEquals(3, small.left());
+    }
+
+    @Test
+    void facesThatAreNoFacesAreLeftOut() {
+        float[] nowhere = {0, 0, 0, 0, 0, Float.NaN, 1, 1, 1, 1, 0, 0}, endless = {0, 0, 0, 0, 0, 1, 1e30f, 0, 1, 1e30f, 0, 0};
+        DrawnPart part = new DrawnPart(new FakeThing(BlockPos.ZERO).with(new FakeThing.Flat(new Object(), List.of(nowhere, endless), new Vector3f(0, 1, 0)), new Matrix4f()), room);
+        assertTrue(all(part).isEmpty());
+        assertEquals(64, room.left());
+    }
+}

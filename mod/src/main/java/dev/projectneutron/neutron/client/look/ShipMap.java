@@ -1,16 +1,25 @@
 package dev.projectneutron.neutron.client.look;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Which cells of one ship are solid, in her own frame. It holds what was there at the last {@link #refresh} and nothing else. */
 final class ShipMap {
     static final int SECTION = 16;
+    /** So long, in nanoseconds, until it is asked again whether drawn parts have moved. */
+    static final long LOOKS = 100_000_000L;
+    /** So many points of drawn parts are worked out in one go. */
+    private static final int POINTS = 2048;
 
     /** One chunk of a ship as it is at a refresh. */
     interface Column {
@@ -38,7 +47,13 @@ final class ShipMap {
     final int cells;
     final int coarse;
     private final MapCard card;
+    private final DrawnPart.Room partRoom;
     private Map<Long, Column> columns = Map.of();
+    private Map<Object, DrawnPart> parts = new IdentityHashMap<>();
+    private List<DrawnPart> partsInTurn = List.of();
+    private int nextPart;
+    private long nextLook;
+    private boolean partsFirst;
     private final LongOpenHashSet filled = new LongOpenHashSet();
     private final ObjectLinkedOpenHashSet<SectionPos> unread = new ObjectLinkedOpenHashSet<>();
 
@@ -49,8 +64,9 @@ final class ShipMap {
     }
 
     /** Either it has all it needs, or nothing is left behind on the card. */
-    ShipMap(MapCard card, BlockPos low, BlockPos high, int scale) {
+    ShipMap(MapCard card, DrawnPart.Room partRoom, BlockPos low, BlockPos high, int scale) {
         this.card = card;
+        this.partRoom = partRoom;
         this.scale = scale;
         int[] size = size(low, high);
         zero = SectionPos.of(low).origin();
@@ -70,8 +86,9 @@ final class ShipMap {
         return BlockPos.min(low, zero).equals(zero) && high.getX() < end.getX() && high.getY() < end.getY() && high.getZ() < end.getZ();
     }
 
-    /** From now on these chunks are the ship, by their {@link ChunkPos#toLong} place. What has changed, come or gone is read again. */
-    void refresh(Map<Long, Column> now) {
+    /** From now on these chunks, by their {@link ChunkPos#toLong} place, and these things are the ship. What has changed, come or gone is read again. */
+    void refresh(Map<Long, Column> now, List<DrawnThing> things) {
+        refresh(things);
         Map<Long, Column> was = columns;
         columns = now;
         was.keySet().forEach(at -> {
@@ -87,14 +104,80 @@ final class ShipMap {
         });
     }
 
+    private void refresh(List<DrawnThing> things) {
+        Map<Object, DrawnPart> was = parts;
+        parts = new IdentityHashMap<>();
+        List<DrawnPart> inTurn = new ArrayList<>();
+        for (DrawnThing thing : things) {
+            DrawnPart part = was.remove(thing.self());
+            inTurn.add(part == null ? new DrawnPart(thing, partRoom) : part);
+            parts.put(thing.self(), inTurn.getLast());
+        }
+        was.values().forEach(gone -> {
+            again(gone.sections());
+            gone.delete();
+        });
+        partsInTurn = inTurn;
+        nextPart = Math.min(nextPart, partsInTurn.size());
+    }
+
+    private void again(LongSet sections) {
+        sections.forEach((long at) -> unread.add(SectionPos.of(at)));
+    }
+
     private void again(long at) {
         for (int y = zero.getY(); y < end.getY(); y += SECTION) {
             unread.add(SectionPos.of(ChunkPos.getX(at), SectionPos.blockToSectionCoord(y), ChunkPos.getZ(at)));
         }
     }
 
+    /** Whether sections wait that have to go to the card. */
     boolean hasWork() {
         return !unread.isEmpty();
+    }
+
+    /**
+     * Does one small piece of work, drawn parts and sections in turns.
+     *
+     * @param sends whether anything may go to the card in this frame
+     * @return false if there is nothing to do
+     */
+    boolean work(boolean sends, long now) {
+        partsFirst = !partsFirst;
+        if (partsFirst && workAtParts(now)) {
+            return true;
+        }
+        if (sends && hasWork()) {
+            readOne();
+            return true;
+        }
+        return !partsFirst && workAtParts(now);
+    }
+
+    private boolean workAtParts(long now) {
+        if (nextPart == partsInTurn.size()) {
+            if (partsInTurn.isEmpty() || now - nextLook < 0) {
+                return false;
+            }
+            nextLook = now + LOOKS;
+            nextPart = 0;
+        }
+        DrawnPart part = partsInTurn.get(nextPart);
+        if (!part.works()) {
+            part.look();
+        }
+        if (part.works()) {
+            again(part.step(POINTS, this::holds));
+        }
+        if (!part.works()) {
+            nextPart++;
+        }
+        return true;
+    }
+
+    private boolean holds(long section) {
+        BlockPos at = SectionPos.of(section).origin();
+        return holds(at, at);
     }
 
     /** Reads the next section that waits, if there is one. */
@@ -108,14 +191,31 @@ final class ShipMap {
             return;
         }
         Column column = columns.get(ChunkPos.asLong(at.x(), at.z()));
-        boolean empty = column == null || column.isEmpty(at.y());
+        boolean air = column == null || column.isEmpty(at.y()), empty = air;
+        List<byte[]> drawn = new ArrayList<>();
+        for (DrawnPart part : partsInTurn) {
+            byte[] halves = part.in(at.asLong());
+            if (halves != null) {
+                drawn.add(halves);
+                empty = false;
+            }
+        }
         if (empty) {
             if (!filled.remove(at.asLong())) {
                 return;   // most of the box round a ship is air, and stays it
             }
         } else {
             filled.add(at.asLong());
-            column.halves(at.y(), HALVES);
+            if (air) {
+                Arrays.fill(HALVES, (byte) 0);
+            } else {
+                column.halves(at.y(), HALVES);
+            }
+            for (byte[] halves : drawn) {
+                for (int i = 0; i < HALVES.length; i++) {
+                    HALVES[i] |= halves[i];
+                }
+            }
         }
         int many = SECTION / scale, x1 = x0 / scale, y1 = y0 / scale, z1 = z0 / scale;
         boolean changed = false;
@@ -152,6 +252,7 @@ final class ShipMap {
     }
 
     void delete() {
+        parts.values().forEach(DrawnPart::delete);
         card.drop(cells);
         card.drop(coarse);
     }

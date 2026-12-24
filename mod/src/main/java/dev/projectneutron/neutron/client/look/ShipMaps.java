@@ -31,6 +31,8 @@ final class ShipMaps {
     static final long READS = 400_000L;
     /** The same until all chunks of all ships are gone through again. */
     static final long AGAIN = 250_000_000L;
+    /** So far beyond her blocks, in blocks, a map may reach for the sake of wings and barrels. */
+    private static final int BEYOND = 48;
 
     /**
      * A ship as she is at a refresh.
@@ -38,9 +40,10 @@ final class ShipMaps {
      * @param self    the ship itself: another one with the same name is new
      * @param low     the lowest and {@code high} the highest block she may have where she is stored
      * @param columns her chunks by their place
+     * @param things  what is drawn aboard without being a block; asked only for ships that get a map
      * @param aboard  from a place in the world to the same place where she is stored, as she stands when it is asked
      */
-    record Ship(UUID id, Object self, BlockPos low, BlockPos high, Map<Long, ShipMap.Column> columns, UnaryOperator<Vec3> aboard) {}
+    record Ship(UUID id, Object self, BlockPos low, BlockPos high, Map<Long, ShipMap.Column> columns, Supplier<List<DrawnThing>> things, UnaryOperator<Vec3> aboard) {}
 
     /** One ship as the shadow step needs her in this frame. {@code size}: of her map, in cells. */
     record Seen(int cells, int coarse, Vector3f size, Matrix4f toCells) {}
@@ -50,12 +53,14 @@ final class ShipMaps {
     private final MapCard card;
     private final int widest;
     private final LongSupplier clock;
+    private final DrawnPart.Room partRoom = new DrawnPart.Room(MapRoom.PARTS);
     private final Map<UUID, Known> maps = new HashMap<>();
     private @Nullable Object level;
     private List<Ship> ships = List.of();
     private long next;
     private boolean fresh = true;
     private boolean due;
+    private boolean sends;
     private int turn;
 
     ShipMaps(MapCard card, int widest, LongSupplier clock) {
@@ -75,7 +80,8 @@ final class ShipMaps {
     /** Whether the next {@link #look} will make or fill maps, so that the card has to be asked for faults. To be asked before each. */
     boolean asks() {
         due = fresh || clock.getAsLong() - next >= 0;
-        return due || maps.values().stream().anyMatch(known -> known.map.hasWork());
+        sends = due || maps.values().stream().anyMatch(known -> known.map.hasWork());
+        return sends;
     }
 
     /**
@@ -109,41 +115,64 @@ final class ShipMaps {
         ships = all.stream().filter(ship -> away(ship, eye) <= FAR)
             .sorted(Comparator.comparingDouble(ship -> (away(ship, eye) + 16.0) / extent(ship))).limit(SHIPS).toList();
         Set<UUID> wanted = new HashSet<>();
-        ships.forEach(ship -> wanted.add(ship.id));
+        Map<UUID, Hull> hulls = new HashMap<>();
+        ships.forEach(ship -> {
+            wanted.add(ship.id);
+            hulls.put(ship.id, Hull.of(ship));
+        });
         for (Ship ship : ships) {
             Known known = maps.get(ship.id);
-            if (known != null && (known.self != ship.self || !known.map.holds(ship.low, ship.high))) {
+            Hull hull = hulls.get(ship.id);
+            if (known != null && (known.self != ship.self || !known.map.holds(hull.low, hull.high))) {
                 wanted.remove(ship.id);
             }
         }
         List.copyOf(maps.keySet()).stream().filter(id -> !wanted.contains(id)).forEach(id -> maps.remove(id).map.delete());
         for (Ship ship : ships) {
             Known known = maps.get(ship.id);
+            Hull hull = hulls.get(ship.id);
             if (known == null) {
-                int[] size = ShipMap.size(ship.low, ship.high);
+                int[] size = ShipMap.size(hull.low, hull.high);
                 long taken = maps.values().stream().mapToLong(one -> one.map.room).sum();
                 int scale = MapRoom.scale(size[0], size[1], size[2], MapRoom.ALL - taken, widest);
                 if (scale == 0) {
                     continue;
                 }
-                known = new Known(ship.self, new ShipMap(card, ship.low, ship.high, scale));
+                known = new Known(ship.self, new ShipMap(card, partRoom, hull.low, hull.high, scale));
                 maps.put(ship.id, known);
             }
-            known.map.refresh(ship.columns);
+            known.map.refresh(ship.columns, hull.things);
         }
     }
 
     /** The ships take turns, and each frame another one begins: however much one of them has to be read, the last gets on too. */
     private void read(long start) {
         List<ShipMap> all = ships.stream().map(ship -> maps.get(ship.id)).filter(known -> known != null).map(Known::map).toList();
-        if (all.stream().noneMatch(ShipMap::hasWork)) {
-            return;
-        }
-        do {
+        int idle = 0;
+        while (idle < all.size()) {
             turn = (turn + 1) % all.size();
-            all.get(turn).readOne();
-        } while (clock.getAsLong() - start < READS && all.stream().anyMatch(ShipMap::hasWork));
-        card.check("a ship's map");
+            idle = all.get(turn).work(sends, start) ? 0 : idle + 1;
+            if (clock.getAsLong() - start >= READS) {
+                break;
+            }
+        }
+        if (sends) {
+            card.check("a ship's map");
+        }
+    }
+
+    /** Her drawn things, and the box of them and her blocks. */
+    private record Hull(List<DrawnThing> things, BlockPos low, BlockPos high) {
+        static Hull of(Ship ship) {
+            List<DrawnThing> things = ship.things.get();
+            BlockPos low = ship.low, high = ship.high, far = new BlockPos(BEYOND, BEYOND, BEYOND);
+            for (DrawnThing thing : things) {
+                AABB box = thing.box();
+                low = BlockPos.min(low, BlockPos.containing(box.minX, box.minY, box.minZ));
+                high = BlockPos.max(high, BlockPos.containing(box.maxX, box.maxY, box.maxZ));
+            }
+            return new Hull(things, BlockPos.max(low, ship.low.subtract(far)), BlockPos.min(high, ship.high.offset(far)));
+        }
     }
 
     private static double extent(Ship ship) {

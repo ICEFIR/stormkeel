@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -44,7 +45,7 @@ class ShipMapsTest {
     private final ShipMaps maps = new ShipMaps(card, 2048, () -> now += pace);
 
     private static Ship ship(UUID id, Object self, int x, int chunks, Map<Long, ShipMap.Column> columns) {
-        return new Ship(id, self, new BlockPos(x, 64, 0), new BlockPos(x + 16 * chunks - 1, 79, 15), columns, place -> place.add(x, 64, 0));
+        return new Ship(id, self, new BlockPos(x, 64, 0), new BlockPos(x + 16 * chunks - 1, 79, 15), columns, List::of, place -> place.add(x, 64, 0));
     }
 
     private static Map<Long, ShipMap.Column> columns(int x, int chunks) {
@@ -128,7 +129,7 @@ class ShipMapsTest {
         for (int i = 0; i < 12; i++) {
             Map<Long, ShipMap.Column> ends = new HashMap<>(columns(0, 1));
             ends.put(ChunkPos.asLong(95, 95), new Column(new Object(), 0, 4));
-            fleet.add(new Ship(UUID.randomUUID(), new Object(), new BlockPos(0, 64, 0), new BlockPos(1535, 319, 1535), ends, place -> place));
+            fleet.add(new Ship(UUID.randomUUID(), new Object(), new BlockPos(0, 64, 0), new BlockPos(1535, 319, 1535), ends, List::of, place -> place));
         }
         List<Seen> seen = look(fleet.toArray(Ship[]::new));
         assertTrue(!seen.isEmpty() && seen.size() <= ShipMaps.SHIPS);
@@ -193,6 +194,89 @@ class ShipMapsTest {
 
     private static Map<Long, ShipMap.Column> still(Map<Long, ShipMap.Column> from) {
         return Map.of(ChunkPos.asLong(20, 0), from.values().iterator().next());
+    }
+
+    private static Ship ship(UUID id, Object self, int x, Map<Long, ShipMap.Column> columns, List<DrawnThing> things) {
+        return new Ship(id, self, new BlockPos(x, 64, 0), new BlockPos(x + 15, 79, 15), columns, () -> things, place -> place.add(x, 64, 0));
+    }
+
+    /** Looks for so long that everything is worked out and sent. */
+    private Seen settled(Ship ship) {
+        Seen seen = null;
+        for (int i = 0; i < 4; i++) {
+            seen = look(ship).getFirst();
+        }
+        return seen;
+    }
+
+    @Test
+    void drawnThingsCastWhereTheyStandAndNoLongerWhereTheyStood() {
+        for (int x : new int[] {0, FAR_OUT, -FAR_OUT}) {
+            maps.at("sea " + x);
+            UUID id = UUID.randomUUID();
+            Object self = new Object();
+            FakeThing barrel = new FakeThing(new BlockPos(x + 8, 70, 8)).with(FakeThing.plate(0, 0, 4, 4, 0), new Matrix4f());
+            barrel.box = new AABB(barrel.home()).inflate(20);
+            Seen seen = settled(ship(id, self, x, Map.of(), List.of(barrel)));
+            FakeMapCard.Texture cells = card.held.get(seen.cells());
+            int count = FakeMapCard.count(cells);
+            assertTrue(count >= 64);
+            // the map begins at x - 16, 48, -16: the middle of the plate is at x + 10, 69.75, 10
+            assertTrue(FakeMapCard.solid(cells, 2 * 26, 2 * 21 + 1, 2 * 26));
+            barrel.with(barrel.now.getFirst().mesh(), new Matrix4f().translation(12, 0, 0));
+            assertEquals(seen.cells(), settled(ship(id, self, x, Map.of(), List.of(barrel))).cells());
+            assertFalse(FakeMapCard.solid(cells, 2 * 26, 2 * 21 + 1, 2 * 26));
+            assertTrue(FakeMapCard.solid(cells, 2 * 38, 2 * 21 + 1, 2 * 26), "beyond her blocks");
+            settled(ship(id, self, x, Map.of(), List.of()));
+            assertEquals(0, FakeMapCard.count(cells), "the thing was taken away");
+        }
+    }
+
+    @Test
+    void blocksAndThingsInOneSectionDoNotEraseEachOther() {
+        UUID id = UUID.randomUUID();
+        Object self = new Object();
+        FakeThing plate = new FakeThing(new BlockPos(0, 64, 0)).with(FakeThing.plate(0, 0, 4, 4, 5), new Matrix4f());
+        Seen seen = settled(ship(id, self, 0, columns(0, 1), List.of(plate)));
+        assertEquals(32768, solid(seen));
+        assertTrue(solid(settled(ship(id, self, 0, Map.of(), List.of(plate)))) > 0, "the blocks are gone, the plate is not");
+    }
+
+    @Test
+    void nothingIsSentInAFrameThatDoesNotAskForFaults() {
+        FakeThing plate = new FakeThing(new BlockPos(0, 64, 0)).with(FakeThing.plate(0, 0, 4, 4, 5), new Matrix4f());
+        Ship one = ship(UUID.randomUUID(), new Object(), 0, Map.of(), List.of(plate));
+        settled(one);
+        plate.with(plate.now.getFirst().mesh(), new Matrix4f().translation(6, 0, 0));
+        now += ShipMap.LOOKS;
+        boolean moved = false;
+        for (int frame = 0; frame < 4; frame++) {
+            boolean asks = maps.asks();
+            int writes = card.writes;
+            maps.look(() -> List.of(one), Vec3.ZERO, new Matrix4f());
+            assertTrue(asks || writes == card.writes);
+            moved |= writes != card.writes;
+        }
+        assertTrue(moved);
+    }
+
+    @Test
+    void aMachineThatNeverRestsHoldsUpNobody() {
+        pace = ShipMaps.READS;   // one small piece of work a frame
+        UUID busy = UUID.randomUUID(), quiet = UUID.randomUUID();
+        Object one = new Object(), two = new Object();
+        FakeThing wheel = new FakeThing(new BlockPos(0, 64, 0)), plate = new FakeThing(new BlockPos(0, 64, 0)).with(FakeThing.plate(0, 0, 4, 4, 5), new Matrix4f());
+        DrawnThing.Mesh large = FakeThing.plate(0, 0, 40, 40, 3);
+        Map<Long, ShipMap.Column> columns = columns(0, 1), others = columns(320, 1);
+        for (int frame = 0; frame < 120; frame++) {
+            wheel.with(large, new Matrix4f().translation(frame % 9, 0, 0));
+            now += ShipMaps.AGAIN;
+            maps.asks();
+            List<Seen> seen = maps.look(() -> List.of(ship(busy, one, 0, columns, List.of(wheel, plate)), ship(quiet, two, 320, others, List.of())), Vec3.ZERO, new Matrix4f());
+            if (frame == 119) {
+                seen.forEach(ship -> assertTrue(solid(ship) >= 32768));
+            }
+        }
     }
 
     @Test

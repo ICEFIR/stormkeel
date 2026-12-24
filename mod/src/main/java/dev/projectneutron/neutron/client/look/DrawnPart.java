@@ -1,0 +1,237 @@
+package dev.projectneutron.neutron.client.look;
+
+import dev.projectneutron.neutron.client.look.DrawnThing.Piece;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.LongPredicate;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
+/**
+ * A {@link DrawnThing} as the half blocks its faces run through, by chunk section. They are worked out anew only when it has moved
+ * far enough to be seen in its shadow, a few at a time; until all are known, those from before stay.
+ */
+final class DrawnPart {
+    /** How many sections all parts of all ships may hold together. */
+    static final class Room {
+        private int left;
+
+        Room(int sections) {
+            left = sections;
+        }
+
+        int left() {
+            return left;
+        }
+    }
+
+    private static final int SIZE = ShipMap.SECTION;
+    /** A movement below this, in blocks, does not change its shadow. */
+    private static final float SEEN = 0.25f;
+    /** As far from the middle of a piece, in blocks, a turn is judged. */
+    private static final float ARM = 8.0f;
+    /** So far behind a face, in blocks, is what it belongs to. */
+    private static final float INSIDE = 0.12f;
+    /** The largest step, in blocks, that cannot jump over a half block. */
+    private static final float STEP = 0.35f;
+    /** No face of ours is as long as this, in blocks. */
+    private static final float LONGEST = 256.0f;
+
+    private final DrawnThing thing;
+    private final Room room;
+    private final SectionPos section;
+    private final Vector3f corner;
+    private Long2ObjectOpenHashMap<byte[]> halves = new Long2ObjectOpenHashMap<>();
+    private Long2ObjectOpenHashMap<byte[]> growing = new Long2ObjectOpenHashMap<>();
+    /** What {@link #halves}, or while it works {@link #growing}, shows. */
+    private List<Piece> pieces = List.of();
+    private boolean works;
+    private int piece;
+    private int face;
+    private int row;
+    private int rows;
+    private int many;
+    private final float[] at = new float[12];
+    private final Vector3f normal = new Vector3f();
+    private long lastKey;
+    private byte @Nullable [] last;
+
+    DrawnPart(DrawnThing thing, Room room) {
+        this.thing = thing;
+        this.room = room;
+        BlockPos home = thing.home();
+        section = SectionPos.of(home);
+        // Ships are stored millions of blocks away, so everything is counted from the section of its block, in whole numbers.
+        corner = new Vector3f(home.getX() & 15, home.getY() & 15, home.getZ() & 15);
+    }
+
+    byte @Nullable [] in(long section) {
+        return halves.get(section);
+    }
+
+    LongSet sections() {
+        return halves.keySet();
+    }
+
+    boolean works() {
+        return works;
+    }
+
+    /** Begins to work it out anew if it has changed. Not while it still works. */
+    void look() {
+        List<Piece> now = thing.pieces();
+        if (changed(pieces, now)) {
+            pieces = now;
+            works = true;
+            piece = face = row = 0;
+            last = null;
+        }
+    }
+
+    static boolean changed(List<Piece> was, List<Piece> is) {
+        if (was.size() != is.size()) {
+            return true;
+        }
+        for (int i = 0; i < was.size(); i++) {
+            if (was.get(i).mesh().self() != is.get(i).mesh().self() || moved(was.get(i).place(), is.get(i).place())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean moved(Matrix4f was, Matrix4f is) {
+        for (int column = 0; column < 4; column++) {
+            for (int row = 0; row < 3; row++) {
+                if (Math.abs(was.get(column, row) - is.get(column, row)) * (column < 3 ? ARM : 1.0f) > SEEN) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Goes on for about so many points.
+     *
+     * @param inside whether a section belongs to the map
+     * @return the sections that look different now; empty until it is done
+     */
+    LongSet step(int points, LongPredicate inside) {
+        while (points > 0) {
+            if (piece == pieces.size()) {
+                return finish();
+            }
+            Piece now = pieces.get(piece);
+            if (face == now.mesh().faces()) {
+                piece++;
+                face = 0;
+                continue;
+            }
+            points--;
+            if (row == 0 && !begin(now)) {
+                face++;
+                continue;
+            }
+            points -= many;
+            float v = (float) row / rows;
+            for (int i = 0; i <= many; i++) {
+                float u = (float) i / many;
+                if (!mark(half(0, u, v, normal.x), half(1, u, v, normal.y), half(2, u, v, normal.z), inside)) {
+                    drop(growing);   // rather no shadow than half of one, until it changes again
+                    piece = pieces.size();
+                    return finish();
+                }
+            }
+            if (++row > rows) {
+                row = 0;
+                face++;
+            }
+        }
+        return LongSet.of();
+    }
+
+    /** Puts the next face where it stands. */
+    private boolean begin(Piece now) {
+        now.mesh().face(face, at, normal);
+        now.place().normal(new Matrix3f()).transform(normal);
+        Vector3f point = new Vector3f();
+        for (int i = 0; i < 12; i += 3) {
+            now.place().transformPosition(point.set(at[i], at[i + 1], at[i + 2])).add(corner);
+            at[i] = point.x;
+            at[i + 1] = point.y;
+            at[i + 2] = point.z;
+        }
+        float along = Math.max(way(0, 3), way(9, 6)), across = Math.max(way(0, 9), way(3, 6));
+        if (!(along <= LONGEST && across <= LONGEST) || !normal.isFinite()) {   // also if it is no number at all
+            return false;
+        }
+        many = (int) Math.ceil(along / STEP) + 1;
+        rows = (int) Math.ceil(across / STEP) + 1;
+        return true;
+    }
+
+    private float way(int from, int to) {
+        float x = at[to] - at[from], y = at[to + 1] - at[from + 1], z = at[to + 2] - at[from + 2];
+        return (float) Math.sqrt(x * x + y * y + z * z);
+    }
+
+    private int half(int axis, float u, float v, float normal) {
+        float low = at[axis] + (at[axis + 3] - at[axis]) * u, high = at[axis + 9] + (at[axis + 6] - at[axis + 9]) * u;
+        return (int) Math.floor(2.0f * (low + (high - low) * v - INSIDE * normal));
+    }
+
+    /** @return false if there is no room for it */
+    private boolean mark(int x, int y, int z, LongPredicate inside) {
+        long key = section.offset(x >> 5, y >> 5, z >> 5).asLong();
+        if (last == null || key != lastKey) {
+            if (!inside.test(key)) {
+                return true;
+            }
+            last = growing.get(key);
+            if (last == null) {
+                if (room.left == 0) {
+                    return false;
+                }
+                room.left--;
+                growing.put(key, last = new byte[SIZE * SIZE * SIZE]);
+            }
+            lastKey = key;
+        }
+        last[(x >> 1 & 15) + SIZE * ((z >> 1 & 15) + SIZE * (y >> 1 & 15))] |= (byte) (1 << (x & 1) + 2 * (y & 1) + 4 * (z & 1));
+        return true;
+    }
+
+    private LongSet finish() {
+        LongOpenHashSet other = new LongOpenHashSet(halves.keySet());
+        other.addAll(growing.keySet());
+        other.removeIf((long key) -> Arrays.equals(halves.get(key), growing.get(key)));
+        Long2ObjectOpenHashMap<byte[]> old = halves;
+        halves = growing;
+        growing = old;
+        drop(growing);
+        last = null;
+        works = false;
+        return other;
+    }
+
+    private void drop(Long2ObjectOpenHashMap<byte[]> sections) {
+        room.left += sections.size();
+        sections.clear();
+        last = null;
+    }
+
+    /** Gives its room back. */
+    void delete() {
+        drop(halves);
+        drop(growing);
+        works = false;
+    }
+}
