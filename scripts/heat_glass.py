@@ -1,0 +1,216 @@
+"""Heat glass of the dwarven forges and the iron that holds it, at 32 pixels a block.
+
+The glass is one sheet of 8 x 8 blocks, of which `client/HeatGlassModel` takes a quarter of a block at a time. Down the sheet go the kinds of
+quarter: open glass, one with the end of a pane beside it, one with an end above or below, and both. Across go the calm glass and the three
+parts of its gleam. Each kind is a picture of 2 x 2 blocks that closes on all sides, so the slow waves in the glass have no seam.
+
+Nothing here is light: no glow and no shine of a fire is painted in, only what the glass and the metal are by day.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+BLOCK, TILE = 32, 2                  # pixels of a block, and blocks after which the waves in the glass repeat
+BAR, PLATE = 8, 16                   # pixels that a bar and the plate on a crossing cover of a pane, from its edge
+IRON, BRONZE = np.array((62, 55, 50.0)), np.array((150, 98, 48.0))
+AMBER = np.array((214, 128, 50.0))   # the sheet inside a kindled pane
+GLEAMS = 4
+SHEET = 2 * GLEAMS                   # blocks of the whole sheet, each way
+FRAME = 2                            # blocks of the sheet of the bars, each way
+WAYS = ("up", "down", "left", "right")
+
+
+def _noise(size: int, waves: int, seed: int) -> np.ndarray:
+    """Soft patches about 0, spread 1, that join themselves on all sides; at most so many waves across."""
+    rng, out = np.random.default_rng(seed), np.zeros((size, size))
+    y, x = 2 * np.pi * (np.mgrid[0:size, 0:size] + 0.5) / size
+    for _ in range(16):
+        a, b = rng.integers(-waves, waves + 1, 2)
+        if a or b:
+            out += np.cos(a * x + b * y + rng.uniform(0, 2 * np.pi))
+    return out / out.std()
+
+
+def _soft(v: np.ndarray, a: float, b: float) -> np.ndarray:
+    s = np.clip((v - a) / (b - a), 0, 1)
+    return s * s * (3 - 2 * s)
+
+
+def _lay(picture: np.ndarray, colour: tuple[int, int, int], alpha: np.ndarray) -> None:
+    """Put a colour of its own strength over a see-through picture."""
+    a, old = alpha[..., None], picture[..., 3:]
+    new = a + old * (1 - a)
+    picture[..., :3] = (np.array(colour, float) * a + picture[..., :3] * old * (1 - a)) / np.maximum(new, 1e-6)
+    picture[..., 3:] = new
+
+
+def glass() -> np.ndarray:
+    """The sheet of the glass; see above for what lies where."""
+    size = BLOCK * TILE
+    wave, soot = _noise(size, 3, 5), _noise(size, 5, 3)
+    row, column = np.mgrid[0:size, 0:size] % BLOCK + 0.5
+    beside, level = np.minimum(column, BLOCK - column), np.minimum(row, BLOCK - row)
+    rows = []
+    for kind in range(4):
+        edge = np.minimum(beside if kind & 1 else np.full_like(row, BLOCK), level if kind & 2 else np.full_like(row, BLOCK)) - BAR
+        parts = []
+        for gleam in range(GLEAMS):
+            p = np.zeros((size, size, 4))
+            _lay(p, (214, 112, 34), np.full(row.shape, 0.27))
+            _lay(p, (255, 206, 120), 0.12 * _soft(np.round(wave * 4) / 4, 0, 1.6))
+            _lay(p, (30, 14, 8), 0.42 * np.clip(1 - np.maximum(edge, 0) / 7, 0, 1) ** 1.5 * _soft(soot, -1.6, 1.0))   # soot by the frame, gone in the middle of a block
+            if gleam:                # two streaks down across the pane
+                along = (column + row + gleam * BLOCK) / (4 * BLOCK)
+                for at, thick in ((0.62, 0.075), (0.80, 0.025)):
+                    _lay(p, (255, 236, 196), 0.11 * (1 - _soft(np.abs(along - at), 0.7 * thick, 1.3 * thick)))
+            lit = np.where((column < BLOCK / 2) & (beside <= level) | (row < BLOCK / 2) & (level <= beside), 1, 0.55) if kind == 3 else np.where((column if kind == 1 else row) < BLOCK / 2, 1, 0.55)
+            _lay(p, (255, 214, 138), 0.62 * lit * ((edge >= 3) & (edge < 6)))                                         # the ground edge of a thick pane
+            _lay(p, (120, 52, 16), 0.45 * ((edge >= 6) & (edge < 7)))
+            parts.append(p)
+        rows.append(np.concatenate(parts, 1))
+    sheet = np.concatenate(rows)
+    return np.round(sheet * (1, 1, 1, 255)).clip(0, 255).astype(np.uint8)
+
+
+def _iron(size: int, seed: int, base: np.ndarray = IRON) -> np.ndarray:
+    tone = _noise(size, 2 * size // BLOCK, seed) * 3.0 + _noise(size, 6 * size // BLOCK, seed + 1) * 1.6
+    return base * (1 + np.round(tone / 2)[..., None] * 2 / 62)
+
+
+def _rivet(c: np.ndarray, x: float, y: float, base: np.ndarray = IRON, r: float = 3) -> None:
+    yy, xx = np.mgrid[0:len(c), 0:len(c)] + 0.5
+    d, lean = np.hypot(xx - x, yy - y), xx + yy - x - y
+    c[np.hypot(xx - x - 1, yy - y - 1) < r + 0.6] = base * 0.45
+    for at, share in ((d < r, 1.45), ((d < r) & (lean > 1), 1.12), ((d < r) & (lean < -0.8 * r), 2.0)):
+        c[at] = base * share
+
+
+def bars() -> np.ndarray:
+    """Four pictures of one block: half a bar along its left and right side, the plates in the corners, half a bar above and below, and the amber sheet."""
+    y, x = np.mgrid[0:BLOCK, 0:BLOCK] + 0.5
+    beside, level = np.minimum(x, BLOCK - x), np.minimum(y, BLOCK - y)
+    def bar(edge: np.ndarray, *rivets: tuple[int, int]) -> np.ndarray:
+        c = _iron(BLOCK, 11)
+        c[(edge >= BAR - 1) & (edge < BAR)] = IRON * 0.55
+        c[(edge >= BAR - 2) & (edge < BAR - 1)] = IRON * 1.4
+        for at in rivets:
+            _rivet(c, *at, r=2.4)
+        return c
+    plate = _iron(BLOCK, 17, BRONZE)
+    rim = np.maximum(beside, level)
+    plate[(rim >= PLATE - 1)] = BRONZE * 0.5
+    plate[(rim >= PLATE - 2) & (rim < PLATE - 1)] = BRONZE * 1.35
+    for at in ((6, 6), (26, 6), (6, 26), (26, 26)):
+        _rivet(plate, *at, base=BRONZE)
+    upright, across = (bar(edge, *(at[::way] for at in ((4, 8), (4, 24), (28, 8), (28, 24)))) for edge, way in ((beside, 1), (level, -1)))   # none lies half under a plate
+    sheet = np.concatenate([np.concatenate([upright, plate], 1), np.concatenate([across, np.broadcast_to(AMBER, across.shape)], 1)])
+    return sheet.clip(0, 255).astype(np.uint8)
+
+
+def frame(opening: str, plate: str) -> np.ndarray:
+    """A block of the outer frame as seen from the front: iron plates two blocks long with a bronze band along the opening."""
+    y, x = np.mgrid[0:BLOCK, 0:BLOCK] + 0.5
+    out, along = {"up": (BLOCK - y, x), "down": (y, x), "left": (BLOCK - x, y), "right": (x, y)}[opening]   # from the outer edge to the opening
+    c = _iron(BLOCK, 23 if plate == "first" else 24)
+    c[out < 2], c[(out >= 2) & (out < 3)] = IRON * 1.5, IRON * 0.55
+    if plate == "first":
+        c[along < 1], c[(along >= 1) & (along < 2)] = IRON * 0.4, IRON * 1.35
+    else:
+        c[along > BLOCK - 1] = IRON * 0.4
+    band = (out >= 21) & (out < 27)
+    c[band] = _iron(BLOCK, 29, BRONZE)[band]
+    c[(out >= 21) & (out < 22)], c[(out >= 26) & (out < 27)] = BRONZE * 1.35, BRONZE * 0.55
+    c[(out >= 28) & (out < 29)], c[out >= 29] = IRON * 1.4, IRON * 0.55
+    at = {"up": (16, BLOCK - 11), "down": (16, 11), "left": (BLOCK - 11, 16), "right": (11, 16)}[opening]
+    _rivet(c, *at)
+    return c.clip(0, 255).astype(np.uint8)
+
+
+def corner() -> np.ndarray:
+    y, x = np.mgrid[0:BLOCK, 0:BLOCK] + 0.5
+    edge = np.minimum(np.minimum(x, BLOCK - x), np.minimum(y, BLOCK - y))
+    c = _iron(BLOCK, 31, BRONZE)
+    c[edge < 2], c[(edge >= 2) & (edge < 3)] = BRONZE * 1.4, BRONZE * 0.5
+    for at in ((9, 9), (23, 9), (9, 23), (23, 23)):
+        _rivet(c, *at, base=BRONZE)
+    return c.clip(0, 255).astype(np.uint8)
+
+
+def pictures() -> dict[str, np.ndarray]:
+    """Every texture of the glass and its frame, by name."""
+    return {"heat_glass": glass(), "heat_glass_frame": bars(), "forge_frame_corner": corner(), "forge_frame_side": _iron(BLOCK, 23).clip(0, 255).astype(np.uint8)} | {f"forge_frame_{way}_{plate}": frame(way, plate) for way in WAYS for plate in ("first", "second")}
+
+
+def elements(state: dict[str, str], kindled: bool) -> list[dict[str, object]]:
+    """The faces of a block of glass as boxes without thickness, for pictures made by the tools. `HeatGlassModel.faces` has the same for the game, and
+    a test holds both against `mod/src/test/resources/heat_glass_faces.json`. The front is south."""
+    ends = [state[k] != "true" for k in ("left", "right", "up", "down")]
+    gleam, turned, out = int(state["gleam"]), state["turned"] == "true", []
+
+    def face(side: str, low: tuple[float, ...], high: tuple[float, ...], texture: str, uv: tuple[float, ...], hidden: str = "", **more: object) -> None:
+        """`hidden` is the side on which something solid hides it."""
+        out.append({"from": list(low), "to": list(high), "faces": {side: {"texture": f"#{texture}", "uv": list(uv)} | ({"cullface": hidden} if hidden else {})}} | more)
+
+    def flat(low: tuple[float, float], high: tuple[float, float], z: float, texture: str, uv: tuple[float, float, float, float], outside: bool = True, **more: object) -> None:
+        """The same on the front and the back; on the back it runs from right to left."""
+        u0, v0, u1, v1 = uv
+        face("south", (*low, 16 - z), (*high, 16 - z), texture, uv, "south" if outside else "", **more)
+        face("north", (*low, z), (*high, z), texture, (u1, v0, u0, v1), "north" if outside else "", **more)
+
+    def depth(axis: int, at: float, far: bool, span: tuple[float, float], z: tuple[float, float], hidden: str = "") -> None:
+        """The depth of the metal: a face that looks along `axis`, to the larger numbers if `far`."""
+        side = (("west", "east"), ("down", "up"))[axis][far]
+        low, high = ((at, span[0], z[0]), (at, span[1], z[1])) if axis == 0 else ((span[0], at, z[0]), (span[1], at, z[1]))
+        face(side, low, high, "particle", (z[0], 16 - span[1], z[1], 16 - span[0]) if axis == 0 else (span[0], z[0], span[1], z[1]), hidden)
+
+    def part(low: tuple[float, float], high: tuple[float, float], column: int, row: int) -> tuple[float, float, float, float]:
+        """Its piece of one of the four pictures on the sheet of the bars."""
+        return 8 * column + low[0] / 2, 8 * row + (16 - high[1]) / 2, 8 * column + high[0] / 2, 8 * row + (16 - low[1]) / 2
+
+    for h in (0, 1):
+        for v in (0, 1):
+            kind = ends[h] + 2 * ends[2 + v]
+            u, row = 4 * gleam + (3 - h if turned else h), 4 * kind + v
+            flat((8 * h, 8 - 8 * v), (8 + 8 * h, 16 - 8 * v), 2.5, "glass", (u + turned, row, u + 1 - turned, row + 1))
+    if kindled:
+        flat((0, 0), (16, 16), 8, "frame", part((0, 0), (16, 16), 1, 1), False, shade=False)
+    for side, end in enumerate(ends):
+        if end:
+            low, high = [((0, 0), (4, 16)), ((12, 0), (16, 16)), ((0, 12), (16, 16)), ((0, 0), (16, 4))][side]
+            flat(low, high, 0.5, "frame", part(low, high, 0, side // 2))
+            axis, larger = side // 2, side in (1, 2)
+            depth(axis, 12 if larger else 4, not larger, (0, 16), (0.5, 15.5))                                    # the side that looks into the pane
+            depth(axis, 16 if larger else 0, larger, (0, 16), (0, 16), ("west", "east", "up", "down")[side])      # and the one at the edge of the block
+    wide, high = (5 if ends[i] and ends[i + 1] else 8 for i in (0, 2))
+    for h in (0, 1):
+        for v in (0, 1):
+            if ends[h] and ends[2 + v]:
+                low = (0 if h == 0 else 16 - wide, 16 - high if v == 0 else 0)
+                top = (low[0] + wide, low[1] + high)
+                flat(low, top, 0, "frame", part(low, top, 1, 0))
+                for z, hidden in (((0, 2.5), "north"), ((13.5, 16), "south")):   # its thin edges, in front of the glass on both sides
+                    depth(0, top[0] if h == 0 else low[0], h == 0, (low[1], top[1]), z, hidden)
+                    depth(1, top[1] if v == 1 else low[1], v == 1, (low[0], top[0]), z, hidden)
+    return out
+
+
+FACES = Path(__file__).resolve().parents[1] / "mod/src/test/resources/heat_glass_faces.json"
+
+
+def face_examples() -> dict[str, list[str]]:
+    """The faces of a turned, kindled block with the second part of a gleam, for every set of sides on which its pane goes on. Each is written as
+    texture, the way it looks, its box and the side that hides it; glass with its quarter of the sheet."""
+    ways = {"west": "-x", "east": "+x", "down": "-y", "up": "+y", "north": "-z", "south": "+z"}
+    out = {}
+    for bits in range(16):
+        on = {k: str(bool(bits >> i & 1)).lower() for i, k in enumerate(("left", "right", "up", "down"))}
+        out[str(bits)] = sorted(f"{f['texture'][1:]} {ways[side]} {' '.join(f'{c:g}' for c in (*e['from'], *e['to']))} {ways.get(f.get('cullface'), '-')}" + (f" {min(f['uv'][::2]):g} {f['uv'][1]:g}" if f["texture"] == "#glass" else "")
+                                for e in elements(on | {"gleam": "2", "turned": "true"}, True) for side, f in e["faces"].items())
+    return out
+
+
+if __name__ == "__main__":
+    FACES.write_text("{\n" + ",\n".join(f'"{k}": {json.dumps(v)}' for k, v in face_examples().items()) + "\n}\n")
