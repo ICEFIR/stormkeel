@@ -25,6 +25,10 @@ public class DeepLavaBlock extends LiquidBlock {
         builder.add(DeepLava.RUN);
     }
 
+    static int light(BlockState state) {
+        return state.getValue(DeepLava.RUN) > 0 || state.getValue(LEVEL) >= 8 ? DeepLava.STREAM_LIGHT : DeepLava.POOL_LIGHT;
+    }
+
     @Override
     protected FluidState getFluidState(BlockState state) {
         FluidState fluid = super.getFluidState(state);

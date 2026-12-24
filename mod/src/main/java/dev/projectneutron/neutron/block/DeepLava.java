@@ -69,6 +69,8 @@ public abstract class DeepLava extends LavaFluid {
 
     /** A full gutter, and its last block, from which nothing runs on. */
     private static final int FULL = 7, LAST = 2;
+    /** The light of a pool, and that of a narrow stream and a fall: as much as of `kindled_heat_glass`, or shader packs draw them brighter than the lava behind a window. */
+    static final int POOL_LIGHT = 15, STREAM_LIGHT = 10;
     /** How much the surface falls over the whole reach. */
     private static final float SLOPE = 0.05f;
 

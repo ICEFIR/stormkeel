@@ -43,6 +43,17 @@ final class DeepLavaLook implements IClientFluidTypeExtensions {
         return Math.floorMod(way.getStepX() * pos.getX() + way.getStepZ() * pos.getZ(), PLACES);
     }
 
+    /** A single stream has its place in the picture by where it stands, so that two pipes do not show the same at once; a broad fall is one picture. */
+    private static boolean alone(BlockAndTintGetter level, BlockPos pos) {
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            FluidState beside = SubLevelAdapter.getNeighborState(level, pos, pos.relative(side)).getFluidState();
+            if (beside.getType() instanceof DeepLava && beside.getValue(FlowingFluid.FALLING)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     @Override
     public ResourceLocation getStillTexture() {
         return STILL[0][0];
@@ -61,6 +72,6 @@ final class DeepLavaLook implements IClientFluidTypeExtensions {
     @Override
     public ResourceLocation getFlowingTexture(FluidState state, BlockAndTintGetter level, BlockPos pos) {
         boolean falls = state.getValue(FlowingFluid.FALLING) || SubLevelAdapter.getNeighborState(level, pos, pos.below()).getFluidState().getType() instanceof DeepLava;   // or pours over an edge
-        return falls ? FALL[Math.floorMod(-pos.getY(), PLACES)] : RUN[along(pos, state.getFlow(level, pos))];
+        return falls ? FALL[Math.floorMod(-pos.getY() + (alone(level, pos) ? 3 * pos.getX() + 5 * pos.getZ() : 0), PLACES)] : RUN[along(pos, state.getFlow(level, pos))];
     }
 }
