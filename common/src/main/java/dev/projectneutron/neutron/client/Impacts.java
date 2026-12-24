@@ -115,7 +115,7 @@ final class Impacts {
     }
 
     /** On average this share of so many. */
-    private static int count(ClientLevel level, int all, float part) {
+    static int count(ClientLevel level, int all, float part) {
         return (int) (all * part + level.random.nextFloat());
     }
 
@@ -123,6 +123,15 @@ final class Impacts {
         if (sound != null) {
             level.playLocalSound(at.x, at.y, at.z, sound, SoundSource.BLOCKS, 2.0f, pitch, false);
         }
+    }
+
+    /** So many of them, as the player has set it. */
+    static int wanted(int count) {
+        return switch (Minecraft.getInstance().options.particles().get()) {
+            case ALL -> count;
+            case DECREASED -> (count + 1) / 2;
+            case MINIMAL -> (count + 3) / 4;
+        };
     }
 
     static void burst(ClientLevel level, ParticleOptions kind, Vec3 at, Vec3 way, int count, double speed, double spread, float size) {
@@ -137,12 +146,7 @@ final class Impacts {
             Consumer<Particle> finish) {
         Minecraft mc = Minecraft.getInstance();
         RandomSource random = level.random;
-        int wanted = switch (mc.options.particles().get()) {
-            case ALL -> count;
-            case DECREASED -> (count + 1) / 2;
-            case MINIMAL -> (count + 3) / 4;
-        };
-        for (int i = 0; i < wanted; i++) {
+        for (int i = wanted(count); i > 0; i--) {
             Vec3 v = way.scale(speed * random.nextDouble()).add(random.nextGaussian() * spread, random.nextGaussian() * spread, random.nextGaussian() * spread);
             Particle particle = mc.particleEngine.createParticle(kind, at.x, at.y, at.z, v.x, v.y, v.z);
             if (particle != null) {
