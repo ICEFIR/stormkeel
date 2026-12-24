@@ -1939,6 +1939,7 @@
    "neutron:bronze_trim_upright_slab",
    "neutron:blackened_iron",
    "neutron:blackened_iron_slab",
+   "neutron:blackened_iron_upright_slab",
    "neutron:aged_bronze",
    "neutron:aged_bronze_slab",
    "neutron:riveted_umber_bronze",
@@ -2062,10 +2063,13 @@
    "neutron:dark_brass_strake",
    "neutron:cog_crest",
    "neutron:dark_iron",
+   "neutron:dark_iron_slab",
+   "neutron:dark_iron_upright_slab",
    "neutron:dark_iron_slope",
    "neutron:dark_bronze",
    "neutron:dark_bronze_slope",
    "neutron:worn_iron",
+   "neutron:worn_iron_slab",
    "neutron:worn_iron_slope",
    "neutron:old_bronze",
    "neutron:old_bronze_slope",
@@ -2079,11 +2083,7 @@
    "neutron:copper_shingle_upright_slab",
    "neutron:weathered_copper_shingle_upright_slab",
    "neutron:clock_face",
-   "neutron:great_clock_face",
-   "neutron:blackened_iron_upright_slab",
-   "neutron:dark_iron_slab",
-   "neutron:dark_iron_upright_slab",
-   "neutron:worn_iron_slab"
+   "neutron:great_clock_face"
   ],
   "data/minecraft/tags/block/mineable/axe.json": [
    "neutron:tool_board",
@@ -2237,13 +2237,13 @@
    "neutron:dusk_plate_slab",
    "neutron:crystal_panel_slab",
    "neutron:brass_plate_slab",
+   "neutron:dark_iron_slab",
+   "neutron:worn_iron_slab",
    "neutron:red_canvas_slab",
    "neutron:crimson_canvas_slab",
    "neutron:teal_canvas_slab",
    "neutron:ochre_canvas_slab",
-   "neutron:red_canvas_seam_slab",
-   "neutron:dark_iron_slab",
-   "neutron:worn_iron_slab"
+   "neutron:red_canvas_seam_slab"
   ],
   "data/minecraft/tags/item/slabs.json": [
    "neutron:riveted_iron_slab",
@@ -2264,13 +2264,13 @@
    "neutron:dusk_plate_slab",
    "neutron:crystal_panel_slab",
    "neutron:brass_plate_slab",
+   "neutron:dark_iron_slab",
+   "neutron:worn_iron_slab",
    "neutron:red_canvas_slab",
    "neutron:crimson_canvas_slab",
    "neutron:teal_canvas_slab",
    "neutron:ochre_canvas_slab",
-   "neutron:red_canvas_seam_slab",
-   "neutron:dark_iron_slab",
-   "neutron:worn_iron_slab"
+   "neutron:red_canvas_seam_slab"
   ],
   "data/minecraft/tags/block/walls.json": [
    "neutron:riveted_iron_wall",
