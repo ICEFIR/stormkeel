@@ -5,32 +5,36 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 /**
- * The sheets of light round a dwarven ship. Together they are the faces of one long body with straight edges: the same cross-section
- * all along her middle part, drawn in towards bow and stern. All shares are fixed, so every ship has the same faces and only the size
- * of the body differs, see {@link ShieldFit}.
+ * The sheets of light round a dwarven ship. Together they are the faces of one long body with straight edges, like a honeycomb: 20 of them
+ * have six corners and 12 have five, as no closed body has six everywhere. There is one body for every ship. It is only made as long,
+ * high and wide as she needs, see {@link ShieldFit}, and that never changes which faces meet.
  *
  * <p>Rust has the same rule, moves the sheets and decides what they catch ({@code shield_sheets.rs}). Here they are drawn, and it is
  * said what is near and what is sheltered. All places are seen from the middle of the ship, along her axes.
  */
 public final class ShieldSheets {
-    /** Between two sheets, also straight across an edge where they meet at an angle. On a small body it is less. */
+    /** Between two sheets, also straight across an edge where they meet at an angle. On a small body it is less, but never less than can be seen. */
     public static final double GAP = 4.0;
-    /** No shield has more. */
-    public static final int MOST = 30;
+    private static final double LEAST_GAP = 0.5;
+    /** Every shield has so many. */
+    public static final int COUNT = 32;
     /** Farther from its place no sheet is pushed. */
     public static final double MOST_PUSH = 8.0;
     /** So many ticks ahead Rust looks at a shot. */
     static final double LOOK_AHEAD = 10.0;
-    /** The corners of the cross-section in its first quarter, from the side up to the roof, in shares of half its width and height: an octagon. */
-    private static final double[][] CORNERS = {{1.0, 0.40}, {0.52, 1.0}};
-    /** The part of the length where the cross-section stays the same, how large it still is at bow and stern, and into how many sheets the middle part is cut. */
-    private static final double MIDDLE = 0.56;
-    private static final double END = 0.46;
-    private static final int SPLIT = 1;
+    /** No body is longer than so many times its width or height: it is roomier instead. Nor is any half length less than {@link #LEAST_HALF}. */
+    static final double LONGEST = 4.0;
+    static final double LEAST_HALF = 4.0;
+    /**
+     * The faces in one eighth of a body whose half lengths are 1; the others are their mirror images. Each is where these three, times
+     * the places along its length, height and width, add up to 1.
+     */
+    static final double[][] FACES = {
+        {0.0, 0.0, 1.0}, {0.0, 0.8733, 0.3831}, {0.2530, 0.3594, 0.8192}, {0.2530, 0.9380, 0.0}, {0.5607, 0.0, 0.7497}, {0.5607, 0.6547, 0.2872}, {1.0526, 0.0, 0.0},
+    };
 
     /**
      * @param middle from the middle of the ship, along her axes as the three directions; `out` is away from her
@@ -54,6 +58,25 @@ public final class ShieldSheets {
                 height = Math.max(height, 2.0 * Math.abs(from[1]));
             }
             return new Sheet(middle, right, up, out, width, height, edges);
+        }
+
+        /** The corners of its outline moved in by so much, but never past half the way to its middle. */
+        public double[][] corners(double in) {
+            double least = Double.POSITIVE_INFINITY;
+            for (double[] edge : edges) {
+                least = Math.min(least, edge[2]);
+            }
+            double moved = Math.min(in, 0.5 * least);
+            double[][] corners = new double[edges.length][];
+            for (int i = 0; i < edges.length; i++) {
+                double[] a = edges[(i + edges.length - 1) % edges.length];
+                double[] b = edges[i];
+                double across = a[0] * b[1] - a[1] * b[0];
+                double m = a[2] - moved;
+                double n = b[2] - moved;
+                corners[i] = new double[] {(m * b[1] - n * a[1]) / across, (n * a[0] - m * b[0]) / across};
+            }
+            return corners;
         }
 
         /** How far a place is before it; below 0 behind it. */
@@ -161,141 +184,117 @@ public final class ShieldSheets {
         return first;
     }
 
+    /** Half the lengths of the body for this size, which may be too slim or too small. */
+    private static Vec3 body(Vec3 size) {
+        double least = Math.max(LEAST_HALF, Math.max(size.x, Math.max(size.y, size.z)) / LONGEST);
+        return new Vec3(Math.max(size.x, least), Math.max(size.y, least), Math.max(size.z, least));
+    }
+
     /** How large gaps, lines and the thickness are beside those of a large ship, up to 1. A body from 162 blocks on has the full ones, unless it is very flat. */
     public double fineness() {
-        return fineness(lengthwise(size));
+        return fineness(body(size));
     }
 
     private static double fineness(Vec3 half) {
-        return Math.min(1.0, Math.min(Math.max(half.x, half.z) / 81.0, Math.min(half.x, Math.min(half.y, half.z)) / 24.0));
+        double longest = Math.max(half.x, Math.max(half.y, half.z));
+        double least = Math.min(half.x, Math.min(half.y, half.z));
+        return Math.clamp(Math.min(longest / 81.0, least / 34.0), LEAST_GAP / GAP, 1.0);
     }
 
-    /** The body as if it lay along x. It is never longer than four times its width or height. */
-    private static Vec3 lengthwise(Vec3 size) {
-        double least = Math.max(size.x, Math.max(size.y, size.z)) / 4.0;
-        double x = Math.max(size.x, least);
-        double z = Math.max(size.z, least);
-        return new Vec3(Math.max(x, z), Math.max(size.y, least), Math.min(x, z));
-    }
+    private record Face(Vec3 out, double reach) {}
 
-    /** The faces of the body, their corners counter-clockwise as seen from outside, for one that lies along x. */
-    static List<Vec3[]> faces(Vec3 size) {
-        Vec3 half = lengthwise(size);
-        List<double[]> ring = new ArrayList<>();
-        int count = CORNERS.length;
-        for (int quarter = 0; quarter < 4; quarter++) {
-            for (int i = 0; i < count; i++) {
-                double[] corner = CORNERS[quarter % 2 == 0 ? i : count - 1 - i];
-                double z = quarter == 1 || quarter == 2 ? -corner[0] : corner[0];
-                double y = quarter >= 2 ? -corner[1] : corner[1];
-                if (ring.isEmpty() || ring.getLast()[0] != z || ring.getLast()[1] != y) {
-                    ring.add(new double[] {z, y});
-                }
-            }
-        }
-        if (ring.getFirst()[0] == ring.getLast()[0] && ring.getFirst()[1] == ring.getLast()[1]) {
-            ring.removeLast();
-        }
-        List<Vec3[]> all = new ArrayList<>();
-        for (int i = 0; i < ring.size(); i++) {
-            double[] p = ring.get(i);
-            double[] q = ring.get((i + 1) % ring.size());
-            for (int part = 0; part < SPLIT; part++) {
-                double from = MIDDLE * (2.0 * part / SPLIT - 1.0);
-                double to = MIDDLE * (2.0 * (part + 1) / SPLIT - 1.0);
-                all.add(new Vec3[] {corner(half, from, 1.0, p), corner(half, to, 1.0, p), corner(half, to, 1.0, q), corner(half, from, 1.0, q)});
-            }
-            for (int way = -1; way <= 1; way += 2) {
-                all.add(new Vec3[] {corner(half, way * MIDDLE, 1.0, p), corner(half, way, END, p), corner(half, way, END, q), corner(half, way * MIDDLE, 1.0, q)});
-            }
-        }
-        for (int way = -1; way <= 1; way += 2) {
-            double x = way;
-            all.add(ring.stream().map(p -> corner(half, x, END, p)).toArray(Vec3[]::new));
-        }
-        for (Vec3[] face : all) {
-            if (straightOut(face).dot(face[0]) < 0.0) {
-                Collections.reverse(Arrays.asList(face));
-            }
-        }
-        return all;
-    }
-
-    private static Vec3 corner(Vec3 half, double x, double share, double[] at) {
-        return new Vec3(x * half.x, at[1] * share * half.y, at[0] * share * half.z);
-    }
-
-    static Vec3 straightOut(Vec3[] face) {
-        return face[1].subtract(face[0]).cross(face[2].subtract(face[0])).normalize();
-    }
-
-    /** Each sheet lies on a face of the body, smaller by half a gap to every side. */
+    /** Each sheet lies on a face of the body, which lies along its longest side, and is smaller by half a gap to every side. */
     private static List<Sheet> round(Vec3 size) {
-        boolean alongZ = size.z > size.x;
-        double gap = GAP * fineness(lengthwise(size));
-        List<Vec3[]> faces = faces(size);
-        List<Sheet> all = new ArrayList<>();
-        for (Vec3[] face : faces) {
-            Vec3 out = straightOut(face);
-            Vec3 up = upwards(face, out);
-            Vec3 right = up.cross(out);
-            int count = face.length;
-            Vec3 middle = Vec3.ZERO;
-            for (Vec3 corner : face) {
-                middle = middle.add(corner);
-            }
-            middle = middle.scale(1.0 / count);
-            double[][] edges = new double[count][];
-            for (int k = 0; k < count; k++) {
-                Vec3 a = face[k];
-                Vec3 b = face[(k + 1) % count];
-                Vec3[] beside = faces.stream().filter(other -> other != face && has(other, a) && has(other, b)).findFirst().orElseThrow();
-                // So much that the edges are a whole gap apart straight across the corner.
-                double inset = gap / 2.0 / Math.sqrt((1.0 + out.dot(straightOut(beside))) / 2.0);
-                Vec3 aside = b.subtract(a).normalize().cross(out);
-                edges[k] = new double[] {aside.dot(right), aside.dot(up), aside.dot(a.subtract(middle)) - inset};
-            }
-            double[][] corners = new double[count][];
-            double[] low = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
-            double[] high = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
-            for (int k = 0; k < count; k++) {
-                double[] a = edges[(k + count - 1) % count];
-                double[] b = edges[k];
-                double across = a[0] * b[1] - a[1] * b[0];
-                corners[k] = new double[] {(a[2] * b[1] - b[2] * a[1]) / across, (b[2] * a[0] - a[2] * b[0]) / across};
-                for (int i = 0; i < 2; i++) {
-                    low[i] = Math.min(low[i], corners[k][i]);
-                    high[i] = Math.max(high[i], corners[k][i]);
+        Vec3 half = body(size);
+        Vec3 x = new Vec3(1.0, 0.0, 0.0);
+        Vec3 y = new Vec3(0.0, 1.0, 0.0);
+        Vec3 z = new Vec3(0.0, 0.0, 1.0);
+        boolean isTower = half.y > half.x && half.y > half.z;
+        Vec3 along = isTower ? y : half.z > half.x ? z : x;
+        Vec3 high = isTower ? x : y;
+        Vec3 wide = isTower || along == x ? z : x;
+        double gap = GAP * fineness(half);
+        List<Face> faces = new ArrayList<>();
+        for (double[] face : FACES) {
+            for (int mirrored = 0; mirrored < 8; mirrored++) {
+                boolean isNew = true;
+                double[] share = new double[3];
+                for (int i = 0; i < 3; i++) {
+                    boolean other = (mirrored >> i & 1) == 1;
+                    share[i] = other ? -face[i] : face[i];
+                    isNew &= !other || face[i] > 0.0;
+                }
+                if (isNew) {
+                    Vec3 out = along.scale(share[0]).add(high.scale(share[1])).add(wide.scale(share[2])).multiply(1.0 / half.x, 1.0 / half.y, 1.0 / half.z);
+                    faces.add(new Face(out.scale(1.0 / out.length()), 1.0 / out.length()));
                 }
             }
-            double x = (low[0] + high[0]) / 2.0;
-            double y = (low[1] + high[1]) / 2.0;
-            for (double[] corner : corners) {
-                corner[0] -= x;
-                corner[1] -= y;
+        }
+        List<Sheet> all = new ArrayList<>();
+        for (Face face : faces) {
+            Vec3 out = face.out;
+            Vec3 up = upwards(out, along);
+            Vec3 right = up.cross(out);
+            // Everything within reach of the face, cut along each other face; most are too far away to touch it.
+            double far = 2.0 * half.length();
+            double[][] corners = {{far, -far}, {far, far}, {-far, far}, {-far, -far}};
+            for (Face other : faces) {
+                double a = other.out.dot(right);
+                double b = other.out.dot(up);
+                double length = Math.sqrt(a * a + b * b);
+                if (other == face || length * length < 1.0e-12) {
+                    continue; // itself, or the one on the other side
+                }
+                double straight = other.out.dot(out);
+                // So much is left out that the edges are a whole gap apart straight across the corner.
+                double inset = gap / 2.0 / Math.sqrt((1.0 + straight) / 2.0);
+                corners = cut(corners, a / length, b / length, (other.reach - straight * face.reach) / length - inset);
             }
-            all.add(Sheet.of(turned(alongZ, middle.add(right.scale(x)).add(up.scale(y))), turned(alongZ, right), turned(alongZ, up), turned(alongZ, out), corners));
+            double[] low = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
+            double[] top = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+            for (double[] corner : corners) {
+                for (int i = 0; i < 2; i++) {
+                    low[i] = Math.min(low[i], corner[i]);
+                    top[i] = Math.max(top[i], corner[i]);
+                }
+            }
+            double middleX = (low[0] + top[0]) / 2.0;
+            double middleY = (low[1] + top[1]) / 2.0;
+            double[][] moved = Arrays.stream(corners).map(c -> new double[] {c[0] - middleX, c[1] - middleY}).toArray(double[][]::new);
+            all.add(Sheet.of(out.scale(face.reach).add(right.scale(middleX)).add(up.scale(middleY)), right, up, out, moved));
         }
         return List.copyOf(all);
     }
 
-    private static boolean has(Vec3[] face, Vec3 corner) {
-        return Arrays.stream(face).anyMatch(other -> other.distanceToSqr(corner) < 1.0e-12);
-    }
-
-    /** Which way is up on a sheet: across its length, so that its rune stands straight on it. On the ends it is up. */
-    private static Vec3 upwards(Vec3[] face, Vec3 out) {
-        Vec3 up = Math.abs(out.y) < 0.9 ? new Vec3(0.0, 1.0, 0.0) : new Vec3(0.0, 0.0, 1.0);
-        if (face.length != 4) {
-            return up.subtract(out.scale(up.dot(out))).normalize();
+    /** What is left of a flat shape on the inner side of an edge. */
+    private static double[][] cut(double[][] corners, double outX, double outY, double reach) {
+        List<double[]> left = new ArrayList<>();
+        for (int k = 0; k < corners.length; k++) {
+            double[] from = corners[k];
+            double[] to = corners[(k + 1) % corners.length];
+            double a = outX * from[0] + outY * from[1] - reach;
+            double b = outX * to[0] + outY * to[1] - reach;
+            if (a <= 0.0) {
+                left.add(from);
+            }
+            if (a < 0.0 && b > 0.0 || a > 0.0 && b < 0.0) {
+                double share = a / (a - b);
+                left.add(new double[] {from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share});
+            }
         }
-        Vec3 one = face[2].add(face[3]).subtract(face[0]).subtract(face[1]);
-        Vec3 other = face[3].add(face[0]).subtract(face[1]).subtract(face[2]);
-        Vec3 across = (Math.abs(one.x) > Math.abs(other.x) ? one : other).cross(out).normalize();
-        return across.dot(up) < 0.0 ? across.scale(-1.0) : across;
+        return left.toArray(double[][]::new);
     }
 
-    private static Vec3 turned(boolean alongZ, Vec3 v) {
-        return alongZ ? new Vec3(-v.z, v.y, v.x) : v;
+    /** Which way is up on a sheet: across the length of the body, so that its rune stands straight on it. On the ends and all round a tower it is up. */
+    private static Vec3 upwards(Vec3 out, Vec3 along) {
+        Vec3 up = Math.abs(out.y) < 0.9 ? new Vec3(0.0, 1.0, 0.0) : along.z > 0.0 ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 0.0, 1.0);
+        Vec3 lengthwise = along.subtract(out.scale(along.dot(out)));
+        if (along.y > 0.0 || lengthwise.length() < 0.5) {
+            Vec3 flat = up.subtract(out.scale(up.dot(out)));
+            return flat.scale(1.0 / flat.length());
+        }
+        Vec3 across = lengthwise.cross(out);
+        across = across.scale(1.0 / across.length());
+        return across.dot(up) < 0.0 ? across.scale(-1.0) : across;
     }
 }

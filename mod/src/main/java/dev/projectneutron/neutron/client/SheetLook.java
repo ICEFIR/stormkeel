@@ -21,9 +21,9 @@ final class SheetLook {
     /** The sheets round the one that was hit glow a little up to so many widths away, of the wider of both. */
     private static final double NEAR = 1.5;
 
-    private final Vec2[] now = new Vec2[ShieldSheets.MOST];
-    private final Vec2[] goal = new Vec2[ShieldSheets.MOST];
-    private final float[] hitAt = new float[ShieldSheets.MOST];
+    private final Vec2[] now = new Vec2[ShieldSheets.COUNT];
+    private final Vec2[] goal = new Vec2[ShieldSheets.COUNT];
+    private final float[] hitAt = new float[ShieldSheets.COUNT];
     private float seenAt;
 
     SheetLook(float now) {
@@ -34,14 +34,14 @@ final class SheetLook {
     }
 
     void push(Push push, float now) {
-        if (push.sheet() < ShieldSheets.MOST) {
+        if (push.sheet() < ShieldSheets.COUNT) {
             glide(now);
             goal[push.sheet()] = new Vec2(push.right(), push.up());
         }
     }
 
     void hit(Hit hit, float now) {
-        if (hit.sheet() >= 0 && hit.sheet() < ShieldSheets.MOST) {
+        if (hit.sheet() >= 0 && hit.sheet() < ShieldSheets.COUNT) {
             hitAt[hit.sheet()] = now;
         }
     }
@@ -96,7 +96,7 @@ final class SheetLook {
     Vec3 middle(ShieldSheets sheets, int sheet, float time) {
         Sheet at = sheets.all().get(sheet);
         float age = (time - hitAt[sheet]) / ShieldLook.GLOWS;
-        double in = age < 0.0f || age >= 1.0f ? 0.0 : GIVES_WAY * at.width() / 44.0 * Math.sin(Math.min(1.0, age / 0.5) * Math.PI) * (1.0 - age);
+        double in = age < 0.0f || age >= 1.0f ? 0.0 : GIVES_WAY * sheets.fineness() * Math.sin(Math.min(1.0, age / 0.5) * Math.PI) * (1.0 - age);
         return at.middle().add(at.right().scale(now[sheet].x)).add(at.up().scale(now[sheet].y)).subtract(at.out().scale(in));
     }
 }

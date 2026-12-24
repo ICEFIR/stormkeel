@@ -5,10 +5,10 @@
 //! goes softly back. It can only do that for one shot at a time and needs a moment, so from close by, or when two come at once,
 //! some get through. Whether a shot is heavy enough depends on its damage alone (`calls_sheet_from` in `shields.toml`).
 //!
-//! Together the sheets are the faces of one long body with straight edges that wraps round the ship: the same cross-section all along
-//! her middle part, drawn in towards bow and stern. All shares are fixed (`FORM`), so every ship has the same faces and only the size of
-//! the body differs. Java finds that size (`ShieldFit.java`) and has the same rule to draw the sheets (`ShieldSheets.java`); a test on
-//! both sides holds them together.
+//! Together the sheets are the faces of one long body with straight edges that wraps round the ship like a honeycomb: 20 of them have six
+//! corners and 12 have five, as no closed body has six everywhere. There is one body for every ship. It is only made as long, high and
+//! wide as she needs (`FACES`), and that never changes which faces meet. Java finds its size (`ShieldFit.java`) and has the same rule to
+//! draw the sheets (`ShieldSheets.java`); a test on both sides holds them together.
 
 use glam::{DVec2, DVec3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -16,26 +16,25 @@ use serde::{Deserialize, Serialize};
 use crate::shield_oval::{self, MOST_HALF};
 use crate::state_hash::{hashed, must};
 
-/// No shield has more.
-pub const MOST_SHEETS: usize = 30;
+/// Every shield has so many.
+pub const SHEETS: usize = 32;
 /// So many ticks ahead a shot is looked at.
 pub const LOOK_AHEAD: f64 = 10.0;
-/// Between two sheets, also straight across an edge where they meet at an angle. On a small body it is less.
+/// Between two sheets, also straight across an edge where they meet at an angle. On a small body it is less, but never less than
+/// can be seen.
 const GAP: f64 = 4.0;
+const LEAST_GAP: f64 = 0.5;
+/// No body is longer than so many times its width or height, or its sheets would become splinters: it is roomier instead. Nor is any
+/// half length less than this.
+const LONGEST: f64 = 4.0;
+const LEAST_HALF: f64 = 4.0;
+/// The faces in one eighth of a body whose half lengths are 1; the others are their mirror images. Each is where these three, times
+/// the places along its length, height and width, add up to 1. They touch a rounded box at six places round its middle, six on
+/// either side that are shifted by half a step, and six more farther out. The last one is bow and stern.
+const FACES: [[f64; 3]; 7] = [
+    [0.0, 0.0, 1.0], [0.0, 0.8733, 0.3831], [0.2530, 0.3594, 0.8192], [0.2530, 0.9380, 0.0], [0.5607, 0.0, 0.7497], [0.5607, 0.6547, 0.2872], [1.0526, 0.0, 0.0],
+];
 
-/// The shape of the body, in shares of its half lengths.
-struct Form {
-    /// The corners of the cross-section in its first quarter, from the side up to the roof: along the width and the height.
-    corners: [(f64, f64); 2],
-    /// The part of the length where the cross-section stays the same, how large it still is at bow and stern, and into how many
-    /// sheets the middle part is cut.
-    middle: f64,
-    end: f64,
-    split: usize,
-}
-
-/// An octagon that lies round the ship.
-const FORM: Form = Form { corners: [(1.0, 0.40), (0.52, 1.0)], middle: 0.56, end: 0.46, split: 1 };
 /// By so many blocks a sheet is pushed in a tick, and goes back at most.
 const FAST: f32 = 1.0;
 const SOFT: f32 = 0.25;
@@ -143,86 +142,86 @@ impl Sheet {
     }
 }
 
+/// Half the lengths of the body for this size, which may be too slim or too small.
+fn body(size: Vec3) -> DVec3 {
+    size.as_dvec3().max(DVec3::splat((f64::from(size.max_element()) / LONGEST).max(LEAST_HALF)))
+}
+
 /// How large gaps are beside those of a large ship, up to 1. A body from 162 blocks on has the full ones, unless it is very flat.
 fn fineness(half: DVec3) -> f64 {
-    (half.x.max(half.z) / 81.0).min(half.min_element() / 24.0).min(1.0)
+    (half.max_element() / 81.0).min(half.min_element() / 34.0).clamp(LEAST_GAP / GAP, 1.0)
 }
 
-/// The faces of the body, their corners counter-clockwise as seen from outside, for one that lies along x.
-fn faces(form: &Form, half: DVec3) -> Vec<Vec<DVec3>> {
-    let mut ring: Vec<(f64, f64)> = vec![];
-    let there = form.corners.iter();
-    let back = form.corners.iter().rev();
-    let quarters = there.clone().map(|&(z, y)| (z, y)).chain(back.clone().map(|&(z, y)| (-z, y))).chain(there.map(|&(z, y)| (-z, -y))).chain(back.map(|&(z, y)| (z, -y)));
-    quarters.for_each(|corner| if ring.last() != Some(&corner) { ring.push(corner) });
-    if ring.first() == ring.last() {
-        ring.pop();
-    }
-    let at = |x: f64, share: f64, (z, y): (f64, f64)| DVec3::new(x * half.x, y * share * half.y, z * share * half.z);
-    let mut all = vec![];
-    for (i, &p) in ring.iter().enumerate() {
-        let q = ring[(i + 1) % ring.len()];
-        for part in 0..form.split {
-            let x = |i: usize| form.middle * (2.0 * i as f64 / form.split as f64 - 1.0);
-            all.push(vec![at(x(part), 1.0, p), at(x(part + 1), 1.0, p), at(x(part + 1), 1.0, q), at(x(part), 1.0, q)]);
-        }
-        for way in [-1.0, 1.0] {
-            all.push(vec![at(way * form.middle, 1.0, p), at(way, form.end, p), at(way, form.end, q), at(way * form.middle, 1.0, q)]);
-        }
-    }
-    for way in [-1.0, 1.0] {
-        all.push(ring.iter().map(|&p| at(way, form.end, p)).collect());
-    }
-    all.iter_mut().filter(|face| straight_out(face).dot(face[0]) < 0.0).for_each(|face| face.reverse());
-    all
-}
-
-fn straight_out(face: &[DVec3]) -> DVec3 {
-    (face[1] - face[0]).cross(face[2] - face[0]).normalize()
-}
-
-/// All sheets of a shield: each lies on a face of the body, smaller by half a gap to every side.
+/// All sheets of a shield. Each lies on a face of the body, smaller by half a gap to every side.
 ///
-/// @param size half the length of the body along each axis. It is never longer than four times its width or height
-fn round(form: &Form, size: Vec3) -> Vec<Sheet> {
-    let size = size.as_dvec3().max(DVec3::splat(f64::from(size.max_element()) / 4.0));
-    let along_z = size.z > size.x;
-    let half = if along_z { DVec3::new(size.z, size.y, size.x) } else { size };
+/// @param size half the length of the body along each axis. It lies along the longest
+fn round(size: Vec3) -> Vec<Sheet> {
+    let half = body(size);
+    let (along, high, wide) = match half {
+        DVec3 { x, y, z } if y > x && y > z => (DVec3::Y, DVec3::X, DVec3::Z),
+        DVec3 { x, z, .. } if z > x => (DVec3::Z, DVec3::Y, DVec3::X),
+        _ => (DVec3::X, DVec3::Y, DVec3::Z),
+    };
     let gap = GAP * fineness(half);
-    let faces = faces(form, half);
-    let outs: Vec<DVec3> = faces.iter().map(|face| straight_out(face)).collect();
-    let turned = |v: DVec3| if along_z { DVec3::new(-v.z, v.y, v.x) } else { v };
-    faces.iter().zip(&outs).enumerate().map(|(i, (face, &out))| {
-        let up = upwards(face, out);
+    // Of each face the direction straight out, and how far it is from the middle.
+    let mut faces: Vec<(DVec3, f64)> = Vec::with_capacity(SHEETS);
+    for [a, b, c] in FACES {
+        for mirrored in 0..8 {
+            let [x, y, z] = [(a, 1), (b, 2), (c, 4)].map(|(share, bit)| if mirrored & bit == 0 { Some(share) } else { (share > 0.0).then_some(-share) });
+            if let (Some(x), Some(y), Some(z)) = (x, y, z) {
+                let out = (along * x + high * y + wide * z) / half;
+                faces.push((out.normalize(), 1.0 / out.length()));
+            }
+        }
+    }
+    faces.iter().enumerate().map(|(i, &(out, reach))| {
+        let up = upwards(out, along);
         let right = up.cross(out);
-        let count = face.len();
-        let middle = face.iter().sum::<DVec3>() / count as f64;
-        let edges: Vec<(DVec2, f64)> = (0..count).map(|k| {
-            let (a, b) = (face[k], face[(k + 1) % count]);
-            let beside = (0..faces.len()).find(|&n| n != i && [a, b].iter().all(|c| faces[n].iter().any(|d| c.distance_squared(*d) < 1e-12))).expect("a body is closed");
-            // So much that the edges are a whole gap apart straight across the corner.
-            let inset = gap / 2.0 / ((1.0 + out.dot(outs[beside])) / 2.0).sqrt();
-            let aside = (b - a).normalize().cross(out);
-            (DVec2::new(aside.dot(right), aside.dot(up)), aside.dot(a - middle) - inset)
-        }).collect();
-        let corners: Vec<DVec2> = (0..count).map(|k| {
-            let ((a, m), (b, n)) = (edges[(k + count - 1) % count], edges[k]);
-            DVec2::new(m * b.y - n * a.y, n * a.x - m * b.x) / a.perp_dot(b)
-        }).collect();
+        // Everything within reach of the face, cut along each other face; most are too far away to touch it.
+        let far = 2.0 * half.length();
+        let mut corners = vec![DVec2::new(far, -far), DVec2::new(far, far), DVec2::new(-far, far), DVec2::new(-far, -far)];
+        for &(other, its_reach) in faces.iter().enumerate().filter(|(n, _)| *n != i).map(|(_, face)| face) {
+            let (across, straight) = (DVec2::new(other.dot(right), other.dot(up)), other.dot(out));
+            if across.length_squared() < 1e-12 {
+                continue; // the one on the other side
+            }
+            // So much is left out that the edges are a whole gap apart straight across the corner.
+            let inset = gap / 2.0 / ((1.0 + straight) / 2.0).sqrt();
+            let edge = (its_reach - straight * reach) / across.length() - inset;
+            corners = cut(&corners, across.normalize(), edge);
+        }
         let (low, high) = corners.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), &c| (low.min(c), high.max(c)));
         let center = (low + high) / 2.0;
-        let moved: Vec<DVec2> = corners.iter().map(|&c| c - center).collect();
-        Sheet { middle: turned(middle + right * center.x + up * center.y), right: turned(right), up: turned(up), out: turned(out), outline: Outline::new(&moved) }
+        corners.iter_mut().for_each(|c| *c -= center);
+        Sheet { middle: out * reach + right * center.x + up * center.y, right, up, out, outline: Outline::new(&corners) }
     }).collect()
 }
 
-/// Which way is up on a sheet: across its length, so that its rune stands straight on it. On the ends it is up.
-fn upwards(face: &[DVec3], out: DVec3) -> DVec3 {
-    let up = if out.y.abs() < 0.9 { DVec3::Y } else { DVec3::Z };
-    let &[a, b, c, d] = face else { return (up - out * up.dot(out)).normalize() };
-    let (one, other) = ((c + d - a - b), (d + a - b - c));
-    let along = if one.x.abs() > other.x.abs() { one } else { other };
-    let across = along.cross(out).normalize();
+/// What is left of a flat shape on the inner side of an edge.
+fn cut(corners: &[DVec2], out: DVec2, reach: f64) -> Vec<DVec2> {
+    let mut left = Vec::with_capacity(corners.len() + 1);
+    for (k, &from) in corners.iter().enumerate() {
+        let to = corners[(k + 1) % corners.len()];
+        let (a, b) = (out.dot(from) - reach, out.dot(to) - reach);
+        if a <= 0.0 {
+            left.push(from);
+        }
+        if a < 0.0 && b > 0.0 || a > 0.0 && b < 0.0 {
+            left.push(from + (to - from) * (a / (a - b)));
+        }
+    }
+    left
+}
+
+/// Which way is up on a sheet: across the length of the body, so that its rune stands straight on it. On the ends and all round a tower
+/// it is up.
+fn upwards(out: DVec3, along: DVec3) -> DVec3 {
+    let up = if out.y.abs() < 0.9 { DVec3::Y } else if along.z > 0.0 { DVec3::X } else { DVec3::Z };
+    let lengthwise = along - out * along.dot(out);
+    if along.y > 0.0 || lengthwise.length() < 0.5 {
+        return (up - out * up.dot(out)).normalize();
+    }
+    let across = lengthwise.cross(out).normalize();
     if across.dot(up) < 0.0 { -across } else { across }
 }
 
@@ -261,7 +260,7 @@ struct Stored {
 impl From<Stored> for Sheets {
     fn from(Stored { size, pushes }: Stored) -> Self {
         // Whoever reads a save asks whether it is sound only afterwards, and then this one is refused.
-        Self { size, pushes, places: if is_sound(size) { round(&FORM, size) } else { vec![] } }
+        Self { size, pushes, places: if is_sound(size) { round(size) } else { vec![] } }
     }
 }
 
@@ -291,7 +290,7 @@ fn towards(from: [f32; 2], to: [f32; 2], step: f32) -> [f32; 2] {
 impl Sheets {
     /// @param size half the length of the body along each axis; must be [sound](is_sound)
     pub fn new(size: Vec3) -> Self {
-        Self { size, pushes: Vec::new(), places: round(&FORM, size) }
+        Self { size, pushes: Vec::new(), places: round(size) }
     }
 
     fn fits(&self) -> Result<(), String> {
@@ -336,7 +335,9 @@ impl Sheets {
 
     /// A heavy shot is there and flies so far in each tick. If no sheet will be in its way, the one that needs the shortest push
     /// and can be there in time gets it.
-    pub fn call(&mut self, oval: Vec3, at: DVec3, way: DVec3) {
+    pub fn call(&mut self, at: DVec3, way: DVec3) {
+        // What misses the oval in the body misses the ship.
+        let oval = body(self.size).as_vec3();
         let inside = (at / oval.as_dvec3()).length_squared() <= 1.0;
         if !inside && shield_oval::entry(oval, at, at + way * 1e3).is_none() {
             return;

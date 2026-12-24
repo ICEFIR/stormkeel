@@ -60,25 +60,29 @@ final class ShieldByHand {
         MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         VertexConsumer out = buffers.getBuffer(ShieldDomes.byHandType());
         for (SheetLight.Seen seen : sheets) {
-            double w = seen.sheet().width() / 2.0;
-            double h = seen.sheet().height() / 2.0;
-            double scale = seen.scale();
+            double rune = seen.rune();
             // Those beyond the ship show their backs and stand back.
             boolean back = seen.away().dot(seen.out()) > 0.0;
             double shown = seen.light() * (back ? 0.17 + 0.83 * seen.lit() : 1.0);
             double inside = shown * (0.07 + 0.25 * seen.lit());
-            double[] in = {0.0, 1.6 * scale, 7.0 * scale};
+            double[][][] at = {seen.sheet().corners(0.0), seen.sheet().corners(1.6 * seen.fine()), seen.sheet().corners(7.0 * seen.fine())};
             double[] dense = {shown * (0.30 + 0.5 * seen.lit() + 0.2 * seen.near()), shown * (0.18 + 0.3 * seen.lit()), inside};
+            int count = at[0].length;
             for (int ring = 0; ring < 2; ring++) {
-                for (int side = 0; side < 4; side++) {
-                    double[][] at = {corner(side, w, h, in[ring]), corner(side + 1, w, h, in[ring]), corner(side + 1, w, h, in[ring + 1]), corner(side, w, h, in[ring + 1])};
-                    for (int i = 0; i < 4; i++) {
-                        put(out, pose, seen.place(at[i][0], at[i][1]), seen.style().colour(), dense[ring + i / 2]);
-                    }
+                for (int i = 0; i < count; i++) {
+                    int next = (i + 1) % count;
+                    corner(out, pose, seen, at[ring][i], dense[ring]);
+                    corner(out, pose, seen, at[ring][next], dense[ring]);
+                    corner(out, pose, seen, at[ring + 1][next], dense[ring + 1]);
+                    corner(out, pose, seen, at[ring + 1][i], dense[ring + 1]);
                 }
             }
-            box(out, pose, seen, -w + in[2], -h + in[2], w - in[2], h - in[2], seen.style().colour(), inside);
-            double cell = 2.3 * scale;
+            for (int i = 1; i < count - 1; i += 2) { // four corners at a time, the last one twice if there are only three left
+                for (int k : new int[] {0, i, i + 1, Math.min(i + 2, count - 1)}) {
+                    corner(out, pose, seen, at[2][k], inside);
+                }
+            }
+            double cell = 2.3 * rune;
             for (int row = 0; row < SheetLight.RUNE.length; row++) {
                 for (int i = 0; i < 7; i++) {
                     if ((SheetLight.RUNE[row] >> i & 1) == 1) {
@@ -92,9 +96,8 @@ final class ShieldByHand {
         buffers.endBatch(ShieldDomes.byHandType());
     }
 
-    private static double[] corner(int number, double w, double h, double in) {
-        int i = number % 4;
-        return new double[] {i == 1 || i == 2 ? w - in : in - w, i >= 2 ? h - in : in - h};
+    private static void corner(VertexConsumer out, Matrix4f pose, SheetLight.Seen seen, double[] at, double dense) {
+        put(out, pose, seen.place(at[0], at[1]), seen.style().colour(), dense);
     }
 
     private static void box(VertexConsumer out, Matrix4f pose, SheetLight.Seen seen, double x0, double y0, double x1, double y1, float[] colour, double dense) {

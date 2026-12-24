@@ -11,13 +11,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShieldSheetsTest {
-    /** Bodies round the Mountainmover, the Leviathan and a small ship, one that lies the other way, a cube, and a flat one. */
-    private static final Vec3[] BODIES = {new Vec3(114, 29.625, 46), new Vec3(119.25, 36.5, 40.75), new Vec3(29, 9.625, 14.125), new Vec3(46, 29.625, 114), new Vec3(60, 60, 60), new Vec3(100, 6, 9)};
+    /** Bodies round the Mountainmover, the Leviathan and a small ship, one that lies the other way, a cube, a flat one, a tower, and a tiny one. */
+    private static final Vec3[] BODIES = {
+        new Vec3(112, 35.25, 43.5), new Vec3(108, 40.75, 42.75), new Vec3(28, 11, 13.5), new Vec3(43.5, 35.25, 112), new Vec3(60, 60, 60), new Vec3(100, 6, 9), new Vec3(12, 70, 15), new Vec3(5, 4.5, 4.25)
+    };
 
     /** The same table is in {@code shield_sheets_tests.rs}: bodies, and all numbers of their sheets added up with weights. */
     @Test
     void rustHasTheSameSheets() {
-        double[] sums = {122993.690017, 127494.373237, 33647.609031, 127125.817718, 112482.246144, 96367.062101};
+        double[] sums = {174192.574140, 176129.328742, 48843.568956, 177778.646915, 172268.694302, 133157.270834, 91883.062371, 13191.620693};
         for (int n = 0; n < BODIES.length; n++) {
             List<Sheet> sheets = new ShieldSheets(BODIES[n]).all();
             List<Double> numbers = new ArrayList<>();
@@ -33,7 +35,7 @@ class ShieldSheetsTest {
             for (int i = 0; i < numbers.size(); i++) {
                 sum += (i % 97 + 1) * numbers.get(i);
             }
-            assertEquals(26, sheets.size());
+            assertEquals(ShieldSheets.COUNT, sheets.size());
             assertEquals(sums[n], sum, 1.0e-5, BODIES[n].toString());
         }
     }
@@ -45,7 +47,7 @@ class ShieldSheetsTest {
         Sheet side = sheets.all().stream().filter(s -> s.out().z > 0.99).findFirst().orElseThrow();
         Vec3 before = side.middle().add(side.out().scale(3.0));
         assertTrue(sheets.isBefore(before) && !sheets.holds(before));
-        assertTrue(sheets.isBefore(new Vec3(63.84, 2, 49)), "a sheet may be pushed into the gap");
+        assertTrue(sheets.isBefore(new Vec3(50, 0, 46.5)), "a sheet may be pushed into the gap");
         assertTrue(sheets.holds(Vec3.ZERO) && !sheets.isBefore(Vec3.ZERO));
         assertEquals(sheets.all().indexOf(side), sheets.at(side.middle().add(side.right().scale(9.0))));
     }
@@ -54,8 +56,9 @@ class ShieldSheetsTest {
     @Test
     void aSmallShieldIsFiner() {
         assertEquals(1.0, new ShieldSheets(BODIES[0]).fineness());
-        assertEquals(29.0 / 81.0, new ShieldSheets(BODIES[2]).fineness(), 1.0e-9);
-        assertEquals(1.0, new ShieldSheets(BODIES[5]).fineness(), "it counts as a quarter as high as it is long");
+        assertEquals(11.0 / 34.0, new ShieldSheets(BODIES[2]).fineness(), 1.0e-9);
+        assertEquals(25.0 / 34.0, new ShieldSheets(BODIES[5]).fineness(), 1.0e-9, "it counts as a quarter as high as it is long");
+        assertEquals(0.125, new ShieldSheets(BODIES[7]).fineness(), 1.0e-9, "a gap can always be seen");
     }
 
     /** As in Rust: only its real outline counts, also of one with slanted sides that stands aslant itself. */

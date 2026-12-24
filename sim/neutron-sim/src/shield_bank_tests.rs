@@ -572,7 +572,7 @@ fn a_ship_is_asked_for_and_her_first_standing_projector_pays() {
 }
 
 /// Half the lengths of the body that the sheets of the Mountainmover make.
-const SHEETS: Vec3 = Vec3::new(114.0, 29.625, 46.0);
+const SHEETS: Vec3 = Vec3::new(112.0, 35.25, 43.5);
 
 /// The Mountainmover with her sheets.
 fn dwarven_ship() -> WorldSim {
@@ -599,7 +599,7 @@ fn fly_at(w: &mut WorldSim, damage: f32, from: Vec3, ticks: usize) -> (Vec<(u32,
 }
 
 /// Before the gap between the sheet along her side and the next one towards the bow.
-const GAP_FAR: Vec3 = Vec3::new(64.34, 2.5, 115.0);
+const GAP_FAR: Vec3 = Vec3::new(50.5, 0.5, 115.0);
 
 #[test]
 fn only_a_heavy_shot_makes_a_sheet_come() {
@@ -619,7 +619,7 @@ fn only_a_heavy_shot_makes_a_sheet_come() {
 #[test]
 fn an_arrow_is_stopped_by_a_sheet_in_its_way() {
     let mut w = dwarven_ship();
-    assert_eq!(fly_at(&mut w, 28.0, GAP_FAR - Vec3::X * 20.0, 20), (vec![], true));
+    assert_eq!(fly_at(&mut w, 28.0, GAP_FAR - Vec3::X * 30.0, 20), (vec![], true));
 }
 
 /// The one who holds the shield is broken by the shot before: the next projector has sheets of its own, all in their places.
@@ -675,7 +675,7 @@ fn an_explosion_beside_all_sheets_is_not_held() {
         let events = run(w, 0.0, &[RawCommand::blast(5, 8.0, 100.0, 0), RawCommand::blast_at(SHIP, at)]);
         hits(&events).len()
     };
-    assert_eq!(blast(&mut w, Vec3::new(64.34, 2.5, 49.0)), 0, "before a gap");
-    assert_eq!(blast(&mut w, Vec3::new(24.5, 2.5, 49.0)), 1, "before a sheet");
+    assert_eq!(blast(&mut w, Vec3::new(50.5, 0.5, 47.0)), 0, "before a gap");
+    assert_eq!(blast(&mut w, Vec3::new(24.5, 2.5, 47.0)), 1, "before a sheet");
     assert_eq!(blast(&mut w, Vec3::new(24.5, 2.5, 60.0)), 0, "too far off");
 }

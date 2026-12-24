@@ -55,9 +55,9 @@ class ShieldWayTest {
     /** Java only says what is near and sheltered, but it must find the same sheet at the same moment as Rust, which decides. */
     @Test
     void sheetsAreMetWhereRustSaysSo() {
-        ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, new Vec3(114.0, 29.625, 46.0));
+        ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, new Vec3(112, 35.25, 43.5));
         ShieldSheets sheets = body.sheets();
-        Vec2[] atRest = new Vec2[ShieldSheets.MOST];
+        Vec2[] atRest = new Vec2[ShieldSheets.COUNT];
         Arrays.fill(atRest, Vec2.ZERO);
         Random random = new Random(5);
         int stopped = 0;

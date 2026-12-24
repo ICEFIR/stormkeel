@@ -61,7 +61,7 @@ class NearShieldsTest {
     /** A round that comes at sheets of light is told to them before it is there, but only after all that it meets in this tick. */
     @Test
     void sheetsHearOfARoundThatIsStillFar() {
-        ShieldBody sheets = ShieldBody.ofSheets(Vec3.ZERO, new Vec3(114, 29.625, 46));
+        ShieldBody sheets = ShieldBody.ofSheets(Vec3.ZERO, new Vec3(112, 35.25, 43.5));
         Vec3[] far = {new Vec3(0.0, 0.0, 200.0), new Vec3(0.0, 0.0, 193.0)};
         NearShields near = new NearShields(4);
         near.clear();

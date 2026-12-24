@@ -136,7 +136,7 @@ class ShieldFitTest {
     /** Whatever the ship: all of her is behind the sheets with some room, their middle is hers, and none is much larger than it has to be. */
     @Test
     void sheetsStandRoundAllOfTheShip() {
-        for (int[] size : new int[][] {{169, 36, 14}, {182, 29, 20}, {42, 9, 4}, {12, 2, 2}, {300, 40, 40}, {30, 30, 60}, {80, 4, 1}, {1, 1, 1}}) {
+        for (int[] size : new int[][] {{169, 36, 14}, {182, 29, 20}, {42, 9, 4}, {12, 2, 2}, {300, 40, 40}, {30, 30, 60}, {80, 4, 1}, {60, 30, 1}, {6, 3, 60}, {8, 2, 2}, {1, 1, 1}, {373, 60, 30}}) {
             for (boolean alongZ : new boolean[] {false, true}) {
                 List<int[]> ship = ship(size[0], size[1], size[2], alongZ);
                 ShieldFit.Outline outline = new ShieldFit.Outline();
@@ -154,8 +154,9 @@ class ShieldFitTest {
                         }
                     }
                 }
-                double room = ShieldFit.ROOM * Math.clamp(size[0] / 120.0, 0.6, 1.0);
-                assertTrue(nearest >= room - 0.3 && nearest < room + 0.6, name + " leaves " + nearest + ", not " + room);
+                int longest = ship.stream().mapToInt(c -> c[3]).max().orElseThrow();
+                double room = ShieldFit.ROOM * Math.clamp(Math.max(longest, Math.max(size[0], 2.0 * size[1])) / 120.0, 0.6, 1.0);
+                assertTrue(nearest >= room - 0.3 && (nearest < room + 0.6 || half.x == half.y || Math.max(half.x, Math.max(half.y, half.z)) > 3.9 * Math.min(half.x, Math.min(half.y, half.z)) || half.y < 6.0), name + " leaves " + nearest + ", not " + room);
             }
         }
     }

@@ -266,7 +266,7 @@ final class ShieldDomes {
             look.sheets.glide(now);
             for (int i = 0; i < sheets.all().size(); i++) {
                 ShieldSheets.Sheet sheet = sheets.all().get(i);
-                all.add(new SheetLight.Seen(sheet, away.add(turned(look.sheets.middle(sheets, i, now))), turned(sheet.right()), turned(sheet.up()), turned(sheet.out()), style,
+                all.add(new SheetLight.Seen(sheet, (float) sheets.fineness(), away.add(turned(look.sheets.middle(sheets, i, now))), turned(sheet.right()), turned(sheet.up()), turned(sheet.out()), style,
                     look.sheets.lit(i, now), look.sheets.near(sheets, i, now), look.whole(style, now)));
             }
         }

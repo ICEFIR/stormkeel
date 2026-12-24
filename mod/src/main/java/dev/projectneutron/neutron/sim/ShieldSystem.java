@@ -118,7 +118,7 @@ final class ShieldSystem {
         ShieldFit.@Nullable Fit fit;
         boolean isOfSheets;
         /** How far each sheet of light round her is to be from its place. */
-        final Vec2[] pushes = new Vec2[ShieldSheets.MOST];
+        final Vec2[] pushes = new Vec2[ShieldSheets.COUNT];
         /** The same as what a shot is asked about. */
         @Nullable Target oval;
         /** From a place aboard, counted from the ship's corner, to the same in its level. */
@@ -643,7 +643,7 @@ final class ShieldSystem {
             case NativeSimBridge.EVT_SHIELD_SHEET -> {
                 Shield shield = byId.get(event.tagOrBloc());
                 int sheet = (int) event.primaryU64();
-                if (shield != null && sheet < ShieldSheets.MOST) {
+                if (shield != null && sheet < ShieldSheets.COUNT) {
                     shield.space.pushes[sheet] = event.shieldSheetPush();
                     shield.pushes.add(Push.of(shield.id, sheet, shield.space.pushes[sheet]));
                     news.add(shield);

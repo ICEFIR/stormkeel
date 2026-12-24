@@ -422,8 +422,8 @@ impl ShieldBank {
             return;
         }
         let Some((&PlacedShield { id, sheets: Some(_), .. }, there)) = self.standing(number, &mut batch.ships) else { return };
-        let Some(PlacedShield { volume, sheets: Some(sheets), .. }) = self.get(id) else { return };
-        sheets.call(volume.half, (at + MIDDLE - there).as_dvec3(), way.as_dvec3());
+        let Some(PlacedShield { sheets: Some(sheets), .. }) = self.get(id) else { return };
+        sheets.call((at + MIDDLE - there).as_dvec3(), way.as_dvec3());
     }
 
     /// The shield takes this hit, with the damage in its own points. The hit that breaks it is swallowed whole. Call it after

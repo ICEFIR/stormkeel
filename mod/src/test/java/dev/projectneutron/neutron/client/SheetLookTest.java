@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SheetLookTest {
-    private static final ShieldSheets SHEETS = new ShieldSheets(new Vec3(114, 29.625, 46));
+    private static final ShieldSheets SHEETS = new ShieldSheets(new Vec3(112, 35.25, 43.5));
     private static final int ONE = 1;
 
     private static double away(SheetLook look, int sheet, float time) {
