@@ -43,6 +43,10 @@ abstract class GameTestInfoMixin {
 
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
     private void neutron$wait(GameTestRunner runner, CallbackInfo info) {
+        if (runner == null) { // all tests were stopped by one before it in this tick
+            info.cancel();
+            return;
+        }
         if (neutron$runs == null) {
             return;
         }
