@@ -18,15 +18,15 @@ class ShieldSheetsTest {
     @Test
     void rustHasTheSameSheets() {
         double[][] ships = {
-            {84.5, 23.5, 36, 28, 70254.654558}, {165, 55, 60, 28, 125726.529558}, {210, 60, 75, 20, 123019.441461}, {60, 15, 17, 14, 32353.175844}, {12, 3.5, 4, 6, 7827.957636},
-            {6, 2, 2.5, 6, 5193.993139}, {36, 23.5, 84.5, 28, 55855.297572}, {84.5, 84.5, 84.5, 24, 127738.856769}, {20, 150, 20, 22, 62410.347936},
+            {84.5, 23.5, 36, 28, 78934.654558}, {165, 55, 60, 28, 139723.188649}, {210, 60, 75, 20, 137662.783681}, {60, 15, 17, 14, 35669.385221}, {12, 3.5, 4, 6, 8408.994277},
+            {6, 2, 2.5, 6, 5586.221384}, {36, 23.5, 84.5, 28, 64535.297572}, {84.5, 84.5, 84.5, 24, 141275.645230}, {20, 150, 20, 22, 69639.907848},
         };
         for (double[] ship : ships) {
             List<Sheet> sheets = new ShieldSheets(new Vec3(ship[0], ship[1], ship[2])).all();
             double sum = 0.0;
             int i = 0;
             for (Sheet s : sheets) {
-                for (Vec3 v : new Vec3[] {s.middle(), s.right(), s.up(), s.out(), new Vec3(s.width() / 2.0, s.height() / 2.0, 0.0)}) {
+                for (Vec3 v : new Vec3[] {s.middle(), s.right(), s.up(), s.out(), new Vec3(s.width() / 2.0, s.height() / 2.0, s.cutAlong())}) {
                     for (double number : new double[] {v.x, v.y, v.z}) {
                         sum += (i++ % 97 + 1) * number;
                     }
@@ -47,6 +47,18 @@ class ShieldSheetsTest {
         assertTrue(sheets.isBefore(new Vec3(0, 5, 52)), "a sheet may be pushed into the gap");
         assertTrue(sheets.holds(Vec3.ZERO) && !sheets.isBefore(Vec3.ZERO));
         assertEquals(sheets.all().indexOf(side), sheets.at(side.middle().add(side.right().scale(9.0))));
+    }
+
+    /** As in Rust: nothing is there where a corner is cut off, also if hardly more than the slants are left. */
+    @Test
+    void whatIsBesideASlantedEdgeIsBesideTheSheet() {
+        Vec3 z = new Vec3(0, 0, 1);
+        Sheet hexagon = new Sheet(Vec3.ZERO, new Vec3(1, 0, 0), new Vec3(0, 1, 0), z, 72.0, 26.0, 13.0, 12.0);
+        assertTrue(hexagon.past(new Vec3(30, 5, 0)) < 0.0 && hexagon.past(new Vec3(30, 9, 0)) > 0.0);
+        assertEquals(0.0, hexagon.past(new Vec3(36, 1, 0)), 1.0e-9);
+        assertEquals(0.0, hexagon.past(new Vec3(-23, -13, 0)), 1.0e-9);
+        assertEquals(2.0, hexagon.past(new Vec3(0, 15, 0)), 1.0e-9);
+        assertEquals(2.0, hexagon.past(new Vec3(38, 0, 0)), 1.0e-9);
     }
 
     @Test

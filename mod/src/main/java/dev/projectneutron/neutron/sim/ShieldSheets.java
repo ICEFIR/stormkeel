@@ -25,11 +25,17 @@ public final class ShieldSheets {
     private static final double LENGTH = 169.0;
     private static final double WIDE = 44.0;
     private static final double HIGH = 52.0;
+    /** So much is cut off their corners. */
+    private static final double CUT = 7.0;
     /** The sheets that stand lean outwards by so much. */
     private static final double LEAN = Math.tan(Math.toRadians(5.0));
 
-    /** @param middle from the middle of the ship, along her axes as the three directions; `out` is away from her */
-    public record Sheet(Vec3 middle, Vec3 right, Vec3 up, Vec3 out, double width, double height) {
+    /**
+     * @param middle   from the middle of the ship, along her axes as the three directions; `out` is away from her
+     * @param cutAlong what the slanted edge takes away of each corner, along the width, and `cutUp` along the height. With large ones it is
+     *                 a diamond or a pointed hexagon
+     */
+    public record Sheet(Vec3 middle, Vec3 right, Vec3 up, Vec3 out, double width, double height, double cutAlong, double cutUp) {
         /** How far a place is before it; below 0 behind it. */
         double before(Vec3 place) {
             return place.subtract(middle).dot(out);
@@ -38,7 +44,9 @@ public final class ShieldSheets {
         /** How far beside its edge; 0 or less over it. */
         double past(Vec3 place) {
             Vec3 from = place.subtract(middle);
-            return Math.max(Math.abs(from.dot(right)) - width / 2.0, Math.abs(from.dot(up)) - height / 2.0);
+            double x = Math.abs(from.dot(right)) - width / 2.0;
+            double y = Math.abs(from.dot(up)) - height / 2.0;
+            return Math.max(Math.max(x, y), (cutUp * x + cutAlong * y + cutAlong * cutUp) / Math.hypot(cutAlong, cutUp));
         }
     }
 
@@ -192,7 +200,8 @@ public final class ShieldSheets {
         Vec3 away = turned(alongZ, out).normalize();
         Vec3 about = turned(alongZ, upwards);
         Vec3 up = about.subtract(away.scale(about.dot(away))).normalize();
-        return new Sheet(turned(alongZ, middle), up.cross(away), up, away, width, height);
+        double cut = CUT * Math.min(width / WIDE, height / HIGH);
+        return new Sheet(turned(alongZ, middle), up.cross(away), up, away, width, height, cut, cut);
     }
 
     private static Vec3 turned(boolean alongZ, Vec3 v) {

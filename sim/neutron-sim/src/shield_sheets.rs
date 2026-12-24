@@ -23,6 +23,8 @@ const GAP: f64 = 4.0;
 const LENGTH: f64 = 169.0;
 const WIDE: f64 = 44.0;
 const HIGH: f64 = 52.0;
+/// So much is cut off their corners.
+const CUT: f64 = 7.0;
 /// The sheets that stand lean outwards by five degrees.
 const LEAN: f64 = 0.087_488_663_525_924_01;
 /// By so many blocks a sheet is pushed in a tick, and goes back at most.
@@ -47,8 +49,50 @@ pub struct Sheet {
     pub right: DVec3,
     pub up: DVec3,
     pub out: DVec3,
+    pub outline: Outline,
+}
+
+/// The outline of a sheet: straight edges, the same to the left and right and above and below. An upright edge at each side, a level one
+/// above and below, and one slanted edge between them. With long slants that is a diamond or a pointed hexagon, with short ones a
+/// rectangle without corners. So a place is over the sheet after three comparisons.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Outline {
     /// Half its width and height.
     pub half: DVec2,
+    /// Straight out from the slanted edge, both parts 0 or more, and how far that edge is from the middle.
+    slant: DVec2,
+    reach: f64,
+}
+
+impl Outline {
+    /// @param cut what the slanted edge takes away of the corner, along the width and the height; both more than 0
+    pub fn new(half: DVec2, cut: DVec2) -> Self {
+        let slant = DVec2::new(cut.y, cut.x).normalize();
+        Self { half, slant, reach: slant.dot(DVec2::new(half.x - cut.x, half.y)) }
+    }
+
+    pub fn holds(&self, at: DVec2) -> bool {
+        let at = at.abs();
+        at.x <= self.half.x && at.y <= self.half.y && at.dot(self.slant) <= self.reach
+    }
+
+    /// The shortest way that the sheet has to go until this place is so far inside its edge. All 0 if it is.
+    pub fn way_to(&self, at: DVec2, room: f64) -> DVec2 {
+        let (from, reach) = (at.abs(), self.reach - room);
+        // At a pointed end the slanted edges meet before the upright one is reached.
+        let most = (self.half - room).min(reach / self.slant.max(DVec2::splat(1e-9)));
+        let mut nearest = from.min(most);
+        if nearest.dot(self.slant) > reach {
+            // On the slanted edge, no farther than to its ends.
+            nearest = from - self.slant * (from.dot(self.slant) - reach);
+            if nearest.x > most.x {
+                nearest = DVec2::new(most.x, (reach - self.slant.x * most.x) / self.slant.y);
+            } else if nearest.y > most.y {
+                nearest = DVec2::new((reach - self.slant.y * most.y) / self.slant.x, most.y);
+            }
+        }
+        (from - nearest) * at.signum()
+    }
 }
 
 impl Sheet {
@@ -63,7 +107,7 @@ impl Sheet {
     }
 
     fn holds(&self, push: Vec2, across: DVec2) -> bool {
-        (across - push.as_dvec2()).abs().cmple(self.half).all()
+        self.outline.holds(across - push.as_dvec2())
     }
 }
 
@@ -113,7 +157,7 @@ pub fn round(ship: Vec3) -> Vec<Sheet> {
     let sheet = |middle: DVec3, out: DVec3, upwards: DVec3, width: f64, height: f64| {
         let (out, about) = (turned(out).normalize(), turned(upwards));
         let up = (about - out * about.dot(out)).normalize();
-        Sheet { middle: turned(middle), right: up.cross(out), up, out, half: DVec2::new(width, height) / 2.0 }
+        Sheet { middle: turned(middle), right: up.cross(out), up, out, outline: Outline::new(DVec2::new(width, height) / 2.0, DVec2::splat(CUT * (width / WIDE).min(height / HIGH))) }
     };
     let mut all = Vec::with_capacity(MOST_SHEETS);
     for way in [-1.0, 1.0] {
@@ -229,10 +273,7 @@ impl Sheets {
             let ticks = (before / closing).ceil().max(1.0) as u8;
             let across = sheet.across(at + way * (before / closing));
             let (now, goal, waits) = self.push_of(i).map_or((Vec2::ZERO, Vec2::ZERO, 0), |p| (p.now.into(), if p.waits > 0 { p.goal.into() } else { Vec2::ZERO }, p.waits));
-            let past = |room: f64| {
-                let from = across - goal.as_dvec2();
-                (from.abs() - (sheet.half - room)).max(DVec2::ZERO) * from.signum()
-            };
+            let past = |room: f64| sheet.outline.way_to(across - goal.as_dvec2(), room);
             if past(CONTENT) == DVec2::ZERO {
                 if let Some(push) = self.pushes.iter_mut().find(|p| usize::from(p.sheet) == i && p.waits > 0) {
                     push.waits = push.waits.max(ticks + STAYS);
