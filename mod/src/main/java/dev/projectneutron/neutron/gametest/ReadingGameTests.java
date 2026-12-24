@@ -404,6 +404,7 @@ public final class ReadingGameTests {
 
         helper.setBlock(POS, shelf(Shown.EMPTY, Shown.EMPTY));
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.getInventory().selected = 8;   // each click sets the hand anew, so what is taken out must go to another slot
         ItemStack[] refused = new ItemStack[1];
         answer(at, () -> refused[0] = items.get().insertItem(0, crystal.copy(), false), () -> click(level, at, 0, player, book.copy()));
         helper.assertTrue(refused[0].getCount() == 1, "the place is taken as soon as anybody hears of it");
@@ -432,13 +433,14 @@ public final class ReadingGameTests {
             helper.setBlock(POS, shelf(Shown.EMPTY, Shown.EMPTY));
             Player player = helper.makeMockPlayer(creative ? GameType.CREATIVE : GameType.SURVIVAL);
             player.getAbilities().instabuild = creative;
+            player.setPos(Vec3.atBottomCenterOf(at.south()));
             click(level, at, 0, player, new ItemStack(Items.BOOK));
             for (int slot = 0; slot < player.getInventory().items.size(); slot++) {
                 player.getInventory().items.set(slot, new ItemStack(Items.STONE, 64));
             }
             click(level, at, 0, player, player.getMainHandItem());
             shows(helper, at, Shown.EMPTY, Shown.EMPTY, 0, "taken out");
-            helper.assertTrue(dropped(helper, Vec3.atCenterOf(at), Items.BOOK) + dropped(helper, player.position(), Items.BOOK) > 0, "the book lies on the ground, creative " + creative);
+            helper.assertTrue(dropped(helper, Vec3.atCenterOf(at), Items.BOOK) == 1, "one book lies on the ground, creative " + creative);
             helper.killAllEntities();
         }
         helper.succeed();
