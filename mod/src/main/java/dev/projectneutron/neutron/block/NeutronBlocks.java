@@ -117,6 +117,15 @@ public final class NeutronBlocks {
         () -> new StillWaterBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WATER).replaceable().noCollission().strength(100).pushReaction(PushReaction.DESTROY).noLootTable().liquid().sound(SoundType.EMPTY))
     );
 
+    // Lava for gutters and pipes, which flows. It is tagged as lava, so what takes lava by its tag takes it too.
+    public static final Supplier<FluidType> DEEP_LAVA_TYPE = FLUID_TYPES.register("deep_lava", DeepLava::type);
+    public static final Supplier<DeepLava.Source> DEEP_LAVA_FLUID = FLUIDS.register("deep_lava", DeepLava.Source::new);
+    public static final Supplier<DeepLava.Running> RUNNING_DEEP_LAVA_FLUID = FLUIDS.register("running_deep_lava", DeepLava.Running::new);
+    public static final DeferredBlock<DeepLavaBlock> DEEP_LAVA = BLOCKS.register(
+        "deep_lava",
+        () -> new DeepLavaBlock(BlockBehaviour.Properties.of().mapColor(MapColor.FIRE).replaceable().noCollission().strength(100).lightLevel(state -> 15).pushReaction(PushReaction.DESTROY).noLootTable().liquid().sound(SoundType.EMPTY))
+    );
+
     private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
         DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, Neutron.MOD_ID);
 

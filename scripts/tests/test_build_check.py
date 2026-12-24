@@ -521,6 +521,14 @@ class BuildCheck(unittest.TestCase):
         self.assertTrue(check(ship(*pool, moving=[])).ok, check(ship(*pool, moving=[])).text())
         self.one(ship(*[b for b in pool if b[0] != (-2, 1, 1)], moving=[]), FLUID)
 
+    def test_only_deep_lava_may_stand_on_a_pipe(self) -> None:
+        ring, pipe = [(0, -1), (0, 1), (-1, 0), (1, 0)], "neutron:heat_glass_pipe[down=false,filled=true,ring=false,up=false]"
+        well = lambda lava: [((x + 1, y, z), IRON) for x, y in ring for z in (1, 2)] + [((1, 0, 1), pipe), ((1, 0, 2), lava)]
+        good = ship(*well("neutron:deep_lava[level=0]"), moving=[])
+        self.assertTrue(check(good).ok, check(good).text())
+        self.one(ship(*well(LAVA), moving=[]), FLUID)
+        self.one(ship(*[b for b in well("neutron:deep_lava[level=0]") if b[0] != (0, 0, 2)], moving=[]), FLUID)
+
     def test_what_no_block_accounts_for_and_the_limit(self) -> None:
         m = BlockMesh()
         m.box((3, 4), (0, 1), (1, 2), "x")

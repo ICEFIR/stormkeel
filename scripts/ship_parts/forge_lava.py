@@ -5,7 +5,7 @@ itself on every side and the last frame runs into the first. Rows count upwards;
 """
 from __future__ import annotations
 
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import NamedTuple
 
 import numpy as np
@@ -136,6 +136,71 @@ def thread(t: float = 0.0) -> np.ndarray:
     return np.clip(heat - 0.50 * np.exp(-np.maximum(side, 0) / 2.0), 0, 1)
 
 
+def _along(seed: int, short: float, long: float, stretch: float) -> np.ndarray:
+    """Smooth noise about 0 with a spread of 1 on a stream one block wide, of waves so many pixels long. It joins itself on all sides."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:TALL, -PX:PX].astype(float)
+    out = np.zeros((TALL, 2 * PX))
+    for _ in range(30):
+        a, wave = rng.uniform(0, 2 * np.pi), rng.uniform(short, long)
+        out += np.cos(2 * np.pi * (np.cos(a) / wave * x + round(TALL * np.sin(a) / wave / stretch) / TALL * y + rng.random()))
+    share = (np.arange(PX) / PX)   # one block of it fades into the next, so that its two sides are the same
+    return (out[:, PX:] * (1 - share) + out[:, :PX] * share) / np.hypot(share, 1 - share) / np.sqrt(15)
+
+
+@lru_cache
+def _course() -> np.ndarray:
+    """The lava of the lake as it runs in a gutter one block wide, first row at the top: warm bed, bright veins and pieces of crust."""
+    noise = lambda seed, short, long: _along(seed, short, long, 1.25)
+    grain = _grain(TALL, PX, 74)
+    broad, alive = np.abs(noise(122, 22, 44)), _soft(noise(222, 30, 80), -0.7, 0.9)
+    heat = _COARSE(0.52 + 0.07 * noise(102, 20, 60) + 0.02 * grain) + (0.36 * np.exp(-(broad / 0.10) ** 1.4) + 0.13 * np.exp(-(broad / 0.32) ** 2)) * alive
+    raft = _COARSE(noise(142, 13, 24) + 0.16 * noise(242, 4, 8) + 0.10 * grain)
+    edge = np.percentile(raft, 76)
+    crust = 0.05 + 0.09 * _COARSE(_soft(noise(442, 5, 11), -0.3, 1.2)) + 0.32 * np.exp(-(np.abs(noise(342, 10, 20)) / 0.10) ** 2)
+    rim = 0.12 * _COARSE(np.exp(-((raft - edge + 0.07) / 0.10) ** 2))
+    out = np.clip(np.where(raft > edge, crust, heat + rim), 0, 1)
+    out.setflags(write=False)
+    return out
+
+
+@lru_cache
+def _falling() -> np.ndarray:
+    """Lava that falls has no time for a crust: long streaks from yellow to deep orange, and here and there a small dark red flake."""
+    streaks = 0.75 * _along(511, 6, 11, 9) + 0.45 * _along(512, 3.5, 6, 7) + 0.35 * _along(513, 20, 40, 2)
+    heat = np.maximum(0.58 + 0.115 * streaks + 0.012 * _grain(TALL, PX, 76), 0.42)
+    flake = _along(514, 5, 8, 2.6) + 0.2 * _along(515, 3, 5, 2)
+    out = np.clip(np.where(flake > np.percentile(flake, 97), 0.28, heat), 0, 0.93)
+    out.setflags(write=False)
+    return out
+
+
+def course(t: float, upright: bool, place: int) -> np.ndarray:
+    """Heat of running lava as the game wants it for the block at one `place` along the stream: two blocks by two, of which a surface shows the middle
+    and a side one quarter. All of it goes along by whole pixels; the next place goes on where this one ends."""
+    rows = (np.arange(2 * PX) + PX * place - round(TALL * t)) % TALL
+    return np.tile((_falling() if upright else _course())[rows], (1, 2))[::-1]
+
+
+@lru_cache(maxsize=48)
+def _pool(t: float) -> np.ndarray:
+    """Heat of lava at rest, four blocks each way: the lake again, with fewer waves."""
+    y, x = np.mgrid[0:FIRE, 0:FIRE].astype(float)
+    grain = _grain(FIRE, FIRE, 75)
+    x, y = x + 1.5 * np.cos(2 * np.pi * t) + 2 * _waves(x, y, t, 91, (1, 2)), y + 1.5 * np.sin(2 * np.pi * t) + 2 * _waves(x, y, t, 92, (1, 2))
+    broad = np.abs(_waves(x, y, t, 93, (1, 2.6)))
+    vein = (0.38 * np.exp(-(broad / 0.09) ** 1.4) + 0.15 * np.exp(-(broad / 0.30) ** 2)) * _soft(_waves(x, y, t, 94, (1, 2)), -0.7, 0.9)
+    raft = _COARSE(_waves(x, y, 0, 95, (1.5, 3.4)) + 0.13 * _waves(x, y, 0, 96, (6, 10)) + 0.10 * grain)
+    crust = 0.05 + 0.09 * _COARSE(_soft(_waves(x, y, 0, 97, (5, 9)), -0.3, 1.2)) + 0.32 * np.exp(-(np.abs(_waves(x, y, 0, 98, (2, 4))) / 0.09) ** 2)
+    rim = 0.12 * _COARSE(np.exp(-((raft - 0.78) / 0.10) ** 2))
+    return np.clip(np.where(raft > 0.85, crust, _COARSE(0.52 + 0.07 * _waves(x, y, t, 99, (1, 2)) + 0.02 * grain) + vein + rim), 0, 1)
+
+
+def pool(t: float, x: int, z: int) -> np.ndarray:
+    """One block of it, counted east and south."""
+    return _pool(t % 1)[FIRE - PX * (z + 1):FIRE - PX * z, PX * x:PX * (x + 1)]
+
+
 def furnace(t: float = 0.0) -> np.ndarray:
     """Heat of the lava behind the furnace windows, a small picture of its own: an even glow with soft
     swells. Veins or crust would show how small it is. It is drawn hotter than the lake, see `LOOKS`."""
@@ -163,14 +228,23 @@ class Look(NamedTuple):
 # Every picture, with the seconds of its loop: the lake is slow, a pour quick.
 SHEETS = {"lake": (lake, 8.0), "rim": (lambda t=0.0: lake(t, 0.45), 8.0), "set": (lambda t=0.0: lake(t, 0.9), 8.0),
           "run": (lambda t=0.0: pour(t, RUN), 2.0), "flakes": (flakes, 2.0), "fall": (lambda t=0.0: pour(t, FALL), 2.0), "thread": (thread, 2.0), "furnace": (furnace, 8.0)}
+# The pictures of the liquid, one for each place, so that neighbours do not show the same; `DeepLavaLook` picks them.
+POOL, PLACES = FIRE // PX, TALL // PX
+LIQUID = {f"pool_{x}_{z}": (partial(pool, x=x, z=z), 8.0) for x in range(POOL) for z in range(POOL)}
+LIQUID |= {f"{way}_{k}": (partial(course, upright=way == "fall", place=k), 9.6 if way == "fall" else 19.2) for way in ("run", "fall") for k in range(PLACES)}
 LOOKS = {"melt": Look("lake"), "melt_hot": Look("lake", hotter=1), "melt_fire": Look("furnace", hotter=1), "melt_blaze": Look("furnace", hotter=2),
          "melt_cool": Look("rim"), "melt_cold": Look("set"), "melt_thread": Look("thread", "x")}
 LOOKS |= {f"melt_fall_{k}": Look("fall", "x", k) for k in range(FALL)} | {f"melt_run_{k}": Look("run", "y", k) for k in range(RUN)}
 
 
+def sheet_of(name: str) -> tuple:
+    """Who draws a picture, and the seconds of its loop; those of the liquid have names like `liquid/run_3`."""
+    return LIQUID[name.removeprefix("liquid/")] if name.startswith("liquid/") else SHEETS[name]
+
+
 def picture(sheet: str, t: float = 0.0, hotter: int = 0) -> np.ndarray:
     """Numbers of `SHADES` for a whole picture at a moment of its loop."""
-    return np.minimum(shades(SHEETS[sheet][0](t)) + hotter, len(SHADES) - 1)
+    return np.minimum(shades(sheet_of(sheet)[0](t)) + hotter, len(SHADES) - 1)
 
 
 def lane(y: int, half: int) -> str:
