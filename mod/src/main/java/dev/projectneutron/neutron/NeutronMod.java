@@ -17,7 +17,6 @@ import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.module.BodyWork;
 import dev.projectneutron.neutron.module.Drives;
 import dev.projectneutron.neutron.module.MachineFeet;
-import dev.projectneutron.neutron.module.MachineGuns;
 import dev.projectneutron.neutron.module.MachineManners;
 import dev.projectneutron.neutron.module.MachinePeople;
 import dev.projectneutron.neutron.module.MachineRiders;
