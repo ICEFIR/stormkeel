@@ -47,5 +47,7 @@ vec3 skyOf(vec3 c, float low, float night) {
     vec3 evening = mix(vec3(0.8, 0.95, 1.2), vec3(1.65, 1.06, 0.86), smoothstep(-0.16, 0.2, c.r - c.b));
     vec3 seen = times(c, mix(vec3(1.0), evening, low));
     float pale = 1.0 - fullness(seen);
-    return fuller(seen, mix(1.5, 0.3, max(low * 0.6, night)) * pale * pale);
+    float more = mix(1.5, 0.3, max(low * 0.6, night)) * pale * pale;
+    // By day a calmer blue, and the pale band at the horizon stays paler than the sky above it.
+    return fuller(seen, mix(more, 0.55 * pale, (1.0 - low) * (1.0 - night)));
 }
