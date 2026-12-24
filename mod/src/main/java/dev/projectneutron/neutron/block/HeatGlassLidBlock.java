@@ -46,17 +46,20 @@ public class HeatGlassLidBlock extends HeatGlassFloorBlock {
             super(lid, properties);
         }
 
+        /**
+         * A block clicked through lava would have the lid put into the lava itself, so nothing happens here and the game goes on to `use`. Only what was clicked
+         * decides, never the player's look: the server may still have an old one here, while a click that ends in `use` brings its own.
+         */
         @Override
         public InteractionResult useOn(UseOnContext context) {
-            InteractionResult laid = context.getPlayer() == null ? InteractionResult.PASS : onLava(context.getLevel(), context.getPlayer(), context.getHand());
-            return laid == InteractionResult.PASS ? super.useOn(context) : laid;
+            BlockPos at = new BlockPlaceContext(context).getClickedPos();
+            return isLava(SubLevelAdapter.getNeighborState(context.getLevel(), context.getClickedPos(), at)) ? InteractionResult.PASS : super.useOn(context);
         }
 
-        /** The game comes here if there is only lava within reach and no block behind it. */
         @Override
         public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
             ItemStack stack = player.getItemInHand(hand);
-            return new InteractionResultHolder<>(onLava(level, player, hand), stack);
+            return new InteractionResultHolder<>(onLava(level, player, hand, stack), stack);
         }
 
         /** Lava itself, not a pipe that holds some. */
@@ -65,17 +68,17 @@ public class HeatGlassLidBlock extends HeatGlassFloorBlock {
         }
 
         /** Lays it over the lava one looks at; passes if one looks at something else. */
-        private InteractionResult onLava(Level level, Player player, InteractionHand hand) {
+        private InteractionResult onLava(Level level, Player player, InteractionHand hand, ItemStack stack) {
             BlockHitResult hit = getPlayerPOVHitResult(level, player, ClipContext.Fluid.ANY);
             BlockPos lava = hit.getBlockPos(), over = lava.above();
             if (hit.getType() != HitResult.Type.BLOCK || !isLava(SubLevelAdapter.getNeighborState(level, lava, lava))) {
                 return InteractionResult.PASS;
             }
-            ItemStack stack = player.getItemInHand(hand);
+            BlockState there = SubLevelAdapter.getNeighborState(level, lava, over);
             BlockPlaceContext place = new BlockPlaceContext(player, hand, stack, new BlockHitResult(hit.getLocation(), Direction.UP, over, false));
             boolean allowed = level.mayInteract(player, lava) && level.mayInteract(player, over) && (player.mayBuild() || stack.canPlaceOnBlockInAdventureMode(new BlockInWorld(level, lava, false)));
-            // Nothing at all lies beyond the edge of a ship's plot, and where something stands over the lava no lid goes above that.
-            return allowed && place.replacingClickedOnBlock() && !SubLevelAdapter.getNeighborState(level, lava, over).is(Blocks.VOID_AIR) ? place(place) : InteractionResult.FAIL;
+            // Nothing at all lies beyond the edge of a ship's plot; where something stands over the lava no lid goes above that, and none into a fall or its spring.
+            return allowed && place.replacingClickedOnBlock() && there.getFluidState().isEmpty() && !there.is(Blocks.VOID_AIR) ? place(place) : InteractionResult.FAIL;
         }
     }
 

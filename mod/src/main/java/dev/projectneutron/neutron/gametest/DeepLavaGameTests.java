@@ -47,6 +47,7 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.FluidState;
@@ -356,13 +357,14 @@ public final class DeepLavaGameTests {
         }).thenExecuteAfter(1000, () -> watch[0].empty("with both springs closed")).thenSucceed();
     }
 
-    /** As the game does it on a right click: on the block behind the lava first, or, if there is none within reach, on nothing. */
+    /** As the game does it on a right click: on the block behind the lava first, if one is `near` enough, and if nothing came of that without a block. */
     private static InteractionResult clickLid(Player player, Vec3 eye, Vec3 at, boolean near) {
         player.setPos(eye.subtract(0, player.getEyeHeight(), 0));
         player.lookAt(EntityAnchorArgument.Anchor.EYES, at);
         ItemStack lids = player.getMainHandItem();
         BlockHitResult behind = SubLevelAdapter.look(player, eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange())));
-        return near && behind.getType() == HitResult.Type.BLOCK ? lids.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, behind)) : lids.use(player.level(), player, InteractionHand.MAIN_HAND).getResult();
+        InteractionResult laid = near && behind.getType() == HitResult.Type.BLOCK ? lids.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, behind)) : InteractionResult.PASS;
+        return laid == InteractionResult.PASS ? lids.use(player.level(), player, InteractionHand.MAIN_HAND).getResult() : laid;
     }
 
     /** On the ground and aboard: one walks along an open gutter, looks at the lava ahead and lays a lid over it; the lava runs on under them to the end. */
@@ -417,11 +419,11 @@ public final class DeepLavaGameTests {
         closesLidByLid(helper, true);
     }
 
-    /** No lid goes over lava that something else covers, and looked at from above a floor beside it is still a floor. */
+    /** No lid goes over lava that something else covers, nor into a fall, its spring or the lava itself, and a floor beside it is still a floor. */
     @GameTest(template = "empty", batch = "deep_lava_lids_else", timeoutTicks = 200)
     public static void aLidGoesOnlyWhereThereIsRoom(GameTestHelper helper) {
         BlockPos pool = new BlockPos(2, 20, 2), floor = pool.east(3);
-        clearAfter(helper, pool.offset(-2, -1, -2), floor.offset(2, 3, 2));
+        clearAfter(helper, pool.offset(-2, -1, -2), floor.offset(2, 8, 2));
         BlockPos.betweenClosed(pool.offset(-1, -1, -1), pool.offset(1, 0, 1)).forEach(at -> helper.setBlock(at, Blocks.STONE));
         helper.setBlock(pool, source());
         helper.setBlock(floor, Blocks.STONE);
@@ -437,6 +439,16 @@ public final class DeepLavaGameTests {
         Vec3 at = helper.absoluteVec(Vec3.atCenterOf(pool));
         InteractionResult laid = clickLid(player, at.add(-2, 0, 0), at, true);
         helper.assertTrue(!laid.consumesAction() && helper.getBlockState(pool.above()).is(Blocks.STONE_PRESSURE_PLATE) && helper.getBlockState(pool.above(2)).isAir() && helper.getBlockState(pool).getFluidState().isSource(), "nothing should be laid, but " + laid);
+        BlockPos spring = pool.above(6), fall = spring.below();
+        helper.setBlock(spring, source());
+        helper.setBlock(fall, source().setValue(LiquidBlock.LEVEL, 8));
+        at = helper.absoluteVec(Vec3.atCenterOf(fall));
+        laid = clickLid(player, at.add(-2, 0, 0), at, true);
+        helper.assertTrue(!laid.consumesAction() && helper.getBlockState(spring).getFluidState().isSource() && helper.getBlockState(fall).getFluidState().getType() instanceof DeepLava, "a lid went into a fall: " + laid);
+        // The server hears which block was clicked before it hears that the player has turned: here the player still looks elsewhere.
+        BlockHitResult ground = new BlockHitResult(helper.absoluteVec(Vec3.atBottomCenterOf(pool)), Direction.UP, helper.absolutePos(pool.below()), false);
+        laid = player.getMainHandItem().useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, ground));
+        helper.assertTrue(laid == InteractionResult.PASS && helper.getBlockState(pool).getFluidState().isSource() && player.getMainHandItem().getCount() == 18, "the ground under lava was clicked, and the lid went into the lava: " + laid);
         helper.succeed();
     }
 
