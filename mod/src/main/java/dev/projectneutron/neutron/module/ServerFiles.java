@@ -59,10 +59,6 @@ final class ServerFiles<T> extends SimplePreparableReloadListener<Map<ResourceLo
         return machine != null && refused.contains(machine);
     }
 
-    String folder() {
-        return folder;
-    }
-
     /** One more until the next reload, for tests; its machine must be known. */
     void learn(ResourceLocation id, String json) {
         Map<ResourceLocation, T> more = new HashMap<>(all);
