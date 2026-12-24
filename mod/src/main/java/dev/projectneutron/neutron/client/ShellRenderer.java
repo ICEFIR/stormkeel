@@ -13,7 +13,6 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.ModelResourceLocation;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
@@ -101,7 +100,8 @@ final class ShellRenderer {
             if (shell == null) {
                 SHELLS.put(round.id(), new Shell(round.at(), round.speed()));
                 if (round.why() == NeutronFlightsPayload.LAUNCHED) {
-                    flash(round.at(), round.speed().normalize());
+                    Vec3 way = round.speed().normalize();
+                    MuzzleBlast.show(level, round.at().add(way.scale(BARREL)), way, round.caliber());
                 }
             } else {
                 shell.told = round.at();
@@ -165,15 +165,6 @@ final class ShellRenderer {
     }
 
     // --- What it looks like ---
-
-    private static void flash(Vec3 from, Vec3 way) {
-        Vec3 muzzle = from.add(way.scale(BARREL));
-        level.addAlwaysVisibleParticle(ParticleTypes.FLASH, true, muzzle.x, muzzle.y, muzzle.z, 0.0, 0.0, 0.0);
-        Impacts.burst(level, ParticleTypes.FLAME, muzzle, way, 24, 0.45, 0.1, 1.0f);
-        Impacts.burst(level, ParticleTypes.LAVA, muzzle, way, 4, 0.2, 0.1, 1.0f);
-        Impacts.burst(level, ParticleTypes.LARGE_SMOKE, muzzle, way, 16, 0.25, 0.08, 1.0f);
-        Impacts.burst(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, muzzle, way, 8, 0.12, 0.03, 1.0f);
-    }
 
     static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || SHELLS.isEmpty() || level == null) {

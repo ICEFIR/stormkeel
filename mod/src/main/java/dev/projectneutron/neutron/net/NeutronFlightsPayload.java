@@ -23,7 +23,7 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     /** Of each kind in one message; a client takes no more. A round can hit several blocks in a tick, so there may be more hits than that. */
     public static final int MOST = 1024;
     public static final int HEADER_BYTES = 16;
-    public static final int ROUND_BYTES = 41;
+    public static final int ROUND_BYTES = 45;
     public static final int END_BYTES = 29;
     public static final int HIT_BYTES = 42;
 
@@ -38,8 +38,14 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     public static final int LOST = 3;
     public static final int OLD = 4;
 
-    /** @param at where it is when the next tick begins, with its speed then */
-    public record Round(int id, int why, Vec3 at, Vec3 speed) {}
+    /** Wider than this no bore is. */
+    private static final float WIDEST = 16.0f;
+
+    /**
+     * @param at      where it is when the next tick begins, with its speed then
+     * @param caliber how wide the bore was that it came from, in blocks: so big are flash, smoke and thunder
+     */
+    public record Round(int id, int why, Vec3 at, Vec3 speed, float caliber) {}
 
     public record End(int id, int why, Vec3 at) {}
 
@@ -104,6 +110,7 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
             buf.writeByte(round.why);
             writePlace(buf, round.at);
             writeVector(buf, round.speed);
+            buf.writeFloat(round.caliber);
         }
         buf.writeVarInt(payload.ends.size());
         for (End end : payload.ends) {
@@ -134,7 +141,7 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
         int count = count(buf);
         List<Round> rounds = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            rounds.add(new Round(buf.readInt(), buf.readUnsignedByte(), readPlace(buf), readVector(buf)));
+            rounds.add(new Round(buf.readInt(), buf.readUnsignedByte(), readPlace(buf), readVector(buf), readCaliber(buf)));
         }
         count = count(buf);
         List<End> ends = new ArrayList<>(count);
@@ -153,6 +160,14 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
         buf.writeDouble(at.x);
         buf.writeDouble(at.y);
         buf.writeDouble(at.z);
+    }
+
+    private static float readCaliber(FriendlyByteBuf buf) {
+        float caliber = buf.readFloat();
+        if (!(caliber >= 0.0f && caliber <= WIDEST)) {
+            throw new IllegalArgumentException("No bore is " + caliber + " wide");
+        }
+        return caliber;
     }
 
     private static Vec3 readPlace(FriendlyByteBuf buf) {

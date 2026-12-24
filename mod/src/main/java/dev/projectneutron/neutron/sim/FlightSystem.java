@@ -361,7 +361,7 @@ final class FlightSystem {
                     round.to = way.to;
                     if (round.news >= 0) {
                         newsOf(round).rounds().add(new NeutronFlightsPayload.Round(
-                            NeutronFlightsPayload.id(way.slot, way.generation), round.news, way.from, ShellFlight.speed(way.to.subtract(way.from))
+                            NeutronFlightsPayload.id(way.slot, way.generation), round.news, way.from, ShellFlight.speed(way.to.subtract(way.from)), GunTuning.caliber(round.launch.gun())
                         ));
                         round.news = NOTHING_NEW;
                     }

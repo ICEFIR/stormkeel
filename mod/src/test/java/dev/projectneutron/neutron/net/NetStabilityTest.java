@@ -167,7 +167,7 @@ class NetStabilityTest {
     void flightsRoundTripAndEndsGoFirst() {
         List<NeutronFlightsPayload.Round> rounds = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
-            rounds.add(new NeutronFlightsPayload.Round(NeutronFlightsPayload.id(i, 70_000), i % 3, new Vec3(-2.0e7 - 10.0 * i, 64.25, 0.1), new Vec3(130.0, -1.5, 0.25)));
+            rounds.add(new NeutronFlightsPayload.Round(NeutronFlightsPayload.id(i, 70_000), i % 3, new Vec3(-2.0e7 - 10.0 * i, 64.25, 0.1), new Vec3(130.0, -1.5, 0.25), 0.1f * i));
         }
         List<NeutronFlightsPayload.End> ends = List.of(new NeutronFlightsPayload.End(NeutronFlightsPayload.id(1023, 2), NeutronFlightsPayload.AT_SHIELD, new Vec3(1.0, 2.0, 3.0)));
         List<NeutronFlightsPayload.Hit> hits = List.of(
@@ -201,6 +201,11 @@ class NetStabilityTest {
         FriendlyByteBuf nowhere = new FriendlyByteBuf(Unpooled.buffer());
         NeutronFlightsPayload.STREAM_CODEC.encode(nowhere, new NeutronFlightsPayload(List.of(), List.of(new NeutronFlightsPayload.End(1, 1, new Vec3(0.0, Double.NaN, 0.0))), List.of()));
         assertThrows(IllegalArgumentException.class, () -> NeutronFlightsPayload.STREAM_CODEC.decode(nowhere));
+        for (float caliber : new float[] {Float.NaN, -0.1f, 1.0e6f}) {
+            FriendlyByteBuf monstrous = new FriendlyByteBuf(Unpooled.buffer());
+            NeutronFlightsPayload.STREAM_CODEC.encode(monstrous, new NeutronFlightsPayload(List.of(new NeutronFlightsPayload.Round(1, 0, Vec3.ZERO, Vec3.ZERO, caliber)), List.of(), List.of()));
+            assertThrows(IllegalArgumentException.class, () -> NeutronFlightsPayload.STREAM_CODEC.decode(monstrous));
+        }
     }
 
     @Test

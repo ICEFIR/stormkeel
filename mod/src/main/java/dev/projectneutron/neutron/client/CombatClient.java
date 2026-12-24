@@ -19,6 +19,7 @@ public final class CombatClient {
         DeckGunRenderer.register(modEventBus);
         NeoForge.EVENT_BUS.addListener(DeckGunRenderer::onAttackKey);
         ShellRenderer.register(modEventBus);
+        modEventBus.addListener(GunSmoke::register);
         CombatNetworking.registerFlightsHandler(ShellRenderer::accept);
         NeoForge.EVENT_BUS.addListener(ShellRenderer::onTick);
         NeoForge.EVENT_BUS.addListener(ShellRenderer::onRenderLevelStage);

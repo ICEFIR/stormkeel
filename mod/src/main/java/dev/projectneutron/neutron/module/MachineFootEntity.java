@@ -227,7 +227,6 @@ public final class MachineFootEntity extends BlockEntity {
             if (result.flew()) {
                 loaded.remove(gun.name());
                 tell(true);
-                NeutronSimManager.getInstance().sound((ServerLevel) level, NativeSimBridge.SOUND_LEVIATHAN_CANNON, start, 1.4f, 1.0f);
             }
         });
         if (NeutronSimManager.getInstance().launch(shot)) {
