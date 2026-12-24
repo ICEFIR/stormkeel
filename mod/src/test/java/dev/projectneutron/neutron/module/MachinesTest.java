@@ -34,7 +34,7 @@ class MachinesTest {
         files.forEach((name, text) -> resources.put(id("machines/" + name + ".json"), new Resource(null, () -> new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)))));
         Map<ResourceLocation, Resource> moves = new LinkedHashMap<>();
         files.forEach((name, text) -> moves.put(id("machine_moves/" + name + ".json"), new Resource(null, () -> new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)))));
-        assertEquals(Set.of(id("good")), Machines.read(resources, moves).keySet());
-        assertEquals("", Machines.read(resources, moves).get(id("good")).moves(), "its moves are no good, but it is here");
+        assertEquals(Set.of(id("good")), Machines.read(resources, moves, Map.of()).keySet());
+        assertEquals("", Machines.read(resources, moves, Map.of()).get(id("good")).moves(), "its moves are no good, but it is here");
     }
 }

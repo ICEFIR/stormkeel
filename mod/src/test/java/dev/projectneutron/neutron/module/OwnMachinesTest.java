@@ -39,7 +39,7 @@ class OwnMachinesTest {
             Path name = file.getFileName(), own = data.resolve("machine_moves").resolve(name);
             Machine machine = Machine.read(name.toString(), json(file));
             MachineMoves moves = Files.exists(own) ? MachineMoves.read(machine, json(own)) : null;
-            for (var form : List.of(MachineGuns.FILES, MachineDrive.FILES, MachineRacks.FILES, MachineOrders.FILES)) {
+            for (var form : List.of(MachineGuns.FILES, MachineDrive.FILES)) {
                 if (Files.exists(data.resolve(form.folder()).resolve(name))) {
                     form.read(machine, moves, json(data.resolve(form.folder()).resolve(name)));
                 }

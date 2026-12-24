@@ -1,0 +1,268 @@
+package dev.projectneutron.neutron.gametest;
+
+import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
+
+import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.crane.CraneTrip;
+import dev.projectneutron.neutron.crane.CraneWork;
+import dev.projectneutron.neutron.module.Machine;
+import dev.projectneutron.neutron.module.MachineFootEntity;
+import dev.projectneutron.neutron.module.Machines;
+import dev.projectneutron.neutron.net.NeutronMachinesPayload;
+import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
+import dev.ryanhcode.sable.companion.math.BoundingBox3i;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.joml.Matrix4f;
+
+/** An invented crane with two grabs in the running game: it looks at a real deck, fetches, feeds, and is saved, sent and taken aboard. */
+@GameTestHolder(Neutron.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class CraneGameTests {
+    private static final ResourceLocation CRANE = ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "gametest_gantry");
+    private static final String MACHINE = """
+        {"foot": [0, 0, 0], "parts": [
+          {"name": "base", "parent": null, "mesh": "box", "hinge": [0, 0, 0]},
+          {"name": "portal", "parent": "base", "mesh": "box", "hinge": [0, 0, 4.5], "axis": [0, 0, 1], "slide": [0, 10]},
+          {"name": "crab 0", "parent": "portal", "mesh": "box", "hinge": [0.5, 10, 4.5], "axis": [1, 0, 0], "slide": [-4, 4]},
+          {"name": "crab 1", "parent": "portal", "mesh": "box", "hinge": [0.5, 10, 4.5], "axis": [1, 0, 0], "slide": [-4, 4]},
+          {"name": "yoke 0", "parent": "crab 0", "mesh": "box", "hinge": [0.5, 9.5, 4.5], "axis": [0, 1, 0], "slide": [-9, 0]},
+          {"name": "yoke 1", "parent": "crab 1", "mesh": "box", "hinge": [0.5, 9.5, 4.5], "axis": [0, 1, 0], "slide": [-9, 0]},
+          {"name": "jaw 0", "parent": "yoke 0", "mesh": "box", "hinge": [0.5, 9, 4.5], "axis": [1, 0, 0], "slide": [0, 1]},
+          {"name": "jaw 1", "parent": "yoke 1", "mesh": "box", "hinge": [0.5, 9, 4.5], "axis": [1, 0, 0], "slide": [0, 1]},
+          {"name": "house", "parent": "base", "mesh": "box", "hinge": [0, 1, 4]},
+          {"name": "ram", "parent": "base", "mesh": "box", "hinge": [0, 1, 8], "axis": [0, 0, 1], "slide": [-3, 0]}],
+         "things": [{"name": "shell", "mesh": "box", "faces": 1, "at": [0, 0, 0]}]}""";
+    private static final String MOVES = """
+        {"format": 1, "machine": "gametest_gantry", "rest": {"ram": 0}, "sequences": {
+          "ram": {"length": 20, "steps": [{"name": "all", "start": 0, "length": 20, "moves": [
+              {"joint": "ram", "from": 0, "to": -3, "start": 0, "length": 10, "curve": "ease"}, {"joint": "ram", "from": -3, "to": 0, "start": 10, "length": 10, "curve": "ease"}],
+              "marks": [{"name": "taken", "at": 5, "node": "ram", "server": true}]}]}}}""";
+    private static final String FILE = """
+        {"zero": [0.5, 0, 1.5],
+         "rails": {"portal": [3, 13], "legs": [6, 7], "leg": 1, "joint": ["portal", -3, 1]},
+         "beam": {"side": 4, "apart": 4, "under": 10},
+         "grab": {"high": 9, "low": 0, "feet": 1, "long": 1.5, "wide": 1.5},
+         "speed": {"roll": 0.5, "glide": 0.5, "lift": 0.5, "ramp": 4, "jaws": 4},
+         "grabs": [{"glide": ["crab 0", 0, 1], "lift": ["yoke 0", -9, 1], "jaws": ["jaw 0", 0, 1]}, {"glide": ["crab 1", 0, 1], "lift": ["yoke 1", -9, 1], "jaws": ["jaw 1", 0, 1]}],
+         "shell": {"thing": "shell", "long": 1, "round": 0.5, "kind": "iron"},
+         "trays": {"part": "house", "x": 3, "above": 7, "at": 2, "places": [-2, 2], "needs": {"ram": 0}},
+         "feed": {"run": "ram", "emptied": "taken"},
+         "closed": [[1, 5, -4, 4, 2]]}""";
+
+    private static void learn() {
+        Machines.learn(CRANE, MACHINE, MOVES, FILE);
+    }
+
+    /** A deck high up, and the foot of the crane on it. */
+    private static MachineFootEntity build(GameTestHelper helper, BlockPos at, CompoundTag saved) {
+        ServerLevel level = helper.getLevel();
+        learn();
+        deck(at).forEach(block -> level.setBlockAndUpdate(block, Blocks.IRON_BLOCK.defaultBlockState()));
+        level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(at, NeutronBlocks.MACHINE_FOOT.get().defaultBlockState());
+        MachineFootEntity foot = (MachineFootEntity) level.getBlockEntity(at);
+        CompoundTag tag = saved.copy();
+        tag.putString("machine", CRANE.toString());
+        foot.loadCustomOnly(tag, level.registryAccess());
+        return foot;
+    }
+
+    private static List<BlockPos> deck(BlockPos foot) {
+        List<BlockPos> out = new ArrayList<>();
+        BlockPos.betweenClosed(foot.offset(-8, -1, -2), foot.offset(8, -1, 18)).forEach(block -> out.add(block.immutable()));
+        return out;
+    }
+
+    private static BlockPos place(GameTestHelper helper) {
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
+        whenOver(helper, () -> BlockPos.betweenClosed(at.offset(-8, -1, -2), at.offset(8, 12, 18)).forEach(block -> helper.getLevel().setBlockAndUpdate(block, Blocks.AIR.defaultBlockState())));
+        return at;
+    }
+
+    private static Set<Integer> numbers(MachineFootEntity foot) {
+        Set<Integer> out = new TreeSet<>();
+        foot.crane().seen(foot.getLevel().getGameTime()).forEach(one -> out.add(one.shell().id()));
+        return out;
+    }
+
+    /** Where one sees a shell, counted from the middle of the foot's underside. */
+    private static Vec3 seen(MachineFootEntity foot, int id) {
+        Machine of = Machines.get(foot.getLevel(), CRANE);
+        double now = foot.getLevel().getGameTime();
+        Matrix4f place = foot.shellsAt(of, foot.placesAt(of, now), now).stream().filter(one -> one.id() == id).findFirst().orElseThrow().place();
+        return new Vec3(place.m30() - 0.5, place.m31(), place.m32() - 0.5);
+    }
+
+    private static CraneTrip.Pose pose(MachineFootEntity foot) {
+        return foot.crane().at(foot.getLevel().getGameTime());
+    }
+
+    /** From anywhere on deck into the trays and the guns; the ram waits for full trays, and the next shells come while nobody asks. */
+    @GameTest(template = "empty", batch = "crane_feeds", timeoutTicks = 2400)
+    public static void theCraneFetchesFromTheDeckAndFeeds(GameTestHelper helper) {
+        BlockPos at = place(helper);
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> foot[0] = build(helper, at, new CompoundTag())).thenExecuteAfter(2, () -> {
+            helper.assertTrue(foot[0].lay("iron", 12, -4) == 1 && foot[0].lay("iron", 8, 3) == 2 && foot[0].lay("iron", 13, 1) == 3, "three shells lie on deck");
+            helper.assertTrue(foot[0].lay("iron", 12, -4) == 0 && foot[0].lay("iron", 3, 2) == 0, "no two in one place, and none in the way of the trays");
+            helper.assertTrue(seen(foot[0], 1).distanceTo(new Vec3(0.5 - 4, 0.5, 1.5 + 12)) < 1e-4, "it lies on the deck: " + seen(foot[0], 1));
+            helper.assertTrue("a tray is empty".equals(foot[0].hinders("ram")), "the ram needs shells: " + foot[0].hinders("ram"));
+        }).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2 && !foot[0].crane().busy(), "both trays are filled")).thenExecute(() -> {
+            helper.assertTrue(seen(foot[0], foot[0].crane().trays().get(0).id()).distanceTo(new Vec3(0.5 - 2, 2, 1.5 + 3)) < 1e-4, "it lies in its tray");
+            helper.assertTrue(numbers(foot[0]).equals(Set.of(1, 2, 3)), "none is lost: " + numbers(foot[0]));
+            helper.assertTrue(foot[0].start("ram"), "now it rams: " + foot[0].hinders("ram"));
+        }).thenExecuteAfter(8, () -> {
+            helper.assertTrue(foot[0].crane().trays().isEmpty() && numbers(foot[0]).size() == 1, "the guns have two: " + numbers(foot[0]));
+            helper.assertFalse(foot[0].send(Machines.get(helper.getLevel(), CRANE), "portal", 5, 1), "nobody else moves the crane");
+        }).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 1, "the third one comes by itself")).thenSucceed();
+    }
+
+    /** Saved and loaded in the middle of a trip, again and again: it goes on from where it was, with every shell and its number. */
+    @GameTest(template = "empty", batch = "crane_saved", timeoutTicks = 2400)
+    public static void aSavedCraneGoesOnWhereItWas(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper);
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        var steps = ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> foot[0] = build(helper, at, new CompoundTag())).thenExecuteAfter(2, () -> {
+            foot[0].lay("iron", 13, -4);
+            foot[0].lay("iron", 9, 4);
+        });
+        for (int i = 0; i < 12; i++) {
+            steps.thenExecuteAfter(9, () -> {
+                CraneTrip.Pose before = pose(foot[0]);
+                CompoundTag saved = foot[0].saveWithoutMetadata(level.registryAccess());
+                foot[0] = build(helper, at, saved);
+                helper.assertTrue(before.equals(pose(foot[0])), "it was at " + before + " and is at " + pose(foot[0]));
+                helper.assertTrue(numbers(foot[0]).equals(Set.of(1, 2)), "both shells are there: " + numbers(foot[0]));
+            });
+        }
+        steps.thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2, "it arrives all the same")).thenSucceed();
+    }
+
+    /** Something is built in its way while it rolls: it stops, looks again and goes over it; what is too high closes the way. */
+    @GameTest(template = "empty", batch = "crane_blocked", timeoutTicks = 2400)
+    public static void itSeesWhatIsBuiltInItsWay(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper), mast = at.offset(1, 0, 9);          // x 7, y 0 of the crane
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> foot[0] = build(helper, at, new CompoundTag())).thenExecuteAfter(2, () -> {
+            foot[0].lay("iron", 13, -3);
+            for (int i = 0; i < 9; i++) {
+                level.setBlockAndUpdate(mast.above(i), Blocks.IRON_BLOCK.defaultBlockState());
+            }
+        }).thenExecuteAfter(200, () -> {
+            helper.assertTrue(!foot[0].crane().busy() && foot[0].crane().held().isEmpty() && pose(foot[0]).x() < 7, "the mast closes the way: " + pose(foot[0]));
+            for (int i = 4; i < 9; i++) {
+                level.setBlockAndUpdate(mast.above(i), Blocks.AIR.defaultBlockState());
+            }
+        }).thenWaitUntil(() -> helper.assertTrue(pose(foot[0]).x() > 5, "a low one does not")).thenWaitUntil(() -> {
+            CraneTrip.Pose now = pose(foot[0]);
+            helper.assertTrue(now.x() > 8.5 || now.grabs().stream().allMatch(grab -> grab.z() >= 5 || Math.abs(grab.y() - 0.5) > 2), "it goes over it: " + now);
+            helper.assertTrue(foot[0].crane().trays().size() == 1, "and brings the shell");
+        }).thenSucceed();
+    }
+
+    /** Whoever is here already hears of the crane anew after a reload, behind the files, and then knows the same as somebody who comes later. */
+    @GameTest(template = "empty", batch = "crane_reload", timeoutTicks = 400)
+    public static void afterAReloadPlayersHearOfTheCraneAgain(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper);
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        player.setGameMode(GameType.SPECTATOR);
+        player.teleportTo(at.getX() + 0.5, at.getY() + 3, at.getZ() + 0.5);
+        EmbeddedChannel wire = (EmbeddedChannel) player.connection.getConnection().channel();
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
+            foot[0] = build(helper, at, new CompoundTag());
+        }).thenExecuteAfter(2, () -> foot[0].lay("iron", 12, 0)).thenWaitUntil(() -> {
+            player.connection.chunkSender.onChunkBatchReceivedByClient(64);      // as a client does; without it the game sends one batch of chunks and then no more
+            helper.assertTrue(level.getChunkSource().chunkMap.getPlayers(new ChunkPos(at), false).contains(player), "the player must be sent the chunk");
+        }).thenExecuteAfter(2, () -> {
+            heard(wire, at);
+            learn();
+            Machines.onDatapackSync(new OnDatapackSyncEvent(level.getServer().getPlayerList(), null));
+        }).thenExecuteAfter(3, () -> {
+            List<String> heard = heard(wire, at);
+            String late = foot[0].getUpdateTag(level.registryAccess()).getCompound("crane").toString();
+            helper.assertTrue(heard.size() >= 2 && heard.getFirst().equals("files") && heard.getLast().equals(late), "somebody new hears " + late + ", somebody here " + heard);
+            level.getServer().getPlayerList().remove(player);
+        }).thenSucceed();
+    }
+
+    /** What has gone to a player since the last look: files of machines, and what the foot there says of its crane. */
+    private static List<String> heard(EmbeddedChannel wire, BlockPos at) {
+        wire.flushOutbound();
+        List<String> out = new ArrayList<>();
+        for (Object sent = wire.readOutbound(); sent != null; sent = wire.readOutbound()) {
+            for (Object packet : sent instanceof ClientboundBundlePacket bundle ? bundle.subPackets() : List.of(sent)) {
+                if (packet instanceof ClientboundCustomPayloadPacket(NeutronMachinesPayload files) && files.id().equals(CRANE)) {
+                    out.add("files");
+                } else if (packet instanceof ClientboundBlockEntityDataPacket data && data.getPos().equals(at)) {
+                    out.add(data.getTag().getCompound("crane").toString());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Taken aboard with its deck in the middle of a trip, it works there as on the ground. */
+    @GameTest(template = "empty", batch = "crane_aboard", timeoutTicks = 2400)
+    public static void theCraneWorksAboard(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper);
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> foot[0] = build(helper, at, new CompoundTag())).thenExecuteAfter(2, () -> {
+            foot[0].lay("iron", 12, -4);
+            foot[0].lay("iron", 13, 4);
+        }).thenExecuteAfter(12, () -> {
+            helper.assertTrue(foot[0].crane().busy(), "it is on its way");
+            List<BlockPos> all = deck(at);
+            all.add(at);
+            CraneTrip.Pose before = pose(foot[0]);
+            ServerSubLevel ship = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, at, all, new BoundingBox3i(at.getX() - 8, at.getY() - 1, at.getZ() - 2, at.getX() + 8, at.getY(), at.getZ() + 18)));
+            foot[0] = (MachineFootEntity) level.getBlockEntity(ship.getPlot().getCenterBlock());
+            helper.assertTrue(foot[0].crane().busy() && before.equals(pose(foot[0])) && numbers(foot[0]).equals(Set.of(1, 2)), "aboard it goes on: " + pose(foot[0]) + " " + numbers(foot[0]));
+        }).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2 && !foot[0].crane().busy(), "both trays are filled aboard")).thenExecute(() -> {
+            helper.assertTrue(foot[0].order(CraneWork.Order.STOP) && !foot[0].crane().wants(), "and it can be stopped");
+        }).thenSucceed();
+    }
+
+    /** What a look at the whole deck costs, for the log. */
+    @GameTest(template = "empty", batch = "crane_cost", timeoutTicks = 400)
+    public static void whatALookAtTheDeckCosts(GameTestHelper helper) {
+        BlockPos at = place(helper);
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
+            MachineFootEntity foot = build(helper, at, new CompoundTag());
+            long best = Long.MAX_VALUE;
+            for (int i = 0; i < 60; i++) {
+                long from = System.nanoTime();
+                foot.lay("iron", 13, 4);
+                best = Math.min(best, System.nanoTime() - from);
+            }
+            Neutron.LOGGER.info("a look at the deck of the crane, {} by {} blocks, takes {} us", 16, 16, best / 1000);
+        }).thenSucceed();
+    }
+}

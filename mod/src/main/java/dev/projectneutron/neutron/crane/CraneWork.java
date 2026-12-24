@@ -163,7 +163,7 @@ public final class CraneWork {
         }
         CraneDeck all = new CraneDeck(kind.shape(), field, deck);
         if (!held.isEmpty() && over()) {
-            return traysFree && held.keySet().stream().noneMatch(trays::containsKey) && go(new CraneTrip(kind.shape(), rest, List.of(down())), Map.of(), now);
+            return traysFree && held.keySet().stream().noneMatch(trays::containsKey) && go(new CraneTrip(kind.shape(), rest, List.of(down(), up())), Map.of(), now);
         }
         Map<Integer, Double> goals = new TreeMap<>();
         for (int g = 0; g < kind.trays().size(); g++) {
@@ -187,6 +187,28 @@ public final class CraneWork {
             grabs.add(held.containsKey(g) ? new Grab(kind.trays().get(g), kind.tray(), Work.SET) : new Grab(rest.grabs().get(g).y(), 0, Work.NOTHING));
         }
         return new Stop(kind.x(), kind.above(), grabs);
+    }
+
+    /** And up again, so that the guns have room. */
+    private Stop up() {
+        return new Stop(kind.x(), kind.above(), rest.grabs().stream().map(grab -> new Grab(grab.y(), 0, Work.NOTHING)).toList());
+    }
+
+    /** Whether a grab is in a tray at this tick or on its way in or out: nothing of the guns may move there then. */
+    public boolean inTrays(double tick) {
+        return trip != null && trip.stops().getFirst().grabs().stream().anyMatch(grab -> grab.work() == Work.SET) || at(tick).grabs().stream().anyMatch(grab -> grab.z() < kind.above()) && at(tick).x() == kind.x();
+    }
+
+    /** Whether there is anything to do by itself: only then is it worth looking at the deck. */
+    public boolean wants() {
+        return trip == null && order != Order.STOP && (!held.isEmpty() || trays.size() < kind.trays().size() && deck.all().stream().anyMatch(shell -> shell.kind().equals(kind.ammunition())));
+    }
+
+    /** The shells that this trip fetches, and which it has not lifted yet. So one can show on deck what the crane will do next. */
+    public Set<Integer> wanted(double tick) {
+        Set<Integer> out = new HashSet<>(takes.values());
+        works(tick, (grab, work) -> out.remove(work == Work.TAKE ? takes.get(grab) : null));
+        return out;
     }
 
     private boolean go(CraneTrip next, Map<Integer, Integer> take, long now) {

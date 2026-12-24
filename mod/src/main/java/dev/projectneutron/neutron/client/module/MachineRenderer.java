@@ -66,12 +66,16 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         }
         double tick = foot.drawnAt(partial);
         Matrix4f[] places = foot.placesDrawn(faces.machine(), partial);
-        int all = places.length + faces.machine().things().size();
+        List<MachineFootEntity.Shown> shells = foot.shellsAt(faces.machine(), places, tick);
+        int things = places.length + faces.machine().things().size(), all = things + shells.size();
         Seen[] seen = SEEN.compute(foot, (f, was) -> was != null && was.length == all ? was : new Seen[all]);
         for (int i = 0; i < places.length; i++) {
             draw(foot, seen, i, faces.shape(i), places[i], pose, buffers);
         }
         foot.thingsAt(places, tick).forEach((thing, place) -> draw(foot, seen, places.length + thing, faces.shapeOfThing(thing), place, pose, buffers));   // numbered behind the parts
+        for (int i = 0; i < shells.size(); i++) {
+            draw(foot, seen, things + i, faces.shapeOfThing(shells.get(i).thing()), shells.get(i).place(), pose, buffers);
+        }
     }
 
     private static void draw(MachineFootEntity foot, Seen[] seen, int i, Shape shape, Matrix4f place, PoseStack pose, MultiBufferSource buffers) {

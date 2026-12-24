@@ -30,7 +30,7 @@ import org.slf4j.Logger;
 
 /**
  * All machines, from `data/<namespace>/machines/<name>.json`. The server reads them and tells every player, so both know the same parts,
- * joints and boxes, whatever resource packs a player has. What a machine does by itself, `machine_moves/<name>.json`, goes with it. In a world of one's own both sides live in one program and still keep to theirs.
+ * joints and boxes, whatever resource packs a player has. What a machine does by itself, `machine_moves/<name>.json`, and its crane, `machine_cranes/<name>.json`, go with it. In a world of one's own both sides live in one program and still keep to theirs.
  */
 public final class Machines extends SimplePreparableReloadListener<Map<ResourceLocation, Files>> {
     private static final int MOST_BYTES = 1 << 20, DEEPEST = 16;
@@ -38,11 +38,11 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     private static final FileToIdConverter FILES = FileToIdConverter.json("machines");
     private static final NeutronMachinesPayload.Arriving ARRIVING = new NeutronMachinesPayload.Arriving();
 
-    private static final FileToIdConverter MOVES = FileToIdConverter.json("machine_moves");
+    private static final FileToIdConverter MOVES = FileToIdConverter.json("machine_moves"), CRANES = FileToIdConverter.json("machine_cranes");
 
-    /** What one side knows. A machine whose moves cannot be read is here without them. */
-    private record Known(Map<ResourceLocation, Machine> machines, Map<ResourceLocation, MachineMoves> moves) {
-        private static final Known NOTHING = new Known(Map.of(), Map.of());
+    /** What one side knows. A machine whose moves or whose crane cannot be read is here without them. */
+    private record Known(Map<ResourceLocation, Machine> machines, Map<ResourceLocation, MachineMoves> moves, Map<ResourceLocation, MachineCrane> cranes) {
+        private static final Known NOTHING = new Known(Map.of(), Map.of(), Map.of());
     }
 
     private static volatile Map<ResourceLocation, Files> files = Map.of();
@@ -50,7 +50,7 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     /** All that read files of machines, in the order in which they must be added: the others ask this one. */
     public static List<PreparableReloadListener> listeners() {
-        return List.of(new Machines(), MachineGuns.FILES, MachineDrive.FILES, MachineRacks.FILES, MachineOrders.FILES);
+        return List.of(new Machines(), MachineGuns.FILES, MachineDrive.FILES);
     }
 
     /** Asked anew each time, never kept: after a reload it is another one. */
@@ -61,6 +61,11 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     /** What this machine does by itself; null if it has nothing of that kind. Asked anew each time as well. */
     public static @Nullable MachineMoves moves(Level level, @Nullable ResourceLocation id) {
         return id == null ? null : (level.isClientSide ? client : server).moves.get(id);
+    }
+
+    /** Which of its joints are a crane; null if none are. Asked anew each time as well. */
+    public static @Nullable MachineCrane crane(Level level, @Nullable ResourceLocation id) {
+        return id == null ? null : (level.isClientSide ? client : server).cranes.get(id);
     }
 
     /** What the server has told this client. */
@@ -83,12 +88,13 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     @Override
     protected Map<ResourceLocation, Files> prepare(ResourceManager from, ProfilerFiller profiler) {
-        return read(FILES.listMatchingResources(from), MOVES.listMatchingResources(from));
+        return read(FILES.listMatchingResources(from), MOVES.listMatchingResources(from), CRANES.listMatchingResources(from));
     }
 
-    /** One file that is no good is left out, by name, and the others are read. A machine whose moves are no good is here without them. */
-    static Map<ResourceLocation, Files> read(Map<ResourceLocation, Resource> machines, Map<ResourceLocation, Resource> moves) {
+    /** One file that is no good is left out, by name, and the others are read. A machine whose moves or whose crane are no good is here without them. */
+    static Map<ResourceLocation, Files> read(Map<ResourceLocation, Resource> machines, Map<ResourceLocation, Resource> moves, Map<ResourceLocation, Resource> cranes) {
         Map<ResourceLocation, String> texts = texts(FILES, machines, NeutronMachinesPayload.MOST_LETTERS), own = texts(MOVES, moves, NeutronMachinesPayload.MOST_LETTERS_OF_MOVES);
+        Map<ResourceLocation, String> lifts = texts(CRANES, cranes, NeutronMachinesPayload.MOST_LETTERS_OF_CRANE);
         Map<ResourceLocation, Files> read = new TreeMap<>();
         texts.forEach((id, text) -> {
             if (read.size() >= NeutronMachinesPayload.MOST) {
@@ -97,10 +103,12 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
             }
             Machine machine = machine(id, text);
             if (machine != null) {
-                read.put(id, new Files(text, own.containsKey(id) && moves(machine, own.get(id)) != null ? own.get(id) : ""));
+                MachineMoves does = own.containsKey(id) ? moves(machine, own.get(id)) : null;
+                read.put(id, new Files(text, does != null ? own.get(id) : "", lifts.containsKey(id) && crane(machine, does, lifts.get(id)) != null ? lifts.get(id) : ""));
             }
         });
         own.keySet().stream().filter(id -> !texts.containsKey(id)).forEach(id -> LOG.error("the moves of {} belong to no machine", id));
+        lifts.keySet().stream().filter(id -> !texts.containsKey(id)).forEach(id -> LOG.error("the crane of {} belongs to no machine", id));
         return read;
     }
 
@@ -132,8 +140,13 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     /** Server only: one more until the next reload, for tests. `moves` may be empty. Players who are here already do not hear of it. */
     public static void learn(ResourceLocation id, String machine, String moves) {
+        learn(id, machine, moves, "");
+    }
+
+    /** The same for a machine with a crane. */
+    public static void learn(ResourceLocation id, String machine, String moves, String crane) {
         Map<ResourceLocation, Files> all = new TreeMap<>(files);
-        all.put(id, new Files(machine, moves));
+        all.put(id, new Files(machine, moves, crane));
         server = known(all);
         files = all;
     }
@@ -164,6 +177,7 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     private static Known known(Map<ResourceLocation, Files> texts) {
         Map<ResourceLocation, Machine> machines = new HashMap<>();
         Map<ResourceLocation, MachineMoves> moves = new HashMap<>();
+        Map<ResourceLocation, MachineCrane> cranes = new HashMap<>();
         texts.forEach((id, text) -> {
             Machine machine = machine(id, text.machine());
             MachineMoves own = machine == null || text.moves().isEmpty() ? null : moves(machine, text.moves());
@@ -173,8 +187,12 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
             if (own != null) {
                 moves.put(id, own);
             }
+            MachineCrane crane = machine == null || text.crane().isEmpty() ? null : crane(machine, own, text.crane());
+            if (crane != null) {
+                cranes.put(id, crane);
+            }
         });
-        return new Known(Map.copyOf(machines), Map.copyOf(moves));
+        return new Known(Map.copyOf(machines), Map.copyOf(moves), Map.copyOf(cranes));
     }
 
     private static @Nullable Machine machine(ResourceLocation id, String text) {
@@ -191,6 +209,15 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
             return MachineMoves.read(machine, json(text).getAsJsonObject());
         } catch (JsonParseException | IllegalStateException e) {
             LOG.error("the moves of a machine cannot be used, it only follows goals: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private static @Nullable MachineCrane crane(Machine machine, @Nullable MachineMoves moves, String text) {
+        try {
+            return MachineCrane.read(machine, moves, json(text).getAsJsonObject());
+        } catch (JsonParseException | IllegalStateException e) {
+            LOG.error("the crane of a machine cannot be used, it stands still: {}", e.getMessage());
             return null;
         }
     }
