@@ -21,8 +21,16 @@ final class BreakPermission {
     private BreakPermission() {}
 
     static boolean given(ServerLevel level, BlockPos pos, BlockState state, @Nullable Entity shooter) {
+        return given(level, pos, state, shooter, level, pos);
+    }
+
+    /**
+     * For a block aboard a ship. Her blocks may lie far away from where she flies: spawn protection and the border go by the place in
+     * the world. Other mods are told of the block where it lies, as when somebody breaks it by hand.
+     */
+    static boolean given(ServerLevel level, BlockPos pos, BlockState state, @Nullable Entity shooter, ServerLevel world, BlockPos seen) {
         Player player = shooter instanceof Player someone ? someone : FakePlayerFactory.getMinecraft(level);
-        return player.mayBuild() && level.mayInteract(player, pos)
+        return player.mayBuild() && world.mayInteract(player, seen)
             && !NeoForge.EVENT_BUS.post(new BlockEvent.BreakEvent(level, pos, state, player)).isCanceled();
     }
 }

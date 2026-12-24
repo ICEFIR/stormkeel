@@ -1,0 +1,265 @@
+package dev.projectneutron.neutron.gametest;
+
+import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.compat.ShipPose;
+import dev.projectneutron.neutron.compat.Ships;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.net.NeutronFlightsPayload;
+import dev.projectneutron.neutron.net.ShellFlight;
+import dev.projectneutron.neutron.sim.Launch;
+import dev.projectneutron.neutron.sim.NeutronSimManager;
+import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
+import dev.ryanhcode.sable.companion.math.BoundingBox3i;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3d;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.function.Consumer;
+
+/** Shells against the blocks of ships in the air. */
+@GameTestHolder(Neutron.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class ShipHitGameTests {
+    /** So many steps the slow search takes along one tick of a way. What it sees for fewer steps than {@link #GRAZED} it may have seen or not. */
+    private static final int STEPS = 2000;
+    private static final int GRAZED = 8;
+
+    private ShipHitGameTests() {}
+
+    /** A box of planks in the air that is held at its height, and what is still there of it. */
+    private static final class Target {
+        final ServerLevel level;
+        final ServerSubLevel ship;
+        final long id;
+        final BlockPos home;
+        final Vec3 local;
+        final double mass;
+        final Set<BlockPos> stands = new HashSet<>();
+        final double startX;
+        double wantsX;
+
+        Target(GameTestHelper helper, BlockPos dock, int x, int y, int z) {
+            level = helper.getLevel();
+            BlockPos low = dock.offset(-x, -y, -z), high = dock.offset(x, y, z);
+            List<BlockPos> all = BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).toList();
+            all.forEach(at -> level.setBlock(at, Blocks.OAK_PLANKS.defaultBlockState(), Block.UPDATE_CLIENTS));
+            ship = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, dock, all, new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
+            home = ship.getPlot().getCenterBlock();
+            all.forEach(at -> stands.add(home.offset(at.subtract(dock))));
+            id = SubLevelAdapter.anchorOf(level, home).subLevelId();
+            Vector3d middle = new Vector3d(ship.getMassTracker().getCenterOfMass());
+            local = new Vec3(middle.x, middle.y, middle.z).subtract(Vec3.atLowerCornerOf(home));
+            mass = ship.getMassTracker().getMass();
+            startX = dock.getX();
+        }
+
+        Ships.Ship now() {
+            return Ships.get().byId(level, id);
+        }
+
+        /** In blocks for a tick. */
+        Vec3 way() {
+            Vec3 middle = Vec3.atCenterOf(home);
+            return now().now().toWorld(middle).subtract(now().before().toWorld(middle));
+        }
+
+        void push(Vec3 at, Vec3 perMass) {
+            SubLevelAdapter.applyImpulse(level, id, local.add(at), perMass.scale(mass));
+        }
+
+        /** Against its weight, and on at an even pace. It turns back before it leaves what is loaded. */
+        void hold() {
+            double x = now().now().position().x - startX;
+            wantsX = x > 20.0 ? -Math.abs(wantsX) : x < -20.0 ? Math.abs(wantsX) : wantsX;
+            Vec3 speed = way().scale(20.0);
+            push(Vec3.ZERO, new Vec3(wantsX - speed.x, -speed.y, -speed.z));
+        }
+
+        /** What has gone since the last look. */
+        Set<BlockPos> gone() {
+            Set<BlockPos> gone = new HashSet<>();
+            stands.removeIf(at -> level.getBlockState(at).isAir() && gone.add(at));
+            return gone;
+        }
+    }
+
+    /**
+     * Slow and plain: which blocks of the ship something meets that flies straight from one point to the other in this tick, in their order,
+     * and for how many steps it is in each.
+     */
+    private static Map<BlockPos, Integer> meets(Target target, Vec3 from, Vec3 to) {
+        Map<BlockPos, Integer> met = new LinkedHashMap<>();
+        ShipPose before = target.now().before(), now = target.now().now();
+        for (int i = 0; i <= STEPS; i++) {
+            double time = (double) i / STEPS;
+            BlockPos at = BlockPos.containing(ShipPose.lerp(before, now, time).toHost(from.lerp(to, time)));
+            if (target.stands.contains(at)) {
+                met.merge(at, 1, Integer::sum);
+            }
+        }
+        return met;
+    }
+
+    /** One shell at a time, from anywhere, at a ship that moves. Each tick it is compared with the slow search. */
+    private static final class Range {
+        final Target target;
+        final Random random;
+        int shots;
+        int hits;
+        int bounced;
+        @Nullable String fault;
+        private @Nullable Vec3 from;
+        private Vec3 speed = Vec3.ZERO;
+        private boolean waits;
+
+        Range(Target target, long seed) {
+            this.target = target;
+            random = new Random(seed);
+        }
+
+        void tick() {
+            NeutronSimManager manager = NeutronSimManager.getInstance();
+            target.hold();
+            Vec3 middle = target.now().now().toWorld(Vec3.atCenterOf(target.home));
+            NeutronFlightsPayload news = manager.flightNews(target.level.dimension(), middle);
+            if (from != null) {
+                compare(news);
+            } else if (waits && !news.rounds().isEmpty()) {
+                from = news.rounds().getFirst().at();
+                speed = news.rounds().getFirst().speed();
+                waits = false;
+            } else if (!waits && manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks()) {
+                target.gone();
+                double turn = random.nextDouble(2.0 * Math.PI);
+                Vec3 out = new Vec3(Math.cos(turn), random.nextDouble(-0.4, 0.4), Math.sin(turn)).normalize();
+                Vec3 aim = middle.add(target.way().scale(4.0)).add(random.nextDouble(-2.0, 2.0), random.nextDouble(-1.5, 1.5), random.nextDouble(-2.0, 2.0));
+                manager.launch(new Launch(target.level, aim.add(out.scale(17.0)), out.scale(-1.0), 1, 1, at -> false, null, () -> true, result -> {}));
+                shots++;
+                waits = true;
+            }
+        }
+
+        private void compare(NeutronFlightsPayload news) {
+            Vec3 to = from.add(ShellFlight.way(speed));
+            Map<BlockPos, Integer> met = meets(target, from, to);
+            List<BlockPos> sure = met.entrySet().stream().filter(e -> e.getValue() >= GRAZED).map(Map.Entry::getKey).toList();
+            Set<BlockPos> gone = target.gone();
+            List<BlockPos> other = gone.stream().filter(at -> !met.containsKey(at)).toList();
+            List<BlockPos> clear = sure.stream().filter(gone::contains).toList();
+            boolean stopped = news.hits().stream().anyMatch(hit -> hit.how() != NeutronFlightsPayload.BROKE);
+            String seen = "shot " + shots + " from " + from + " to " + to + " meets " + met + ", gone are " + gone + ", told is " + news.hits();
+            if (!other.isEmpty() || !clear.equals(sure.subList(0, clear.size())) || clear.isEmpty() && !sure.isEmpty() && gone.isEmpty() && !stopped) {
+                fault = seen;
+            }
+            for (NeutronFlightsPayload.Hit hit : news.hits()) {
+                if (hit.ship() != target.id && hit.ship() == Ships.GROUND
+                    || met.keySet().stream().noneMatch(at -> Vec3.atCenterOf(Ships.get().spotOf(target.now().host(), at).block()).distanceTo(hit.aboard()) < 0.9)) {
+                    fault = "told of a wrong place: " + seen;
+                }
+            }
+            from = to;
+            speed = ShellFlight.after(speed);
+            if (!met.isEmpty()) {
+                hits += gone.isEmpty() ? 0 : 1;
+                bounced += gone.isEmpty() && stopped ? 1 : 0;
+                from = null; // from here on it is another way; the next shot begins when this one is over
+            } else if (NeutronSimManager.getInstance().roundsInTheAir() == 0) {
+                from = null;
+            }
+        }
+    }
+
+    private static void shootAt(GameTestHelper helper, String what, Consumer<Target> begin) {
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 160, 0));
+        Range[] range = new Range[1];
+        ShieldGameTests.ticking(helper, dock, 64).thenExecute(() -> range[0] = new Range(new Target(helper, dock, 3, 2, 3), 11)).thenExecuteAfter(3, () -> begin.accept(range[0].target)).thenIdle(2).thenWaitUntil(() -> {
+            if (range[0].fault == null && range[0].shots <= 30) {
+                range[0].tick();
+            }
+            helper.assertTrue(range[0].fault != null || range[0].shots > 30, "still shooting");
+        }).thenExecute(() -> {
+            Neutron.LOGGER.info("30 shells at a ship that {}: {} broke blocks, {} were stopped or bounced; {} blocks a tick", what, range[0].hits, range[0].bounced, range[0].target.way().length());
+            helper.assertTrue(range[0].fault == null, "a ship that " + what + ": " + range[0].fault);
+            helper.assertTrue(range[0].hits >= 15, "most must hit a ship that " + what + ", not " + range[0].hits);
+        }).thenSucceed();
+    }
+
+    @GameTest(template = "empty", batch = "ship_hit_rest", timeoutTicks = 1200)
+    public static void aShellBreaksWhatItMeetsOfAShipThatHangsStill(GameTestHelper helper) {
+        shootAt(helper, "hangs still", target -> {});
+    }
+
+    @GameTest(template = "empty", batch = "ship_hit_passing", timeoutTicks = 1200)
+    public static void aShellBreaksWhatItMeetsOfAShipThatPasses(GameTestHelper helper) {
+        shootAt(helper, "passes", target -> target.wantsX = 12.0);
+    }
+
+    @GameTest(template = "empty", batch = "ship_hit_turning", timeoutTicks = 1200)
+    public static void aShellBreaksWhatItMeetsOfAShipThatTurns(GameTestHelper helper) {
+        shootAt(helper, "turns", target -> {
+            target.wantsX = 6.0;
+            target.push(new Vec3(3.0, 0.0, 0.0), new Vec3(0.0, 0.0, 4.0));
+            target.push(new Vec3(-3.0, 0.0, 0.0), new Vec3(0.0, 0.0, -4.0));
+            target.push(new Vec3(0.0, 0.0, 3.0), new Vec3(0.0, 1.5, 0.0));
+            target.push(new Vec3(0.0, 0.0, -3.0), new Vec3(0.0, -1.5, 0.0));
+        });
+    }
+
+    /** Where nobody may break anything a ship stays whole. A volley breaks no more of one in a tick than of the ground, and all of it goes. */
+    @GameTest(template = "empty", batch = "ship_hit_volley", timeoutTicks = 1200)
+    public static void aShipIsProtectedAndHoldsAVolleyAsTheGroundDoes(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 160, 0));
+        Target[] target = new Target[1];
+        List<Integer> goneByTick = new ArrayList<>();
+        int[] asked = new int[1];
+        Consumer<BlockEvent.BreakEvent> protection = event -> {
+            asked[0]++;
+            event.setCanceled(true);
+        };
+        Runnable volley = () -> {
+            Vec3 middle = target[0].now().now().toWorld(Vec3.atCenterOf(target[0].home));
+            for (int y = -8; y < 8; y++) {
+                for (int x = -8; x < 8; x++) {
+                    manager.launch(new Launch(level, middle.add(x + 0.5, y + 0.5, 16.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
+                }
+            }
+        };
+        ShieldGameTests.ticking(helper, dock, 48).thenExecute(() -> target[0] = new Target(helper, dock, 9, 9, 2)).thenExecuteAfter(3, () -> {
+            NeoForge.EVENT_BUS.addListener(protection);
+            volley.run();
+        }).thenExecuteFor(20, () -> target[0].hold()).thenExecute(() -> {
+            NeoForge.EVENT_BUS.unregister(protection);
+            int gone = target[0].gone().size();
+            helper.assertTrue(manager.roundsInTheAir() == 0 && asked[0] >= 200 && gone == 0, "a protected ship must stop them all: " + manager.roundsInTheAir() + " fly, " + asked[0] + " asked, " + gone + " gone");
+            volley.run();
+        }).thenExecuteFor(30, () -> {
+            target[0].hold();
+            goneByTick.add(target[0].gone().size());
+        }).thenExecute(() -> {
+            int all = goneByTick.stream().mapToInt(n -> n).sum();
+            Neutron.LOGGER.info("256 shells at a ship broke {} blocks, by tick {}", all, goneByTick.stream().filter(n -> n > 0).toList());
+            helper.assertTrue(manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks(), "all must be over");
+            helper.assertTrue(all >= 400 && goneByTick.stream().allMatch(n -> n <= NeutronSimManager.MOST_BROKEN), "each breaks two blocks, and never too many in a tick: " + goneByTick);
+        }).thenSucceed();
+    }
+}

@@ -40,6 +40,22 @@ final class ShipMotionTest {
         }
     }
 
+    /** What Rust is told is how her points really move, when the tick begins. */
+    @Test
+    void itsSpeedAndSpinMoveEveryPoint() {
+        Random random = new Random(9);
+        for (int ship = 0; ship < 200; ship++) {
+            ShipMotion motion = some(random);
+            Vec3 point = MIDDLE.add(some(random, 100.0));
+            Vec3 at = motion.worldAt(point, 0.0);
+            Vec3 inASecond = motion.worldAt(point, 1.0e-4).subtract(at).scale(20.0 / 1.0e-4);
+            Vec3 told = motion.speed().add(motion.spin().cross(at.subtract(motion.middle())));
+            assertTrue(told.distanceTo(inASecond) < 0.1 + 1.0e-3 * inASecond.length(), told + " against " + inASecond);
+            Vec3 way = some(random, 1.0);
+            assertTrue(motion.worldAt(point.add(way), 0.3).subtract(motion.worldAt(point, 0.3)).distanceTo(motion.worldWay(way, 0.3)) < 1.0e-6);
+        }
+    }
+
     @Test
     void nothingBendsMoreThanItSays() {
         Random random = new Random(8);

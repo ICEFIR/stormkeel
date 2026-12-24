@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.client;
 
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload.Hit;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
@@ -48,7 +49,8 @@ final class Impacts {
     static void show(ClientLevel level) {
         float part = Math.min(1.0f, (float) WHOLE / Math.max(1, NEXT.size()));
         for (Hit hit : NEXT) {
-            show(level, hit, part);
+            Vec3 drawn = hit.ship() == Ships.GROUND ? null : Ships.get().drawnAt(level, hit.ship(), hit.aboard());
+            show(level, drawn == null ? hit : new Hit(hit.how(), drawn, hit.way(), hit.block()), part);
         }
         NEXT.clear();
     }

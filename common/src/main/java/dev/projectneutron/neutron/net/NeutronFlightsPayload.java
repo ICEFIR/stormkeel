@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.net;
 
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.sim.GunTuning;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -30,7 +31,9 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     public static final int HEADER_BYTES = 16;
     public static final int ROUND_BYTES = 42;
     public static final int END_BYTES = 29;
-    public static final int HIT_BYTES = 42;
+    public static final int HIT_BYTES = 43;
+    /** More for one aboard a ship. */
+    public static final int ABOARD_BYTES = 21;
 
     /** Why a round is told of (low nibble of {@link Round#why}). */
     public static final int LAUNCHED = 0;
@@ -81,8 +84,18 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     /**
      * @param way   where the round goes on to, or would have gone, of length 1
      * @param block the number of the state that was hit
+     * @param ship   whose block it was, or {@link Ships#GROUND}
+     * @param aboard the same place counted as in {@link Ships.Spot}: a client draws a ship a little behind where the server has her
      */
-    public record Hit(int how, Vec3 at, Vec3 way, int block) {}
+    public record Hit(int how, Vec3 at, Vec3 way, int block, long ship, Vec3 aboard) {
+        public Hit(int how, Vec3 at, Vec3 way, int block) {
+            this(how, at, way, block, Ships.GROUND, Vec3.ZERO);
+        }
+
+        int wireBytes() {
+            return ship == Ships.GROUND ? HIT_BYTES : HIT_BYTES + ABOARD_BYTES;
+        }
+    }
 
     public static final CustomPacketPayload.Type<NeutronFlightsPayload> TYPE =
         new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "flights"));
@@ -110,7 +123,14 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
         nearest.sort((a, b) -> Double.compare(a.at.distanceToSqr(eye), b.at.distanceToSqr(eye)));
         List<Round> someRounds = nearest.stream().limit(left / ROUND_BYTES).toList();
         left -= someRounds.size() * ROUND_BYTES;
-        List<Hit> near = hits.stream().sorted(Comparator.comparingDouble(hit -> hit.at.distanceToSqr(eye))).limit(Math.min(MOST, left / HIT_BYTES)).toList();
+        List<Hit> near = new ArrayList<>();
+        for (Hit hit : hits.stream().sorted(Comparator.comparingDouble(hit -> hit.at.distanceToSqr(eye))).limit(MOST).toList()) {
+            left -= hit.wireBytes();
+            if (left < 0) {
+                break;
+            }
+            near.add(hit);
+        }
         return new NeutronFlightsPayload(someRounds, someEnds, near);
     }
 
@@ -119,7 +139,7 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     }
 
     public int wireBytes() {
-        return HEADER_BYTES + rounds.size() * ROUND_BYTES + ends.size() * END_BYTES + hits.size() * HIT_BYTES;
+        return HEADER_BYTES + rounds.size() * ROUND_BYTES + ends.size() * END_BYTES + hits.stream().mapToInt(Hit::wireBytes).sum();
     }
 
     @Override
@@ -148,6 +168,10 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
             writePlace(buf, hit.at);
             writeVector(buf, hit.way);
             buf.writeVarInt(hit.block);
+            buf.writeVarLong(hit.ship);
+            if (hit.ship != Ships.GROUND) {
+                writeVector(buf, hit.aboard);
+            }
         }
     }
 
@@ -175,7 +199,9 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
         count = count(buf);
         List<Hit> hits = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            hits.add(new Hit(buf.readUnsignedByte(), readPlace(buf), readVector(buf), buf.readVarInt()));
+            Hit onGround = new Hit(buf.readUnsignedByte(), readPlace(buf), readVector(buf), buf.readVarInt());
+            long ship = buf.readVarLong();
+            hits.add(ship == Ships.GROUND ? onGround : new Hit(onGround.how, onGround.at, onGround.way, onGround.block, ship, readVector(buf)));
         }
         return new NeutronFlightsPayload(rounds, ends, hits);
     }
