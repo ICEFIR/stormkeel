@@ -4,12 +4,12 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.client.module.MachineFaces.Face;
+import dev.projectneutron.neutron.module.StillLimits;
 import dev.projectneutron.neutron.module.StillModelEntity;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -50,9 +50,7 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
     private static Map<ResourceLocation, Map<String, List<Face>>> all = Map.of();
     /** The faces of each keeper by the section they lie in, places counted from the keeper's corner. Only the client's own thread asks. */
     private static final Map<StillModelEntity, Map<Long, List<Face>>> LIES = new HashMap<>();
-    private static final Map<Long, Set<StillModelEntity>> IN = new HashMap<>();
-    /** Those of these sections that have no block, as it was when they were last looked at. */
-    private static final Set<Long> BARE = new HashSet<>();
+    private static final SectionShares<StillModelEntity> SHARES = new SectionShares<>();
     private static final int LOOK_AGAIN = 10;   // ticks
 
     @Override
@@ -71,7 +69,11 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
     private static String text(ResourceManager files, ResourceLocation file) throws IOException {
         try (var in = files.open(file)) {
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            byte[] bytes = in.readNBytes(StillLimits.BYTES + 1);
+            if (bytes.length > StillLimits.BYTES) {
+                throw new IOException(file + " is larger than " + StillLimits.BYTES + " bytes");
+            }
+            return new String(bytes, StandardCharsets.UTF_8);
         }
     }
 
@@ -83,8 +85,7 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
     public static void forget() {
         LIES.clear();
-        IN.clear();
-        BARE.clear();
+        SHARES.clear();
     }
 
     /** A section that has got its first block, or lost its last one, draws its faces itself from now on, or its keepers' sections do. */
@@ -93,17 +94,13 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
         if (level == null || level.getGameTime() % LOOK_AGAIN != 0) {
             return;
         }
-        if (LIES.keySet().removeIf(keeper -> keeper.getLevel() != level)) {   // a player who goes to another dimension leaves a world whole: nobody removes its blocks
-            IN.values().forEach(keepers -> keepers.removeIf(keeper -> keeper.getLevel() != level));
-            IN.values().removeIf(Set::isEmpty);
-            BARE.retainAll(IN.keySet());
-        }
-        for (long section : List.copyOf(IN.keySet())) {
-            if (bare(level, section) ? BARE.add(section) : BARE.remove(section)) {
-                again(level, section);
-                IN.get(section).forEach(keeper -> again(level, SectionPos.asLong(keeper.getBlockPos())));
+        for (StillModelEntity keeper : SHARES.keepers()) {
+            if (keeper.getLevel() != level) {   // a player who goes to another dimension leaves a world whole: nobody removes its blocks
+                LIES.remove(keeper);
+                SHARES.remove(keeper, section -> bare(level, section));
             }
         }
+        SHARES.look(section -> bare(level, section)).forEach(section -> again(level, section));
     }
 
     private static boolean bare(Level level, long section) {
@@ -116,37 +113,29 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
         level.sendBlockUpdated(middle, level.getBlockState(middle), level.getBlockState(middle), Block.UPDATE_IMMEDIATE);
     }
 
-    /** A keeper has come, changed or gone: the sections it was in and those it is in are made anew. */
+    /** A keeper has come, changed or gone. */
     public static void changed(StillModelEntity keeper) {
         Level level = keeper.getLevel();
-        Set<Long> touched = new HashSet<>(Set.of(SectionPos.asLong(keeper.getBlockPos())));
-        Map<Long, List<Face>> was = LIES.remove(keeper);
-        if (was != null) {
-            for (long section : was.keySet()) {
-                touched.add(section);
-                IN.computeIfPresent(section, (k, set) -> set.remove(keeper) && set.isEmpty() ? null : set);
-                if (!IN.containsKey(section)) {
-                    BARE.remove(section);
-                }
-            }
+        Set<Long> anew;
+        if (keeper.isRemoved()) {
+            LIES.remove(keeper);
+            anew = SHARES.remove(keeper, section -> bare(level, section));
+        } else {
+            Map<Long, List<Face>> lies = lie(keeper);
+            LIES.put(keeper, lies);
+            anew = SHARES.set(keeper, SectionPos.asLong(keeper.getBlockPos()), lies.keySet(), section -> bare(level, section));
         }
-        if (!keeper.isRemoved()) {
-            Map<Long, List<Face>> is = lie(keeper);
-            LIES.put(keeper, is);
-            for (long section : is.keySet()) {
-                touched.add(section);
-                IN.computeIfAbsent(section, k -> new HashSet<>()).add(keeper);
-                if (bare(level, section)) {
-                    BARE.add(section);
-                }
-            }
-        }
-        touched.forEach(section -> again(level, section));
+        anew.forEach(section -> again(level, section));
     }
 
     private static Map<Long, List<Face>> lie(StillModelEntity keeper) {
         Map<Long, List<Face>> out = new HashMap<>();
         BlockPos home = keeper.getBlockPos();
+        int count = keeper.models().stream().mapToInt(one -> all.getOrDefault(one.file(), Map.of()).getOrDefault(one.shape(), List.of()).size()).reduce(0, (x, y) -> (int) Math.min(Integer.MAX_VALUE, (long) x + y));
+        if (count > StillLimits.FACES) {   // asked before any face is copied: a short list can name a large shape a thousand times
+            LOG.error("the still models of the unseen block at {} have {} faces, more than {}: none is shown", home.toShortString(), count, StillLimits.FACES);
+            return out;
+        }
         for (StillModelEntity.Placed one : keeper.models()) {
             List<Face> faces = all.getOrDefault(one.file(), Map.of()).get(one.shape());
             if (faces == null) {
@@ -175,20 +164,12 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
     public static void section(AddSectionGeometryEvent event) {
         BlockPos origin = event.getSectionOrigin();
-        long section = SectionPos.asLong(origin);
         Map<BlockPos, List<Face>> faces = new HashMap<>();
-        if (!BARE.contains(section)) {
-            IN.getOrDefault(section, Set.of()).stream().filter(k -> k.getLevel() == event.getLevel()).forEach(k -> faces.put(k.getBlockPos(), new ArrayList<>(LIES.get(k).get(section))));
-        }
-        LIES.forEach((keeper, lies) -> {
-            if (SectionPos.asLong(keeper.getBlockPos()) == section && keeper.getLevel() == event.getLevel()) {
-                lies.forEach((other, some) -> {
-                    if (BARE.contains(other)) {
-                        faces.computeIfAbsent(keeper.getBlockPos(), k -> new ArrayList<>()).addAll(some);
-                    }
-                });
+        for (SectionShares.Piece<StillModelEntity> piece : SHARES.drawnBy(SectionPos.asLong(origin))) {
+            if (piece.keeper().getLevel() == event.getLevel()) {
+                faces.computeIfAbsent(piece.keeper().getBlockPos(), k -> new ArrayList<>()).addAll(LIES.get(piece.keeper()).get(piece.section()));
             }
-        });
+        }
         if (faces.isEmpty()) {
             return;
         }

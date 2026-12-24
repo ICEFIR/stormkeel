@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.module;
 
+import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,12 +20,15 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.slf4j.Logger;
 
 /**
  * Says which still models stand where: `models: [{file, shape, at: [x, y, z], turn: [x, y, z, w]}, ...]`. `at` counts from the corner of
  * this block with everything pointing north; `turn` may be missing. The client writes their faces into the chunk sections they lie in.
  */
 public final class StillModelEntity extends BlockEntity {
+    private static final Logger LOG = LogUtils.getLogger();
+
     /** One shape of a mesh file, and the way from its origin to the corner of the block that names it. */
     public record Placed(ResourceLocation file, String shape, Vector3f at, Quaternionf turn) {
         Matrix4f way() {
@@ -60,12 +64,21 @@ public final class StillModelEntity extends BlockEntity {
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         List<Placed> read = new ArrayList<>();
-        for (Tag each : tag.getList("models", Tag.TAG_COMPOUND)) {
+        ListTag all = tag.getList("models", Tag.TAG_COMPOUND);
+        if (all.size() > StillLimits.MODELS) {
+            LOG.error("the unseen block at {} names {} still models, more than {}: it shows none", worldPosition.toShortString(), all.size(), StillLimits.MODELS);
+            all = new ListTag();
+        }
+        for (Tag each : all) {
             CompoundTag one = (CompoundTag) each;
             ResourceLocation file = ResourceLocation.tryParse(one.getString("file"));
-            float[] at = floats(one, "at", 3), turn = floats(one, "turn", 4);
-            Quaternionf way = turn == null ? new Quaternionf() : new Quaternionf(turn[0], turn[1], turn[2], turn[3]);
-            if (file != null && at != null && way.lengthSquared() > 1e-6f) {
+            float[] at = floats(one, "at", 3), turn = one.contains("turn") ? floats(one, "turn", 4) : new float[] {0, 0, 0, 1};
+            if (file == null || at == null || turn == null || Math.max(Math.abs(at[0]), Math.max(Math.abs(at[1]), Math.abs(at[2]))) > StillLimits.FAR) {
+                continue;
+            }
+            Quaternionf way = new Quaternionf(turn[0], turn[1], turn[2], turn[3]);
+            float square = way.lengthSquared();
+            if (square > 1e-6f && Float.isFinite(square)) {
                 read.add(new Placed(file, one.getString("shape"), new Vector3f(at), way.normalize()));
             }
         }

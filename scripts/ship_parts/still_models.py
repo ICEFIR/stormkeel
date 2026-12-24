@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection, Mapping
+from functools import lru_cache
 import json
+from pathlib import Path
 import re
 from typing import TYPE_CHECKING
 
@@ -38,19 +40,44 @@ def _flipped(mesh: BlockMesh) -> BlockMesh:
     return out
 
 
-def _cut(mesh: BlockMesh) -> dict[str, BlockMesh]:
-    """The pieces of a shape that is too long, by the cube of its own axes that the middle of each face lies in; else the whole of it."""
-    points = np.concatenate([f.reshape(-1, 3) for faces in (mesh.quads, mesh.tris) for some in faces.values() for f in some if len(f)])
+def _within(poly: np.ndarray, axis: int, plane: float, sign: int) -> np.ndarray:
+    """What of a flat convex polygon lies on one side of a plane across an axis."""
+    far, out = sign * (poly[:, axis] - plane), []
+    for i, p in enumerate(poly):
+        q, a, b = poly[(i + 1) % len(poly)], far[i], far[(i + 1) % len(poly)]
+        if a >= 0:
+            out.append(p)
+        if a * b < 0:
+            out.append(p + (q - p) * (a / (a - b)))
+    return np.array(out).reshape(-1, 3)
+
+
+def _cut(mesh: BlockMesh) -> list[BlockMesh]:
+    """A shape that is too long in cubes of its own axes, every face cut where it goes from one into the next; else the whole of it."""
+    points = _points(mesh)
     if (points.max(0) - points.min(0)).max() <= LONG:
-        return {"": mesh}
+        return [mesh]
     out: dict[tuple, BlockMesh] = defaultdict(BlockMesh)
-    for kind in ("quads", "tris"):
-        for look, some in getattr(mesh, kind).items():
-            faces = np.concatenate([f for f in some if len(f)])
-            cube = np.floor(faces.mean(1) / CUBE).astype(int)
-            for c in np.unique(cube, axis=0):
-                getattr(out[tuple(c.tolist())], kind)[look] = [faces[(cube == c).all(1)]]
-    return {f" piece {n}": out[c] for n, c in enumerate(sorted(out))}
+    for look, some in [*mesh.quads.items(), *mesh.tris.items()]:
+        for face in (f for faces in some for f in faces):
+            polys = [face]
+            for axis in range(3):
+                planes = lambda p: range(int(np.floor(p[:, axis].min() / CUBE)) + 1, int(np.ceil(p[:, axis].max() / CUBE)))
+                polys = [piece for p in polys for k in [planes(p)] for edge in [[None, *(CUBE * i for i in k), None]] for lo, hi in zip(edge, edge[1:])
+                         for piece in [p if lo is None else _within(p, axis, lo, 1)] for piece in [piece if hi is None else _within(piece, axis, hi, -1)] if len(piece) > 2]
+            for p in polys:
+                piece = out[tuple(np.floor(p.mean(0) / CUBE).astype(int).tolist())]
+                if len(p) == 4:
+                    piece.quads.setdefault(look, []).append(p[None])
+                else:
+                    piece.tris.setdefault(look, []).append(np.array([p[[0, i, i + 1]] for i in range(1, len(p) - 1)]))
+    for one in out.values():
+        one.solids = mesh.solids   # what lies behind a face hides it in the pieces too
+    return [out[c] for c in sorted(out)]
+
+
+def _points(mesh: BlockMesh) -> np.ndarray:
+    return np.concatenate([f.reshape(-1, 3) for faces in (mesh.quads, mesh.tris) for some in faces.values() for f in some if len(f)])
 
 
 def _quaternion(m: np.ndarray) -> tuple[float, float, float, float]:
@@ -61,11 +88,11 @@ def _quaternion(m: np.ndarray) -> tuple[float, float, float, float]:
     return tuple(float(v) for v in q / np.linalg.norm(q))
 
 
-def _joined(name: str, models: list[tuple[str, dict[str, str]]]) -> dict[str, str]:
-    """The files of many models as one: the numbers of corners go on, the names of materials are told apart by what they show."""
+def _joined(name: str, models: Mapping[str, tuple[dict[str, str], np.ndarray]]) -> dict[str, str]:
+    """The files of many models as one: the numbers of corners go on, the names of materials are told apart by what they show. Each model
+    comes with the place in its own file that is its origin from now on."""
     lines, looks, v, vt = [f"mtllib {name}.mtl"], {}, 0, 0
-    for shape, files in models:
-        key = shape.replace(" ", "_")
+    for shape, (files, middle) in models.items():
         obj, mtl = (next(t for f, t in files.items() if f.endswith(end)) for end in (".obj", ".mtl"))
         clear = set(json.loads(next(t for f, t in files.items() if f.endswith(".json")))["clear"])
         mine = {}
@@ -74,13 +101,13 @@ def _joined(name: str, models: list[tuple[str, dict[str, str]]]) -> dict[str, st
             rest = ("d 0\n" if own in clear else "") + rest     # what one sees through; a still model has no list of its own for that
             looks.setdefault(rest, f"look_{len(looks)}")
             mine[own] = looks[rest]
-        lines.append(f"o {key}")
+        lines.append(f"o {shape}")
         has = [0, 0]
         for line in obj.split("\n"):
             word, _, rest = line.partition(" ")
             if word in ("v", "vt"):
                 has[word == "vt"] += 1
-                lines.append(line)
+                lines.append(line if word == "vt" else "v " + " ".join(f"{x + 0.0:.5g}" for x in (np.array(rest.split(), float) - middle).round(5)))
             elif word == "usemtl":
                 lines.append(f"usemtl {mine[rest]}")
             elif word == "f":
@@ -89,49 +116,73 @@ def _joined(name: str, models: list[tuple[str, dict[str, str]]]) -> dict[str, st
     return {f"{name}.obj": "\n".join(lines) + "\n", f"{name}.mtl": "".join(f"newmtl {own}\n{rest}" for rest, own in looks.items())}
 
 
+@lru_cache
+def limits() -> dict[str, int]:
+    """How much the game takes, from the one place where that is written."""
+    text = (Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron/module/StillLimits.java").read_text(encoding="utf-8")
+    return {name: int(value) for name, value in re.findall(r"public static final int (\w+) = (\d+);", text)}
+
+
 def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Sheet], textures: Textures, leave: Collection[str] = ()) -> dict[str, str]:
-    """Fills `placed.stills` with every drawn part but those to `leave` and those that a machine's foot carries, and gives the two mesh files.
-    Parts stand as they do at rest."""
+    """Makes every drawn part a still model, but those to `leave` and those that a machine's foot carries, and gives the two mesh files.
+    Parts stand as they do at rest. `placed.stills` holds afterwards just these, whatever it held before; if anything is refused, it stays as it was."""
     if not re.fullmatch("[a-z0-9_]+", name):
         raise ValueError(f"the game takes no file called {name!r}: only small letters, digits and _")
-    if strange := set(placed.carried) - {m.name for m in placed.machines}:
-        raise ValueError(f"a foot carries {min(strange)}, which the ship does not draw")
+    drawn = {m.name for m in placed.machines}
+    for part, foot in sorted(placed.carried.items()):
+        if part not in drawn:
+            raise ValueError(f"a foot carries {part}, which the ship does not draw")
+        if foot not in placed.feet:
+            raise ValueError(f"{part} is said to be on the foot at {foot}, and there is none")
+    most, still = limits(), drawn - set(leave) - set(placed.carried)
     by, world = {n.name: n for n in ship.nodes}, world_matrices(ship.nodes, {})
-    shapes: dict[str, BlockMesh] = {}
-    placed.still = {m.name for m in placed.machines} - set(leave) - set(placed.carried)
+    pieces: dict[tuple[str, bool], list[str]] = {}
+    shapes: dict[str, tuple[dict[str, str], np.ndarray]] = {}
+    middle: dict[str, np.ndarray] = {}
     stand: list[tuple[str, np.ndarray, np.ndarray]] = []
-    for part in placed.machines:
-        if part.name not in placed.still:
-            continue
-        mesh, way = by[part.name].mesh, world[part.name]
+    for part in sorted(still):
+        mesh, way = by[part].mesh, world[part]
         turn = way[:3, :3]
         if not np.allclose(turn @ turn.T, np.eye(3), atol=1e-6):
-            raise ValueError(f"{part.name} is stretched: a still model is only turned")
-        mirrored = np.linalg.det(turn) < 0
-        shape = mesh + " mirrored" * bool(mirrored)
-        if shape not in shapes:
-            shapes[shape] = _flipped(ship.meshes[mesh]) if mirrored else ship.meshes[mesh].mapped(lambda v: v)
-            shapes[shape].made.clear()   # what lies behind clear faces was made for the ship as a whole
-        stand.append((shape, turn @ FLIP if mirrored else turn, way[:3, 3]))
-    pieces = {shape: {shape + end: one for end, one in _cut(mesh).items()} for shape, mesh in shapes.items()}
-    shapes = {name: one for some in pieces.values() for name, one in some.items()}
-    stand = [(piece, turn, at) for shape, turn, at in stand for piece in pieces[shape]]
-    models, middle = [], {}
-    for shape, mesh in sorted(shapes.items()):
-        nodes = [Node("rest"), Node("shape", "rest", "shape", axis="z", travel="none")]
-        models.append((shape, part_model("still", nodes, "rest", {"shape": mesh}, looks, textures, {"none": (0.0, 0.0)}, most=10**6, untouched=["rest", "shape"]).files()))
-        points = np.concatenate([f.reshape(-1, 3) for faces in (mesh.quads, mesh.tris) for some in faces.values() for f in some if len(f)])
-        middle[shape] = (points.min(0) + points.max(0)) / 2
+            raise ValueError(f"{part} is stretched: a still model is only turned")
+        mirrored = bool(np.linalg.det(turn) < 0)
+        if (mesh, mirrored) not in pieces:
+            whole = _flipped(ship.meshes[mesh]) if mirrored else ship.meshes[mesh].mapped(lambda v: v)
+            whole.made.clear()   # what lies behind clear faces was made for the ship as a whole
+            cut = _cut(whole)
+            pieces[mesh, mirrored] = [re.sub(r"\W", "_", mesh) + "_mirrored" * mirrored + f"_piece_{n}" * (len(cut) > 1) for n in range(len(cut))]
+            for shape, one in zip(pieces[mesh, mirrored], cut):
+                if shape in shapes:
+                    raise ValueError(f"two shapes would both be called {shape}, one of them {mesh!r}: give it another name")
+                nodes = [Node("rest"), Node("shape", "rest", "shape", axis="z", travel="none")]
+                files = part_model("still", nodes, "rest", {"shape": one}, looks, textures, {"none": (0.0, 0.0)}, most=10**6, untouched=["rest", "shape"]).files()
+                points = _points(one)
+                middle[shape] = np.floor((points.min(0) + points.max(0)) / 2)     # a whole block, so numbers stay short and near
+                shapes[shape] = files, MODEL @ middle[shape]
+        turn = turn @ FLIP if mirrored else turn
+        stand += [(shape, turn, way[:3, 3] + turn @ middle[shape]) for shape in pieces[mesh, mirrored]]
+    files = _joined(name, shapes)
+    if long := [f for f, text in files.items() if len(text.encode()) > most["BYTES"]]:
+        raise ValueError(f"{long[0]} would be larger than {most['BYTES']:,} bytes")
+    faces = {shape: sum((len(line.split()) - 2) // 2 for line in text.split("\n") if line.startswith("f ")) for shape, text in
+             ((part.partition("\n")[0], part) for part in files[f"{name}.obj"].split("\no ")[1:])}     # as the game counts: in quads
     cubes = defaultdict(list)
-    for shape, turn, at in stand:
-        cubes[tuple(np.floor((turn @ middle[shape] + at) / CUBE).astype(int).tolist())].append((shape, turn, at))
-    full = {tuple(c) for c, _, _ in placed.blocks} | {tuple(c) for m in placed.moving for c in m.blocks}
+    for one in stand:
+        cubes[tuple(np.floor(one[2] / CUBE).astype(int).tolist())].append(one)
+    full, stills = {tuple(c) for c, _, _ in placed.blocks} | {tuple(c) for m in placed.moving for c in m.blocks}, {}
     for cube, some in sorted(cubes.items()):
-        home = _room(full, np.mean([turn @ middle[shape] + at for shape, turn, at in some], axis=0))
+        if len(some) > most["MODELS"] or sum(faces[shape] for shape, _, _ in some) > most["FACES"]:
+            raise ValueError(f"round {(CUBE * np.array(cube) + CUBE // 2).tolist()} stand {len(some):,} still models with {sum(faces[shape] for shape, _, _ in some):,} faces; one unseen block takes {most['MODELS']:,} and {most['FACES']:,}")
+        home = _room(full, np.mean([at for _, _, at in some], axis=0))
         full.add(home)
         corner = WORLD @ home - (0, 0, 1)     # the south side of a block is its -y
-        placed.stills[home] = [Still(f"neutron:{name}", shape.replace(" ", "_"), tuple((WORLD @ at - corner).tolist()), _quaternion(WORLD @ turn @ MODEL.T)) for shape, turn, at in some]
-    return _joined(name, models)
+        stills[home] = [Still(f"neutron:{name}", shape, tuple((WORLD @ at - corner).tolist()), _quaternion(WORLD @ turn @ MODEL.T)) for shape, turn, at in some]
+        if (far := max(abs(v) for m in stills[home] for v in m.at)) > most["FAR"]:
+            raise ValueError(f"no free place beside a block is near the still models round {some[0][2].round(1).tolist()}: the next one is {far:.0f} blocks away, and {most['FAR']} are allowed")
+    if (total := len(full)) > placed.cap:
+        raise ValueError(f"with {len(stills)} unseen blocks for still models the ship has {total:,} blocks, more than {placed.cap:,}")
+    placed.stills, placed.still = stills, still
+    return files
 
 
 def _room(full: set[tuple], near: np.ndarray) -> tuple[int, int, int]:

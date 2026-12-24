@@ -693,7 +693,7 @@ def check(ship: Placed) -> Report:
     for state, n in (Counter(everything.values()) + turned).items():
         plain, kin, s = read(state)
         shopping[plain] += 0 if kin == "door" and s["half"] == "upper" else 2 * n if "double" in (s.get("type"), s.get("side")) else n
-    standing = len(ship.blocks) + ship.planned
+    standing = len(ship.blocks) + len(ship.stills) + ship.planned
     moving = len(placed) - len(ship.blocks) + turned.total()
     total = standing + moving
     space = Body(everything, [])

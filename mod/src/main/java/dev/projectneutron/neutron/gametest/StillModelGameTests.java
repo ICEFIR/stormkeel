@@ -4,10 +4,12 @@ import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
 
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.module.StillLimits;
 import dev.projectneutron.neutron.module.StillModelEntity;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import java.util.Collections;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
@@ -68,8 +70,21 @@ public final class StillModelGameTests {
     public static void damagedModelsAreLeftOut(GameTestHelper helper) {
         BlockPos at = helper.absolutePos(new BlockPos(1, 2, 1));
         StillModelEntity keeper = keeper(helper, at, "{models:[{file:\"not a name\",shape:\"a\",at:[0f,0f,0f]},{file:\"neutron:raft\",shape:\"b\",at:[0f,0f]},{file:\"neutron:raft\",shape:\"c\"},"
-            + "{file:\"neutron:raft\",shape:\"d\",at:[0f,0f,0f],turn:[0f,0f,0f,0f]},{file:\"neutron:raft\",shape:\"e\",at:[0f,1f,0f]}]}");
-        helper.assertTrue(keeper.models().stream().map(StillModelEntity.Placed::shape).toList().equals(List.of("e")), "read: " + keeper.models());
+            + "{file:\"neutron:raft\",shape:\"d\",at:[0f,0f,0f],turn:[0f,0f,0f,0f]},{file:\"neutron:raft\",shape:\"e\",at:[0f,1f,0f]},{file:\"neutron:raft\",shape:\"f\",at:[0f,0f,0f],turn:[0f,1f]},"
+            + "{file:\"neutron:raft\",shape:\"g\",at:[0f,0f,0f],turn:[1e30f,0f,0f,1f]},{file:\"neutron:raft\",shape:\"h\",at:[0f,2000f,0f]},{file:\"neutron:raft\",shape:\"i\",at:[0f,0f,0f],turn:[0f,0f,0f,2f]}]}");
+        helper.assertTrue(keeper.models().stream().map(StillModelEntity.Placed::shape).toList().equals(List.of("e", "i")), "read: " + keeper.models());
+        helper.succeed();
+    }
+
+    /** As many as are allowed, and one more. */
+    @GameTest(template = "empty")
+    public static void tooManyModelsAreRefusedAltogether(GameTestHelper helper) {
+        BlockPos at = helper.absolutePos(new BlockPos(1, 2, 1));
+        for (int count : new int[] {StillLimits.MODELS, StillLimits.MODELS + 1}) {
+            String all = String.join(",", Collections.nCopies(count, "{file:\"neutron:raft\",shape:\"a\",at:[0f,0f,0f]}"));
+            int read = keeper(helper, at, "{models:[" + all + "]}").models().size();
+            helper.assertTrue(read == (count > StillLimits.MODELS ? 0 : count), read + " of " + count + " were taken");
+        }
         helper.succeed();
     }
 
