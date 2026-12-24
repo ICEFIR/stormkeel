@@ -2,6 +2,8 @@ package dev.projectneutron.neutron.client.module;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -9,6 +11,10 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 class LightBrakeTest {
+    private static LightBrake brake(int[] faces) {
+        return LightBrake.of(null, faces, faces.length, i -> faces[i]);
+    }
+
     private static int[] apply(LightBrake brake, int[] wanted, long tick) {
         int[] out = wanted.clone();
         boolean[] drawn = new boolean[wanted.length];
@@ -19,12 +25,12 @@ class LightBrakeTest {
 
     @Test
     void theFirstPictureHasItsLight() {
-        assertArrayEquals(new int[] {5, 6, 7}, apply(new LightBrake(new int[] {9000, 9000, 9000}), new int[] {5, 6, 7}, 0));
+        assertArrayEquals(new int[] {5, 6, 7}, apply(brake(new int[] {9000, 9000, 9000}), new int[] {5, 6, 7}, 0));
     }
 
     @Test
     void someInEachTickAndNoneTwiceInOne() {
-        LightBrake brake = new LightBrake(new int[] {900, 900, 900, 900, 900});
+        LightBrake brake = brake(new int[] {900, 900, 900, 900, 900});
         int[] dark = new int[5], bright = {9, 9, 9, 9, 9};
         apply(brake, dark, 0);
         assertArrayEquals(new int[] {9, 9, 0, 0, 0}, apply(brake, bright, 1));
@@ -35,16 +41,28 @@ class LightBrakeTest {
 
     @Test
     void aLargePartGoesAloneAndIsNotLeftBehind() {
-        LightBrake brake = new LightBrake(new int[] {100, 8000, 100});
+        LightBrake brake = brake(new int[] {100, 8000, 100});
         apply(brake, new int[3], 0);
         assertArrayEquals(new int[] {1, 0, 0}, apply(brake, new int[] {1, 1, 1}, 1));
         assertArrayEquals(new int[] {1, 1, 0}, apply(brake, new int[] {1, 1, 1}, 2));
         assertArrayEquals(new int[] {1, 1, 1}, apply(brake, new int[] {1, 1, 1}, 3));
     }
 
+    /** After a reload of the resources a part may have more faces than before, although the machine has as many parts. */
+    @Test
+    void anotherModelHasABrakeOfItsOwn() {
+        Object small = new Object(), large = new Object();
+        LightBrake brake = LightBrake.of(null, small, 3, i -> 100);
+        assertSame(brake, LightBrake.of(brake, small, 3, i -> 100));
+        LightBrake next = LightBrake.of(brake, large, 3, i -> 1500);
+        apply(next, new int[3], 0);
+        assertArrayEquals(new int[] {1, 0, 0}, apply(next, new int[] {1, 1, 1}, 1));
+        assertNotSame(next, LightBrake.of(next, large, 4, i -> 1500));
+    }
+
     @Test
     void aThingThatComesHasItsLightAtOnce() {
-        LightBrake brake = new LightBrake(new int[] {100, 8000});
+        LightBrake brake = brake(new int[] {100, 8000});
         int[] light = {3, 0};
         brake.apply(light, new boolean[] {true, false}, 0);
         light = new int[] {3, 4};
@@ -62,7 +80,7 @@ class LightBrakeTest {
             for (int i = 0; i < parts; i++) {
                 faces[i] = chance.nextInt(8) == 0 ? 3000 + chance.nextInt(6000) : chance.nextInt(700);
             }
-            LightBrake brake = new LightBrake(faces);
+            LightBrake brake = brake(faces);
             int[] was = apply(brake, light, 0);
             for (int tick = 1; tick < 300; tick++) {
                 for (int i = 0; i < parts; i++) {

@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Function;
 import java.util.function.ToDoubleFunction;
-import java.util.stream.IntStream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -74,7 +73,7 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         Matrix4f[] places = foot.placesDrawn(faces.machine(), partial);
         int all = places.length + faces.machine().things().size();
         Seen[] seen = SEEN.compute(foot, (f, was) -> was != null && was.length == all ? was : new Seen[all]);
-        LightBrake brake = DRAWN.compute(foot, (f, was) -> was != null && was.fits(all) ? was : new LightBrake(IntStream.range(0, all).map(i -> shape(faces, i).faces()).toArray()));
+        LightBrake brake = DRAWN.compute(foot, (f, was) -> LightBrake.of(was, faces, all, i -> shape(faces, i).faces()));
         ShipLight.Around around = ShipLight.Around.of(foot.getLevel(), foot.getBlockPos());
         Matrix4f[] at = Arrays.copyOf(places, all);
         foot.thingsAt(places, tick).forEach((thing, place) -> at[places.length + thing] = place);   // numbered behind the parts
