@@ -244,6 +244,32 @@ def while_at_most(track: Track, limit: float) -> list[tuple[float, float]]:
     return [(a, b) for a, b in [*out, *([(begin, inf)] if begin is not None else [])] if a < b]
 
 
+def while_between(track: Track, low: float, high: float = inf) -> list[tuple[float, float]]:
+    """The times at which a track is at `low` or above it, and below `high`, for `Presence`."""
+    track, low = _numbers("track", track), _number("low", low)
+    within = lambda v: low <= v < high
+    looks = [(-inf, track[0][1])]      # moments with their values: all corners, all crossings, and one between any two of them
+    for (t, v), (u, w) in zip(track, track[1:]):
+        ends = sorted([(t, v), (u, w), *((t + (u - t) * (limit - v) / (w - v), limit) for limit in (low, high) if min(v, w) < limit < max(v, w))])
+        for (a, x), (b, y) in zip(ends, ends[1:]):
+            looks += [(a, x), (nextafter(a, inf), (x + y) / 2)]
+    looks += [track[-1], (nextafter(track[-1][0], inf), track[-1][1])]
+    out: list[tuple[float, float]] = []
+    begin = None
+    for t, v in looks:
+        if within(v) and begin is None:
+            begin = t
+        elif not within(v) and begin is not None:
+            out.append((begin, t))
+            begin = None
+    return [(a, b) for a, b in [*out, *([(begin, inf)] if begin is not None else [])] if a < b]
+
+
+def both(one: list[tuple[float, float]], other: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The times that lie in both lists."""
+    return sorted((max(a, c), min(b, d)) for a, b in one for c, d in other if max(a, c) < min(b, d))
+
+
 def _shown(presence: Presence, first: float, last: float) -> dict[str, list[tuple[float, float]]]:
     """First and last frame of every time that begins or ends between `first` and `last`, as the program takes them."""
     for name, times in presence.items():

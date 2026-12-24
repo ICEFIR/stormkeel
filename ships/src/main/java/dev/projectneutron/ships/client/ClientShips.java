@@ -3,6 +3,7 @@ package dev.projectneutron.ships.client;
 import com.simibubi.create.content.redstone.link.LinkRenderer;
 import com.simibubi.create.foundation.blockEntity.behaviour.filtering.FilteringRenderer;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueRenderer;
+import dev.projectneutron.ships.HelmPackets;
 import dev.projectneutron.ships.ShipNetwork;
 import dev.projectneutron.ships.ShipPose;
 import java.util.Collections;
@@ -138,6 +139,7 @@ public final class ClientShips {
                     ship.receive(move);
                 }
             }
+            case HelmPackets.State state -> HelmControls.receive(state);
             case ShipNetwork.Ride ride -> {
                 ShipRiding.receive(minecraft.player, SHIPS.get(ride.id()), ride);
             }

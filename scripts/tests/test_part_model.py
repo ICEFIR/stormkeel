@@ -281,6 +281,49 @@ class PartModelTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "'spoke' cannot be left untouched"):
             make(untouched=["spoke"])
 
+    def test_what_is_shown_only_at_times_is_a_part_of_its_own(self) -> None:
+        nodes = [Node("bed", None, "box"), Node("heat", "bed", None, slide=(0, 0, 2.0), travel="slip"), Node("raw", "bed", "box", at=(0, 0, 3.0)), Node("rib", "raw", "box", at=(0, 0, 1.0)),
+                 Node("gun", "bed", "box", at=(0, 0, 3.0)), Node("still", "bed", "box", at=(5.0, 0, 0))]
+        make = lambda shown: part_model("works", nodes, "bed", {"box": box((0, 1), (0, 1), (0, 1))}, {}, Plain(), {"slip": (0, 2)}, shown=shown)
+        model = make({"raw": ("heat", 0.5, 1), "gun": ("heat", 1)})
+        said = json.loads(model.files()["works.json"])
+        self.assertEqual(said["shown"], {"raw": ["heat", 1, 2], "gun": ["heat", 2]})   # slides in blocks
+        self.assertEqual([p["name"] for p in said["parts"]], ["base", "heat", "raw", "gun"])   # the rib goes with the raw one
+        self.assertEqual({b["part"] for b in said["boxes"]}, {"base", "raw", "gun"})
+        self.assertNotIn("shown", json.loads(make(None).files()["works.json"]))
+        for wrong, word in (({"nobody": ("heat", 0, 1)}, "'nobody' is not on bed"), ({"raw": ("still", 0, 1)}, "'still' is no joint"), ({"raw": ("heat", 1, 1)}, "a value to a higher one"), ({"raw": ("heat", 1, 3)}, "goes from 0 to 2"),
+                            ({"raw": ("heat", 3)}, "goes from 0 to 2"), ({"raw": ("heat", float("nan"))}, "a value to a higher one"), ({"bed": ("heat", 1)}, "carries all")):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex((ValueError, KeyError), word):
+                make(wrong)
+
+    def test_glass_of_placed_blocks_is_one_pane(self) -> None:
+        """Against a plain look at each face: which of the eight beside it are the same glass, with none of it before them."""
+        glass = Blocks()
+        for x, y, z in [(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 0, 1), (1, 0, 1), (2, 0, 1), (0, 1, 0), (0, 1, 1), (0, 0, 2), (2, 1, 1), (4, 0, 0), (5, 0, 1)]:
+            glass.put(x, y, z, "clearglass")
+        glass.put(8, 0, 0, "faeglass")
+        model = part_model("cabin", [Node("cabin", None, "glass")], "cabin", {"glass": glass}, {}, Plain(), {}, untouched=[])
+        there = {c for c, b in glass.cells.items() if b.kind == "clearglass"}
+        seen = Counter()
+        for f in (f for faces in model.meshes.values() for f in faces if "clearglass" in f.texture):
+            corners = f.corners[:, np.argsort(GAME)]
+            n = np.cross(corners[1] - corners[0], corners[2] - corners[1])
+            n = (n / np.linalg.norm(n)).round().astype(int)
+            side = next(s for s, (out, _, _) in SIDES.items() if tuple(np.array(out)[np.argsort(GAME)]) == tuple(n))
+            right, down = (np.array(v)[np.argsort(GAME)] for v in SIDES[side][1:])
+            cell = np.floor(corners.mean(0) - n * 0.5).astype(int)
+            runs = lambda step: tuple(cell + step) in there and tuple(cell + step + n) not in there
+            ways = dict(up=runs(-down), right=runs(right), down=runs(down), left=runs(-right))
+            bits = [*ways.values(), *(ways[a] and ways[b] and runs(p + q) for a, b, p, q in (("up", "right", -down, right), ("down", "right", down, right), ("down", "left", down, -right), ("up", "left", -down, -right)))]
+            tile = sum(yes << k for k, yes in enumerate(bits))
+            self.assertEqual(f.texture, f"made:block/clearglass{'_top' if side == 'up' else ''}_joined")
+            np.testing.assert_allclose(f.uv.min(0), [tile % 16 / 16, tile // 16 / 16], atol=1e-6, err_msg=f"{side} of {cell}")
+            np.testing.assert_allclose(f.uv.max(0), [(tile % 16 + 1) / 16, (tile // 16 + 1) / 16], atol=1e-6)
+            seen[tuple(cell), side] += 1
+        self.assertEqual(set(seen.values()), {1})
+        self.assertEqual(len(seen), sum(tuple(np.array(c) + np.array(out)[np.argsort(GAME)]) not in there for c in there for out, _, _ in SIDES.values()))
+        self.assertTrue(any(f.texture.startswith("made:block/faeglass") and not f.texture.endswith("_joined") for faces in model.meshes.values() for f in faces), "other glass keeps its frame")
+
     def test_what_follows_what_stands_in_the_file(self) -> None:
         nodes = [Node("bed", None, "box"), Node("wheel", "bed", "box", at=(0, 0, 3.0), axis="y", travel="spin"), Node("pinion", "bed", "box", at=(3.0, 0, 3.0), axis="y", travel="spin"),
                  Node("rack", "bed", "box", at=(6.0, 0, 3.0), slide=(2.0, 0, 0), travel="slip"), Node("head", "bed", "box", at=(9.0, 0, 3.0), slide=(0, 0, 0.5), travel="slip")]

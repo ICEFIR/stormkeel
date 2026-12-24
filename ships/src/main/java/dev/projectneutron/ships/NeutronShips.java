@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.client.ClientLives;
 import dev.projectneutron.neutron.life.ServerLives;
 import dev.projectneutron.ships.client.ClientShips;
+import dev.projectneutron.ships.client.HelmControls;
 import java.util.List;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -21,9 +22,11 @@ public final class NeutronShips {
     public NeutronShips(IEventBus modBus) {
         ServerLives.register();
         ServerShips.register();
+        ShipBlocks.register(modBus);
         if (FMLEnvironment.dist.isClient()) {
             ClientLives.register(modBus);
             ClientShips.register();
+            HelmControls.register(modBus);
         }
         modBus.addListener(ShipNetwork::registerPayloads);
         modBus.addListener((RegisterDataMapTypesEvent event) -> event.register(HullMaterial.DATA));

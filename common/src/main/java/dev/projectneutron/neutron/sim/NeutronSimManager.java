@@ -922,10 +922,14 @@ public final class NeutronSimManager {
     /** Forget everything of this server. In single player the next world starts in the same process. */
     void close() {
         if (bridge != null) {
-            NativeSimBridge.WorldState state = bridge.worldState();
-            Neutron.LOGGER.info(
-                "Simulation ends at tick {} with {} ships, hash {}", state.tick(), state.ships(), Long.toHexString(state.hash())
-            );
+            try {
+                NativeSimBridge.WorldState state = bridge.worldState();
+                Neutron.LOGGER.info(
+                    "Simulation ends at tick {} with {} ships, hash {}", state.tick(), state.ships(), Long.toHexString(state.hash())
+                );
+            } catch (RuntimeException e) { // only words for the log: all else has to end all the same
+                Neutron.LOGGER.warn("The simulation cannot say how it ends", e);
+            }
         }
         closeBridge();
         lastSummary = NO_SUMMARY;

@@ -2,12 +2,11 @@
   "type": "minecraft:block",
   "pools": [
     {
-      "rolls": 1.0,
-      "bonus_rolls": 0.0,
+      "rolls": 1,
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "neutron:crane_lever"
+          "name": "neutron_ships:fin"
         }
       ],
       "conditions": [
@@ -16,6 +15,5 @@
         }
       ]
     }
-  ],
-  "random_sequence": "neutron:blocks/crane_lever"
+  ]
 }

@@ -2,7 +2,7 @@
 
 A lamp shines with its level into its own cell, and every step to a neighbour costs one. Full blocks stop light. Slabs, stairs,
 slopes and upright slabs stop it only through a side they fill, alone or together with their neighbour. All else, such as fences,
-doors and glass, lets it pass. Daylight is left out: these are the levels at night, and in a room without windows by day too.
+doors, glass and canvas, lets it pass. Daylight is left out: these are the levels at night, and in a room without windows by day too.
 """
 from __future__ import annotations
 
@@ -45,6 +45,7 @@ CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutro
          *(f"minecraft:{dye}_stained_glass" for dye in "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()),
          *(f"create:{frame}_window" for frame in "oak spruce birch jungle acacia dark_oak mangrove cherry bamboo crimson warped ornate_iron industrial_iron weathered_iron".split()),
          *(f"minecraft:{wax}{age}copper_grate" for wax in ("", "waxed_") for age in ("", "exposed_", "weathered_", "oxidized_"))}   # full blocks that light passes
+CANVAS = re.compile(r"neutron:\w+_canvas(_seam)?(_upright_slab|_slab)?")   # whole to stand on, and no side of it stops light
 SHAPED = {"slab", "stairs", "upright", "steep", "shallow", "slope"}   # families whose filled sides stop light
 # What the material table does not have is told by its name, if it stands here; all else is named in the report.
 OUR_FULL = {f"neutron:{name}" for name in ("aged_bronze", "riveted_umber_bronze", "umber_bronze", "ember_plate", "rune_plate", "rune_inlay", "ember_line", "pearl", "pearl_tiles", "gilded_ceramic", "vermilion_lacquer",
@@ -92,6 +93,9 @@ def _alike(state: str) -> str:
     """The block itself if the material table has it, else one from the table with the same shape; nothing if its name does not tell."""
     plain, bracket, rest = state.partition("[")
     shape = SHAPE.search(plain)
+    if shape and CANVAS.fullmatch(plain):   # a slab lies the same way wherever its seam runs
+        kept = ",".join(p for p in rest.rstrip("]").split(",") if not p.startswith(("axis=", "seam=")))
+        bracket, rest = ("[", kept + "]") if kept else ("", "")
     stand_in = f"neutron:white_ceramic_{shape[0]}{bracket}{rest}" if shape else "neutron:white_ceramic" if plain in OUR_FULL or FULL.fullmatch(plain) else ""
     for s in (state, stand_in):
         try:
@@ -105,7 +109,8 @@ def _alike(state: str) -> str:
 @lru_cache(maxsize=None)
 def _family(state: str) -> str:
     """`cube` for what stops all light, one of `SHAPED`, or nothing."""
-    if _parts(state)[0] in CLEAR or state.startswith("neutron:faeglass_"):
+    plain = _parts(state)[0]
+    if plain in CLEAR or plain.startswith("neutron:faeglass_") or CANVAS.fullmatch(plain):
         return ""
     try:
         _, kin, s = read(_alike(state))

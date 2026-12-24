@@ -5,7 +5,6 @@ import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Rotation;
-import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -17,7 +16,7 @@ public final class SeamedCanvas {
     private SeamedCanvas() {}
 
     /** Flat cloth; the seam runs along `AXIS`, the way the player looked. */
-    public static class Slab extends SlabBlock {
+    public static class Slab extends Canvas.Slab {
         public static final EnumProperty<Direction.Axis> AXIS = BlockStateProperties.HORIZONTAL_AXIS;
 
         Slab(Properties properties) {
@@ -45,7 +44,7 @@ public final class SeamedCanvas {
     }
 
     /** Hanging cloth; the seam is level, or upright if placed on a floor or ceiling. No turn or mirror changes that. */
-    public static class UprightSlab extends UprightSlabBlock {
+    public static class UprightSlab extends Canvas.UprightSlab {
         public static final EnumProperty<Seam> SEAM = EnumProperty.create("seam", Seam.class);
 
         public enum Seam implements StringRepresentable {

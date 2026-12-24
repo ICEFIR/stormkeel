@@ -1,0 +1,27 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "neutron_ships:block/thruster"
+    },
+    "facing=south": {
+      "model": "neutron_ships:block/thruster",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "neutron_ships:block/thruster",
+      "y": 270
+    },
+    "facing=east": {
+      "model": "neutron_ships:block/thruster",
+      "y": 90
+    },
+    "facing=up": {
+      "model": "neutron_ships:block/thruster",
+      "x": 270
+    },
+    "facing=down": {
+      "model": "neutron_ships:block/thruster",
+      "x": 90
+    }
+  }
+}
