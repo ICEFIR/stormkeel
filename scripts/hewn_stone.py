@@ -1,8 +1,7 @@
-"""The hewn stone of the older dwarven ships at 32 pixels a block, as calm as their forged roofs.
+"""The hewn stone of the older dwarven ships at 64 pixels a block: large rough blocks with a smooth margin, laid as masonry.
 
-Slabs two blocks high and two to four long, joints one pixel wide, each face of one soft warm tone; the dark one is for the heavy
-courses low on a hull. One picture runs over 16 x 16 blocks and closes on both sides. Its joints lie on the edges of blocks, so where
-a wall ends no sliver of a stone is left.
+One picture runs over 16 x 16 blocks and closes on both sides. It is drawn from a relief, lit from above and from the left. All joints are cut
+straight and lie on the edges of blocks, so where a wall ends no sliver of a stone is left. The dark one is for the foot of walls and low on a hull.
 """
 from __future__ import annotations
 
@@ -11,14 +10,14 @@ import functools
 
 import numpy as np
 
-BLOCK, WIDE = 32, 16                # pixels of a block, and blocks after which the picture repeats
+BLOCK, WIDE = 64, 16                # pixels of a block, and blocks after which the picture repeats
 SIZE = BLOCK * WIDE
-TONES = {"hewn_stone": (0.462, 0.416, 0.368), "dark_hewn_stone": (0.325, 0.291, 0.258)}
-SEED = {"hewn_stone": 52, "dark_hewn_stone": 53}
-LONGS = {"hewn_stone": (2, 3, 4, 4), "dark_hewn_stone": (3, 4, 5)}
-LEAN = {"hewn_stone": 1.0, "dark_hewn_stone": 0.5}   # how far the color of one stone may lean to the warm or the cool side
-JOINT, CHIPS = 0.60, 3              # darkness of a joint, and stones with a corner broken off
-WORN = (1.10, 1.03)                 # the edge where a wall ends is worn round, so a little lighter, and alike on all sides
+TONES = {"hewn_stone": (0.285, 0.286, 0.293), "dark_hewn_stone": (0.185, 0.186, 0.192)}
+SEEDS = {"hewn_stone": 65, "dark_hewn_stone": 66}
+HEIGHTS, LONGS = (2, 1, 2, 2, 1, 2, 1, 2, 1, 2), (2, 3, 3, 4)   # of the courses, and of the stones in them
+MARGIN = 8                          # pixels of the smooth margin round a stone
+CLOUDS, SPREAD = 0.03, 0.042        # how much the tone wanders within a stone, and from stone to stone
+WORN = (1.14, 1.04)                 # the edge where a wall ends is worn round, so a little lighter, and alike on all sides
 Stone = tuple[int, int, int, int]   # left, top, long and high in blocks
 Ink = Callable[[str, int], "tuple[int, int, int, int] | None"]
 
@@ -50,58 +49,107 @@ def courses(heights: tuple[int, ...], longs: tuple[int, ...], rng: np.random.Gen
     raise ValueError("no such wall")
 
 
-def _cut(s: Stone) -> tuple[np.ndarray, np.ndarray]:
-    left, top, long, high = (v * BLOCK for v in s)
-    return np.ix_((top + np.arange(high)) % SIZE, (left + np.arange(long)) % SIZE)   # type: ignore[return-value]
+def _noise(cells: int, rng: np.random.Generator, across: int = 1) -> np.ndarray:
+    """Smooth random hills round the picture, so many cells along it; `across` stretches them sideways."""
+    grid = rng.random((cells, max(1, cells // across)))
+    def axis(n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        at = np.arange(SIZE) * n / SIZE
+        low = at.astype(int)
+        part = at - low
+        return low % n, (low + 1) % n, part * part * (3 - 2 * part)
+    a, b, v = axis(grid.shape[0])
+    c, d, u = axis(grid.shape[1])
+    v, u = v[:, None], u[None]
+    return (1 - v) * ((1 - u) * grid[np.ix_(a, c)] + u * grid[np.ix_(a, d)]) + v * ((1 - u) * grid[np.ix_(b, c)] + u * grid[np.ix_(b, d)]) - 0.5
 
 
-def _clouds(high: int, long: int, rng: np.random.Generator, deep: float = 0.007) -> np.ndarray:
-    """Broad, quiet clouds in few tones: no grain, or it would be wood."""
-    def cloud(cell: int) -> np.ndarray:
-        grid = rng.random((high // cell + 2, long // cell + 2))
-        y, x = (np.arange(n)[::2] / cell for n in (high, long))
-        a, b = np.floor(y).astype(int), np.floor(x).astype(int)
-        v, u = (y - a)[:, None], (x - b)[None]
-        v, u = v * v * (3 - 2 * v), u * u * (3 - 2 * u)
-        g = lambda i, j: grid[np.ix_(a + i, b + j)]
-        return (1 - v) * ((1 - u) * g(0, 0) + u * g(0, 1)) + v * ((1 - u) * g(1, 0) + u * g(1, 1))
-    soft = 0.65 * cloud(20) + 0.35 * cloud(8)
-    return np.kron(1 + deep * np.digitize(soft, (0.34, 0.45, 0.55, 0.66)) - 2 * deep, np.ones((2, 2)))[:high, :long]
+class _Face:
+    """One stone: its height in pixels, its tone, and the marks on it."""
 
+    def __init__(self, long: int, high: int, hills: np.ndarray, rng: np.random.Generator) -> None:
+        self.h, self.w, self.hills, self.rng = high * BLOCK, long * BLOCK, hills, rng
+        self.y, self.x = np.mgrid[:self.h, :self.w]
+        self.edge = np.minimum(np.minimum(self.y, self.h - 1 - self.y), np.minimum(self.x, self.w - 1 - self.x)).astype(float)
+        self.inner = np.clip((self.edge - MARGIN) / 4, 0, 1)
+        self.marks = np.ones((self.h, self.w))
+        self.facets(high * long * 7)
+        self.margin()
+        self.pores(int(rng.integers(3, 7) * high * long / 4))
+        if rng.random() < 0.25:
+            self.crack()
+        for _ in range(int(rng.integers(0, 3))):
+            self.nick()
+        if rng.random() < 0.22:
+            self.corner()
 
-def _chip(piece: np.ndarray, corner: int, size: int, rng: np.random.Generator) -> np.ndarray:
-    """A corner that broke off: a shallow hollow with a ragged, lit edge."""
-    h, w = piece.shape
-    reach = size
-    for i in range(size):
-        if i % 2 == 0:
-            reach = max(2, size - i + int(rng.integers(-2, 2)))
-        y = 1 + i if corner < 2 else h - 2 - i
-        for j in range(reach):
-            piece[y, 1 + j if corner % 2 == 0 else w - 2 - j] = 0.80 if j < reach - 1 else 1.12
-    return piece
+    def facets(self, count: int) -> None:
+        """What the hammer left: broad planes that lean this way and that, standing out over the margin."""
+        y, x, rng = self.y, self.x, self.rng
+        py, px = rng.uniform(0, self.h, count), rng.uniform(0, self.w, count)
+        nearest, facet = np.full((self.h, self.w), np.inf), np.zeros((self.h, self.w), int)
+        for k in range(count):
+            far = (y - py[k] + 7 * self.hills) ** 2 * 1.8 + (x - px[k] + 7 * self.hills) ** 2
+            facet, nearest = np.where(far < nearest, k, facet), np.minimum(far, nearest)
+        lean = rng.uniform(-1, 1, (2, count))
+        face = 1.5 * self.hills * (0.25 + 0.75 * self.inner) + self.inner * (3.0 + 0.20 * lean[0][facet] * (y - py[facet]) + 0.16 * lean[1][facet] * (x - px[facet])) + self.inner * self.hills
+        self.height = np.where(self.edge < 1, -3.0, np.where(self.edge < 2, -0.9, np.maximum(face, -0.6)))   # cut straight
+        self.tone = 1 + self.inner * (0.085 * lean[0][facet] + 0.03 * lean[1][facet])
+
+    def margin(self) -> None:
+        """Short strokes of the chisel."""
+        self.marks[(self.edge >= 2) & (self.edge < MARGIN) & ((self.x + self.y // 2 + int(self.rng.integers(7))) % 7 < 2) & (self.hills > -0.25)] = 0.93
+
+    def pores(self, count: int) -> None:
+        for _ in range(count):
+            y, x = int(self.rng.integers(MARGIN + 2, self.h - MARGIN - 3)), int(self.rng.integers(MARGIN + 2, self.w - MARGIN - 4))
+            wide = int(self.rng.integers(1, 4))
+            self.marks[y, x:x + wide] = 0.62
+            self.marks[y + 1, x:x + wide] = 1.14
+
+    def crack(self) -> None:
+        """A fine one that starts at the upper edge."""
+        x, step = int(self.rng.integers(self.w // 5, 4 * self.w // 5)), int(self.rng.choice((-1, 1)))
+        for y in range(2, 2 + int(self.h * self.rng.uniform(0.35, 0.8))):
+            self.marks[y, x] = 0.60
+            self.marks[y, x + 1] = min(self.marks[y, x + 1], 1.10)
+            if self.rng.random() < 0.45:
+                x = int(np.clip(x + (step if self.rng.random() < 0.75 else -step), 4, self.w - 5))
+
+    def nick(self) -> None:
+        """A small piece out of an edge."""
+        flat, size, first = bool(self.rng.random() < 0.6), int(self.rng.integers(3, 7)), bool(self.rng.integers(2))
+        along = int(self.rng.integers(BLOCK // 4, (self.w if flat else self.h) - BLOCK // 4))
+        way, across, end = (self.x, self.y, self.h) if flat else (self.y, self.x, self.w)
+        far = (across if first else end - 1 - across) * 1.7 + abs(way - along)
+        self.height = np.where((far < size + 1.5 * self.hills) & (self.edge >= 1), np.minimum(self.height, -2.0), self.height)
+
+    def corner(self) -> None:
+        """A corner knocked off."""
+        size, low, last = int(self.rng.integers(7, 14)), bool(self.rng.integers(2)), bool(self.rng.integers(2))
+        far = (self.h - 1 - self.y if low else self.y) * 1.2 + (self.w - 1 - self.x if last else self.x) + 4 * self.hills
+        self.height = np.where(far < size, np.minimum(self.height, -2.2 + 0.10 * far), self.height)
 
 
 @functools.cache
 def picture(name: str) -> np.ndarray:
-    rng = np.random.default_rng(SEED[name])
-    stones = courses((2,) * 8, LONGS[name], rng)
-    share, color = np.ones((SIZE, SIZE)), np.ones((SIZE, SIZE, 3)) * np.array(TONES[name])
-    for s in stones:
-        share[_cut(s)] = _clouds(s[3] * BLOCK, s[2] * BLOCK, rng)
-    tones = rng.permutation(np.linspace(0.955, 1.045, len(stones)))
-    for n, s in enumerate(stones):
-        color[_cut(s)] *= 1 + np.array((0.010, 0.0, -0.012)) * rng.uniform(-1, 1) * LEAN[name]
-        piece = share[_cut(s)] * tones[n]
-        piece *= np.linspace(1.015, 0.975, len(piece))[:, None]     # a breath of shade towards the foot
-        piece[1] *= 1.13
-        piece[:, 1] *= 1.06
-        piece[-1] *= 0.90
-        piece[:, -1] *= 0.94
-        piece[0] = piece[:, 0] = JOINT
-        share[_cut(s)] = piece
-    for n in rng.choice(len(stones), CHIPS, replace=False):
-        share[_cut(stones[n])] = _chip(share[_cut(stones[n])], int(rng.integers(4)), 6, rng)
+    rng = np.random.default_rng(SEEDS[name])
+    stones = courses(HEIGHTS, LONGS, rng)
+    clouds = 0.55 * _noise(20, rng) + 0.3 * _noise(52, rng) + 0.15 * _noise(120, rng)
+    hills = 1.6 * _noise(40, rng, 2) + 0.9 * _noise(96, rng) + 0.55 * _noise(200, rng) + 0.40 * _noise(400, rng) + 0.25 * (rng.random((SIZE, SIZE)) - 0.5)
+    height, share, lean = np.zeros((SIZE, SIZE)), np.ones((SIZE, SIZE)), np.zeros((SIZE, SIZE))
+    levels = rng.permutation(np.linspace(-1, 1, len(stones)))
+    for n, (left, top, long, high) in enumerate(stones):
+        at = np.ix_((top * BLOCK + np.arange(high * BLOCK)) % SIZE, (left * BLOCK + np.arange(long * BLOCK)) % SIZE)
+        dy, dx = (int(v) for v in rng.integers(SIZE, size=2))      # each stone is cut out of another place of the rock
+        own = np.ix_((dy + np.arange(high * BLOCK)) % SIZE, (dx + np.arange(long * BLOCK)) % SIZE)
+        face = _Face(long, high, hills[own], rng)
+        height[at] = face.height
+        share[at] = face.tone * face.marks * (1 + SPREAD * levels[n] + CLOUDS * np.digitize(clouds[own], (-0.10, 0.0, 0.10)) - 1.5 * CLOUDS)
+        lean[at] = rng.uniform(-1, 1)
+    slope = 0.62 * (height - np.roll(height, 1, 0)) + 0.38 * (height - np.roll(height, 1, 1))   # a step up, seen from above and from the left, is lit
+    share *= 1 + np.clip(slope * 0.125, -0.34, 0.26)
+    share *= np.where(height <= -2.6, 0.50, np.where(height < -1.5, 0.70, np.where(height < -0.8, 0.80, 1)))
+    color = np.array(TONES[name]) * (1 + lean[..., None] * np.array((0.004, 0.0, -0.004)))
     return np.clip(share[..., None] * color * 255 + 0.5, 0, 255).astype(np.uint8)
 
 
