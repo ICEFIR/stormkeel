@@ -26,7 +26,7 @@ from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
 from ship_parts.contact import CLEARANCE, Lumps, lumps, places, through, touch as meet
-from ship_parts.furniture import FURNITURE, SIDES as FROM_SOUTH, fills, whole as fills_its_cell
+from ship_parts.furniture import FURNITURE, SIDES as FROM_SOUTH, fills, holder, whole as fills_its_cell
 from ship_parts.game_blocks import listed
 from ship_parts.lines import strands as line_strands
 from ship_parts.solaric_blocks import SOLARIC
@@ -252,7 +252,7 @@ def boxes(state: str) -> list[np.ndarray]:
     elif kin in PIECES:
         out = [(turns, x, (16 - z[1], 16 - z[0]), (0, high)) for x, z, high in round_body(kin, int(s["piece"]), s["mirrored"] == "true")]
     elif kin == "thing":
-        out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, way or "", s.get("axis", ""))]
+        out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, s)]
     elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
         out = [((turns + 2) % 4, flat, (13, 16), flat)]
     elif kin == "chain":
@@ -532,9 +532,12 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
     def holds(cell: Cell) -> bool:
         plain, kin, s = read(cells[cell])
         if kin == "thing":
-            axis, way = (2, 1) if FURNITURE[plain].held == "floor" else WAYS[s["facing"]]
+            axis, way = WAYS[holder(plain, s)]
+            if s.get("aside", "middle") != "middle":   # on the pillar of a shelf, which stands back
+                back, _, at = read(cells[n]) if (n := beside(cell, axis, way)) in cells else ("", "", {})
+                return back == "neutron:fae_bookshelf" and at["facing"] == s["facing"] and at[s["aside"]] == "true"
             under = cells.get(beside(cell, 2, -1), "")
-            return carries(cell, axis, -way) or s.get("sunk", "0") != "0" and bool(under) and read(under)[1] == "slab"   # let down onto half a block
+            return carries(cell, axis, way) or s.get("sunk", "0") != "0" and bool(under) and read(under)[1] == "slab"   # let down onto half a block
         if kin in ("line", "half_line"):  # each of its strands for itself: one that falls off leaves another block behind
             faces = [strand.face for strand in line_strands({cell: cells[cell]}, cell)] if kin == "half_line" else [way for way in WAYS if s[way] == "true"]
             return bool(faces) and all((n := beside(cell, *WAYS[face])) in cells and surface(cells[n], face) for face in faces)

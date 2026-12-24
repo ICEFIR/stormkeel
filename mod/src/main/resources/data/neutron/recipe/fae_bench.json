@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "NWN",
+    "PPP"
+  ],
+  "key": {
+    "P": {
+      "item": "neutron:pearl_slab"
+    },
+    "N": {
+      "item": "minecraft:gold_nugget"
+    },
+    "W": {
+      "item": "minecraft:blue_wool"
+    }
+  },
+  "result": {
+    "id": "neutron:fae_bench",
+    "count": 2
+  }
+}

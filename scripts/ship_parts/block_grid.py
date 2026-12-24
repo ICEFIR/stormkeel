@@ -168,6 +168,8 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "white": Kind("ivory", _WHITE, f"{_WHITE}_slab", f"{_WHITE}_stairs", f"{_WHITE}_wall", half=f"{_WHITE}_upright_slab", steep=f"{_WHITE}_steep_slope", shallow=f"{_WHITE}_shallow_slope"),
     "water": Kind("cyan", other="minecraft:water"),
     "pearl": Kind("ivory_hi", _PEARL, f"{_PEARL}_slab", f"{_PEARL}_stairs", half=f"{_PEARL}_upright_slab"),
+    "court ivory": Kind("ivory", "neutron:court_ivory", "neutron:court_ivory_slab", "neutron:court_ivory_stairs", half="neutron:court_ivory_upright_slab"),   # veined, for the libraries
+    "pale ivory": Kind("ivory", "neutron:pale_ivory"),   # for ceilings
     "pearl tiles": Kind("ivory_hi", "neutron:pearl_tiles", "neutron:pearl_tiles_slab", "neutron:pearl_tiles_stairs"),   # grey, for floors
     "quartz": Kind("ivory_hi", "minecraft:smooth_quartz", "minecraft:smooth_quartz_slab", "minecraft:smooth_quartz_stairs"),
     "dusk": Kind("slate_rib", "neutron:dusk_rib", "neutron:dusk_rib_slab", "neutron:dusk_rib_stairs", half="neutron:dusk_rib_upright_slab", steep="neutron:dusk_rib_steep_slope"),
@@ -207,7 +209,7 @@ PAINT = {"clear": "sapphire_hot", "white": "ivory", "pearl": "ivory_hi", "floor"
 def used_ids() -> set[str]:
     """Every block our builds may place, whichever parts of them are loaded."""
     from ship_parts.solaric_kit import THINGS   # adds the kinds of the harbour
-    return {*LINES} | {f"minecraft:{name}" if ":" not in name else name for name in THINGS} | {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
+    return {*LINES, *FURNITURE} | {f"minecraft:{name}" if ":" not in name else name for name in THINGS} | {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
 
 
 class Block(NamedTuple):
@@ -821,7 +823,7 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         side, mid = ((3.5 * p, 6.5 * p), (9.5 * p, 12.5 * p)), (6.5 * p, 9.5 * p)
         parts = [((x, mid, (0, 10 * p)), tile) for x in side] + [((mid, y, z), tile) for y in side for z in ((8 * p, 1), (0, 2 * p))] + [((mid, mid, z), tile) for z in ((0, 3 * p), (7 * p, 11 * p), (15 * p, 1))]
     elif (plain := b.kind.partition("[")[0]) in FURNITURE:
-        parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, *(b.kind.partition(f"{word}=")[2].partition(",")[0].rstrip("]") for word in ("facing", "axis")))]
+        parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, parse(b.kind)[1])]
     elif b.kind == "coil":
         parts = [((full, (4 * p, 8 * p), full), "iron_black"), (((3 * p, 13 * p), (p / 2, 4 * p), full), tile)]
     elif b.kind == "coil_up":

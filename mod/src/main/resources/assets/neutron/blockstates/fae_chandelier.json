@@ -1,0 +1,64 @@
+{
+  "variants": {
+    "facing=north,left=false,right=false": {
+      "model": "neutron:block/fae_reading/fae_chandelier_middle"
+    },
+    "facing=north,left=false,right=true": {
+      "model": "neutron:block/fae_reading/fae_chandelier_right"
+    },
+    "facing=north,left=true,right=false": {
+      "model": "neutron:block/fae_reading/fae_chandelier_left"
+    },
+    "facing=north,left=true,right=true": {
+      "model": "neutron:block/fae_reading/fae_chandelier_alone"
+    },
+    "facing=east,left=false,right=false": {
+      "model": "neutron:block/fae_reading/fae_chandelier_middle",
+      "y": 90
+    },
+    "facing=east,left=false,right=true": {
+      "model": "neutron:block/fae_reading/fae_chandelier_right",
+      "y": 90
+    },
+    "facing=east,left=true,right=false": {
+      "model": "neutron:block/fae_reading/fae_chandelier_left",
+      "y": 90
+    },
+    "facing=east,left=true,right=true": {
+      "model": "neutron:block/fae_reading/fae_chandelier_alone",
+      "y": 90
+    },
+    "facing=south,left=false,right=false": {
+      "model": "neutron:block/fae_reading/fae_chandelier_middle",
+      "y": 180
+    },
+    "facing=south,left=false,right=true": {
+      "model": "neutron:block/fae_reading/fae_chandelier_right",
+      "y": 180
+    },
+    "facing=south,left=true,right=false": {
+      "model": "neutron:block/fae_reading/fae_chandelier_left",
+      "y": 180
+    },
+    "facing=south,left=true,right=true": {
+      "model": "neutron:block/fae_reading/fae_chandelier_alone",
+      "y": 180
+    },
+    "facing=west,left=false,right=false": {
+      "model": "neutron:block/fae_reading/fae_chandelier_middle",
+      "y": 270
+    },
+    "facing=west,left=false,right=true": {
+      "model": "neutron:block/fae_reading/fae_chandelier_right",
+      "y": 270
+    },
+    "facing=west,left=true,right=false": {
+      "model": "neutron:block/fae_reading/fae_chandelier_left",
+      "y": 270
+    },
+    "facing=west,left=true,right=true": {
+      "model": "neutron:block/fae_reading/fae_chandelier_alone",
+      "y": 270
+    }
+  }
+}

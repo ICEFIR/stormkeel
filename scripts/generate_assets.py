@@ -26,6 +26,7 @@ import building_blocks
 import fae_cherry
 import fae_decor
 import fae_flora
+import fae_reading
 import faction_blocks
 from ship_parts import fae_queen_wing_skin, solaric_cogs
 
@@ -444,7 +445,7 @@ def wide_pictures() -> dict[str, Any]:
     import hewn_stone
     import pearl_tile
     import plate_metals
-    return {stone: hewn_stone.picture(stone) for stone in hewn_stone.TONES} | {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles()} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS}
+    return {stone: hewn_stone.picture(stone) for stone in hewn_stone.TONES} | {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles(), "court_ivory": pearl_tile.ivory(), "pale_ivory": pearl_tile.ivory(stone=pearl_tile.PALE, veins=pearl_tile.FAINT)} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS}
 
 
 def texts() -> dict[str, str]:
@@ -1216,6 +1217,7 @@ def generate_all(root: Path) -> None:
     fae_flora.write(root)
     fae_decor.write(root)
     fae_cherry.write(root)
+    fae_reading.write(root)
 
     write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
     write_isometric_models_preview(models, textures, root / "docs" / "assets" / "concept" / "models-3d-preview.png")
@@ -1270,6 +1272,7 @@ def check_all(root: Path) -> list[str]:
     errors += fae_flora.check(root)
     errors += fae_decor.check(root)
     errors += fae_cherry.check(root)
+    errors += fae_reading.check(root)
 
     # 4. Verify every Blockbench mockup parses cleanly with valid cube elements and texture refs
     bb_files = sorted(bb_dir.glob("*.bbmodel")) if bb_dir.is_dir() else []

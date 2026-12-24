@@ -1,0 +1,17 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:picture",
+  "blocks": 16,
+  "textures": {
+    "all": "neutron:block/court_ivory",
+    "particle": "neutron:block/court_ivory"
+  },
+  "shape": {
+    "parent": "minecraft:block/stairs",
+    "textures": {
+      "bottom": "neutron:block/court_ivory",
+      "side": "neutron:block/court_ivory",
+      "top": "neutron:block/court_ivory"
+    }
+  }
+}
