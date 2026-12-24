@@ -126,7 +126,7 @@ fn a_helm_takes_no_memory() {
         power: 1.0,
     };
     let all: Vec<_> = (0..60).map(one).collect();
-    let mut thrusters = Thrusters::new(&makes, &all);
+    let mut thrusters = Thrusters::new(&makes, &all).unwrap();
     let (mut pilot, can) = (Pilot::default(), thrusters.envelope(&ship));
     let manner = Manner {
         ahead: 20.0,

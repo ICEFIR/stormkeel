@@ -259,7 +259,7 @@ impl<'a> Flight<'a> {
         let mut body = Body::new(kit.hull.clone(), DVec3::ZERO, DQuat::IDENTITY);
         body.pos = START;
         let ship = world.insert(1, Box::new(body)).unwrap();
-        let mut thrusters = Thrusters::new(&kit.makes, &kit.thrusters);
+        let mut thrusters = Thrusters::new(&kit.makes, &kit.thrusters).unwrap();
         let can = thrusters.envelope(world.get(ship).unwrap());
         let mut all = Self {
             kit,
@@ -875,7 +875,7 @@ fn cost() {
                 });
             }
         }
-        let mut t = Thrusters::new(&makes, &all);
+        let mut t = Thrusters::new(&makes, &all).unwrap();
         let start = Instant::now();
         let can = (0..20).map(|_| t.envelope(&body)).last().unwrap();
         let once = start.elapsed().as_secs_f64() * 1e6 / 20.0;

@@ -7,7 +7,7 @@
 //! All pushes and turns here are on hull axes, turns about the centre of mass. Nothing takes memory after
 //! [`Thrusters::new`], and nothing depends on time or on the order in which thrusters were named.
 
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 
 use crate::body::{Body, ShipMut};
 use crate::hull::Hull;
@@ -106,6 +106,65 @@ pub struct Order {
     pub wheel: DVec3,
 }
 
+impl Make {
+    /// Whether it can be computed with.
+    fn is_sound(&self) -> bool {
+        let some = |v: f64| (1e-9..=1e15).contains(&v);
+        let share = |v: f64| (0.0..=1.0).contains(&v);
+        let time = |v: f64| (0.0..=1e6).contains(&v);
+        some(self.strongest)
+            && some(self.top)
+            && some(self.cost)
+            && share(self.back)
+            && share(self.cruise)
+            && (0.0..=10.0).contains(&self.swing)
+            && time(self.swing_time)
+            && time(self.spool)
+    }
+
+    /// Share that is left of the push along a way and against it, in air that streams by like this.
+    fn left(&self, wind: DVec3, way: DVec3) -> (f64, f64) {
+        let share = wind.dot(way) / self.top;
+        (
+            (1.0 - share).clamp(0.0, HARDEST),
+            (1.0 + share).clamp(0.0, HARDEST),
+        )
+    }
+}
+
+/// The number, or `other` if it is none, between bounds.
+pub(crate) fn tame(v: f64, lo: f64, hi: f64, other: f64) -> f64 {
+    if v.is_nan() { other } else { v.clamp(lo, hi) }
+}
+
+impl Levers {
+    /// The same with every lever where one can be.
+    pub fn tamed(self) -> Self {
+        let lever = |v| tame(v, -1.0, 1.0, 0.0);
+        Self {
+            engines: self.engines.map(lever),
+            wheel: lever(self.wheel),
+            lift: self.lift.filter(|v| !v.is_nan()).map(|v| v.clamp(0.0, 1.0)),
+            trim: self.trim.map(lever),
+        }
+    }
+}
+
+impl Order {
+    /// The same with numbers that can be computed with. Whatever is not finite asks for nothing.
+    fn tamed(&self) -> Self {
+        let finite = |v: DVec3| if v.is_finite() { v } else { DVec3::ZERO };
+        let sound = self.want.push.is_finite() && self.want.turn.is_finite();
+        Self {
+            want: if sound { self.want } else { Wrench::default() },
+            weights: self.weights.map(|w| tame(w, 1e-12, 1e12, 1e-12)),
+            levers: self.levers.map(Levers::tamed),
+            ease: tame(self.ease, 0.0, 1.0, 1.0),
+            wheel: finite(self.wheel),
+        }
+    }
+}
+
 /// A push in newtons and a turn in newton metres.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wrench {
@@ -180,10 +239,22 @@ impl std::fmt::Debug for Row {
 }
 
 impl Thrusters {
-    /// Finds the groups.
-    pub fn new(makes: &[Make], thrusters: &[Thruster]) -> Self {
+    /// Finds the groups. If a thruster cannot be, it says which: its make does not exist or has numbers that make no sense,
+    /// its way is not of length 1, its power no share, or another one is in its cell.
+    pub fn new(makes: &[Make], thrusters: &[Thruster]) -> Result<Self, usize> {
+        let bad = |t: &Thruster| {
+            let way = (t.way.length_squared() - 1.0).abs() < 1e-6;
+            let make = makes.get(t.make).is_some_and(Make::is_sound);
+            !(make && way && (0.0..=1.0).contains(&t.power))
+        };
+        if let Some(bad) = thrusters.iter().position(bad) {
+            return Err(bad);
+        }
         let mut all = thrusters.to_vec();
         all.sort_by_key(|t| t.at);
+        if let Some(two) = all.windows(2).find(|w| w[0].at == w[1].at) {
+            return Err(thrusters.iter().rposition(|t| t.at == two[0].at).unwrap());
+        }
         let mut of = vec![usize::MAX; all.len()];
         let mut groups = Vec::new();
         let mut open = Vec::new();
@@ -241,7 +312,7 @@ impl Thrusters {
         };
         found.add_up();
         found.built = found.lift();
-        found
+        Ok(found)
     }
 
     /// Sums the groups. One that lost all is empty and does nothing.
@@ -282,13 +353,15 @@ impl Thrusters {
     /// many newtons, and what share of its full push that is.
     pub fn pushes(&self, ship: &Body) -> impl Iterator<Item = (DVec3, DVec3, f64)> {
         let (up, vel, spin) = local(ship);
+        let (calm, turns) = self.calmed(ship);
         let centre = ship.centre();
         self.groups
             .iter()
             .filter(|g| g.real.count > 0.0)
             .map(move |g| {
                 let at = self.place(g, g.real, centre);
-                let wind = vel + spin.cross(at - centre);
+                let arm = at - centre;
+                let wind = vel + spin.cross(arm);
                 let full = self.full(g, g.real, wind);
                 let way = if self.makes[g.make].aim == Aim::Lift {
                     up
@@ -296,7 +369,8 @@ impl Thrusters {
                     g.way
                 };
                 let push = way * g.now[0] + g.sides[0] * g.now[1] + g.sides[1] * g.now[2];
-                (at, push * full + self.hold(g, wind, ship.mass()), g.now[0])
+                let held = self.hold(g, wind) * (calm + turns.cross(arm)).dot(g.way);
+                (at, push * full - g.way * held, g.now[0])
             })
     }
 
@@ -321,25 +395,65 @@ impl Thrusters {
         }
     }
 
-    /// What a fin or rudder does by itself: it holds against air from the side.
-    fn hold(&self, g: &Group, wind: DVec3, mass: f64) -> DVec3 {
+    /// What a fin or rudder holds against a wind of 1 m/s from the side while the air streams by like this.
+    fn hold(&self, g: &Group, wind: DVec3) -> f64 {
         let make = &self.makes[g.make];
-        if !matches!(make.aim, Aim::Vane | Aim::Fin) {
-            return DVec3::ZERO;
+        match make.aim {
+            Aim::Vane | Aim::Fin => make.strongest * g.real.count * wind.length(),
+            _ => 0.0,
         }
-        // Never so hard that it would turn the wind about within a tick.
-        let hard = (make.strongest * g.real.count * wind.length()).min(0.5 * mass / TICK);
-        -g.way * (hard * wind.dot(g.way))
     }
 
-    /// The same of all of them.
+    /// Velocity and spin on hull axes as the fins alone would leave them after a tick. All of them hold against the wind
+    /// that is left when all have done so. That way they only ever slow a ship, however many there are and however fast
+    /// she is.
+    fn calmed(&self, ship: &Body) -> (DVec3, DVec3) {
+        let (_, vel, spin) = local(ship);
+        let centre = ship.centre();
+        let own = DMat3::from_quat(ship.rot.conjugate());
+        let inertia = own * ship.world_inertia() * own.transpose();
+        let mut all = [[0.0; 6]; 6];
+        for a in 0..3 {
+            all[a][a] = ship.mass();
+            (0..3).for_each(|b| all[3 + a][3 + b] = inertia.col(b)[a]);
+        }
+        let mut any = false;
+        for g in &self.groups {
+            let arm = self.place(g, g.real, centre) - centre;
+            let hold = self.hold(g, vel + spin.cross(arm)) * TICK;
+            if hold > 0.0 {
+                any = true;
+                let way = Wrench {
+                    push: g.way,
+                    turn: arm.cross(g.way),
+                };
+                let way = way.row();
+                for a in 0..6 {
+                    (0..=a).for_each(|b| all[a][b] += hold * way[a] * way[b]);
+                }
+            }
+        }
+        if !any {
+            return (vel, spin);
+        }
+        let had = Wrench {
+            push: vel * ship.mass(),
+            turn: inertia * spin,
+        };
+        let [x, y, z, a, b, c] = solve(all, had.row());
+        (DVec3::new(x, y, z), DVec3::new(a, b, c))
+    }
+
+    /// What the fins give together.
     fn fins(&self, ship: &Body) -> Wrench {
         let (_, vel, spin) = local(ship);
+        let (calm, turns) = self.calmed(ship);
         let centre = ship.centre();
         let mut all = Wrench::default();
         for g in &self.groups {
             let arm = self.place(g, g.real, centre) - centre;
-            let push = self.hold(g, vel + spin.cross(arm), ship.mass());
+            let hold = self.hold(g, vel + spin.cross(arm));
+            let push = -g.way * (hold * (calm + turns.cross(arm)).dot(g.way));
             all.push += push;
             all.turn += arm.cross(push);
         }
@@ -348,7 +462,11 @@ impl Thrusters {
 
     /// Fills the rows: with what they can do in one tick with that much ease, or otherwise with all they can do in time.
     fn look(&mut self, ship: &Body, ease: Option<f64>, hand: Option<Levers>) {
-        let (up, vel, spin) = local(ship);
+        // In the long run she lies level, and how fast she goes at this moment says nothing.
+        let (up, vel, spin) = match ease {
+            Some(_) => local(ship),
+            None => (DVec3::Y, DVec3::ZERO, DVec3::ZERO),
+        };
         let centre = ship.centre();
         let unit = units(ship);
         // Amidships the lever stands where all that were built in would carry her. It does not know of any that are lost.
@@ -361,14 +479,7 @@ impl Thrusters {
             let arm = self.place(g, sum, centre) - centre;
             let full = self.full(g, sum, vel + spin.cross(arm));
             let flow = vel + spin.cross(arm);
-            // What is left of the push along a way and against it.
-            let left = |way: DVec3| {
-                let share = flow.dot(way) / make.top;
-                (
-                    (1.0 - share).clamp(0.0, HARDEST),
-                    (1.0 + share).clamp(0.0, HARDEST),
-                )
-            };
+            let left = |way: DVec3| make.left(flow, way);
             // The wheel means that side to which they turn her.
             let wheel = |way: DVec3| {
                 let sign = arm.cross(way).y.signum();
@@ -479,6 +590,7 @@ impl Thrusters {
 
     /// Shares out what is wanted for the next tick, as well as they can within it. Returns what comes of it.
     pub fn share_out(&mut self, ship: &Body, order: &Order) -> Wrench {
+        let order = &order.tamed();
         self.look(ship, Some(order.ease), order.levers);
         let unit = units(ship);
         let fins = self.fins(ship);
@@ -510,15 +622,20 @@ impl Thrusters {
     /// when a hand takes over from it.
     pub fn levers(&self, ship: &Body) -> Levers {
         let centre = ship.centre();
+        let (up, vel, spin) = local(ship);
         let mut sums = [(0.0, 0.0); 3];
         for g in self.groups.iter().filter(|g| g.real.count > 0.0) {
-            let which = match self.makes[g.make].aim {
-                Aim::Lift => 2,
-                Aim::Nozzle if g.way.x > 0.7 => (g.real.at.z > centre.z) as usize,
+            let (which, way) = match self.makes[g.make].aim {
+                Aim::Lift => (2, up),
+                Aim::Nozzle if g.way.x > 0.7 => ((g.real.at.z > centre.z) as usize, g.way),
                 _ => continue,
             };
+            let wind = vel + spin.cross(g.real.at - centre);
+            // A lever says how much of what is left at this speed.
+            let (along, against) = self.makes[g.make].left(wind, way);
+            let left = if g.now[0] > 0.0 { along } else { against };
             let strong = self.makes[g.make].strongest * g.real.count;
-            sums[which].0 += strong * g.now[0];
+            sums[which].0 += strong * tame(g.now[0] / left, -1.0, 1.0, 0.0);
             sums[which].1 += strong;
         }
         let [port, starboard, lift] =
@@ -537,7 +654,7 @@ impl Thrusters {
     }
 
     /// What they can do together at most, each way without turning or pushing the ship any other way and while they
-    /// carry her. It takes some tens of microseconds, and is needed only when a thruster comes or goes.
+    /// carry her, lying level and at rest. It takes some tens of microseconds, and is needed only when a thruster comes or goes.
     pub fn envelope(&mut self, ship: &Body) -> Envelope {
         let unit = units(ship);
         self.look(ship, None, None);
@@ -621,10 +738,13 @@ impl Envelope {
     /// For ships that nobody aboard flies: moves what is given towards what is wanted, as far as the thrusters could that
     /// were counted into this. No thruster is looked at.
     pub fn follow(&self, ship: &Body, given: &mut Wrench, order: &Order) {
-        let want = order.want;
+        let want = order.tamed().want;
         let lo = DVec3::new(-self.astern, 0.0, -self.side);
         let hi = DVec3::new(self.ahead, self.up * self.lifts(ship), self.side);
         let step = |lag: DVec3| DVec3::splat(TICK) / lag.max(DVec3::splat(TICK));
+        // What gave it may be gone.
+        given.push = given.push.clamp(lo, hi);
+        given.turn = given.turn.clamp(-self.turn, self.turn);
         let far = hi.max(-lo) * step(self.push_lag);
         let push = want.push.clamp(lo, hi);
         given.push += (push - given.push).clamp(-far, far);
