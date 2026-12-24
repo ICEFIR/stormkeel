@@ -169,13 +169,13 @@ public final class DriveGameTests {
         ArmorStand one = new ArmorStand(EntityType.ARMOR_STAND, level);
         double[] at = new double[2];
         MachineFootEntity[] foot = new MachineFootEntity[1];
-        // The ship may still settle, and nobody takes along who hangs in the air. So they are kept where they are aboard, before the ram.
+        // The ship falls to the ground meanwhile, and nobody takes along who hangs in the air. So they are kept where they are aboard, before the ram.
         Runnable aboard = () -> one.setPos(MachineGameTests.world(foot[0], new Vec3(Math.max(0.6, slid(level, deck[0]) + 0.25), 12.5, 0)));
+        BlockPos low = dock.offset(-5, 0, -5), high = dock.offset(9, 0, 9);     // a wide deck about the foot, or it would tip over when it lands
+        whenOver(helper, () -> BlockPos.betweenClosed(low, high).forEach(p -> level.setBlockAndUpdate(p, NONE)));
+        BlockPos.betweenClosed(low, high).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
         helper.startSequence().thenExecuteAfter(2, () -> {
             deck[0] = ModuleGameTests.launch(helper, dock).getPlot().getCenterBlock();
-            BlockPos low = dock.offset(-2, -1, -2), high = dock.offset(4, -1, 4);     // the ship rests on this
-            whenOver(helper, () -> BlockPos.betweenClosed(low, high).forEach(p -> level.setBlockAndUpdate(p, NONE)));
-            BlockPos.betweenClosed(low, high).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
         }).thenExecuteAfter(20, () -> {
             one.setNoGravity(true);
             one.setPos(MachineGameTests.world(foot(level, deck[0]), new Vec3(0.6, 12.5, 0)));
@@ -185,6 +185,8 @@ public final class DriveGameTests {
             level.setBlockAndUpdate(deck[0].offset(SIGNAL), FULL);
         }).thenExecuteFor(160, aboard).thenExecute(() -> {
             at[0] = slid(level, deck[0]);
+            Vec3 up = MachineGameTests.world(foot[0], new Vec3(0, 1, 0)).subtract(MachineGameTests.world(foot[0], Vec3.ZERO));
+            helper.assertTrue(up.y > 0.97, "the ship itself must lie upright, not with its deck facing " + up);
             helper.assertTrue(foot(level, deck[0]).waiting() && at[0] > 0.6 && at[0] < 0.8, "it must wait before them, not be at " + at[0] + "; they are at " + one.position() + ", the foot is at " + MachineGameTests.world(foot[0], Vec3.ZERO) + ", waits " + foot[0].waiting());
             turns(helper, deck[0], 1, "while it waits");
             level.setBlockAndUpdate(deck[0].offset(SIGNAL), HALF);
