@@ -527,7 +527,9 @@ class BuildCheck(unittest.TestCase):
     def test_what_hangs_falls_without_its_own_holder(self) -> None:
         stone, layer, lamp = "minecraft:stone_bricks", "neutron:pale_ivory_layer[half={}]", "neutron:crystal_reading_lamp[facing=south,wall=true,aside={}]"
         shelf = "neutron:fae_bookshelf[facing=south,left=true,right=false]"
-        for thing, at, block, stays in ((layer.format("top"), (0, 0, 1), stone, True), (layer.format("top"), (0, 0, -1), stone, False), (layer.format("bottom"), (0, 0, -1), stone, True),
+        chandelier = "neutron:fae_chandelier[facing=south,left=true,right=true]"
+        self.assertEqual(unheld({(0, 0, 0): chandelier}), [(0, 0, 0)])
+        for thing, at, block, stays in ((chandelier, (0, 0, 1), stone, True), (chandelier, (0, 0, -1), stone, False), (layer.format("top"), (0, 0, 1), stone, True), (layer.format("top"), (0, 0, -1), stone, False), (layer.format("bottom"), (0, 0, -1), stone, True),
                                         (lamp.format("middle"), (0, 1, 0), stone, True), (lamp.format("middle"), (0, 0, -1), stone, False), (lamp.format("left"), (0, 1, 0), shelf, True), (lamp.format("right"), (0, 1, 0), shelf, False)):
             with self.subTest(thing=thing, at=at, block=block):
                 self.assertEqual(unheld({(0, 0, 0): thing, at: block}), [] if stays else [(0, 0, 0)])

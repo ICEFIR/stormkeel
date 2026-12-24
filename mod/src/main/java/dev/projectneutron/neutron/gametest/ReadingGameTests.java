@@ -21,17 +21,23 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -46,6 +52,7 @@ import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.LecternBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.entity.LecternBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -57,6 +64,9 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -94,14 +104,18 @@ public final class ReadingGameTests {
         helper.assertTrue(helper.getBlockState(at).is(block), block + " must stand at " + at + ", not " + helper.getBlockState(at));
     }
 
+    private static BlockHitResult aim(BlockState state, BlockPos at, int place) {
+        Direction front = state.getValue(HorizontalDirectionalBlock.FACING);
+        Vec3 hit = Vec3.atCenterOf(at).add(Vec3.atLowerCornerOf(front.getNormal()).scale(0.21)).add(Vec3.atLowerCornerOf(front.getCounterClockWise().getNormal()).scale(place * 0.66 - 0.33)).add(0, -0.25, 0);
+        return new BlockHitResult(hit, front, at, false);
+    }
+
     /** A click on one of the two open places of the lower row: 0 on the left, 1 on the right. */
     private static void click(ServerLevel level, BlockPos at, int place, Player player, ItemStack stack) {
         BlockState state = level.getBlockState(at);
-        Direction front = state.getValue(HorizontalDirectionalBlock.FACING);
-        Vec3 hit = Vec3.atCenterOf(at).add(Vec3.atLowerCornerOf(front.getNormal()).scale(0.21)).add(Vec3.atLowerCornerOf(front.getCounterClockWise().getNormal()).scale(place * 0.66 - 0.33)).add(0, -0.25, 0);
-        BlockHitResult result = new BlockHitResult(hit, front, at, false);
+        BlockHitResult result = aim(state, at, place);
         player.setItemInHand(InteractionHand.MAIN_HAND, stack);
-        if (!state.useItemOn(stack, level, player, InteractionHand.MAIN_HAND, result).consumesAction()) {
+        if (state.useItemOn(stack, level, player, InteractionHand.MAIN_HAND, result) == ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION) {
             state.useWithoutItem(level, player, result);
         }
     }
@@ -110,11 +124,19 @@ public final class ReadingGameTests {
         return FaeReading.BOOKSHELF.get().defaultBlockState().setValue(HorizontalDirectionalBlock.FACING, Direction.SOUTH).setValue(FaeBookshelfBlock.PLACES.get(0), first).setValue(FaeBookshelfBlock.PLACES.get(1), second);
     }
 
+    /** `first` and `second` say what is to be seen, `real` how many of them are no decoration. */
     private static void shows(GameTestHelper helper, BlockPos at, Shown first, Shown second, int real, String when) {
         BlockState state = helper.getLevel().getBlockState(at);
-        int kept = helper.getLevel().getBlockEntity(at) instanceof FaeShelfEntity shelf ? shelf.count() : 0;
-        helper.assertTrue(state.getValue(FaeBookshelfBlock.PLACES.get(0)) == first && state.getValue(FaeBookshelfBlock.PLACES.get(1)) == second && kept == real, when + ": " + state + " with " + kept + " things in it");
-        helper.assertTrue(state.getValue(FaeBookshelfBlock.USED) == (real > 0) && (helper.getLevel().getBlockEntity(at) != null) == (real > 0), when + ": it has a memory only while something lies in it, " + state);
+        helper.assertTrue(state.is(FaeReading.BOOKSHELF.get()), when + ": it is a shelf, not " + state);
+        List<Shown> now = FaeBookshelfBlock.PLACES.stream().map(state::getValue).toList();
+        FaeShelfEntity shelf = helper.getLevel().getBlockEntity(at) instanceof FaeShelfEntity here ? here : null;
+        int kept = shelf == null ? 0 : shelf.count();
+        helper.assertTrue(looks(now.get(0), first) && looks(now.get(1), second) && kept == real && now.stream().filter(Shown::real).count() == real, when + ": " + state + " with " + kept + " things in it");
+        helper.assertTrue((shelf != null) == (real > 0), when + ": it has a memory only while something lies in it, " + state);
+    }
+
+    private static boolean looks(Shown now, Shown wanted) {
+        return now == wanted || now.real() && wanted != Shown.EMPTY && now.decoration() == wanted;
     }
 
     private static int dropped(GameTestHelper helper, Vec3 at, Item item) {
@@ -288,7 +310,7 @@ public final class ReadingGameTests {
             shows(helper, at, Shown.EMPTY, Shown.EMPTY, 0, "the crystal taken out");
             helper.assertTrue(level.getBlockState(at).getAnalogOutputSignal(level, at) == 0, "empty");
             click(level, at, 0, player, new ItemStack(Items.CLOCK));
-            shows(helper, at, Shown.OTHER, Shown.EMPTY, 1, "a clock");
+            shows(helper, at, Shown.KEPT_OTHER, Shown.EMPTY, 1, "a clock");
             click(level, at, 0, player, ItemStack.EMPTY);
             ItemStack dirt = new ItemStack(Items.DIRT);
             click(level, at, 1, player, dirt);
@@ -342,6 +364,175 @@ public final class ReadingGameTests {
             helper.assertTrue(above.isEmpty() && below.countItem(Items.BOOK) == 2 && below.countItem(NeutronItems.RESONANT_CRYSTAL.get()) == 0, "both books pass through it, the decoration stays: " + below.countItem(Items.BOOK));
             helper.assertTrue(level.getBlockEntity(at) == null, "and it is plain again");
         });
+    }
+
+    /** Books and crystals in a shelf, on the ground near it and in a bag: a move never changes the sum. */
+    private static int things(GameTestHelper helper, BlockPos at, Player player) {
+        int inside = helper.getLevel().getBlockEntity(at) instanceof FaeShelfEntity shelf ? shelf.count() : 0;
+        return inside + dropped(helper, Vec3.atCenterOf(at), Items.BOOK) + dropped(helper, Vec3.atCenterOf(at), NeutronItems.RESONANT_CRYSTAL.get())
+            + player.getInventory().countItem(Items.BOOK) + player.getInventory().countItem(NeutronItems.RESONANT_CRYSTAL.get());
+    }
+
+    /** Does something once, in the middle of the next change, as soon as the neighbours of `at` hear of it. */
+    private static void answer(BlockPos at, Runnable what, Runnable during) {
+        boolean[] done = new boolean[1];
+        Consumer<BlockEvent.NeighborNotifyEvent> listener = event -> {
+            if (!done[0] && event.getPos().equals(at)) {
+                done[0] = true;
+                what.run();
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(listener);
+        try {
+            during.run();
+        } finally {
+            NeoForge.EVENT_BUS.unregister(listener);
+        }
+        if (!done[0]) {
+            throw new GameTestAssertException("no neighbour of " + at + " heard of the change");
+        }
+    }
+
+    /** A neighbour that answers at once, by filling, emptying or breaking the shelf, neither loses nor doubles a thing. */
+    @GameTest(template = "empty", batch = "reading_answers")
+    public static void aNeighbourMayAnswerAtOnce(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(POS);
+        ItemStack book = new ItemStack(Items.BOOK), crystal = new ItemStack(NeutronItems.RESONANT_CRYSTAL.get());
+        Supplier<IItemHandler> items = () -> level.getCapability(Capabilities.ItemHandler.BLOCK, at, Direction.UP);
+        Runnable stone = () -> level.setBlockAndUpdate(at, Blocks.STONE.defaultBlockState());
+
+        helper.setBlock(POS, shelf(Shown.EMPTY, Shown.EMPTY));
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        ItemStack[] refused = new ItemStack[1];
+        answer(at, () -> refused[0] = items.get().insertItem(0, crystal.copy(), false), () -> click(level, at, 0, player, book.copy()));
+        helper.assertTrue(refused[0].getCount() == 1, "the place is taken as soon as anybody hears of it");
+        shows(helper, at, Shown.BOOK, Shown.EMPTY, 1, "a second thing in the middle of putting one in");
+
+        answer(at, () -> refused[0] = items.get().insertItem(0, crystal.copy(), false), () -> click(level, at, 0, player, ItemStack.EMPTY));
+        helper.assertTrue(refused[0].isEmpty() && things(helper, at, player) == 2, "filled anew in the middle of taking out: " + things(helper, at, player));
+        shows(helper, at, Shown.CRYSTAL, Shown.EMPTY, 1, "filled anew in the middle of taking out");
+
+        answer(at, stone, () -> click(level, at, 0, player, ItemStack.EMPTY));
+        helper.assertTrue(level.getBlockState(at).is(Blocks.STONE) && things(helper, at, player) == 2, "broken in the middle of taking out: " + things(helper, at, player));
+
+        helper.setBlock(POS, shelf(Shown.EMPTY, Shown.EMPTY));
+        answer(at, stone, () -> click(level, at, 1, player, book.copy()));
+        helper.assertTrue(level.getBlockState(at).is(Blocks.STONE) && things(helper, at, player) == 3, "broken in the middle of putting in: " + things(helper, at, player));
+        helper.killAllEntities();
+        helper.succeed();
+    }
+
+    /** Creative mode says a full inventory took it and destroys it. */
+    @GameTest(template = "empty", batch = "reading")
+    public static void aFullInventoryLosesNothing(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(POS);
+        for (boolean creative : new boolean[] {true, false}) {
+            helper.setBlock(POS, shelf(Shown.EMPTY, Shown.EMPTY));
+            Player player = helper.makeMockPlayer(creative ? GameType.CREATIVE : GameType.SURVIVAL);
+            player.getAbilities().instabuild = creative;
+            click(level, at, 0, player, new ItemStack(Items.BOOK));
+            for (int slot = 0; slot < player.getInventory().items.size(); slot++) {
+                player.getInventory().items.set(slot, new ItemStack(Items.STONE, 64));
+            }
+            click(level, at, 0, player, player.getMainHandItem());
+            shows(helper, at, Shown.EMPTY, Shown.EMPTY, 0, "taken out");
+            helper.assertTrue(dropped(helper, Vec3.atCenterOf(at), Items.BOOK) + dropped(helper, player.position(), Items.BOOK) > 0, "the book lies on the ground, creative " + creative);
+            helper.killAllEntities();
+        }
+        helper.succeed();
+    }
+
+    private static CompoundTag saved(ServerLevel level, BlockPos at, ItemStack... all) {
+        ListTag items = new ListTag();
+        for (int slot = 0; slot < all.length; slot++) {
+            if (!all[slot].isEmpty()) {
+                CompoundTag one = new CompoundTag();
+                one.putByte("Slot", (byte) slot);
+                items.add(all[slot].save(level.registryAccess(), one));
+            }
+        }
+        CompoundTag tag = new CompoundTag();
+        tag.putString("id", "neutron:fae_bookshelf");
+        tag.putInt("x", at.getX());
+        tag.putInt("y", at.getY());
+        tag.putInt("z", at.getZ());
+        tag.put("Items", items);
+        return tag;
+    }
+
+    /** What is there counts, whatever the state says: after a schematic without its contents, and with damaged data. */
+    @GameTest(template = "empty", batch = "reading")
+    public static void aShelfSettlesAfterLoading(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos printed = helper.absolutePos(new BlockPos(0, 2, 0)), plain = helper.absolutePos(new BlockPos(2, 2, 0)), wrong = helper.absolutePos(new BlockPos(4, 2, 0)), many = helper.absolutePos(new BlockPos(0, 2, 3)), broken = helper.absolutePos(new BlockPos(3, 2, 3));
+        level.setBlockAndUpdate(printed, shelf(Shown.KEPT_BOOK, Shown.KEPT_OTHER));
+        ItemStack book = new ItemStack(Items.BOOK);
+        for (BlockPos at : List.of(plain, broken)) {
+            level.setBlockAndUpdate(at, shelf(Shown.EMPTY, Shown.CRYSTAL));
+            level.setBlockEntity(BlockEntity.loadStatic(at, level.getBlockState(at), saved(level, at, book), level.registryAccess()));
+        }
+        level.setBlockAndUpdate(wrong, shelf(Shown.EMPTY, Shown.KEPT_BOOK));
+        level.getBlockEntity(wrong).loadWithComponents(saved(level, wrong, book), level.registryAccess());
+        level.setBlockAndUpdate(many, shelf(Shown.KEPT_BOOK, Shown.EMPTY));
+        level.getBlockEntity(many).loadWithComponents(saved(level, many, book.copyWithCount(2)), level.registryAccess());
+        level.setBlockAndUpdate(broken, Blocks.AIR.defaultBlockState());
+        helper.assertTrue(dropped(helper, Vec3.atCenterOf(broken), Items.BOOK) == 1, "broken before it settles, it still gives its book");
+        helper.killAllEntities();
+        helper.runAfterDelay(3, () -> {
+            shows(helper, printed, Shown.BOOK, Shown.EMPTY, 0, "printed without its contents");
+            shows(helper, plain, Shown.BOOK, Shown.CRYSTAL, 1, "a book of which the state knew nothing");
+            shows(helper, wrong, Shown.BOOK, Shown.BOOK, 1, "a book in the other place");
+            Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+            click(level, wrong, 0, player, ItemStack.EMPTY);
+            helper.assertTrue(player.getInventory().countItem(Items.BOOK) == 1, "it can be taken");
+            IItemHandler items = level.getCapability(Capabilities.ItemHandler.BLOCK, many, Direction.DOWN);
+            helper.assertTrue(items.extractItem(0, 1, true).getCount() == 1 && items.extractItem(0, 1, false).getCount() == 1, "two in one place come out one by one");
+            shows(helper, many, Shown.BOOK, Shown.EMPTY, 1, "the other one stays");
+            helper.assertTrue(items.extractItem(0, 64, false).getCount() == 1 && items.extractItem(0, 1, false).isEmpty(), "and comes next");
+            shows(helper, many, Shown.EMPTY, Shown.EMPTY, 0, "then it is empty");
+            helper.succeed();
+        });
+    }
+
+    /** Through the server's own way of handling a click: a claim that denies it keeps everything in its place, and a full off hand has its turn on decoration. */
+    @GameTest(template = "empty", batch = "reading_claim")
+    public static void aClaimProtectsAShelf(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(POS);
+        helper.setBlock(POS, shelf(Shown.EMPTY, Shown.CRYSTAL));
+        click(level, at, 0, helper.makeMockPlayer(GameType.SURVIVAL), new ItemStack(Items.BOOK));
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        Consumer<PlayerInteractEvent.RightClickBlock> claim = event -> {
+            if (event.getPos().equals(at)) {
+                event.setCanceled(true);
+            }
+        };
+        try {
+            player.setGameMode(GameType.SURVIVAL);
+            player.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 2);
+            NeoForge.EVENT_BUS.addListener(claim);
+            for (int place : new int[] {0, 1}) {
+                for (ItemStack held : List.of(ItemStack.EMPTY, new ItemStack(Items.BOOK), new ItemStack(Items.DIRT))) {
+                    player.setItemInHand(InteractionHand.MAIN_HAND, held.copy());
+                    player.gameMode.useItemOn(player, level, player.getMainHandItem(), InteractionHand.MAIN_HAND, aim(level.getBlockState(at), at, place));
+                    helper.assertTrue(ItemStack.matches(player.getMainHandItem(), held), "nothing leaves the hand: " + held);
+                }
+            }
+            shows(helper, at, Shown.BOOK, Shown.CRYSTAL, 1, "in a claim of others");
+            NeoForge.EVENT_BUS.unregister(claim);
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.CLOCK));
+            BlockHitResult right = aim(level.getBlockState(at), at, 1);
+            helper.assertTrue(!player.gameMode.useItemOn(player, level, ItemStack.EMPTY, InteractionHand.MAIN_HAND, right).consumesAction(), "an empty hand does nothing to decoration");
+            player.gameMode.useItemOn(player, level, player.getOffhandItem(), InteractionHand.OFF_HAND, right);
+            shows(helper, at, Shown.BOOK, Shown.KEPT_OTHER, 2, "so the other hand puts its clock there");
+        } finally {
+            NeoForge.EVENT_BUS.unregister(claim);
+            level.getServer().getPlayerList().remove(player);
+        }
+        helper.succeed();
     }
 
     /** As a ship is copied: as a structure, over a shelf that holds something else. */

@@ -392,8 +392,8 @@ def _shelf_state() -> Json:
                 elif slot not in PLACES:
                     parts.append({"when": ends, "apply": looks("lower")})
                 else:
-                    parts.append({"when": ends | {PLACES[slot]: "book"}, "apply": looks("lower")})
-                    parts += [{"when": ends | {PLACES[slot]: shown}, "apply": _use(f"fae_{name}_{_ends(left, right)}_{slot % 3}", y)} for shown, name in (("crystal", "slate"), ("other", "casket"))]
+                    parts.append({"when": ends | {PLACES[slot]: "book|kept_book"}, "apply": looks("lower")})
+                    parts += [{"when": ends | {PLACES[slot]: shown}, "apply": _use(f"fae_{name}_{_ends(left, right)}_{slot % 3}", y)} for shown, name in (("crystal|kept_crystal", "slate"), ("kept_other", "casket"))]
     return {"multipart": parts}
 
 

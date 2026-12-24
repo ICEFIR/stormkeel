@@ -75,14 +75,14 @@ class FaeReadingTest(unittest.TestCase):
 
     def test_every_state_of_the_shelf_is_drawn_once(self) -> None:
         parts = reading.files()[f"{ASSETS}/blockstates/fae_bookshelf.json"]["multipart"]
-        fits = lambda when, state: all(state[k] == v for k, v in when.items())
+        fits = lambda when, state: all(state[k] in v.split("|") for k, v in when.items())
         names = lambda part: [use["model"] for use in (part["apply"] if isinstance(part["apply"], list) else [part["apply"]])]
         sides = ("false", "true")
-        for left, right, top, closed, first, second in itertools.product(sides, sides, sides, sides, *[("empty", "book", "crystal", "other")] * 2):
-            state = dict(facing="north", left=left, right=right, top=top, closed=closed, first=first, second=second, used="false")
+        for left, right, top, closed, first, second in itertools.product(sides, sides, sides, sides, *[("empty", "book", "crystal", "kept_book", "kept_crystal", "kept_other")] * 2):
+            state = dict(facing="north", left=left, right=right, top=top, closed=closed, first=first, second=second)
             drawn = [names(p)[0].rpartition("/")[2] for p in parts if fits(p["when"], state)]
-            self.assertEqual(sum(n.startswith("fae_books_") for n in drawn), 4 + (first == "book") + (second == "book"), state)
-            self.assertEqual((sum(n.startswith("fae_slate") for n in drawn), sum(n.startswith("fae_casket") for n in drawn)), tuple((first == kind) + (second == kind) for kind in ("crystal", "other")), state)
+            self.assertEqual(sum(n.startswith("fae_books_") for n in drawn), 4 + first.endswith("book") + second.endswith("book"), state)
+            self.assertEqual((sum(n.startswith("fae_slate") for n in drawn), sum(n.startswith("fae_casket") for n in drawn)), tuple(first.endswith(kind) + second.endswith(kind) for kind in ("crystal", "other")), state)
             self.assertEqual(sum(n.startswith("fae_bookshelf") for n in drawn), 1 + (top == closed == "true" and "true" in (left, right)), state)
             self.assertEqual(len(drawn), len(set(drawn)), state)
 

@@ -244,7 +244,7 @@
   "neutron:emberlit_holdstone": {},
   "neutron:emberlit_holdstone_bricks": {},
   "neutron:fae_bench": {"book": ["false", "true"], "facing": ["east", "north", "south", "west"], "left": ["false", "true"], "right": ["false", "true"]},
-  "neutron:fae_bookshelf": {"closed": ["false", "true"], "facing": ["east", "north", "south", "west"], "first": ["book", "crystal", "empty", "other"], "left": ["false", "true"], "right": ["false", "true"], "second": ["book", "crystal", "empty", "other"], "top": ["false", "true"], "used": ["false", "true"]},
+  "neutron:fae_bookshelf": {"closed": ["false", "true"], "facing": ["east", "north", "south", "west"], "first": ["book", "crystal", "empty", "kept_book", "kept_crystal", "kept_other"], "left": ["false", "true"], "right": ["false", "true"], "second": ["book", "crystal", "empty", "kept_book", "kept_crystal", "kept_other"], "top": ["false", "true"]},
   "neutron:fae_chandelier": {"facing": ["east", "north", "south", "west"], "left": ["false", "true"], "right": ["false", "true"]},
   "neutron:fae_lectern": {"facing": ["east", "north", "south", "west"]},
   "neutron:fae_ring_door": {"facing": ["east", "north", "south", "west"], "left": ["false", "true"], "right": ["false", "true"]},

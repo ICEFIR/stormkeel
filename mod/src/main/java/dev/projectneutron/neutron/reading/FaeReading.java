@@ -57,7 +57,7 @@ public final class FaeReading {
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
         ENTITIES.register(modEventBus);
-        modEventBus.addListener((RegisterCapabilitiesEvent event) -> event.registerBlock(Capabilities.ItemHandler.BLOCK, (level, pos, state, entity, side) -> new ShelfItems(level, pos.immutable()), BOOKSHELF.get()));
+        modEventBus.addListener((RegisterCapabilitiesEvent event) -> event.registerBlock(Capabilities.ItemHandler.BLOCK, (level, pos, state, entity, side) -> level.isClientSide ? null : new ShelfItems(level, pos.immutable()), BOOKSHELF.get()));
         modEventBus.addListener((BlockEntityTypeAddBlocksEvent event) -> {
             event.modify(BlockEntityType.LECTERN, LECTERN.get());
         });

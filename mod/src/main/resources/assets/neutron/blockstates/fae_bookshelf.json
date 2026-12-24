@@ -375,7 +375,7 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -433,7 +433,7 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_middle_0"
@@ -444,7 +444,7 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_middle_0"
@@ -512,7 +512,7 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -570,7 +570,7 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_middle_2"
@@ -581,7 +581,7 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_middle_2"
@@ -974,7 +974,7 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -1032,7 +1032,7 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_right_0"
@@ -1043,7 +1043,7 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_right_0"
@@ -1111,7 +1111,7 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -1169,7 +1169,7 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_right_2"
@@ -1180,7 +1180,7 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_right_2"
@@ -1573,7 +1573,7 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -1631,7 +1631,7 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_left_0"
@@ -1642,7 +1642,7 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_left_0"
@@ -1710,7 +1710,7 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -1768,7 +1768,7 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_left_2"
@@ -1779,7 +1779,7 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_left_2"
@@ -2172,7 +2172,7 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -2230,7 +2230,7 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_alone_0"
@@ -2241,7 +2241,7 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_alone_0"
@@ -2309,7 +2309,7 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -2367,7 +2367,7 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_alone_2"
@@ -2378,7 +2378,7 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_alone_2"
@@ -2857,7 +2857,7 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -2931,7 +2931,7 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_middle_0",
@@ -2943,7 +2943,7 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_middle_0",
@@ -3028,7 +3028,7 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -3102,7 +3102,7 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_middle_2",
@@ -3114,7 +3114,7 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_middle_2",
@@ -3607,7 +3607,7 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -3681,7 +3681,7 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_right_0",
@@ -3693,7 +3693,7 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_right_0",
@@ -3778,7 +3778,7 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -3852,7 +3852,7 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_right_2",
@@ -3864,7 +3864,7 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_right_2",
@@ -4357,7 +4357,7 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -4431,7 +4431,7 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_left_0",
@@ -4443,7 +4443,7 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_left_0",
@@ -4528,7 +4528,7 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -4602,7 +4602,7 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_left_2",
@@ -4614,7 +4614,7 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_left_2",
@@ -5107,7 +5107,7 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -5181,7 +5181,7 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_alone_0",
@@ -5193,7 +5193,7 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_alone_0",
@@ -5278,7 +5278,7 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -5352,7 +5352,7 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_alone_2",
@@ -5364,7 +5364,7 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_alone_2",
@@ -5844,7 +5844,7 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -5918,7 +5918,7 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_middle_0",
@@ -5930,7 +5930,7 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_middle_0",
@@ -6015,7 +6015,7 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -6089,7 +6089,7 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_middle_2",
@@ -6101,7 +6101,7 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_middle_2",
@@ -6594,7 +6594,7 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -6668,7 +6668,7 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_right_0",
@@ -6680,7 +6680,7 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_right_0",
@@ -6765,7 +6765,7 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -6839,7 +6839,7 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_right_2",
@@ -6851,7 +6851,7 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_right_2",
@@ -7344,7 +7344,7 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -7418,7 +7418,7 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_left_0",
@@ -7430,7 +7430,7 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_left_0",
@@ -7515,7 +7515,7 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -7589,7 +7589,7 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_left_2",
@@ -7601,7 +7601,7 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_left_2",
@@ -8094,7 +8094,7 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -8168,7 +8168,7 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_alone_0",
@@ -8180,7 +8180,7 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_alone_0",
@@ -8265,7 +8265,7 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -8339,7 +8339,7 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_alone_2",
@@ -8351,7 +8351,7 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_alone_2",
@@ -8831,7 +8831,7 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -8905,7 +8905,7 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_middle_0",
@@ -8917,7 +8917,7 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_middle_0",
@@ -9002,7 +9002,7 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -9076,7 +9076,7 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_middle_2",
@@ -9088,7 +9088,7 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_middle_2",
@@ -9581,7 +9581,7 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -9655,7 +9655,7 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_right_0",
@@ -9667,7 +9667,7 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_right_0",
@@ -9752,7 +9752,7 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -9826,7 +9826,7 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_right_2",
@@ -9838,7 +9838,7 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_right_2",
@@ -10331,7 +10331,7 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -10405,7 +10405,7 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_left_0",
@@ -10417,7 +10417,7 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_left_0",
@@ -10502,7 +10502,7 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -10576,7 +10576,7 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_left_2",
@@ -10588,7 +10588,7 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_left_2",
@@ -11081,7 +11081,7 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "first": "book"
+        "first": "book|kept_book"
       },
       "apply": [
         {
@@ -11155,7 +11155,7 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "first": "crystal"
+        "first": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_alone_0",
@@ -11167,7 +11167,7 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "first": "other"
+        "first": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_alone_0",
@@ -11252,7 +11252,7 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "second": "book"
+        "second": "book|kept_book"
       },
       "apply": [
         {
@@ -11326,7 +11326,7 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "second": "crystal"
+        "second": "crystal|kept_crystal"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_slate_alone_2",
@@ -11338,7 +11338,7 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "second": "other"
+        "second": "kept_other"
       },
       "apply": {
         "model": "neutron:block/fae_reading/fae_casket_alone_2",

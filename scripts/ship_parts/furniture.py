@@ -17,7 +17,7 @@ DRY = {"waterlogged": ("false",)}   # the game can put it under water, a ship ma
 class Piece(NamedTuple):
     states: dict[str, tuple[str, ...]]
     boxes: tuple[tuple[Span, Span, Span], ...]
-    held: str = ""          # "floor" or "back" when it falls off without the block under or behind it
+    held: str = ""          # "floor", "back" or "roof" when it falls off without the block under, behind or above it
     tile: str = "timber"
     body: bool = True       # False when one walks through it: then no wall or fence below or beside it takes notice
 
@@ -52,7 +52,7 @@ FURNITURE: dict[str, Piece] = {
     "neutron:wood_carving": FLAT._replace(states={"carving": ("ship", "names", "tally"), "facing": (*SIDES, "up", "down")} | DRY),
     "neutron:kettle": Piece({"facing": SIDES, "sunk": ("0", "1", "2")} | DRY, (((3, 13), (3, 13), (0, 12)),), "floor", "iron_black", False),
     "neutron:mugs": Piece({"facing": SIDES, "mugs": ("1", "2", "3"), "sunk": ("0", "1", "2")} | DRY, (((1, 15), (1, 15), (0, 7)),), "floor", "hoop", False),
-    "neutron:fae_bookshelf": Piece({"facing": SIDES, "top": ("true", "false"), "closed": NO, "used": ("false",)} | ROW | dict.fromkeys(("first", "second"), ("book", "empty", "crystal", "other")), ((ALL, (5, 16), ALL),), tile="ceramic"),
+    "neutron:fae_bookshelf": Piece({"facing": SIDES, "top": ("true", "false"), "closed": NO} | ROW | dict.fromkeys(("first", "second"), ("book", "empty", "crystal")), ((ALL, (5, 16), ALL),), tile="ceramic"),
     "neutron:fae_bench": Piece({"facing": SIDES, "book": NO} | ROW | DRY, ((ALL, ALL, (0, 8)),), tile="ceramic"),
     "neutron:fae_table": Piece({"facing": SIDES, "book": NO} | ROW, ((ALL, ALL, (12, 15)),), tile="ceramic"),
     "neutron:fae_lectern": Piece({"facing": SIDES, "has_book": NO, "powered": ("false",)}, ((ALL, ALL, (0, 2)), ((4, 12), (4, 12), (2, 14)), (ALL, (1, 14), (14, 16))), tile="ceramic"),
@@ -60,7 +60,7 @@ FURNITURE: dict[str, Piece] = {
     "neutron:fae_stair": Piece({"facing": SIDES} | ROW, ((ALL, ALL, (0, 4)), (ALL, (4, 16), (4, 8)), (ALL, (8, 16), (8, 12)), (ALL, (12, 16), (12, 16))), tile="ivory"),
     "neutron:court_ivory_layer": Piece({"half": ("bottom", "top")}, ((ALL, ALL, (0, 1)),), "floor", "ivory"),
     "neutron:pale_ivory_layer": Piece({"half": ("bottom", "top")}, ((ALL, ALL, (0, 1)),), "floor", "ivory"),
-    "neutron:fae_chandelier": Piece({"facing": SIDES} | ROW, (((1, 15), (1, 15), ALL),), tile="lamp", body=False),
+    "neutron:fae_chandelier": Piece({"facing": SIDES} | ROW, (((1, 15), (1, 15), ALL),), tile="lamp", body=False, held="roof"),
     "neutron:fae_ring_door": Piece({"facing": SIDES} | ROW, ((ALL, (7, 9), ALL),), tile="gilt", body=False),
     "minecraft:lever": Piece({"face": ("floor",), "facing": SIDES, "powered": NO}, (((5, 11), (4, 12), (0, 3)), ((7, 9), (7, 9), (3, 10))), "floor", "hoop", False),
 }
@@ -85,7 +85,7 @@ def fills(plain: str, state: dict[str, str]) -> tuple[tuple[Span, Span, Span], .
 
 def holder(plain: str, state: dict[str, str]) -> str:
     """The way in which the block lies that holds it, which it falls off without."""
-    if state.get("half") == "top":
+    if state.get("half") == "top" or FURNITURE[plain].held == "roof":
         return "up"
     if FURNITURE[plain].held == "floor" and state.get("wall") != "true":
         return "down"
