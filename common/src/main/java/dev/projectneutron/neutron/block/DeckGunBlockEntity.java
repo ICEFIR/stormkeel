@@ -202,7 +202,6 @@ public final class DeckGunBlockEntity extends BlockEntity {
         readyAt = level.getGameTime() + GUN.reloadTicks();
         setChanged();
         level.blockEvent(worldPosition, getBlockState().getBlock(), EVENT_KICK, 0);
-        NeutronSimManager.getInstance().sound((ServerLevel) level, NativeSimBridge.SOUND_LEVIATHAN_CANNON, pivot(), 1.2f, 1.45f);
     }
 
     /** What is wanted of a gun that goes, or is no longer loaded, is not done. Its shell stays where it is. */

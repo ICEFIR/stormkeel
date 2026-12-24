@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BBB",
+    "GGG"
+  ],
+  "key": {
+    "G": {
+      "item": "neutron:heat_glass"
+    },
+    "B": {
+      "item": "neutron:blackened_iron"
+    }
+  },
+  "result": {
+    "id": "neutron:heat_glass_lid",
+    "count": 8
+  }
+}

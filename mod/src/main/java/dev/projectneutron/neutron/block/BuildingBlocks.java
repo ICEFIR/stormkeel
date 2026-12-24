@@ -11,6 +11,8 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -46,6 +48,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -121,12 +124,21 @@ public final class BuildingBlocks {
     public static final DeferredBlock<TransparentBlock> CLEARGLASS = add("clearglass", TransparentBlock::new, () -> glass(MapColor.NONE));
     public static final DeferredBlock<HeatGlassBlock> HEAT_GLASS = add("heat_glass", HeatGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9));
     public static final DeferredBlock<HeatGlassBlock> KINDLED_HEAT_GLASS = add("kindled_heat_glass", HeatGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).lightLevel(s -> 10));
+    public static final DeferredBlock<HeatGlassFloorBlock> HEAT_GLASS_FLOOR = add("heat_glass_floor", HeatGlassFloorBlock::new, () -> glass(MapColor.COLOR_BROWN).strength(2, 9));
+    public static final DeferredBlock<HeatGlassLidBlock> HEAT_GLASS_LID = add("heat_glass_lid", HeatGlassLidBlock::new, HeatGlassLidBlock.Item::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).forceSolidOn());
+    public static final DeferredBlock<HeatGlassRiserBlock> HEAT_GLASS_RISER = add("heat_glass_riser", HeatGlassRiserBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).forceSolidOn());
+    public static final DeferredBlock<HeatGlassPipeBlock> HEAT_GLASS_PIPE = add("heat_glass_pipe", HeatGlassPipeBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).forceSolidOn().lightLevel(s -> s.getValue(HeatGlassPipeBlock.FILLED) ? DeepLava.LIGHT : 0));
     public static final DeferredBlock<ForgeFrameBlock> FORGE_FRAME = add("forge_frame", ForgeFrameBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<GunCoilBlock> GUN_COIL = add("gun_coil", p -> new GunCoilBlock(false, p), () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion().lightLevel(GunCoilBlock::light));
+    public static final DeferredBlock<GunCoilBlock> GUN_COIL_HALF = add("gun_coil_half", p -> new GunCoilBlock(true, p), () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion().lightLevel(GunCoilBlock::light));
     public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
     public static final DeferredBlock<WallSignBlock> CHALK_MARKS = add("chalk_marks", p -> new WallSignBlock(0.5, p), () -> small(SoundType.CALCITE));
     public static final DeferredBlock<WallSignBlock> TOOL_BOARD = add("tool_board", p -> new WallSignBlock(4, p), () -> small(SoundType.WOOD).ignitedByLava());
     /** The game's chain with links half a block wide, two to a block. */
-    public static final DeferredBlock<HeavyChainBlock> DARK_IRON_CHAIN = add("dark_iron_chain", HeavyChainBlock::new, () -> metal(MapColor.COLOR_BLACK, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    public static final DeferredBlock<HeavyChainBlock> DARK_IRON_CHAIN = add("dark_iron_chain", p -> new HeavyChainBlock(9, p), () -> metal(MapColor.COLOR_BLACK, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    public static final DeferredBlock<HeavyChainBlock> STUDDED_STEEL_CHAIN = add("studded_steel_chain", p -> new HeavyChainBlock(9, p), () -> metal(MapColor.COLOR_GRAY, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    public static final DeferredBlock<HeavyChainBlock> PEARL_CHAIN = add("pearl_chain", p -> new HeavyChainBlock(5, p), () -> metal(MapColor.QUARTZ, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    public static final DeferredBlock<HeavyChainBlock> CRYSTAL_CHAIN = add("crystal_chain", p -> new HeavyChainBlock(4, p), () -> metal(MapColor.COLOR_LIGHT_BLUE, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
     /** Ladders are the game's own of another make: its shape, its hold on the wall and its water are the same, and they break by hand as it does. */
     public static final DeferredBlock<LadderBlock> DARK_IRON_LADDER =
         add("dark_iron_ladder", LadderBlock::new, () -> ladder(MapColor.METAL, SoundType.NETHERITE_BLOCK));
@@ -315,8 +327,12 @@ public final class BuildingBlocks {
     }
 
     private static <B extends Block> DeferredBlock<B> add(String id, Function<Properties, B> make, Supplier<Properties> properties) {
+        return add(id, make, BlockItem::new, properties);
+    }
+
+    private static <B extends Block> DeferredBlock<B> add(String id, Function<Properties, B> make, BiFunction<Block, Item.Properties, BlockItem> item, Supplier<Properties> properties) {
         DeferredBlock<B> block = NeutronBlocks.BLOCKS.register(id, () -> make.apply(properties.get()));
-        NeutronItems.ITEMS.registerSimpleBlockItem(block);
+        NeutronItems.ITEMS.registerItem(id, p -> item.apply(block.get(), p));
         ALL.add(block);
         return block;
     }

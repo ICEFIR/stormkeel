@@ -13,7 +13,6 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.ModelResourceLocation;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
@@ -29,8 +28,10 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -39,10 +40,10 @@ import java.util.Map;
  * Only the client's main thread touches this.
  */
 final class ShellRenderer {
+    /** From where a shell starts to the end of the barrel, in blocks. */
+    static final double BARREL = 1.6;
     private static final ModelResourceLocation MODEL =
         ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "block/shell_in_flight"));
-    /** From where a shell starts to the end of the barrel, in blocks. */
-    private static final double BARREL = 1.6;
     /** Longer than this no word takes, so what waits for one was forgotten. */
     private static final int MOST_WAIT = 40;
     private static final int MOST_TICKS = 1200;
@@ -92,10 +93,17 @@ final class ShellRenderer {
     }
 
     static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        forget();
+        level = null;
+    }
+
+    /** All that belongs to a world that is gone. */
+    static void forget() {
         SHELLS.clear();
         Impacts.clear();
         MissileHitEffects.clear();
-        level = null;
+        GunSmoke.forget();
+        CameraShake.forget();
     }
 
     static void accept(NeutronFlightsPayload payload) {
@@ -113,21 +121,24 @@ final class ShellRenderer {
             }
         }
         Vec3 viewer = viewerEye();
+        List<NeutronFlightsPayload.Round> shots = new ArrayList<>();
         for (NeutronFlightsPayload.Round round : payload.rounds()) {
             if (round.isMissile() && ClientMissileTracker.isMissileOutOfRange(round.at(), viewer)) {
                 SHELLS.remove(round.id());
                 continue;
             }
+            if (MuzzleBlast.isShot(round)) {
+                shots.add(round);
+                if (viewer != null && !round.at().closerThan(viewer, NeutronFlightsPayload.SEEN_FROM)) {
+                    continue;      // only to be heard: nobody would tell what becomes of the shell
+                }
+            }
             Shell shell = SHELLS.get(round.id());
             if (shell == null) {
                 ClientMissileTracker.makeRoom(SHELLS, s -> s.at, viewer);
                 SHELLS.put(round.id(), new Shell(round.at(), round.speed(), round.isMissile(), round.isBurning()));
-                if (round.reason() == NeutronFlightsPayload.LAUNCHED) {
-                    if (round.isMissile()) {
-                        MissileRenderer.coldLaunch(level, round.at(), round.speed());
-                    } else {
-                        flash(round.at(), round.speed().normalize());
-                    }
+                if (round.isMissile() && round.reason() == NeutronFlightsPayload.LAUNCHED) {
+                    MissileRenderer.coldLaunch(level, round.at(), round.speed());
                 }
             } else {
                 shell.told = round.at();
@@ -136,6 +147,7 @@ final class ShellRenderer {
                 shell.quietTicks = 0;
             }
         }
+        MuzzleBlast.show(level, shots);
     }
 
     private static @Nullable Vec3 viewerEye() {
@@ -146,9 +158,7 @@ final class ShellRenderer {
     private static void forgetOtherWorlds() {
         ClientLevel now = Minecraft.getInstance().level;
         if (level != now) {
-            SHELLS.clear();
-            Impacts.clear();
-            MissileHitEffects.clear();
+            forget();
             level = now;
         }
     }
@@ -289,15 +299,6 @@ final class ShellRenderer {
     }
 
     // --- What it looks like ---
-
-    private static void flash(Vec3 from, Vec3 way) {
-        Vec3 muzzle = from.add(way.scale(BARREL));
-        level.addAlwaysVisibleParticle(ParticleTypes.FLASH, true, muzzle.x, muzzle.y, muzzle.z, 0.0, 0.0, 0.0);
-        Impacts.burst(level, ParticleTypes.FLAME, muzzle, way, 24, 0.45, 0.1, 1.0f);
-        Impacts.burst(level, ParticleTypes.LAVA, muzzle, way, 4, 0.2, 0.1, 1.0f);
-        Impacts.burst(level, ParticleTypes.LARGE_SMOKE, muzzle, way, 16, 0.25, 0.08, 1.0f);
-        Impacts.burst(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, muzzle, way, 8, 0.12, 0.03, 1.0f);
-    }
 
     static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || (SHELLS.isEmpty() && !MissileHitEffects.hasActive()) || level == null) {

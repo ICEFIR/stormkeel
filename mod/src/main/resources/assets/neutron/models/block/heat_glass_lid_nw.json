@@ -1,0 +1,199 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "neutron:block/forge_frame_side"
+  },
+  "children": {
+    "iron": {
+      "parent": "minecraft:block/block",
+      "render_type": "minecraft:solid",
+      "textures": {
+        "glass": "neutron:block/heat_glass_lid",
+        "iron": "neutron:block/forge_frame_side",
+        "bronze": "neutron:block/forge_frame_side",
+        "particle": "neutron:block/forge_frame_side"
+      },
+      "elements": [
+        {
+          "from": [
+            0,
+            0,
+            14.5
+          ],
+          "to": [
+            16,
+            2,
+            16
+          ],
+          "faces": {
+            "north": {
+              "texture": "#iron",
+              "uv": [
+                0,
+                14,
+                16,
+                16
+              ]
+            },
+            "east": {
+              "texture": "#iron",
+              "uv": [
+                14.5,
+                14,
+                16,
+                16
+              ],
+              "cullface": "east"
+            },
+            "south": {
+              "texture": "#iron",
+              "uv": [
+                0,
+                14,
+                16,
+                16
+              ],
+              "cullface": "south"
+            },
+            "west": {
+              "texture": "#iron",
+              "uv": [
+                14.5,
+                14,
+                16,
+                16
+              ],
+              "cullface": "west"
+            },
+            "up": {
+              "texture": "#iron",
+              "uv": [
+                0,
+                14.5,
+                16,
+                16
+              ]
+            },
+            "down": {
+              "texture": "#iron",
+              "uv": [
+                0,
+                14.5,
+                16,
+                16
+              ],
+              "cullface": "down"
+            }
+          }
+        },
+        {
+          "from": [
+            15,
+            0,
+            0
+          ],
+          "to": [
+            16,
+            2,
+            14.5
+          ],
+          "faces": {
+            "north": {
+              "texture": "#iron",
+              "uv": [
+                15,
+                14,
+                16,
+                16
+              ],
+              "cullface": "north"
+            },
+            "east": {
+              "texture": "#iron",
+              "uv": [
+                0,
+                14,
+                14.5,
+                16
+              ],
+              "cullface": "east"
+            },
+            "south": {
+              "texture": "#iron",
+              "uv": [
+                15,
+                14,
+                16,
+                16
+              ]
+            },
+            "west": {
+              "texture": "#iron",
+              "uv": [
+                0,
+                14,
+                14.5,
+                16
+              ]
+            },
+            "up": {
+              "texture": "#iron",
+              "uv": [
+                15,
+                0,
+                16,
+                14.5
+              ]
+            },
+            "down": {
+              "texture": "#iron",
+              "uv": [
+                15,
+                0,
+                16,
+                14.5
+              ],
+              "cullface": "down"
+            }
+          }
+        }
+      ]
+    },
+    "glass": {
+      "parent": "minecraft:block/block",
+      "render_type": "minecraft:translucent",
+      "textures": {
+        "glass": "neutron:block/heat_glass_lid",
+        "iron": "neutron:block/forge_frame_side",
+        "bronze": "neutron:block/forge_frame_side",
+        "particle": "neutron:block/forge_frame_side"
+      },
+      "elements": [
+        {
+          "from": [
+            0,
+            1.5,
+            0
+          ],
+          "to": [
+            15,
+            1.5,
+            14.5
+          ],
+          "faces": {
+            "up": {
+              "texture": "#glass",
+              "uv": [
+                0,
+                0,
+                15,
+                14.5
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -16,6 +16,7 @@ import functools
 import math
 from typing import NamedTuple
 
+import chains
 import pearl_tile
 
 RGB = tuple[float, float, float]
@@ -29,7 +30,7 @@ STEPS = "abcde"
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
 # scale; warm iron, holdstone, glass, brass and canvas colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "ladder_iron": (0.225, 0.225, 0.235), "chain_iron": (0.242, 0.215, 0.194), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "ladder_iron": (0.225, 0.225, 0.235), "chain_iron": (0.242, 0.215, 0.194), "chain_steel": (0.29, 0.314, 0.353), "chain_crystal": (0.44, 0.77, 0.91), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "pearl": (0.83, 0.87, 0.91), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.26, 0.253, 0.397),
     "clear_blue": (0.33, 0.64, 0.81), "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
@@ -219,6 +220,12 @@ def dark_iron_ladder() -> Tile:
     return solid(g, "ladder_iron", (0.62, 0.80, 1.0, 1.45, 1.75), extra={"-": (0, 0, 0, 0)})
 
 
+def linked(name: str, ink: str, base: str, steps: tuple[float, ...]) -> Tile:
+    """The sides of the bars of a chain, see `chains`."""
+    rows = chains.rows(name, ink)
+    return Tile(rows, settle(rows, BASE[base], steps))
+
+
 def dark_iron_chain() -> Tile:
     """Bars of forged iron for the links of a chain, no picture of one: an upright bar on the left, level ones beside it, and what looks up and down."""
     g = Grid("c", 32)
@@ -340,12 +347,43 @@ def amberglass(joined: int, framed: bool = True, inks: dict[str, tuple[RGB, floa
     return Tile(g.rows(), {"c": rgba(BASE["umber_bronze"])} | {k: rgba(color, alpha) for k, (color, alpha) in inks.items()})
 
 
-# Hardly any colour of its own: a touch of warmth, and just inside the frame the pale line of a thick edge.
-CLEAR_PANE = {"p": ((1.0, 0.90, 0.72), 0.07), "r": ((1.0, 0.95, 0.85), 0.13), "q": ((1.0, 0.97, 0.90), 0.20), "o": ((1.0, 0.93, 0.80), 0.36)}
-
-
 def clearglass(joined: int) -> Tile:
-    return amberglass(joined, inks=CLEAR_PANE)
+    """Glass one looks through as through nothing: no colour, only the thin rim of the whole window in two tones of bronze, and in its upper left corner a faint stroke of light."""
+    g = Grid("-", 32)
+    for y in range(32):
+        for x in range(32):
+            depth = _edge(255 if joined == 16 else joined, x, y, 32)[0]   # tile 16 lies here and there inside a large window, see `JoinedBlocks.Glass`
+            stroke = joined != 16 and not joined & 0b1001 and abs(x - y) <= 13 and x + y in (30, 31, 32, 36)
+            g.dots("c" if depth == 0 else "b" if depth == 1 else "r" if stroke else "-", (x, y))
+    return Tile(g.rows(), {"b": rgba(BASE["bronze"]), "c": rgba(BASE["bronze_dark"]), "r": rgba((1.0, 0.97, 0.92), 0.12), "-": (255, 255, 255, 0)})
+
+
+# A winding by its five steps, off, rising and at the shot: the blue at both edges, and the middle.
+WINDING = (((0.082, 0.188, 0.29), (0.184, 0.345, 0.486)), ((0.071, 0.255, 0.447), (0.184, 0.498, 0.741)), ((0.059, 0.345, 0.667), (0.243, 0.69, 0.949)),
+           ((0.059, 0.439, 0.91), (0.541, 0.886, 0.988)), ((0.173, 0.62, 1.0), (0.965, 0.992, 1.0)))
+WIRE = 4   # pixels from one wire to the next
+
+
+def gun_coil_winding(glow: int) -> Tile:
+    """One step of an electric winding: wires side by side, hottest in the middle of the bar and blue at both its edges, which lie at 3 and 13 sixteenths of the
+    block. The width of the bar runs from left to right."""
+    edge, middle = WINDING[glow]
+    g, inks = Grid("a", 32), {}
+    for x in range(16):
+        heat = min(1.0, max(0.0, (x - 5.5) / 6.5))
+        heat = heat * heat * (3 - 2 * heat)
+        for row, (cooler, shade) in enumerate(((0.0, 1.0), (0.0, 1.0), (0.12, 0.94), (0.45, 0.70 + 0.04 * glow))):   # a round wire, and the gap to the next, which light fills
+            ink = chr(0x100 + 4 * x + row)
+            h = heat * (1 - cooler)
+            inks[ink] = rgba(tuple(shade * (a + (b - a) * h) for a, b in zip(edge, middle)))
+            for y in range(row, 32, WIRE):
+                g.dots(ink, (x, y), (31 - x, y))
+    return Tile(g.rows(), inks)
+
+
+def gun_coil_plate() -> Tile:
+    """The iron behind it, nearly black and without a rivet."""
+    return Tile(Grid("a", 32).box((0, 32), (0, 1), "b").box((0, 1), (0, 32), "b").rows(), {"a": rgba(tuple(0.72 * v for v in BASE["black_iron"])), "b": rgba(tuple(0.92 * v for v in BASE["black_iron"]))})
 
 
 LANTERN_PANE = {"p": ((1.0, 0.72, 0.36), 0.09), "r": ((1.0, 0.82, 0.52), 0.15), "q": ((1.0, 0.90, 0.68), 0.22), "o": ((1.0, 0.66, 0.28), 0.38)}
@@ -1364,6 +1402,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "amberglass_pane": lambda: amberglass(0, False),
         "blackened_iron": lambda: riveted_iron("black_iron"),
         "blackened_iron_slab": blackened_iron_slab,
+        "gun_coil_plate": gun_coil_plate,
+        **{f"gun_coil_winding_{glow}": (lambda glow=glow: gun_coil_winding(glow)) for glow in range(5)},
         "bronze_trim": bronze_trim,
         "clearglass": lambda: clearglass(0),
         "crew_cloth": crew_cloth,
@@ -1435,6 +1475,10 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "fiorwing_pale": lambda: Tile(Grid("p").rows(), {"p": rgba((0.84, 0.94, 0.98))}),   # one calm sheet, so no lines
         "fiorwing_pane": lambda: Tile(Grid("p").rows(), {"p": rgba((0.38, 0.68, 1.0))}),
         "gilded_ceramic": gilded_ceramic,
+        "crystal_chain": lambda: linked("crystal_chain", "crystal", "chain_crystal", (0.80, 0.9, 1.0, 1.14, 1.24)),
+        "crystal_chain_ring": lambda: linked("crystal_chain", "ring", "court_gold", (0.70, 0.86, 1.0, 1.08, 1.18)),
+        "pearl_chain": lambda: linked("pearl_chain", "pearl", "pearl", (0.78, 0.9, 1.0, 1.04, 1.08)),
+        "pearl_chain_ring": lambda: linked("pearl_chain", "ring", "court_gold", (0.70, 0.86, 1.0, 1.08, 1.18)),
         "gold_plain": lambda: solid(Grid(), "court_gold"),
         "gold_trim": lambda: polished("court_gold"),
         "gun_crystal": gun_crystal,
@@ -1459,6 +1503,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     },
     "solaric": {
         "bolted_steel": lambda: bolted(0, STEEL),
+        "studded_steel_chain": lambda: linked("studded_steel_chain", "steel", "chain_steel", (0.66, 0.86, 1.0, 1.15, 1.4)),
+        "studded_steel_chain_stud": lambda: linked("studded_steel_chain", "stud", "brass", (0.66, 0.86, 1.0, 1.10, 1.3)),
         "brass_hoop": lambda: forged_hoop(10, BASE["brass"], False),
         "brass_plate": brass_plate,
         "brass_window": brass_window,

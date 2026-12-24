@@ -13,8 +13,8 @@
 
 use glam::DVec3;
 
-use crate::body::{Body, Env};
-use crate::thrusters::{Envelope, Levers, Order, Wrench, tame};
+use crate::body::Env;
+use crate::thrusters::{Envelope, Levers, Order, Seen, Wrench, tame};
 use crate::world::TICK;
 
 /// Each from -1 to 1.
@@ -154,6 +154,8 @@ const LEVEL: f64 = 1e6;
 const HEIGHT: f64 = 100.0;
 const TURN: f64 = 10.0;
 const SPEED: f64 = 1.0;
+/// Who cannot get faster to the side by so many m/s² lets herself drift that way.
+const SLIDES: f64 = 0.02;
 /// Of no matter: the levers say it.
 const FREE: f64 = 1e-9;
 
@@ -182,7 +184,7 @@ fn approach(off: f64, brake: f64, time: f64) -> f64 {
 }
 
 /// The course and starboard as they lie on the map.
-fn level_axes(ship: &Body) -> (DVec3, DVec3) {
+fn level_axes(ship: &Seen) -> (DVec3, DVec3) {
     let bow = (ship.rot * DVec3::X).with_y(0.0);
     let bow = bow.try_normalize().unwrap_or(DVec3::X);
     (bow, bow.cross(DVec3::Y))
@@ -210,7 +212,7 @@ impl Pilot {
     }
 
     /// Learns from how the ship moved since the last call.
-    fn learn(&mut self, ship: &Body, auto: &Auto) {
+    fn learn(&mut self, ship: &Seen, auto: &Auto) {
         if auto.generation < 2 {
             (self.drift, self.twist) = (DVec3::ZERO, DVec3::ZERO);
         } else if let (Some([vel, spin, faster, turning]), false) = (self.before, self.kick.2 > 0.0)
@@ -222,12 +224,18 @@ impl Pilot {
         }
     }
 
+    /// Something else moved the ship, or nothing could.
+    pub fn look_away(&mut self) {
+        self.before = None;
+    }
+
     /// Has to be told what really came of the push and turn, on hull axes, so that it can learn from it.
-    pub fn told(&mut self, ship: &Body, env: &Env, given: Wrench) {
+    pub fn told(&mut self, ship: impl Into<Seen>, env: &Env, given: Wrench) {
+        let ship = ship.into();
         let env = env.tamed();
-        let faster = ship.rot * given.push / ship.mass() - DVec3::Y * env.gravity;
-        let own = ship.spin.cross(ship.world_inertia() * ship.spin);
-        let turning = ship.inv_world_inertia() * (ship.rot * given.turn - own);
+        let faster = ship.rot * given.push / ship.mass - DVec3::Y * env.gravity;
+        let own = ship.spin.cross(ship.inertia * ship.spin);
+        let turning = ship.inv_inertia * (ship.rot * given.turn - own);
         // From what is no number nothing can be learned.
         let sample = [ship.vel, ship.spin, faster, turning];
         self.before = sample.iter().all(|v| v.is_finite()).then_some(sample);
@@ -236,19 +244,20 @@ impl Pilot {
     /// What is to be done in the next tick. Below the second generation the levers count, above it the wish.
     pub fn steer(
         &mut self,
-        ship: &Body,
+        ship: impl Into<Seen>,
         env: &Env,
         can: &Envelope,
         manner: &Manner,
         auto: &Auto,
         (levers, wish): (Levers, Wish),
     ) -> Order {
+        let ship = &ship.into();
         let (env, auto) = (&env.tamed(), &auto.tamed());
         let (manner, levers, wish) = (&manner.tamed(), levers.tamed(), wish.tamed());
         self.learn(ship, auto);
-        let (mass, pos, vel, spin) = (ship.mass(), ship.pos, ship.vel, ship.spin);
+        let (mass, pos, vel, spin) = (ship.mass, ship.pos, ship.vel, ship.spin);
         let (bow, starboard) = level_axes(ship);
-        let (inertia, back) = (ship.world_inertia(), ship.rot.conjugate());
+        let (inertia, back) = (ship.inertia, ship.rot.conjugate());
         // Most that it can turn faster about an axis, and how long it takes to answer there.
         let own = |axis: DVec3| {
             let a = (back * axis).abs();
@@ -260,6 +269,7 @@ impl Pilot {
         };
         let lag = |lag: f64| (3.0 * auto.slow * lag).max(3.0 * TICK);
         let says = auto.generation >= 2;
+        let slides = can.side < SLIDES * mass;
         let mut weights = [FREE, HEIGHT, FREE, LEVEL, TURN, LEVEL];
         if auto.generation < self.last {
             self.gentle = can.push_lag.max_element() + 0.5;
@@ -292,9 +302,10 @@ impl Pilot {
         if auto.generation >= 1 && (says || over == 0.0) {
             let wanted = if over != 0.0 {
                 self.course = None;
-                // Not faster than the thrusters can bend her way along with the bow, or she would only skid.
+                // Not faster than the thrusters can bend her way along with the bow, or she would only skid. One
+                // without jets does that anyway, and her fins bend it.
                 let speed = vel.with_y(0.0).length().max(1e-3);
-                let bends = if says {
+                let bends = if says && !slides {
                     auto.strength * can.side / mass / speed
                 } else {
                     f64::MAX
@@ -343,7 +354,8 @@ impl Pilot {
 
         // Speed over ground.
         if says {
-            (weights[0], weights[2]) = (SPEED, SPEED);
+            // A ship without jets drifts to the side when her engines hold the course. To fight that would cost the course.
+            (weights[0], weights[2]) = (SPEED, if slides { FREE } else { SPEED });
             let resting = wish.ahead == 0.0 && wish.side == 0.0;
             if !resting || auto.generation < 3 {
                 self.place = None;
@@ -395,9 +407,10 @@ impl Pilot {
         Order {
             want,
             weights,
+            along: [1.0, 0.0],
             levers: (!says).then_some(levers),
             ease,
-            wheel: -tips * (auto.wheel * mass * env.gravity * ship.radius()),
+            wheel: -tips * (auto.wheel * mass * env.gravity * ship.radius),
         }
     }
 }

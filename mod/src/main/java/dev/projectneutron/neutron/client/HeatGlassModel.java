@@ -54,7 +54,7 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
 
     @Override
     public BakedModel bake(IGeometryBakingContext context, ModelBaker baker, Function<Material, TextureAtlasSprite> sprites, ModelState state, ItemOverrides overrides) {
-        return new Baked(kindled, sprites.apply(context.getMaterial("glass")), sprites.apply(context.getMaterial("frame")), sprites.apply(context.getMaterial("particle")), context.getTransforms());
+        return new Baked(kindled ? sprites.apply(context.getMaterial("amber")) : null, sprites.apply(context.getMaterial("glass")), sprites.apply(context.getMaterial("frame")), sprites.apply(context.getMaterial("particle")), context.getTransforms());
     }
 
     /** What a face shows. */
@@ -138,13 +138,13 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
 
         private record Look(@Nullable BlockState state, int place, boolean clear) {}
 
-        private final boolean kindled;
+        private final @Nullable TextureAtlasSprite amber;
         private final TextureAtlasSprite glass, frame, iron;
         private final ItemTransforms transforms;
         private final Map<Look, Map<Optional<Direction>, List<BakedQuad>>> drawn = new ConcurrentHashMap<>();
 
-        Baked(boolean kindled, TextureAtlasSprite glass, TextureAtlasSprite frame, TextureAtlasSprite iron, ItemTransforms transforms) {
-            this.kindled = kindled;
+        Baked(@Nullable TextureAtlasSprite amber, TextureAtlasSprite glass, TextureAtlasSprite frame, TextureAtlasSprite iron, ItemTransforms transforms) {
+            this.amber = amber;
             this.glass = glass;
             this.frame = frame;
             this.iron = iron;
@@ -186,7 +186,7 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
             Direction right = HeatGlassBlock.right(axis);
             Direction[] ways = {right, Direction.UP, right.getClockWise()};   // the front is south, or west
             Map<Optional<Direction>, List<BakedQuad>> quads = new HashMap<>();
-            for (Face face : faces(on, state == null ? 0 : state.getValue(HeatGlassBlock.GLEAM), look.place % 2, look.place / 2, state != null && state.getValue(HeatGlassBlock.TURNED), kindled)) {
+            for (Face face : faces(on, state == null ? 0 : state.getValue(HeatGlassBlock.GLEAM), look.place % 2, look.place / 2, state != null && state.getValue(HeatGlassBlock.TURNED), amber != null)) {
                 if ((face.skin == Skin.GLASS) == look.clear) {
                     Direction out = face.far ? ways[face.axis] : ways[face.axis].getOpposite();
                     int hidden = face.hidden();
@@ -198,7 +198,7 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
         }
 
         private BakedQuad quad(Face face, Direction[] ways, Direction out) {
-            TextureAtlasSprite sprite = face.skin == Skin.GLASS ? glass : face.skin == Skin.DEPTH ? iron : frame;
+            TextureAtlasSprite sprite = face.skin == Skin.GLASS ? glass : face.skin == Skin.DEPTH ? iron : face.skin == Skin.AMBER ? amber : frame;
             int light = face.skin == Skin.AMBER ? SHINE : 0;
             double[] low = {face.x0, face.y0, face.z0}, high = {face.x1, face.y1, face.z1};
             int s = face.axis == 0 ? 2 : 0, t = face.axis == 1 ? 2 : 1;   // the two ways along the face
@@ -223,12 +223,12 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
                 if (face.skin == Skin.GLASS) {
                     u = (face.u + ((k == 1 || k == 2) != face.turned ? 1 : 0)) / 16f;
                     v = (face.v + (k >= 2 ? 0 : 1)) / 16f;
-                } else if (face.skin == Skin.DEPTH) {   // the plain iron of the outer frame
+                } else if (face.skin == Skin.DEPTH || face.skin == Skin.AMBER) {   // the plain iron of the outer frame, and the sheet inside
                     u = (float) corners[k][s] / 16;
                     v = 1 - (float) corners[k][t] / 16;
-                } else {   // four pictures of a block: upright bars and plates above, level bars and amber below
-                    u = (float) corners[k][s] / 32 + (face.skin == Skin.PLATE || face.skin == Skin.AMBER ? 0.5f : 0);
-                    v = 0.5f - (float) corners[k][t] / 32 + (face.skin == Skin.LEVEL || face.skin == Skin.AMBER ? 0.5f : 0);
+                } else {   // pictures of a block each: upright bars and plates above, level bars below
+                    u = (float) corners[k][s] / 32 + (face.skin == Skin.PLATE ? 0.5f : 0);
+                    v = 0.5f - (float) corners[k][t] / 32 + (face.skin == Skin.LEVEL ? 0.5f : 0);
                 }
                 quad.addVertex(at[k].x, at[k].y, at[k].z).setColor(-1).setUv(sprite.getU(u), sprite.getV(v)).setLight(LightTexture.pack(light, light)).setNormal(normal.x, normal.y, normal.z);
             }

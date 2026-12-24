@@ -194,6 +194,15 @@
     "neutron:round_rim",
     "neutron:round_steps",
     "neutron:round_foot",
-    "neutron:dark_iron_chain"
+    "neutron:heat_glass_floor",
+    "neutron:heat_glass_lid",
+    "neutron:heat_glass_riser",
+    "neutron:heat_glass_pipe",
+    "neutron:dark_iron_chain",
+    "neutron:gun_coil",
+    "neutron:gun_coil_half",
+    "neutron:pearl_chain",
+    "neutron:crystal_chain",
+    "neutron:studded_steel_chain"
   ]
 }
