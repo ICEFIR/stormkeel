@@ -1314,7 +1314,6 @@ final class ShieldSystem {
             shelter(bridge, level, explosion, reach, blocks, entities);
         } finally {
             bridge.end();
-            forgetAsked();
             long took = System.nanoTime() - start;
             workNanos += took;
             longestNanos = Math.max(longestNanos, took);

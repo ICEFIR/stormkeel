@@ -17,7 +17,7 @@ class ShieldListsTest {
     private final ShieldSystem shields = new ShieldSystem(null);
 
     /** All lists, sets and maps it has, also those that somebody adds one day. */
-    private Map<String, Object> lists() throws IllegalAccessException {
+    private static Map<String, Object> lists(ShieldSystem shields) throws IllegalAccessException {
         Map<String, Object> all = new java.util.TreeMap<>();
         for (Field field : ShieldSystem.class.getDeclaredFields()) {
             field.setAccessible(true);
@@ -28,22 +28,29 @@ class ShieldListsTest {
         return all;
     }
 
-    /** Whatever they are for, a number fits: what a list holds is not known any more while the game runs. */
-    @SuppressWarnings("unchecked")
-    private List<String> fill(Collection<String> names) throws IllegalAccessException {
-        for (String name : names) {
-            if (lists().get(name) instanceof Map<?, ?> map) {
-                ((Map<Object, Object>) map).put(1, 1);
-            } else {
-                ((Collection<Object>) lists().get(name)).add(1);
-            }
-        }
-        return full();
+    /** Those of a whole simulation. */
+    static ShieldSystem of(NeutronSimManager manager) throws ReflectiveOperationException {
+        Field field = NeutronSimManager.class.getDeclaredField("shields");
+        field.setAccessible(true);
+        return (ShieldSystem) field.get(manager);
     }
 
-    private List<String> full() throws IllegalAccessException {
+    /** Whatever they are for, a number fits: what a list holds is not known any more while the game runs. */
+    @SuppressWarnings("unchecked")
+    static List<String> fill(ShieldSystem shields, Collection<String> names) throws IllegalAccessException {
+        for (String name : names) {
+            if (lists(shields).get(name) instanceof Map<?, ?> map) {
+                ((Map<Object, Object>) map).put(1, 1);
+            } else {
+                ((Collection<Object>) lists(shields).get(name)).add(1);
+            }
+        }
+        return full(shields);
+    }
+
+    static List<String> full(ShieldSystem shields) throws IllegalAccessException {
         List<String> full = new ArrayList<>();
-        lists().forEach((name, list) -> {
+        lists(shields).forEach((name, list) -> {
             if (!(list instanceof Map<?, ?> map ? map.isEmpty() : ((Collection<?>) list).isEmpty())) {
                 full.add(name);
             }
@@ -53,18 +60,18 @@ class ShieldListsTest {
 
     @Test
     void aStoppedServerIsForgotten() throws IllegalAccessException {
-        assertTrue(lists().size() > 15, "these are few: " + lists().keySet());
-        assertEquals(List.copyOf(lists().keySet()), fill(lists().keySet()));
+        assertTrue(lists(shields).size() > 15, "these are few: " + lists(shields).keySet());
+        assertEquals(List.copyOf(lists(shields).keySet()), fill(shields, lists(shields).keySet()));
         shields.clear();
-        assertEquals(List.of(), full());
+        assertEquals(List.of(), full(shields));
     }
 
     /** What was found for one question is not kept until somebody asks the next, or a dimension that is unloaded would stay. */
     @Test
     void whatWasAskedIsForgottenWithTheTick() throws IllegalAccessException {
         List<String> asked = List.of("held", "near", "paths");
-        assertEquals(asked, fill(asked));
+        assertEquals(asked, fill(shields, asked));
         shields.endSync();
-        assertEquals(List.of(), full());
+        assertEquals(List.of(), full(shields));
     }
 }
