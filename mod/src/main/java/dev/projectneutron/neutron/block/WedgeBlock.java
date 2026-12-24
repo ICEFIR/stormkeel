@@ -129,6 +129,12 @@ public class WedgeBlock extends Block implements SimpleWaterloggedBlock {
         return COVER.get(state.getValue(HALF)).get(state.getValue(FACING));
     }
 
+    /** Fences, torches and the like hold on both of its walls alike; the steps of its body would close only one of them. */
+    @Override
+    protected VoxelShape getBlockSupportShape(BlockState state, BlockGetter level, BlockPos pos) {
+        return COVER.get(state.getValue(HALF)).get(state.getValue(FACING));
+    }
+
     @Override
     protected boolean useShapeForLightOcclusion(BlockState state) {
         return true;

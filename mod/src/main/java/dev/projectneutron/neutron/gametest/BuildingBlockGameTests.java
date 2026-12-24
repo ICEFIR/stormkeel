@@ -1101,6 +1101,7 @@ public final class BuildingBlockGameTests {
                     }
                     for (Direction side : Direction.values()) {
                         helper.assertTrue(Block.isFaceFull(cover, side) == (part == WedgeBlock.Part.FULL && (side == facing || side == other)), cut + " closes its two walls whole, and not or but " + side);
+                        helper.assertTrue(cut.isFaceSturdy(level, pos, side) == (part == WedgeBlock.Part.FULL && (side == facing || side == other)), cut + " holds what stands against its two walls, and not or but " + side);
                     }
                 }
                 turnsLikeItsWalls(helper, state);
