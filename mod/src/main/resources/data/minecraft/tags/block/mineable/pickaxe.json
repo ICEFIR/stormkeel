@@ -185,6 +185,7 @@
     "neutron:dark_iron_stairs",
     "neutron:dark_bronze_stairs",
     "neutron:dark_bronze_slab",
-    "neutron:dark_bronze_upright_slab"
+    "neutron:dark_bronze_upright_slab",
+    "neutron:missile_nest"
   ]
 }
