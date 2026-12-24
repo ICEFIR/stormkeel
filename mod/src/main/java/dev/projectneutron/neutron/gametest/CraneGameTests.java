@@ -6,6 +6,8 @@ import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.crane.CraneTrip;
 import dev.projectneutron.neutron.crane.CraneWork;
+import dev.projectneutron.neutron.module.CraneLeverBlock;
+import dev.projectneutron.neutron.module.CraneLeverEntity;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.Machines;
@@ -15,10 +17,12 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -31,6 +35,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -72,8 +78,97 @@ public final class CraneGameTests {
          "feed": {"run": "ram", "emptied": "taken"},
          "closed": [[1, 5, -4, 4, 2]]}""";
 
+    /** The same with longer chains, two cradles and a store under a hatch in the deck. */
+    private static final ResourceLocation STORE = CRANE.withSuffix("_store");
+    private static final String DEEP = MACHINE.replace("\"slide\": [-9, 0]", "\"slide\": [-13, 0]");
+    private static final String STORE_FILE = FILE.replace("\"low\": 0", "\"low\": -4").replace("\"closed\"",
+        "\"cradles\": [[12, -2, 1], [12, 2, 1]], \"store\": {\"x\": 8, \"at\": -3, \"places\": [-2, 2], \"holds\": 6}, \"closed\"");
+
     private static void learn() {
         Machines.learn(CRANE, MACHINE, MOVES, FILE, true);
+        Machines.learn(STORE, DEEP, MOVES.replace("gametest_gantry", STORE.getPath()), STORE_FILE, true);
+    }
+
+    private static MachineFootEntity buildStore(GameTestHelper helper, BlockPos at) {
+        MachineFootEntity foot = build(helper, at, new CompoundTag());
+        BlockPos.betweenClosed(at.offset(-4, -1, 7), at.offset(4, -1, 11)).forEach(block -> helper.getLevel().setBlockAndUpdate(block, Blocks.AIR.defaultBlockState()));
+        CompoundTag tag = new CompoundTag();
+        tag.putString("machine", STORE.toString());
+        foot.loadCustomOnly(tag, helper.getLevel().registryAccess());
+        for (int i = 0; i < 6; i++) {
+            helper.assertTrue(foot.stock("iron") == i + 1, "there is room for six");
+        }
+        helper.assertTrue(foot.stock("iron") == 0, "and for no more");
+        return foot;
+    }
+
+    /** Somebody stands before the lever, which looks north, and clicks so far to the right of its middle. */
+    private static void click(GameTestHelper helper, BlockPos lever, double right) {
+        BlockState state = helper.getLevel().getBlockState(lever);
+        helper.assertTrue(state.useWithoutItem(helper.getLevel(), helper.makeMockPlayer(GameType.SURVIVAL), new BlockHitResult(new Vec3(lever.getX() + .5 + right, lever.getY() + .3, lever.getZ() + .5), Direction.UP, lever, false)).consumesAction(), "it can be clicked");
+    }
+
+    private static boolean shows(GameTestHelper helper, CraneLeverBlock.Place place, BlockPos... levers) {
+        return Arrays.stream(levers).allMatch(lever -> helper.getLevel().getBlockState(lever).getValue(CraneLeverBlock.PLACE) == place);
+    }
+
+    private static long onDeck(MachineFootEntity foot) {
+        return foot.crane().deck().all().stream().filter(shell -> shell.z() > 0).count();
+    }
+
+    private static boolean rests(MachineFootEntity foot) {
+        return !foot.crane().busy() && foot.crane().held().isEmpty() && foot.crane().trays().size() == 2;
+    }
+
+    /** Stop, ready, clear: the crane does it, no shell is lost, and a second lever shows the same. */
+    @GameTest(template = "empty", batch = "crane_lever", timeoutTicks = 4000)
+    public static void theLeverOrdersTheCrane(GameTestHelper helper) {
+        BlockPos at = place(helper), one = at.offset(-7, 0, 0), two = at.offset(7, 0, 0);
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
+            foot[0] = buildStore(helper, at);
+            for (BlockPos lever : List.of(one, two)) {
+                helper.getLevel().setBlockAndUpdate(lever, NeutronBlocks.CRANE_LEVER.get().defaultBlockState());
+            }
+            click(helper, one, 0);
+        }).thenExecuteAfter(40, () -> {
+            helper.assertTrue(foot[0].crane().order() == CraneWork.Order.STOP && !foot[0].crane().busy() && foot[0].crane().trays().isEmpty() && shows(helper, CraneLeverBlock.Place.STOP, one, two), "it stands");
+            click(helper, two, -.4);
+        }).thenWaitUntil(() -> helper.assertTrue(rests(foot[0]) && onDeck(foot[0]) == 2, "the guns are fed and the cradles full: " + foot[0].crane().seen(helper.getLevel().getGameTime()))).thenExecute(() -> {
+            helper.assertTrue(shows(helper, CraneLeverBlock.Place.READY, one, two), "both levers show it");
+            click(helper, one, .4);
+        }).thenWaitUntil(() -> helper.assertTrue(rests(foot[0]) && onDeck(foot[0]) == 0, "the deck is clear")).thenExecute(() -> {
+            CraneWork crane = foot[0].crane();
+            helper.assertTrue(crane.stored().size() + crane.deck().all().size() == 4 && crane.left().isEmpty(), "four are in the store: " + crane.stored() + crane.deck().all());
+            helper.assertTrue(shows(helper, CraneLeverBlock.Place.CLEAR, one, two), "both levers show it");
+        }).thenSucceed();
+    }
+
+    /** Each lever orders only a crane of its own ship: one on the ground beside her does not, however near it is. */
+    @GameTest(template = "empty", batch = "crane_lever_aboard", timeoutTicks = 400)
+    public static void aLeverOrdersTheCraneOfItsOwnShip(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper), ground = at.offset(0, 3, 0);
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        CraneLeverEntity[] lever = new CraneLeverEntity[2];
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
+            build(helper, at, new CompoundTag());
+            level.setBlockAndUpdate(at.offset(3, 0, 0), NeutronBlocks.CRANE_LEVER.get().defaultBlockState());
+        }).thenExecuteAfter(2, () -> {
+            List<BlockPos> all = deck(at);
+            all.addAll(List.of(at, at.offset(3, 0, 0)));
+            ServerSubLevel ship = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, at, all, new BoundingBox3i(at.getX() - 8, at.getY() - 1, at.getZ() - 2, at.getX() + 8, at.getY(), at.getZ() + 18)));
+            BlockPos aboard = ship.getPlot().getCenterBlock();
+            level.setBlockAndUpdate(ground, NeutronBlocks.CRANE_LEVER.get().defaultBlockState());
+            foot[0] = (MachineFootEntity) level.getBlockEntity(aboard);
+            lever[0] = (CraneLeverEntity) level.getBlockEntity(aboard.offset(3, 0, 0));
+            lever[1] = (CraneLeverEntity) level.getBlockEntity(ground);
+        }).thenExecuteAfter(2, () -> {
+            lever[1].order(CraneWork.Order.STOP);
+            helper.assertTrue(foot[0].crane().order() == CraneWork.Order.READY, "the one on the ground orders nothing aboard");
+            helper.assertTrue(lever[0].order(CraneWork.Order.CLEAR) && foot[0].crane().order() == CraneWork.Order.CLEAR, "the one aboard does");
+            level.setBlockAndUpdate(ground, Blocks.AIR.defaultBlockState());
+        }).thenSucceed();
     }
 
     /** A deck high up, and the foot of the crane on it. */

@@ -55,6 +55,8 @@ public final class CraneWork {
     /** By grab, what it takes on this trip. */
     private Map<Integer, Integer> takes = Map.of();
     private long since;
+    /** The lever has been turned: what it does now it does not finish. */
+    private boolean anew;
     /** Of a trip from the world: how much of it had passed. */
     private long passed;
 
@@ -162,6 +164,7 @@ public final class CraneWork {
     public boolean order(Order next) {
         boolean other = order != next;
         order = next;
+        anew |= other;
         return other;
     }
 
@@ -442,9 +445,11 @@ public final class CraneWork {
         return true;
     }
 
-    /** Every tick: writes down what became of a trip that is over. */
+    /** Every tick: writes down what became of a trip that is over, or that the lever has ended. */
     public boolean tick(long now) {
-        return trip != null && gone(now) >= trip.length() && end(now);
+        boolean ends = trip != null && gone(now) >= trip.length() && end(now) || anew && trip != null && cut(now);
+        anew &= trip != null;
+        return ends;
     }
 
     /**

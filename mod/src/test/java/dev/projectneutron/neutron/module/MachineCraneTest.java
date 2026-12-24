@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.projectneutron.neutron.crane.CraneField;
+import dev.projectneutron.neutron.crane.CraneKind;
 import dev.projectneutron.neutron.crane.CranePlanner;
 import dev.projectneutron.neutron.crane.CraneWork;
 import java.util.Arrays;
@@ -52,6 +53,8 @@ class MachineCraneTest {
          "feed": {"run": "ram", "emptied": "taken"},
          "closed": [[1, 5, -4, 4, 2]]}""";
 
+    private static final String CRADLES = "\"cradles\": [[8, -2, 1], [8, 2, 1]]", STORE = "\"store\": {\"x\": 12, \"at\": 0, \"places\": [0, 3], \"holds\": 20}";
+
     private static JsonObject json(String text) {
         return JsonParser.parseString(text).getAsJsonObject();
     }
@@ -70,6 +73,14 @@ class MachineCraneTest {
         assertEquals(new Vector3f(1, 3, 7), crane.inMachine(5, 1, 3));
         assertEquals(2, crane.field(0).top(2, 0));
         assertEquals(0, crane.field(0).top(6, 0));
+    }
+
+    @Test
+    void cradlesAndStore() {
+        assertTrue(read(MOVES, FILE).kind().cradles().isEmpty() && read(MOVES, FILE).kind().store() == null, "a crane needs neither");
+        CraneKind kind = read(MOVES, FILE.replace("\"closed\"", CRADLES + ", " + STORE + ", \"closed\"")).kind();
+        assertEquals(List.of(new CraneKind.Spot(8, -2, 1), new CraneKind.Spot(8, 2, 1)), kind.cradles());
+        assertEquals(new CraneKind.Store(List.of(new CraneKind.Spot(12, 0, 0), new CraneKind.Spot(12, 3, 0)), 20), kind.store());
     }
 
     /** With the numbers of the example on the page: shells laid straight on a flat deck, as the game lays them. */
@@ -123,6 +134,11 @@ class MachineCraneTest {
         refused("moves a joint of the crane", MOVES.replace("\"rest\": {", "\"rest\": {\"jaw\": 0, ").replace("\"moves\": [", "\"moves\": [{\"joint\": \"jaw\", \"from\": 0, \"to\": 1, \"start\": 0, \"length\": 5, \"curve\": \"ease\"}, "), FILE);
         refused("needs a tray", MOVES, FILE.replace("\"places\": [0]", "\"places\": [6]"));
         refused("a closed place", MOVES, FILE.replace("[1, 5, -4, 4, 2]", "[5, 1, -4, 4, 2]"));
+        refused("no grab reaches this cradle", MOVES, FILE.replace("\"closed\"", CRADLES.replace("[8, 2, 1]", "[8, 5, 1]") + ", \"closed\""));
+        refused("no grab reaches this place of the store", MOVES, FILE.replace("\"closed\"", STORE.replace("\"x\": 12", "\"x\": 3") + ", \"closed\""));
+        refused("there must be 3 numbers", MOVES, FILE.replace("\"closed\"", CRADLES.replace("[8, 2, 1]", "[8, 2]") + ", \"closed\""));
+        refused("lacks \"holds\"", MOVES, FILE.replace("\"closed\"", STORE.replace("holds", "has") + ", \"closed\""));
+        refused("room for 1 to", MOVES, FILE.replace("\"closed\"", STORE.replace("20", "0") + ", \"closed\""));
         refused("lacks \"speed\"", MOVES, FILE.replace("\"speed\"", "\"haste\""));
         refused("out of range", MOVES, FILE.replace("\"roll\": 0.5", "\"roll\": 1e300"));
     }

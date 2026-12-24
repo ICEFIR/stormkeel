@@ -155,6 +155,41 @@ class CraneWorkTest {
         }
     }
 
+    /** Full trays, these grabs still holding a shell, and only these cradles: how many come to lie on deck. */
+    private int putsDown(List<CraneKind.Spot> cradles, int... holding) {
+        CompoundTag tag = new CraneWork(KIND).save(0), held = new CompoundTag(), trays = new CompoundTag();
+        for (int g = 0; g < 3; g++) {
+            CompoundTag one = new CompoundTag();
+            one.putInt("id", 1 + g);
+            one.putString("kind", "iron");
+            trays.put(String.valueOf(g), one);
+        }
+        for (int g : holding) {
+            CompoundTag one = new CompoundTag();
+            one.putInt("id", 11 + g);
+            one.putString("kind", "iron");
+            held.put(String.valueOf(g), one);
+        }
+        tag.put("held", held);
+        tag.put("trays", trays);
+        crane = CraneWork.read(new CraneKind(KIND.shape(), 2.5, 1, "iron", 8, 17, 11, KIND.trays(), cradles, null), tag);
+        crane.wake(0);
+        run(0, true);
+        assertEquals(holding.length, crane.held().size() + crane.deck().all().size());
+        return crane.deck().all().size();
+    }
+
+    /** The grabs cannot pass each other, so one without work needs its room too, and one that holds a shell comes before it. */
+    @Test
+    void fewPlacesGoToTheGrabsThatHoldSomething() {
+        List<CraneKind.Spot> one = List.of(new CraneKind.Spot(26, 0, 3)), two = List.of(new CraneKind.Spot(26, -8, 3), new CraneKind.Spot(26, 0, 3));
+        for (int g = 0; g < 3; g++) {
+            assertEquals(1, putsDown(one, g), "grab " + g);
+        }
+        assertEquals(2, putsDown(two, 0, 1));
+        assertEquals(0, putsDown(two, 0, 2), "between them there is no room for the empty one");
+    }
+
     /** Nothing can be reached: then it stands still, and says nothing to the players again and again. */
     @Test
     void whereNothingCanBeDoneItRests() {
@@ -273,6 +308,50 @@ class CraneWorkTest {
         assertTrue(crane.next(field, true, 0));
         assertTrue(crane.busy());
         assertThrows(IllegalStateException.class, () -> crane.put("iron", 20, 0, 3));
+    }
+
+    /** Whoever turns the lever is obeyed at the next moment at which a shell is held or not, and need not turn it twice. */
+    @Test
+    void theLeverIsObeyedAtOnce() {
+        for (int at = 0; at < 330; at++) {
+            crane = new CraneWork(KIND);
+            crane.put("iron", 44, 0, 3);
+            crane.next(field, true, 0);
+            long now = 0;
+            for (; now < at; now++) {
+                crane.tick(now);
+                crane.next(field, true, now);
+            }
+            crane.order(Order.STOP);
+            for (int more = 0; more < 13 + 30; more++, now++) {       // the jaws, and at the trays the way up
+                crane.tick(now);
+                crane.next(field, true, now);
+            }
+            assertFalse(crane.busy() && !crane.inTrays(now), "stopped at " + at + " it still moves");
+            Pose stands = crane.at(now);
+            for (int more = 0; more < 200; more++, now++) {
+                crane.tick(now);
+                crane.next(field, true, now);
+            }
+            assertFalse(crane.busy() || crane.inTrays(now), "stopped at " + at);
+            assertTrue(stands.equals(crane.at(now)) || crane.at(now).grabs().stream().allMatch(grab -> grab.z() == 17), "only out of the trays");
+        }
+    }
+
+    @Test
+    void anotherOrderBeginsWithAnotherTrip() {
+        store(7, Order.READY);
+        long now = 0;
+        while (crane.trays().size() < 3 || !crane.busy() || crane.inTrays(now)) {
+            crane.tick(now);
+            crane.next(field, true, now++);
+        }
+        Set<Integer> wanted = crane.wanted(now);
+        assertFalse(wanted.isEmpty(), "it lays shells on deck");
+        crane.order(Order.CLEAR);
+        crane.tick(now);
+        assertFalse(crane.busy());
+        assertFalse(crane.next(field, true, now), "all lie in the store already");
     }
 
     @Test

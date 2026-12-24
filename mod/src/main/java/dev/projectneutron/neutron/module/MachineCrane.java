@@ -111,7 +111,7 @@ public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm>
                 number(speed, "ramp"), (int) number(speed, "jaws"));
             List<Double> places = new ArrayList<>();
             need(trays, "places").getAsJsonArray().forEach(y -> places.add(finite(y)));
-            CraneKind kind = new CraneKind(shape, number(shell, "long"), number(shell, "round"), need(shell, "kind").getAsString(), number(trays, "x"), number(trays, "above"), number(trays, "at"), places);
+            CraneKind kind = new CraneKind(shape, number(shell, "long"), number(shell, "round"), need(shell, "kind").getAsString(), number(trays, "x"), number(trays, "above"), number(trays, "at"), places, cradles(), store());
             Set<String> own = new HashSet<>();
             Line roll = line(need(rails, "joint").getAsJsonArray(), own, shape.near(), shape.far());
             List<Arm> all = new ArrayList<>();
@@ -150,6 +150,27 @@ public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm>
                 hangs.add(hang(out, g));
             }
             return new MachineCrane(kind, out.zero, roll, out.grabs, List.copyOf(hangs), thing, tray, out.needs, run, mark, out.closed);
+        }
+
+        /** Where it lays shells on deck by itself. Not every crane does. */
+        private List<CraneKind.Spot> cradles() {
+            List<CraneKind.Spot> out = new ArrayList<>();
+            for (JsonElement row : json.has("cradles") ? json.getAsJsonArray("cradles") : new JsonArray()) {
+                double[] at = numbers(row.getAsJsonArray(), 3);
+                out.add(new CraneKind.Spot(at[0], at[1], at[2]));
+            }
+            return out;
+        }
+
+        private @Nullable CraneKind.Store store() {
+            if (!json.has("store")) {
+                return null;
+            }
+            JsonObject store = json.getAsJsonObject("store");
+            List<CraneKind.Spot> ready = new ArrayList<>();
+            double x = number(store, "x"), z = number(store, "at");
+            need(store, "places").getAsJsonArray().forEach(y -> ready.add(new CraneKind.Spot(x, finite(y), z)));
+            return new CraneKind.Store(ready, (int) number(store, "holds"));
         }
 
         /** The joints must carry a grab just as the crane counts: looked at in both corners of its reach, and it may not turn on the way. */

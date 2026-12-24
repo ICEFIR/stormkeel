@@ -143,8 +143,8 @@ public final class MachineFootEntity extends BlockEntity {
         return out;
     }
 
-    /** A shell of the crane as one sees it. @param thing the index of the thing it looks like, `place`: as in {@link #thingsAt} */
-    public record Shown(int id, int thing, Matrix4f place) {}
+    /** A shell of the crane as one sees it. @param thing the index of the thing it looks like, `place`: as in {@link #thingsAt}, `next`: whether the crane is on its way to fetch it */
+    public record Shown(int id, int thing, Matrix4f place, boolean next) {}
 
     /** Every shell that lies on deck, hangs in the crane or waits in a tray. */
     public List<Shown> shellsAt(Machine of, Matrix4f[] places, double tick) {
@@ -154,6 +154,7 @@ public final class MachineFootEntity extends BlockEntity {
         }
         MachineCrane file = craneFile();
         Matrix4f frame = frame(of);
+        Set<Integer> next = crane.wanted(run.time(tick));
         return crane.seen(run.time(tick)).stream().map(one -> {
             Matrix4f place;
             if (one.grab() >= 0) {
@@ -164,7 +165,7 @@ public final class MachineFootEntity extends BlockEntity {
             } else {
                 place = new Matrix4f(frame).translate(file.inMachine(one.shell().x(), one.shell().y(), one.shell().z()));
             }
-            return new Shown(one.shell().id(), file.thing(), place);
+            return new Shown(one.shell().id(), file.thing(), place, next.contains(one.shell().id()));
         }).toList();
     }
 
@@ -183,10 +184,19 @@ public final class MachineFootEntity extends BlockEntity {
         return id;
     }
 
-    /** Server only: what the lever of the crane says. */
+    /** Server only: puts a new shell into the store of the crane. Returns its number; 0 if there is no store or no room in it. */
+    public int stock(String kind) {
+        CraneWork crane = crane();
+        int id = crane == null ? 0 : crane.stock(kind);
+        seat.stirred();
+        tell(id > 0);
+        return id;
+    }
+
+    /** Server only: what the lever of the crane says, see {@link CraneLeverBlock}. */
     public boolean order(CraneWork.Order order) {
         CraneWork crane = crane();
-        if (crane == null || order == CraneWork.Order.STOP && !crane.cut(run.time(level.getGameTime()))) {
+        if (crane == null) {
             return false;
         }
         seat.stirred();
@@ -195,13 +205,8 @@ public final class MachineFootEntity extends BlockEntity {
 
     /** Server only: sets the first joint going, or stops it. Not while a sequence holds it. */
     public void run(boolean on) {
-        CraneWork crane = crane();
-        if (crane != null) {       // until there is a lever, a click on the foot stops the crane and lets it go on
-            order(crane.order() == CraneWork.Order.STOP ? CraneWork.Order.READY : CraneWork.Order.STOP);
-            return;
-        }
         String first = joints().first();
-        if (first != null && run.free(moves(), first)) {
+        if (first != null && run.free(moves(), first) && !ofCrane(first)) {
             long now = run.time(level.getGameTime());
             tell(on ? joints().again(first, now) : joints().stop(first, now));
         }
