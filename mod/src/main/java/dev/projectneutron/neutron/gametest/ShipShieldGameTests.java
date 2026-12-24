@@ -1,0 +1,295 @@
+package dev.projectneutron.neutron.gametest;
+
+import static dev.projectneutron.neutron.gametest.ModuleGameTests.at;
+import static dev.projectneutron.neutron.gametest.ModuleGameTests.launch;
+import static dev.projectneutron.neutron.gametest.ModuleGameTests.power;
+import static dev.projectneutron.neutron.gametest.ModuleGameTests.side;
+import static dev.projectneutron.neutron.gametest.ModuleGameTests.wing;
+
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlock;
+import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlockEntity;
+import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.CombatBlocks;
+import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
+import dev.projectneutron.neutron.compat.Ships;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.module.ModuleFootEntity;
+import dev.projectneutron.neutron.sim.NativeSimBridge;
+import dev.projectneutron.neutron.sim.NeutronSimManager;
+import dev.projectneutron.neutron.sim.ShieldBody;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.Vec3i;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** The shield round a whole ship: its shape, and when that changes. What it does with a hit is tested in Rust, how it is fitted in {@code ShieldFitTest}. */
+@GameTestHolder(Neutron.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class ShipShieldGameTests {
+    /** Until a change of the ship was seen twice. */
+    private static final int SEEN = 45;
+
+    private ShipShieldGameTests() {}
+
+    /** A floor along x with a projector on its middle, which becomes a ship. */
+    private static ServerSubLevel ship(GameTestHelper helper, BlockPos at, int half) {
+        ServerLevel level = helper.getLevel();
+        for (int x = -half; x <= half; x++) {
+            level.setBlockAndUpdate(at.offset(x, 0, 0), Blocks.STONE.defaultBlockState());
+        }
+        ShieldGameTests.powered(level, at.above(2), NativeSimBridge.SHIELD_TYPE_BALANCED_HEX, 0.9f, 1);
+        return launch(helper, at);
+    }
+
+    /** The one shield round the ship, or null if there is none or it is a ball. Its middle is seen from the projector that {@link #ship} made. */
+    private static ShieldBody body(ServerLevel level, ServerSubLevel ship) {
+        Vec3 there = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship.getPlot().getCenterBlock().above(3)));
+        ShieldBody[] found = new ShieldBody[1];
+        NeutronSimManager.getInstance().shieldsNear(level, there, there, (id, body, seen) -> found[0] = body.isBall() ? found[0] : new ShieldBody(body.middle().subtract(seen[0]), body.half()));
+        return found[0];
+    }
+
+    /** Whether a whole block of the ship is inside, seen from the projector. */
+    private static boolean holds(ShieldBody body, BlockPos block, BlockPos projector) {
+        for (int corner = 0; corner < 8; corner++) {
+            Vec3 place = Vec3.atLowerCornerOf(block.subtract(projector)).add((corner & 1) - 0.5, (corner >> 1 & 1) - 0.5, (corner >> 2) - 0.5);
+            if (!body.holds(place)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** All columns of the ship: from where to where. */
+    private static Map<Long, Set<Integer>> columns(ServerLevel level, ServerSubLevel ship) {
+        Map<Long, Set<Integer>> columns = new HashMap<>();
+        long id = SubLevelAdapter.anchorOf(level, ship.getPlot().getCenterBlock()).subLevelId();
+        Ships.get().byId(level, id).eachColumn((x, z, low, high) -> {
+            for (int y = low; y < high; y++) {
+                columns.computeIfAbsent(BlockPos.asLong(x, 0, z), c -> new HashSet<>()).add(y);
+            }
+        });
+        return columns;
+    }
+
+    @GameTest(template = "empty", batch = "ship_shield_body", timeoutTicks = 400)
+    public static void aShieldGoesRoundAllOfAShipAndGrowsWithHer(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ShieldBody[] before = new ShieldBody[1];
+        helper.startSequence().thenExecute(() -> ship[0] = ship(helper, side(helper), 9)).thenExecuteAfter(3, () -> {
+            BlockPos middle = ship[0].getPlot().getCenterBlock();
+            before[0] = body(level, ship[0]);
+            helper.assertTrue(before[0] != null, "it must be no ball, but there is " + before[0]);
+            for (int x = -9; x <= 9; x++) {
+                helper.assertTrue(holds(before[0], middle.offset(x, 0, 0), middle.above(3)), "the floor must be inside at " + x);
+            }
+            helper.assertTrue(Math.abs(before[0].middle().x) < 1.0e-6, "its middle must be hers, not at " + before[0].middle());
+            for (int x = 10; x <= 14; x++) {
+                level.setBlockAndUpdate(middle.offset(x, 0, 0), Blocks.STONE.defaultBlockState());
+            }
+        }).thenExecuteAfter(SEEN, () -> {
+            BlockPos middle = ship[0].getPlot().getCenterBlock();
+            ShieldBody longer = body(level, ship[0]);
+            helper.assertTrue(holds(longer, middle.offset(14, 0, 0), middle.above(3)) && longer.half().x > before[0].half().x, "it must grow with her: " + before[0] + ", then " + longer);
+            helper.assertTrue(Math.abs(longer.middle().x - 2.5) < 1.0e-6, "its middle must be hers again, not at " + longer.middle());
+        }).thenSucceed();
+    }
+
+    /** Here one block moves to the bow within one section of 16 blocks, so their number stays the same. */
+    @GameTest(template = "empty", batch = "ship_shield_moved_block", timeoutTicks = 400)
+    public static void aBlockThatOnlyMovesCountsToo(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ShieldBody[] before = new ShieldBody[1];
+        BlockPos[] moved = new BlockPos[2];
+        helper.startSequence().thenExecute(() -> ship[0] = ship(helper, side(helper), 3)).thenExecuteAfter(3, () -> {
+            BlockPos middle = ship[0].getPlot().getCenterBlock();
+            int way = SectionPos.sectionRelative(middle.getX()) < 8 ? 1 : -1; // away from the edge of the section
+            moved[0] = middle.offset(way, 0, 0).above();
+            moved[1] = middle.offset(7 * way, 0, 0);
+            level.setBlockAndUpdate(moved[0], Blocks.STONE.defaultBlockState());
+            for (int x = 4; x < 7; x++) {
+                level.setBlockAndUpdate(middle.offset(x * way, 0, 0), Blocks.STONE.defaultBlockState());
+            }
+        }).thenExecuteAfter(SEEN, () -> {
+            helper.assertTrue(SectionPos.asLong(moved[0]) == SectionPos.asLong(moved[1]), "both must be in one section");
+            before[0] = body(level, ship[0]);
+            level.setBlockAndUpdate(moved[0], Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(moved[1], Blocks.STONE.defaultBlockState());
+        }).thenExecuteAfter(SEEN, () -> {
+            ShieldBody after = body(level, ship[0]);
+            helper.assertTrue(after.half().x > before[0].half().x + 0.3 && holds(after, moved[1], ship[0].getPlot().getCenterBlock().above(3)), "it must grow: " + before[0] + ", then " + after);
+        }).thenSucceed();
+    }
+
+    /** A second projector that gets its crystal later goes round the whole ship at once, and who builds on and on does not wait for ever. */
+    @GameTest(template = "empty", batch = "ship_shield_second", timeoutTicks = 600)
+    public static void whatComesLaterGoesRoundTheShipToo(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ShieldBody[] before = new ShieldBody[1];
+        GameTestSequence steps = helper.startSequence().thenExecute(() -> {
+            BlockPos at = side(helper);
+            level.setBlockAndUpdate(at.offset(9, 1, 0), CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState());
+            ship[0] = ship(helper, at, 9);
+        }).thenExecuteAfter(SEEN, () -> {
+            BlockPos middle = ship[0].getPlot().getCenterBlock();
+            ShieldProjectorBlockEntity second = (ShieldProjectorBlockEntity) level.getBlockEntity(middle.offset(9, 1, 0));
+            before[0] = body(level, ship[0]);
+            CompoundTag charged = new CompoundTag(); // an empty one would be no shield
+            charged.putFloat("shield_strength", 0.9f);
+            second.loadCustomOnly(charged, level.registryAccess());
+            second.setShieldType(NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            level.removeBlock(middle.above(3), false); // the first is gone
+        }).thenExecuteAfter(2, () -> {
+            ShieldBody after = body(level, ship[0]);
+            helper.assertTrue(after != null && after.half().distanceTo(before[0].half()) < 1.0 && after.middle().distanceTo(before[0].middle()) < 1.0, "the second must go round her: " + before[0] + ", then " + after);
+        });
+        for (int i = 0; i < 26; i++) { // something else at every look
+            Vec3i next = i < 5 ? new Vec3i(10 + i, 0, 0) : new Vec3i(i - 14, 0, 1);
+            steps.thenExecuteAfter(10, () -> level.setBlockAndUpdate(ship[0].getPlot().getCenterBlock().offset(next), Blocks.STONE.defaultBlockState()));
+        }
+        steps.thenExecute(() -> {
+            ShieldBody longer = body(level, ship[0]);
+            helper.assertTrue(longer.half().x > before[0].half().x + 2.0, "it must grow while she is built on: " + before[0] + ", then " + longer);
+        }).thenSucceed();
+    }
+
+    /** What is left of her has a shield of its own size, not of the whole. */
+    @GameTest(template = "empty", batch = "ship_shield_bow", timeoutTicks = 400)
+    public static void aShipThatLosesHerBowHasASmallerShield(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ShieldBody[] before = new ShieldBody[1];
+        BlockPos[] middle = new BlockPos[1];
+        helper.startSequence().thenExecute(() -> ship[0] = ship(helper, side(helper), 9)).thenExecuteAfter(SEEN, () -> {
+            middle[0] = ship[0].getPlot().getCenterBlock();
+            before[0] = body(level, ship[0]);
+            for (int x = 9; x >= 4; x--) {
+                level.removeBlock(middle[0].offset(x, 0, 0), false);
+            }
+        }).thenExecuteAfter(SEEN, () -> {
+            ShieldBody after = body(level, ship[0]);
+            for (int x = -9; x <= 3; x++) {
+                helper.assertTrue(holds(after, middle[0].offset(x, 0, 0), middle[0].above(3)), "what is left must be inside, also at " + x);
+            }
+            // Her floor now ends at 3, but the hull beside it goes on to 4: from -9 to 4 the middle is at -2.5.
+            helper.assertTrue(Math.abs(after.middle().x + 2.5) < 1.0e-6 && after.half().x < before[0].half().x, "it must fit what is left: " + before[0] + ", then " + after);
+        }).thenSucceed();
+    }
+
+    /** Two projectors make one body, so an explosion costs only one of them. When that one is broken the other holds. */
+    @GameTest(template = "empty", batch = "ship_shield_blast", timeoutTicks = 200)
+    public static void anExplosionIsPaidOnce(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        helper.startSequence().thenExecute(() -> {
+            BlockPos at = side(helper);
+            ShieldGameTests.powered(level, at.offset(4, 1, 0), NativeSimBridge.SHIELD_TYPE_BALANCED_HEX, 0.9f, 1);
+            ship[0] = ship(helper, at, 9);
+        }).thenExecuteAfter(4, () -> {
+            BlockPos middle = ship[0].getPlot().getCenterBlock();
+            ShieldProjectorBlockEntity[] both = {(ShieldProjectorBlockEntity) level.getBlockEntity(middle.above(3)), (ShieldProjectorBlockEntity) level.getBlockEntity(middle.offset(4, 2, 0))};
+            ShieldBody body = body(level, ship[0]);
+            Vec3 blast = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(middle.above(3)).add(body.middle()).add(0.0, 0.0, body.half().z + 1.0));
+            float[] before = {both[0].strength(), both[1].strength()};
+            helper.assertTrue(bodies(level, ship[0]).size() == 1 && before[0] > 0.8f && before[1] > 0.8f, "both must stand and be one body: " + before[0] + " and " + before[1]);
+            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+            float first = before[0] - both[0].strength(), second = before[1] - both[1].strength();
+            helper.assertTrue(Math.max(first, second) > 0.05f && Math.min(first, second) == 0.0f, "one must pay and the other not: " + first + " and " + second);
+            int payer = first > second ? 0 : 1;
+            float left = both[payer].strength();
+            both[payer].setShieldType(NativeSimBridge.SHIELD_TYPE_BALANCED_HEX); // something about it still waits to be told
+            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+            helper.assertTrue(both[payer].strength() < left && both[1 - payer].strength() == before[1 - payer], "the same must pay again, and alone");
+            for (int i = 0; i < 20 && !both[payer].isBroken(); i++) {
+                level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+            }
+            helper.assertTrue(both[payer].isBroken() && both[1 - payer].strength() == before[1 - payer], "the other must be untouched until the first is broken");
+            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+            helper.assertTrue(both[1 - payer].strength() < before[1 - payer], "then it must hold");
+        }).thenSucceed();
+    }
+
+    /** What a shot is told of near the ship. */
+    private static List<ShieldBody> bodies(ServerLevel level, ServerSubLevel ship) {
+        Vec3 there = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship.getPlot().getCenterBlock().above(3)));
+        List<ShieldBody> found = new ArrayList<>();
+        NeutronSimManager.getInstance().shieldsNear(level, there, there, (id, body, seen) -> found.add(body));
+        return found;
+    }
+
+    /** A wing may reach out through the shield when it opens. The shield stays as it is. */
+    @GameTest(template = "empty", batch = "ship_shield_wing", timeoutTicks = 900)
+    public static void theShieldOfAShipDoesNotMoveWithHerWings(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = side(helper);
+        ModuleFootEntity docked = wing(helper, at, 8);
+        ModuleFootEntity[] foot = new ModuleFootEntity[1];
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ShieldBody[] shut = new ShieldBody[1];
+        helper.startSequence().thenWaitUntil(() -> at(helper, docked, 0, "grown")).thenExecute(() -> {
+            level.setBlockAndUpdate(at.offset(3, 0, 1), Blocks.STONE.defaultBlockState()); // where the redstone will be
+            level.setBlockAndUpdate(at.offset(0, 0, -4), Blocks.STONE.defaultBlockState());
+            ShieldGameTests.powered(level, at.offset(0, 0, -3), NativeSimBridge.SHIELD_TYPE_BALANCED_HEX, 0.9f, 1);
+            ship[0] = launch(helper, at);
+            foot[0] = (ModuleFootEntity) level.getBlockEntity(ship[0].getPlot().getCenterBlock());
+        }).thenExecuteAfter(SEEN, () -> {
+            shut[0] = body(level, ship[0]);
+            BlockPos there = foot[0].getBlockPos();
+            helper.assertTrue(shut[0] != null, "there must be a shield");
+            BlockPos.betweenClosed(there.offset(-12, -12, -12), there.offset(12, 12, 12)).forEach(block -> {
+                if (!level.getBlockState(block).isAir()) {
+                    helper.assertTrue(holds(shut[0], block, there.above(3)), "shut, all of her must be inside, also " + block.subtract(there) + ": " + shut[0]);
+                }
+            });
+            power(level, there, true);
+        }).thenWaitUntil(() -> at(helper, foot[0], 1, "open")).thenExecuteAfter(SEEN, () -> {
+            ShieldBody open = body(level, ship[0]);
+            // She falls, and in the world her places lose their last digits.
+            helper.assertTrue(shut[0].middle().distanceTo(open.middle()) + shut[0].half().distanceTo(open.half()) < 1.0e-6, "open it must be the same: " + shut[0] + ", not " + open);
+        }).thenSucceed();
+    }
+
+    /** What a bearing turns is no block of the level any more. It counts where it stood. */
+    @GameTest(template = "empty", batch = "ship_shield_machine", timeoutTicks = 200)
+    public static void whatAMachineMovesCountsWhereItRests(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        helper.startSequence().thenExecute(() -> {
+            BlockPos at = side(helper);
+            level.setBlockAndUpdate(at.offset(5, 0, 0), AllBlocks.MECHANICAL_BEARING.getDefaultState().setValue(MechanicalBearingBlock.FACING, Direction.EAST));
+            level.setBlockAndUpdate(at.offset(6, 0, 0), Blocks.OAK_PLANKS.defaultBlockState());
+            ship[0] = ship(helper, at, 4);
+        }).thenExecuteAfter(3, () -> {
+            BlockPos middle = ship[0].getPlot().getCenterBlock();
+            Map<Long, Set<Integer>> before = columns(level, ship[0]);
+            helper.assertTrue(before.containsKey(BlockPos.asLong(middle.getX() + 6, 0, middle.getZ())), "the plank must be aboard");
+            MechanicalBearingBlockEntity bearing = (MechanicalBearingBlockEntity) level.getBlockEntity(middle.offset(5, 0, 0));
+            bearing.assemble();
+            helper.assertTrue(level.getBlockState(middle.offset(6, 0, 0)).isAir(), "the bearing must take it");
+            helper.assertTrue(before.equals(columns(level, ship[0])), "her size must stay the same");
+            bearing.disassemble();
+        }).thenSucceed();
+    }
+}

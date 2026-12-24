@@ -73,6 +73,11 @@ final class ShipMotion {
         return Math.clamp((long) Math.ceil(angle * Math.sqrt(fromAxis / (8.0 * OFF_ARC))), 1, MOST_PIECES);
     }
 
+    /** The same for a straight way through the world as the ship sees it, see {@link #bulge}: a piece of half the length bends a quarter as much. */
+    int pieces(Vec3 start, Vec3 end) {
+        return Math.clamp((long) Math.ceil(Math.sqrt(bulge(start, end) / OFF_ARC)), 1, MOST_PIECES);
+    }
+
     /**
      * What flies straight through the world bends as seen from the ship. At most so far is it off the straight line between
      * the points where the ship sees it at both ends of the tick.

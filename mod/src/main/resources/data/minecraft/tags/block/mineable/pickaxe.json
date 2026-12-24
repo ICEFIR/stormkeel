@@ -186,6 +186,10 @@
     "neutron:dark_bronze_stairs",
     "neutron:dark_bronze_slab",
     "neutron:dark_bronze_upright_slab",
-    "neutron:missile_nest"
+    "neutron:missile_nest",
+    "neutron:bare_blue_light_band",
+    "neutron:round_rim",
+    "neutron:round_steps",
+    "neutron:round_foot"
   ]
 }

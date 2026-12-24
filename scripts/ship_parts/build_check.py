@@ -8,15 +8,18 @@ Axes: x from bow to stern (east), y to starboard (north in the game), z up, one 
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from functools import lru_cache
 import gzip
 from itertools import product
 import re
 import struct
+from typing import NamedTuple
 
 import numpy as np
 
+from block_meshes import PIECES, round_body
 from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
@@ -52,6 +55,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "lantern": (HELD, {"hanging": _OFF} | _DRY),
     "chain": (HELD, {"axis": ("y", "x", "z")} | _DRY),
     "ladder": (HELD, _FLAT | _DRY),
+    "machine_foot": (PARTIAL, _FLAT),
     "fluid": (FLUID, {"level": ("0",)}),
     "still_water": (FLUID, {"axis": ("z", "x"), "look": ("plain", "faint", "glimmer", "bright", "gold")}),   # it would not run out, but a pond without a wall looks like jelly
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
@@ -60,6 +64,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "cut_crystal": (PARTIAL, {"facing": ("up", "down", *SIDES)} | _DRY),
     "crystal_spire": (PARTIAL, {"facing": ("up", "down", *SIDES), "part": ("shaft", "base", "tip")} | _DRY),
     "crystal_blade": (PARTIAL, {"facing": SIDES, "turned": _OFF, "part": ("bud", "foot", "shaft", "shoulder", "tip")} | _DRY),
+    **{name: (PARTIAL, {"facing": SIDES, "mirrored": _OFF, "piece": tuple(map(str, range(len(pieces))))} | _DRY) for name, pieces in PIECES.items()},
     "petal_hinge": (PARTIAL, {"axis": ("y", "x", "z"), "part": ("axle", "drum")} | _DRY),
 }
 CUBES = {   # one a line and sorted, so that two patches with new blocks do not clash
@@ -87,7 +92,7 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "neutron:steel_hoop": {"axis": ("y", "x", "z")},
     "neutron:steel_strake": {"plank": ("run", "butt", "up_run", "up_butt")},
 }
-LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band"), {"glow": tuple("501234")})  # these shine as well
+LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:bare_blue_light_band", "neutron:wide_blue_light_band"), {"color": ("blue", "gold"), "glow": tuple("501234")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
 POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),),
          **{f"blade {part}": ((wide, 0, 16),) for part, wide in (("bud", 10), ("foot", 12), ("shaft", 12), ("shoulder", 10), ("tip", 6))}}
@@ -178,6 +183,8 @@ def boxes(state: str) -> list[np.ndarray]:
     turns, arms = SIDES.index(way) if way in SIDES else 0, [(n, s[k]) for n, k in enumerate(SIDES) if s.get(k, "false") not in ("false", "none")]
     if kin == "cube" or "double" in (s.get("type"), s.get("side")):
         out = [(0, flat, flat, flat)]
+    elif kin == "machine_foot":
+        out = [(0, flat, flat, (0, 4))]
     elif kin == "slab":
         out = [(0, flat, flat, near)]
     elif kin == "upright":
@@ -213,6 +220,8 @@ def boxes(state: str) -> list[np.ndarray]:
     elif kin == "crystal_blade":   # square whichever way it leans
         (wide, a, b), = POSTS[f"blade {s['part']}"]
         out = [(0, *[(8 - wide // 2, 8 + wide // 2)] * 2, (a, b))]
+    elif kin in PIECES:
+        out = [(turns, x, (16 - z[1], 16 - z[0]), (0, high)) for x, z, high in round_body(kin, int(s["piece"]), s["mirrored"] == "true")]
     elif kin == "thing":
         out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, way or "", s.get("axis", ""))]
     elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
@@ -279,6 +288,22 @@ class Pin:
     turns: bool = False                # whether its joint turns it about that line, in this eye
 
 
+def carry(carried: dict[str, Cell], foot: Cell, parts: Collection[str]) -> None:
+    """Enters the drawn parts that the machine on a foot shows. No part hangs on two feet: the game would show it twice."""
+    if twice := [p for p in parts if p in carried]:
+        raise ValueError(f"{twice[0]} is carried by the foot at {carried[twice[0]]} already and cannot be by that at {foot} too")
+    carried |= dict.fromkeys(parts, foot)
+
+
+class Still(NamedTuple):
+    """A shape of a mesh file in its place, in the game's axes: from the corner of the block that names it, and turned by a quaternion."""
+
+    file: str
+    shape: str
+    at: tuple[float, float, float]
+    turn: tuple[float, float, float, float]
+
+
 @dataclass
 class Placed:
     name: str
@@ -293,6 +318,10 @@ class Placed:
     effects: dict[str, BlockMesh] = field(default_factory=dict)        # fire, smoke and light, by the node that draws it
     planned: int = 0                                                   # floors and walls inside that nobody has placed yet
     cap: int = CAP
+    feet: dict[Cell, tuple[str, tuple[float, float, float]]] = field(default_factory=dict)   # which machine a foot carries, and how far it stands off
+    stills: dict[Cell, list[Still]] = field(default_factory=dict)      # still models by the unseen block that names them, as `still_models.place` gives them
+    still: set[str] = field(default_factory=set)                       # the drawn parts that they are
+    carried: dict[str, Cell] = field(default_factory=dict)             # the drawn parts that those machines show, each with its foot; see `carry`
 
 
 @dataclass
@@ -547,6 +576,11 @@ def whole(m: Matter) -> int:
     return int(((abs(sides - 1) < 1e-6).all(2) & (abs(across - 2 ** 0.5) < 1e-6)).all(1).sum())
 
 
+def count(ship: Placed) -> tuple[int, int]:
+    """How many blocks of a ship stand, unseen and planned ones too, and how many move. Whoever asks for her limit asks here."""
+    return len(ship.blocks) + len(ship.stills) + ship.planned, sum(len(m.blocks) for m in ship.moving) + sum(len(m.states) for m in ship.machines)
+
+
 def check(ship: Placed) -> Report:
     unknown, twice, apart, hang, spill, joints = [], [], [], [], [], []
     owner: dict[Cell, str] = {}
@@ -668,8 +702,7 @@ def check(ship: Placed) -> Report:
     for state, n in (Counter(everything.values()) + turned).items():
         plain, kin, s = read(state)
         shopping[plain] += 0 if kin == "door" and s["half"] == "upper" else 2 * n if "double" in (s.get("type"), s.get("side")) else n
-    standing = len(ship.blocks) + ship.planned
-    moving = len(placed) - len(ship.blocks) + turned.total()
+    standing, moving = count(ship)
     total = standing + moving
     space = Body(everything, [])
     for m in ship.machines:   # what is made of blocks may stand turned, but not in a place that is taken
@@ -693,12 +726,20 @@ def check(ship: Placed) -> Report:
     return Report(ship.name, faults, notes, +shopping, total, standing, moving, len(ship.machines), ship.planned)
 
 
+FOOT = "neutron:machine_foot"
+STILL = "neutron:still_model"
+
+
 def structure(ship: Placed) -> bytes:
     """The ship at rest as a Minecraft structure file, every state written in full. The game's south is -y here. What stands turned is
     not in it: the game has no place for that but a contraption."""
     if not ship.blocks:
         raise ValueError(f"{ship.name} has no block to stand on")
     at = {(x, z, -y - 1): read(s) for (x, y, z), s in [(c, s) for c, s, _ in ship.blocks] + [b for m in ship.moving for b in m.blocks.items()]}
+    stills = {(x, z, -y - 1): models for (x, y, z), models in ship.stills.items()}
+    if taken := [c for c in stills if c in at]:
+        raise ValueError(f"the block for the still models at {taken[0]} has no room there: {at[taken[0]][0]}")
+    at |= dict.fromkeys(stills, (STILL, STILL, {"facing": "north"}))
     low = [min(c[a] for c in at) for a in range(3)]
     text = lambda s: struct.pack(">H", len(s.encode())) + s.encode()
     named = lambda kind, name, body: bytes([kind]) + text(name) + body
@@ -706,8 +747,15 @@ def structure(ship: Placed) -> bytes:
     ints = lambda v: many(3, [struct.pack(">i", i) for i in v])
     entry = lambda plain, state: named(8, "Name", text(plain)) + named(10, "Properties", b"".join(named(8, k, text(v)) for k, v in state) + b"\0") + b"\0"
     key = lambda s: (s[0], tuple(s[2].items()))
+    feet = {(x, z, -y - 1): foot for (x, y, z), foot in ship.feet.items()}
+    if lost := [c for c in feet if c not in at or at[c][0] != FOOT]:
+        raise ValueError(f"no foot stands at {lost[0]} to carry {feet[lost[0]][0]}")
+    held = lambda machine, shift: named(10, "nbt", named(8, "id", text(FOOT)) + named(8, "machine", text(machine)) + b"".join(named(5, f"shift_{a}", struct.pack(">f", v)) for a, v in zip("xyz", shift)) + b"\0")
+    floats = lambda v: many(5, [struct.pack(">f", i) for i in v])
+    named_still = lambda m: named(8, "file", text(m.file)) + named(8, "shape", text(m.shape)) + named(9, "at", floats(m.at)) + named(9, "turn", floats(m.turn)) + b"\0"
+    body = lambda c: held(*feet[c]) if c in feet else named(10, "nbt", named(8, "id", text(STILL)) + named(9, "models", many(10, [named_still(m) for m in stills[c]])) + b"\0") if c in stills else b""
     palette = {k: i for i, k in enumerate(sorted({key(s) for s in at.values()}))}
-    blocks = [named(9, "pos", ints([c[a] - low[a] for a in range(3)])) + named(3, "state", struct.pack(">i", palette[key(s)])) + b"\0" for c, s in sorted(at.items(), key=lambda b: b[0])]
+    blocks = [named(9, "pos", ints([c[a] - low[a] for a in range(3)])) + named(3, "state", struct.pack(">i", palette[key(s)])) + body(c) + b"\0" for c, s in sorted(at.items(), key=lambda b: b[0])]
     root = named(3, "DataVersion", struct.pack(">i", 3955)) + named(9, "size", ints([max(c[a] for c in at) - low[a] + 1 for a in range(3)]))
     root += named(9, "palette", many(10, [entry(*k) for k in palette])) + named(9, "blocks", many(10, blocks)) + named(9, "entities", many(10, []))
     return gzip.compress(named(10, "", root + b"\0"), mtime=0)

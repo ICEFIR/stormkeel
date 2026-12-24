@@ -1,0 +1,78 @@
+package dev.projectneutron.neutron.sim;
+
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * The shape of a shield: a plain oval. A ball is one with three equal lengths. The same numbers as in {@code shield_oval.rs}, which
+ * decides who is hit; here they say what is near, what is sheltered, and what is drawn. Places are along the axes of the ship or the world.
+ *
+ * @param middle from the middle of the block that makes the shield
+ * @param half   half its length along each axis
+ * @param isBall a ball round its block, which does not turn with a ship. The oval round a whole ship is none, even if all its lengths are equal.
+ */
+public record ShieldBody(Vec3 middle, Vec3 half, boolean isBall) {
+    /** What rounds to the surface is outside, as in Rust. */
+    private static final double ROUNDED = 1.0e-6;
+
+    /** The oval round a whole ship. */
+    public ShieldBody(Vec3 middle, Vec3 half) {
+        this(middle, half, false);
+    }
+
+    public static ShieldBody ball(double radius) {
+        return new ShieldBody(Vec3.ZERO, new Vec3(radius, radius, radius), true);
+    }
+
+    /** No part of it is farther from its middle. */
+    public double reach() {
+        return Math.max(half.x, Math.max(half.y, half.z));
+    }
+
+    private Vec3 inHalves(Vec3 way) {
+        return new Vec3(way.x / half.x, way.y / half.y, way.z / half.z);
+    }
+
+    /**
+     * How far a place is outside or, below 0, inside, along the straight line to its middle. That is never less than the shortest way to it.
+     *
+     * @param place from the middle of the block, as in all that follows
+     */
+    public double gap(Vec3 place) {
+        Vec3 from = place.subtract(middle);
+        double size = inHalves(from).length();
+        return size < 1.0e-9 ? -Math.min(half.x, Math.min(half.y, half.z)) : from.length() * (1.0 - 1.0 / size);
+    }
+
+    public boolean holds(Vec3 place) {
+        return inHalves(place.subtract(middle)).lengthSqr() <= 1.0;
+    }
+
+    /** Straight out from it at a place on it. */
+    Vec3 outward(Vec3 place) {
+        return inHalves(inHalves(place.subtract(middle))).normalize();
+    }
+
+    /** The place on it that lies in this direction from its middle, seen from there. */
+    public Vec3 towards(Vec3 way) {
+        return way.scale(1.0 / inHalves(way).length());
+    }
+
+    /** This much longer to every side. */
+    ShieldBody grown(double by) {
+        return new ShieldBody(middle, half.add(by, by, by), isBall);
+    }
+
+    /** After which share of a straight way something comes in, or infinity; also if it starts inside. Seen in half lengths it is a ball of size 1. */
+    double entry(Vec3 from, Vec3 to) {
+        Vec3 start = inHalves(from.subtract(middle));
+        Vec3 way = inHalves(to.subtract(from));
+        double length = way.lengthSqr();
+        double inward = -start.dot(way);
+        if (inward <= 0.0 || start.length() < 1.0 - ROUNDED) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double miss = start.cross(way).lengthSqr() / length;
+        double share = miss < 1.0 ? Math.max(0.0, inward / length - Math.sqrt((1.0 - miss) / length)) : Double.POSITIVE_INFINITY;
+        return share <= 1.0 ? share : Double.POSITIVE_INFINITY;
+    }
+}
