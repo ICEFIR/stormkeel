@@ -182,7 +182,9 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
                     Direction out = face.far ? ways[face.axis] : ways[face.axis].getOpposite();
                     double at = face.axis == 0 ? face.x0 : face.axis == 1 ? face.y0 : face.z0;
                     boolean outside = face.axis == 2 ? face.skin != Skin.AMBER : at == (face.far ? 16 : 0);
-                    quads.computeIfAbsent(outside ? Optional.of(out) : Optional.empty(), k -> new ArrayList<>()).add(quad(face, ways, out));
+                    boolean thin = face.axis != 2 && face.z1 - face.z0 == SHEET;   // the edge of a plate goes with the plate, else it shows as a dark line through the glass
+                    Direction hidden = thin ? face.z0 == 0 ? ways[2].getOpposite() : ways[2] : out;
+                    quads.computeIfAbsent(outside || thin ? Optional.of(hidden) : Optional.empty(), k -> new ArrayList<>()).add(quad(face, ways, out));
                 }
             }
             return quads;

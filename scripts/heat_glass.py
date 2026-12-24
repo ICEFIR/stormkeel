@@ -102,7 +102,7 @@ def bars() -> np.ndarray:
     plate[(rim >= PLATE - 2) & (rim < PLATE - 1)] = BRONZE * 1.35
     for at in ((6, 6), (26, 6), (6, 26), (26, 26)):
         _rivet(plate, *at, base=BRONZE)
-    upright, across = bar(beside, (4, 16), (28, 16)), bar(level, (16, 4), (16, 28))
+    upright, across = (bar(edge, *(at[::way] for at in ((4, 8), (4, 24), (28, 8), (28, 24)))) for edge, way in ((beside, 1), (level, -1)))   # none lies half under a plate
     sheet = np.concatenate([np.concatenate([upright, plate], 1), np.concatenate([across, np.broadcast_to(AMBER, across.shape)], 1)])
     return sheet.clip(0, 255).astype(np.uint8)
 
