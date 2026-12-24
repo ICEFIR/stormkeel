@@ -1,6 +1,6 @@
 """Fae reading furniture in ivory, gold and dark blue: bookshelf, bench, table, lectern and crystal lamp, drawn with 32 pixels a block.
 
-The shelf makes its own frame: an open side gets a pillar, an open top its part of a round arch. Its books are Minecraft's own six places, each drawn
+Two shelves beside each other share one frame: a pillar at each end and, in the uppermost row, a round arch. Its books are Minecraft's own six places, each drawn
 as one thick and perhaps one slim book that come and go together. Boxes are given in pixels, as seen by who stands before the piece: x to the right,
 y up, z away from them. Writing and checking come from `fae_flora`. `assets-src/fae_reading.json` records what this script owns. Standard library only.
 """
@@ -111,13 +111,12 @@ def opening(x: float, left: bool, right: bool) -> int:
 
 def shell(left: bool, right: bool, top: bool) -> list[Box]:
     """A shelf without its books."""
-    a, b, sides = PILLAR if left else 0, WIDE - PILLAR if right else WIDE, "" if left else "left"
-    sides += "" if right else "right"
+    a, b = PILLAR if left else 0, WIDE - PILLAR if right else WIDE   # the pillars reach through to the back, so an end is closed and of one colour
     out = [Box("gold", (a, b), (y, y + 2), (FRONT + 2, 29), "left right back") for y in (0, 16)]
-    out.append(Box("night", (0, WIDE), (0, SPRING if top else WIDE), (29, WIDE), sides + " up down"))
+    out.append(Box("night", (a, b), (0, SPRING if top else WIDE), (29, WIDE), "left right up down"))
     for on, x, inward in ((left, 0, "right"), (right, WIDE - PILLAR, "left")):
         if on:
-            out += [Box("ivory", (x, x + PILLAR), (2, SPRING if top else WIDE), (FRONT, WIDE), "up down back"), Box("gold", (x, x + PILLAR), (0, 2), (FRONT - 0.5, WIDE), "back")]
+            out += [Box("ivory", (x, x + PILLAR), (2, SPRING if top else WIDE), (FRONT, WIDE), "up down"), Box("gold", (x, x + PILLAR), (0, 2), (FRONT - 0.5, WIDE))]
     if not top:
         return out
     for x in range(0, WIDE, 2):
@@ -125,7 +124,7 @@ def shell(left: bool, right: bool, top: bool) -> list[Box]:
         high, low = min(ends), opening(x + 1, left, right)
         pillar = left and x < PILLAR or right and x >= WIDE - PILLAR
         low = SPRING if pillar else low
-        out += [Box("ivory", (x, x + 2), (low, high - 1), (FRONT, WIDE), "up back"), Box("gold", (x, x + 2), (high - 1, high), (FRONT - 0.5, WIDE), "back")]
+        out += [Box("ivory", (x, x + 2), (low, high - 1), (FRONT, WIDE), "up"), Box("gold", (x, x + 2), (high - 1, high), (FRONT - 0.5, WIDE))]
         if not pillar:
             out += [Box("gold", (x, x + 2), (low - 1, low), (FRONT - 0.5, FRONT + 1), ""), Box("night", (x, x + 2), (SPRING, low), (29, WIDE), "left right up down")]
     return out

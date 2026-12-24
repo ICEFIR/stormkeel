@@ -53,6 +53,20 @@ class FaeReadingTest(unittest.TestCase):
                 else:
                     self.assertLess(b.y[1], board + 14, f"{b} reaches the next board")
 
+    def test_no_two_colours_share_a_plane(self) -> None:
+        """Else the two flicker through each other."""
+        shapes = {f"shelf {left} {right} {top}": reading.shell(left, right, top) for left, right in reading.OPEN for top in (False, True)}
+        shapes |= {f"{draw.__name__} {ends}": draw(*ends) for draw in (reading.bench, reading.table) for ends in reading.OPEN} | {f"lamp {wall}": reading.lamp(wall) for wall in (False, True)} | {"ring": reading.ring(True)}
+        sides = {"left": (0, 0), "right": (0, 1), "down": (1, 0), "up": (1, 1), "front": (2, 0), "back": (2, 1)}
+        for name, boxes in shapes.items():
+            for a, b in itertools.combinations(boxes, 2):
+                spans = [((p.x, p.y, p.z), (q.x, q.y, q.z)) for p, q in ((a, b),)][0]
+                for side, (axis, end) in sides.items():
+                    if a.skin == b.skin or side in a.bare.split() or side in b.bare.split() or spans[0][axis][end] != spans[1][axis][end]:
+                        continue
+                    others = [i for i in range(3) if i != axis]
+                    self.assertFalse(all(min(spans[0][i][1], spans[1][i][1]) > max(spans[0][i][0], spans[1][i][0]) for i in others), f"{name}, {side}: {a} and {b}")
+
     def test_every_state_of_the_shelf_is_drawn_once(self) -> None:
         parts = reading.files()[f"{ASSETS}/blockstates/fae_bookshelf.json"]["multipart"]
         ends = [p["when"] for p in parts if not any(k.startswith("slot") for k in p["when"])]

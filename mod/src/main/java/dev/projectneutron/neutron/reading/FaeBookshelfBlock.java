@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.reading;
 
 import com.mojang.serialization.MapCodec;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -16,7 +17,10 @@ import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/** Minecraft's shelf for six books in ivory and gold. Several of them become one piece: pillars at its ends, and a round arch over the uppermost row. */
+/**
+ * Minecraft's shelf for six books in ivory and gold. Two beside each other become one piece, with a pillar at each end and a round arch over the uppermost
+ * row; a third begins the next piece, so that a long wall is a row of arches. A row above keeps to the pairs of the one below.
+ */
 public final class FaeBookshelfBlock extends ChiseledBookShelfBlock {
     /** Nothing of the same piece stands on it. */
     public static final BooleanProperty TOP = BooleanProperty.create("top");
@@ -39,15 +43,39 @@ public final class FaeBookshelfBlock extends ChiseledBookShelfBlock {
         builder.add(Ends.LEFT, Ends.RIGHT, TOP);
     }
 
-    @Override
-    public BlockState getStateForPlacement(BlockPlaceContext context) {
-        BlockState state = Ends.placed(super.getStateForPlacement(context), context.getLevel(), context.getClickedPos());
-        return state.setValue(TOP, Ends.endsAt(state, context.getLevel(), context.getClickedPos(), Direction.UP));
+    /** Whether a shelf at `pos` can make a pair with the one to a side, which must still be alone. */
+    private static boolean pairs(BlockState state, BlockGetter level, BlockPos pos, Direction way) {
+        BlockState other = SubLevelAdapter.getNeighborState(level, pos, pos.relative(way));
+        return Ends.goesOn(state, other) && other.getValue(Ends.LEFT) && other.getValue(Ends.RIGHT);
     }
 
     @Override
+    public BlockState getStateForPlacement(BlockPlaceContext context) {
+        BlockState state = super.getStateForPlacement(context);
+        BlockGetter level = context.getLevel();
+        BlockPos pos = context.getClickedPos();
+        Direction left = Ends.left(state);
+        BlockState below = SubLevelAdapter.getNeighborState(level, pos, pos.below());
+        boolean led = Ends.goesOn(state, below) && below.getValue(Ends.LEFT) != below.getValue(Ends.RIGHT);
+        if ((!led || below.getValue(Ends.RIGHT)) && pairs(state, level, pos, left)) {
+            state = state.setValue(Ends.LEFT, false);
+        } else if ((!led || below.getValue(Ends.LEFT)) && pairs(state, level, pos, left.getOpposite())) {
+            state = state.setValue(Ends.RIGHT, false);
+        }
+        return state.setValue(TOP, Ends.endsAt(state, level, pos, Direction.UP));
+    }
+
+    /** It goes on in a neighbour only if that one goes on in it. */
+    @Override
     protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor, LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
-        return direction == Direction.UP ? state.setValue(TOP, !Ends.goesOn(state, neighbor)) : Ends.updated(state, direction, neighbor);
+        if (direction == Direction.UP) {
+            return state.setValue(TOP, !Ends.goesOn(state, neighbor));
+        }
+        Direction left = Ends.left(state);
+        if (direction == left) {
+            return state.setValue(Ends.LEFT, !Ends.goesOn(state, neighbor) || neighbor.getValue(Ends.RIGHT));
+        }
+        return direction == left.getOpposite() ? state.setValue(Ends.RIGHT, !Ends.goesOn(state, neighbor) || neighbor.getValue(Ends.LEFT)) : state;
     }
 
     @Override

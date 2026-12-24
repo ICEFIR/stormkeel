@@ -26,7 +26,7 @@ import org.jetbrains.annotations.Nullable;
 public final class ReadingLampBlock extends HorizontalDirectionalBlock {
     /** On the wall behind it, away from which it faces. */
     public static final BooleanProperty WALL = BooleanProperty.create("wall");
-    static final int LIGHT = 12;
+    static final int LIGHT = 14;
     private static final VoxelShape STAND = Shapes.or(box(4, 0, 4, 12, 2, 12), box(7, 2, 7, 9, 11, 9), box(3.5, 11, 3.5, 12.5, 13, 12.5), box(6, 13, 6, 10, 23.5, 10));
     private static final Map<Direction, VoxelShape> HELD = Map.of(
         Direction.NORTH, box(5.5, 4, 10, 10.5, 14.5, 16), Direction.SOUTH, box(5.5, 4, 0, 10.5, 14.5, 6), Direction.WEST, box(10, 4, 5.5, 16, 14.5, 10.5), Direction.EAST, box(0, 4, 5.5, 6, 14.5, 10.5));

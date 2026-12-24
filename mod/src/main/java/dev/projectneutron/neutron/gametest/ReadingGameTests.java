@@ -60,6 +60,10 @@ public final class ReadingGameTests {
     /** Places a block by hand on the floor below; the player looks north, so that its front looks south. */
     private static void place(GameTestHelper helper, BlockPos at, Block block) {
         helper.setBlock(at.below(), Blocks.IRON_BLOCK);
+        placeOn(helper, at, block);
+    }
+
+    private static void placeOn(GameTestHelper helper, BlockPos at, Block block) {
         BlockPos below = helper.absolutePos(at.below());
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         player.setYRot(180);
@@ -90,22 +94,30 @@ public final class ReadingGameTests {
     }
 
     @GameTest(template = "empty", batch = "reading")
-    public static void shelvesBecomeOnePiece(GameTestHelper helper) {
-        BlockPos west = new BlockPos(1, 2, 2), east = west.east();   // seen from the south, west is on the left
-        place(helper, west, FaeReading.BOOKSHELF.get());
-        expect(helper, west, true, true);
-        place(helper, east, FaeReading.BOOKSHELF.get());
-        expect(helper, west, true, false);
-        expect(helper, east, false, true);
-        helper.assertTrue(helper.getBlockState(west).getValue(FaeBookshelfBlock.TOP), "nothing stands on it");
-        BlockState lower = helper.getBlockState(west);
-        helper.setBlock(west.above(), lower);
-        helper.assertTrue(!helper.getBlockState(west).getValue(FaeBookshelfBlock.TOP), "the arch goes up with the piece");
-        helper.setBlock(east, Blocks.AIR);
-        expect(helper, west, true, true);
-        helper.setBlock(west.above(), Blocks.AIR);
-        helper.assertTrue(helper.getBlockState(west).getValue(FaeBookshelfBlock.TOP), "and comes back");
-        BlockState end = lower.setValue(HorizontalDirectionalBlock.FACING, Direction.NORTH);
+    public static void shelvesStandInPairs(GameTestHelper helper) {
+        Block shelf = FaeReading.BOOKSHELF.get();
+        BlockPos[] row = {new BlockPos(0, 2, 2), new BlockPos(1, 2, 2), new BlockPos(2, 2, 2), new BlockPos(3, 2, 2)};   // seen from the south, the first is on the left
+        for (BlockPos at : row) {
+            place(helper, at, shelf);
+        }
+        expect(helper, row[0], true, false);
+        expect(helper, row[1], false, true);
+        expect(helper, row[2], true, false);
+        expect(helper, row[3], false, true);
+        helper.assertTrue(helper.getBlockState(row[0]).getValue(FaeBookshelfBlock.TOP), "nothing stands on it");
+        for (int i : new int[] {1, 2, 0, 3}) {   // the middle two come first and must not make a pair
+            placeOn(helper, row[i].above(), shelf);
+        }
+        for (BlockPos at : row) {
+            BlockState below = helper.getBlockState(at), above = helper.getBlockState(at.above());
+            helper.assertTrue(has(below, "left") == has(above, "left") && has(below, "right") == has(above, "right"), "the upper row must keep to the pairs below: " + below + ", " + above);
+            helper.assertTrue(!below.getValue(FaeBookshelfBlock.TOP) && above.getValue(FaeBookshelfBlock.TOP), "the arch goes up with the piece");
+        }
+        helper.setBlock(row[1].above(), Blocks.AIR);
+        expect(helper, row[0].above(), true, true);
+        expect(helper, row[2].above(), true, false);
+        helper.assertTrue(helper.getBlockState(row[1]).getValue(FaeBookshelfBlock.TOP), "and comes back");
+        BlockState end = helper.getBlockState(row[0]).setValue(HorizontalDirectionalBlock.FACING, Direction.NORTH);
         BlockState mirrored = end.mirror(Mirror.LEFT_RIGHT), turned = end.rotate(Rotation.CLOCKWISE_90);
         helper.assertTrue(has(end, "left") && !has(end, "right") && !has(mirrored, "left") && has(mirrored, "right") && has(turned, "left") && !has(turned, "right"), "a mirror changes the ends over, a turn does not: " + mirrored + ", " + turned);
         helper.succeed();
@@ -170,7 +182,7 @@ public final class ReadingGameTests {
         helper.setBlock(POS.south(), Blocks.AIR);
         helper.runAfterDelay(5, () -> {
             int beside = helper.getLevel().getBrightness(LightLayer.BLOCK, helper.absolutePos(POS.south()));
-            helper.assertTrue(beside >= 11, "it must light what stands beside it, not " + beside);
+            helper.assertTrue(beside >= 13, "it must light what stands beside it, not " + beside);
             helper.setBlock(POS.below(), Blocks.AIR);
             helper.assertBlockPresent(Blocks.AIR, POS);
             helper.setBlock(POS.north(), Blocks.IRON_BLOCK);
