@@ -32,6 +32,18 @@ class HewnStoneTest(unittest.TestCase):
             clear = light.reshape(16, 64, 16, 64)[:, 20:44, :, 20:44]
             self.assertLess((clear < 0.55).mean(), 0.002, f"{name}: no joint inside a block")
 
+    def test_its_finer_rims_lie_where_all_rims_do(self) -> None:
+        import plate_rims
+        ink = lambda edge, depth: (*[10 * depth + 10] * 3, 255)
+        for fine in (1, 2):   # drawn finer by the same rule: at one pixel for one, the very same sheet
+            finer = plate_rims._finer(ink, fine)
+            self.assertEqual(finer.shape, (512 * fine, 512 * fine, 4))
+            share = finer[..., 3].reshape(512, fine, 512, fine).mean((1, 3)) / 255
+            plain = plate_rims.sheet(ink)
+            if fine == 1:
+                np.testing.assert_array_equal(finer, plain)
+            self.assertLess(np.abs(share - (plain[..., 3] > 0)).mean(), 0.006)
+
     def test_the_worn_edge_is_alike_on_all_sides(self) -> None:
         for name in hewn_stone.TONES:
             ink = hewn_stone.ink(name)

@@ -98,8 +98,47 @@ def tones(stamp: tuple[int, ...]) -> dict[tuple[int, int], tuple[str, int]]:
     return out
 
 
-def sheet(ink: Ink) -> Any:
-    """Rows of red, green, blue and alpha, first row on top."""
+@cache
+def _touching_finer(fine: int) -> np.ndarray:
+    """As `_touching`, with so many pixels for one and one bit after the other: grid, grid, triangle."""
+    half = SIZE * fine // 2
+    at = np.arange(GRID * fine) - DEEP * fine
+    place, off = at // half, 2 * (at % half) + 1 - half
+    out = np.zeros((len(at), len(at), 64), bool)
+    a, b = np.meshgrid(off, off)
+    for e, in_it in enumerate((-b >= abs(a), a >= abs(b), b >= abs(a), -a >= abs(b))):
+        y, x = np.nonzero(in_it)
+        out[y, x, part(place[x], place[y], e)] = True
+    return out
+
+
+def _finer(ink: Ink, fine: int) -> np.ndarray:
+    """The same sheet for a material with `fine` times as many pixels: rims as wide as before, and smoother where they end on a slant."""
+    far, wide = DEEP * fine, SIZE * fine
+    reach = range(-far - fine, far + fine + 1)
+    around = sorted((a * a + b * b, abs(a) >= abs(b), a, b) for b in reach for a in reach if 0 < a * a + b * b <= (DEEP * DEEP + 1) * fine * fine)
+    out = np.zeros((16 * wide, 16 * wide, 4), np.uint8)
+    for n, stamp in enumerate(STAMPS):
+        missing = np.ones(64, bool)
+        missing[list(stamp)] = False
+        gone = ~(_touching_finer(fine) & missing).any(2)
+        room = np.pad(gone, far + fine)
+        tile, left = np.zeros((wide, wide, 4), np.uint8), ~gone[far:-far, far:-far]
+        for _, _, a, b in around:                                 # the nearest place where the surface ends counts
+            y, x = 2 * far + fine + b, 2 * far + fine + a
+            here = left & room[y:y + wide, x:x + wide]
+            left &= ~here
+            color = ink(("up" if b < 0 else "down") if abs(b) >= abs(a) else "left" if a < 0 else "right", (max(abs(a), abs(b)) - 1) // fine)
+            if color is not None:
+                tile[here] = color
+        out[n // 16 * wide:(n // 16 + 1) * wide, n % 16 * wide:(n % 16 + 1) * wide] = tile
+    return out
+
+
+def sheet(ink: Ink, fine: int = 1) -> Any:
+    """Rows of red, green, blue and alpha, first row on top; `fine` times as many pixels for a material drawn finer."""
+    if fine > 1:
+        return _finer(ink, fine)
     out = np.zeros((16 * SIZE, 16 * SIZE, 4), np.uint8)
     for n, stamp in enumerate(STAMPS):
         for (x, y), (edge, depth) in tones(stamp).items():

@@ -465,7 +465,8 @@ def metal_pictures() -> dict[str, Any]:
     import plate_metals
     import plate_rims
     ink = lambda name: (hewn_stone if name in hewn_stone.TONES else plate_metals).ink(name)
-    return {name: plate_rims.sheet(ink(name.removesuffix("_rim"))) for name in RIMS} | {name: plate_metals.tile(name.removesuffix("_tile")) for name in SINGLE} | heat_glass.pictures()
+    fine = lambda name: hewn_stone.BLOCK // plate_rims.SIZE if name in hewn_stone.TONES else 1
+    return {name: plate_rims.sheet(ink(stem := name.removesuffix("_rim")), fine(stem)) for name in RIMS} | {name: plate_metals.tile(name.removesuffix("_tile")) for name in SINGLE} | heat_glass.pictures()
 
 
 def blocks_across(name: str) -> tuple[int, int]:
