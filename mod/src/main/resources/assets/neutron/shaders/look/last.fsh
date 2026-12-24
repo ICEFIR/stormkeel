@@ -47,6 +47,8 @@ void main() {
     if (faded > 0.0) {
         seen = mix(seen, skyOf(c, low, night), faded);   // land that fades into the sky has to fade into this one
     }
-    vec3 light = min((texture(near, at).rgb * 0.55 + texture(wide, at).rgb * 0.9) * glow * (1.0 - 0.7 * shines(c)), 1.0);   // what shines is bright already, and its drawing should stay
+    // Dark things take on little of it, so a black crust beside lava stays black. What shines is bright already and keeps its drawing.
+    float takes = mix(0.25, 1.0, smoothstep(0.1, 0.8, max(c.r, max(c.g, c.b)))) * (1.0 - 0.7 * shines(c));
+    vec3 light = min((texture(near, at).rgb * 0.7 + texture(wide, at).rgb * 0.6) * glow * takes, 1.0);
     colour = vec4(1.0 - (1.0 - seen) * (1.0 - light), 1.0);
 }
