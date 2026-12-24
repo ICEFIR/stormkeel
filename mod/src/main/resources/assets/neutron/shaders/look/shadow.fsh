@@ -11,7 +11,7 @@ uniform vec3 size;           // of the ship's map, in half blocks
 in vec2 at;
 out vec4 colour;
 
-const int STEPS = 96;
+const int STEPS = 64;
 
 vec3 place(vec2 there) {
     float far = lens.w / (textureLod(depths, there, 0.0).r * 2.0 - 1.0 + lens.z);
@@ -54,7 +54,12 @@ void main() {
     if (textureLod(depths, at, 0.0).r == 1.0) {
         discard;
     }
-    vec3 here = place(at);
+    vec3 here = place(at), d = normalize(mat3(toCells) * sunWay), o = (toCells * vec4(here, 1.0)).xyz;
+    // Most of the picture has nothing to do with this ship: whoever does not even see her box towards the light is done.
+    vec3 slow = 1.0 / mix(d, vec3(1e-4), lessThan(abs(d), vec3(1e-4))), a = (-2.0 - o) * slow, b = (size + 2.0 - o) * slow, near = min(a, b), far = max(a, b);
+    if (min(far.x, min(far.y, far.z)) < max(max(near.x, max(near.y, near.z)), 0.0)) {
+        discard;
+    }
     vec2 by = (1.0 + smoothstep(60.0, 250.0, -here.z)) * pixel;
     vec3 face = cross(along(here, vec2(by.x, 0.0)), along(here, vec2(0.0, by.y)));
     // Aboard, most faces lie along the ship's own axes. Taken exactly so, the coarse depths make no waves on them.
@@ -63,14 +68,12 @@ void main() {
     if (straight) {
         out_ = square * sign(out_);
     }
-    vec3 d = normalize(mat3(toCells) * sunWay);
     float turned = dot(out_, d);
     // Light that only brushes a face makes no shadow to see. Where the face is known exactly, a low sun may still draw long ones.
     vec2 brushes = straight ? vec2(0.05, 0.13) : vec2(0.087, 0.3);
     if (turned <= brushes.x) {
         discard;
     }
-    vec3 o = (toCells * vec4(here, 1.0)).xyz;
     if (straight) {
         vec3 plane = floor(o * 4.0 + 0.5) / 4.0;
         o = mix(o, plane, square * step(abs(o - plane), vec3(0.08)));
