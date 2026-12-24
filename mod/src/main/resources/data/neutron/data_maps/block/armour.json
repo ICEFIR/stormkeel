@@ -149,6 +149,7 @@
     "neutron:blue_light_band_half": { "material": 1 },
     "neutron:bolted_steel": { "material": 6 },
     "neutron:brass_hoop": { "material": 1 },
+    "neutron:brass_lantern": { "material": 1 },
     "neutron:brass_plate": { "material": 1 },
     "neutron:brass_plate_slab": { "material": 1 },
     "neutron:brass_plate_stairs": { "material": 1 },
