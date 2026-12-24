@@ -10,6 +10,8 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
+import java.util.stream.IntStream;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -63,6 +65,25 @@ class ShieldLookTest {
         assertEquals(-1.0f, look.told(0, 1.5f + ShieldWave.lasts(0.2f)));
         assertTrue(look.told(ShieldLook.HITS - 1, 1.5f + ShieldWave.lasts(0.2f)) > 0.0f);
         assertEquals(-1.0f, look.told(ShieldLook.HITS - 1, 1.01f + ShieldWave.lasts(1.0f)));
+    }
+
+    /** As long as its wave runs, for all that comes after it: before it was gone when it had run two thirds of its way. */
+    @Test
+    void aHeavyHitIsSeenToItsEnd() {
+        ShieldLook look = new ShieldLook(FULL, false, 0);
+        float heavy = 0.7f;
+        look.hit(new Vector3f(1, 0, 0), heavy, 1);
+        for (float now = 1.1f; now < 0.95f + ShieldWave.lasts(heavy); now += 0.05f) {
+            look.hit(new Vector3f(0, 0, 1), 0.4f, now);
+            float at = now;
+            assertTrue(IntStream.range(0, ShieldLook.HITS).anyMatch(i -> look.towards(i).x() == 1.0f && look.told(i, at) >= 0.0f), "it must still be there at " + now);
+        }
+        assertEquals(1.0f, look.towards(0).z(), "and the last small one is seen as well");
+        for (int i = 0; i < 6; i++) {
+            look.hit(new Vector3f(0, 1, 0), 1.0f, 9 + 0.1f * i);
+        }
+        assertEquals(9.5f, 10 - (look.told(0, 10) - 16 * 63), 1.0e-3, "of equal ones the newest stay");
+        assertEquals(9.2f, 10 - (look.told(3, 10) - 16 * 63), 1.0e-3);
     }
 
     /** Told is only the way from the middle. The ring begins on the shield in that direction. */

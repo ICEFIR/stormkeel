@@ -77,6 +77,7 @@ final class ShieldDomes {
         float now = now();
         if (payload.reset()) {
             SHOWN.clear();
+            ShieldBlows.forget();
         }
         payload.gone().forEach(SHOWN::remove);
         for (Dome dome : payload.placed()) {
@@ -95,6 +96,9 @@ final class ShieldDomes {
             }
             ShieldBody body = shown.dome.body();
             if (body.sheets() != null) {
+                if (hit.sheet() < 0 || hit.sheet() >= ShieldSheets.COUNT) {
+                    continue; // of a body that it does not have any more
+                }
                 shown.look.sheets.hit(hit, body.sheets(), now);
                 ShieldBlows.felt(shown.dome, hit.place(body.sheets()), hit.blow(), now);
             } else {

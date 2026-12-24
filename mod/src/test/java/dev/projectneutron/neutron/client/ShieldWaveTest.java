@@ -60,6 +60,8 @@ class ShieldWaveTest {
         String shader = InstancedLight.text("wave.glsl");
         Map.of("SPEED", ShieldWave.SPEED, "FASTER", ShieldWave.FASTER, "LEAST_REACH", ShieldWave.LEAST_REACH, "FARTHER", ShieldWave.FARTHER, "LEAST_WIDE", ShieldWave.LEAST_WIDE, "WIDER", ShieldWave.WIDER)
             .forEach((name, value) -> assertTrue(shader.contains("const float " + name + " = " + value + ";"), name + " must be " + value));
+        assertTrue(shader.contains("behind = " + ShieldWave.behind(0.0f) + " + " + (ShieldWave.behind(1.0f) - ShieldWave.behind(0.0f)) + " * blow"), "the second front");
+        assertTrue(shader.contains("second = " + ShieldWave.SECOND + " * smoothstep(0.5, 0.9, blow)") && ShieldWave.second(0.5f) == 0.0f && ShieldWave.second(0.9f) == ShieldWave.SECOND);
         assertTrue(InstancedLight.withWave("shield.fsh").startsWith("#version 330 core\n"));
     }
 }

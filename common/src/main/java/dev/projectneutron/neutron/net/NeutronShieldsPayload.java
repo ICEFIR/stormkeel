@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.net;
 
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.ShieldPeople;
+import dev.projectneutron.neutron.sim.SheetWay;
 import dev.projectneutron.neutron.sim.ShieldBody;
 import dev.projectneutron.neutron.sim.ShieldSheets;
 import net.minecraft.core.BlockPos;
@@ -40,7 +41,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
     private static final int DOME_BYTES = 27;
     public static final int STRENGTH_BYTES = 5;
     public static final int HIT_BYTES = 8;
-    public static final int PUSH_BYTES = 7;
+    public static final int PUSH_BYTES = 9;
     /** More hits than this in one tick nobody can tell apart; also the most sheets told at once. */
     public static final int MAX_HITS = 64;
 
@@ -72,12 +73,22 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
 
     public record Strength(int id, int step) {}
 
-    /** Where a sheet is to be, from its place, along its width and height. */
-    public record Push(int id, int sheet, float right, float up) {
+    /** Where a sheet is to be, from its place, along its width and height, where it is now, and whether it hurries there. */
+    public record Push(int id, int sheet, float right, float up, float nowRight, float nowUp, boolean hurries) {
         private static final float STEPS = 15.0f; // a byte takes the farthest
 
-        public static Push of(int id, int sheet, Vec2 push) {
-            return new Push(id, sheet, Math.round(push.x * STEPS) / STEPS, Math.round(push.y * STEPS) / STEPS);
+        private static final int HURRIES = 0x80;
+
+        public static Push of(int id, int sheet, SheetWay way) {
+            return new Push(id, sheet, rough(way.goal().x), rough(way.goal().y), rough(way.now().x), rough(way.now().y), way.hurries());
+        }
+
+        public SheetWay way() {
+            return new SheetWay(new Vec2(nowRight, nowUp), new Vec2(right, up), hurries);
+        }
+
+        private static float rough(float part) {
+            return Math.round(part * STEPS) / STEPS;
         }
     }
 
@@ -162,9 +173,10 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         buf.writeByte(payload.pushes.size());
         for (Push push : payload.pushes) {
             buf.writeInt(push.id);
-            buf.writeByte(push.sheet);
-            buf.writeByte(Math.round(push.right * Push.STEPS));
-            buf.writeByte(Math.round(push.up * Push.STEPS));
+            buf.writeByte(push.sheet | (push.hurries ? Push.HURRIES : 0));
+            for (float part : new float[] {push.right, push.up, push.nowRight, push.nowUp}) {
+                buf.writeByte(Math.round(part * Push.STEPS));
+            }
         }
     }
 
@@ -204,7 +216,9 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         }
         List<Push> pushes = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            pushes.add(new Push(buf.readInt(), buf.readUnsignedByte(), buf.readByte() / Push.STEPS, buf.readByte() / Push.STEPS));
+            int id = buf.readInt();
+            int sheet = buf.readUnsignedByte();
+            pushes.add(new Push(id, sheet & ~Push.HURRIES, buf.readByte() / Push.STEPS, buf.readByte() / Push.STEPS, buf.readByte() / Push.STEPS, buf.readByte() / Push.STEPS, (sheet & Push.HURRIES) != 0));
         }
         return new NeutronShieldsPayload(reset, gone, placed, told, hits, pushes);
     }

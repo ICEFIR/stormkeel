@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.sim;
 
+import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
 import dev.projectneutron.neutron.sim.ShieldSheets.Sheet;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
@@ -77,5 +78,18 @@ class ShieldSheetsTest {
         assertEquals(1.0, trapezoid.past(trapezoid.middle().add(right.scale(35.0))), 1.0e-9);
         assertEquals(68.0, trapezoid.width());
         assertEquals(40.0, trapezoid.height());
+    }
+
+    /** Eight arrows and a great shell in one tick: the shell is seen, whenever it came. */
+    @Test
+    void theHeaviestOfManyHitsIsShown() {
+        for (int at = 0; at < 20; at++) {
+            List<Hit> hits = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                ShieldSystem.show(hits, Hit.of(1, new Vec3(i, 1, 0), i == at ? 1.0f : 0.1f + 0.001f * i));
+            }
+            assertEquals(8, hits.size());
+            assertEquals(1, hits.stream().filter(hit -> hit.blow() == 1.0f).count(), "at place " + at);
+        }
     }
 }

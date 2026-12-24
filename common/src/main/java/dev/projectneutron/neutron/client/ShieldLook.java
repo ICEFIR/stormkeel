@@ -21,8 +21,8 @@ final class ShieldLook {
 
     /** Which way from the middle, how heavy, from 0 to 1, and since when. */
     private record Blow(Vector3f towards, float heavy, float at) {
-        float left(float now) {
-            return (0.35f + 0.65f * heavy) * Math.max(0.0f, 1.0f - (now - at) / ShieldWave.lasts(heavy));
+        float worth(float now) {
+            return ShieldWave.worth(heavy, now - at);
         }
     }
 
@@ -64,10 +64,15 @@ final class ShieldLook {
     /** Many small ones never take the place of a heavy one that is still seen. */
     void hit(Vector3f fromMiddle, float heavy, float now) {
         if (fromMiddle.lengthSquared() > 1.0e-6f) {
+            Blow blow = new Blow(fromMiddle.normalize(new Vector3f()), heavy, now);
             if (blows.size() == HITS) {
-                blows.remove(Collections.min(blows, Comparator.comparingDouble(blow -> blow.left(now))));
+                Blow least = Collections.min(blows, Comparator.comparingDouble(other -> other.worth(now)));
+                if (least.worth(now) > blow.worth(now)) {
+                    return;
+                }
+                blows.remove(least);
             }
-            blows.addFirst(new Blow(fromMiddle.normalize(new Vector3f()), heavy, now));
+            blows.addFirst(blow);
         }
     }
 

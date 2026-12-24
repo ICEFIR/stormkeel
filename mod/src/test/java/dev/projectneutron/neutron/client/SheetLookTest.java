@@ -2,8 +2,10 @@ package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Push;
+import dev.projectneutron.neutron.sim.SheetWay;
 import dev.projectneutron.neutron.sim.ShieldBody;
 import dev.projectneutron.neutron.sim.ShieldSheets;
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -28,11 +30,11 @@ class SheetLookTest {
     void aSheetGoesQuicklyOutAndSoftlyBack() {
         for (float frame : new float[] {0.004f, 0.016f, 0.05f, 0.13f}) {
             SheetLook look = new SheetLook(10.0f);
-            look.push(new Push(7, ONE, 3.0f, 0.0f), 10.0f);
+            look.push(new Push(7, ONE, 3.0f, 0.0f, 1.0f, 0.0f, true), 10.0f);
             assertEquals(2.0, away(look, ONE, 10.1f), 1.0e-3);
             assertEquals(3.0, away(look, ONE, 10.2f), 1.0e-3);
             assertEquals(3.0, away(look, ONE, 11.0f), 1.0e-3);
-            look.push(new Push(7, ONE, 0.0f, 0.0f), 11.0f);
+            look.push(new Push(7, ONE, 0.0f, 0.0f, 3.0f, 0.0f, false), 11.0f);
             double before = 3.0;
             int frames = 0;
             for (float time = 11.0f + frame; time < 14.0f; time += frame, frames++) {
@@ -43,6 +45,41 @@ class SheetLookTest {
             }
             assertTrue(frames > 10 && before == 0.0, "it must be back after three seconds, not " + before);
         }
+    }
+
+    /** Who comes while it is out sees it there and not at its place, and one that is needed at its place again hurries home. */
+    @Test
+    void aSheetIsSeenWhereItIsAlsoByWhoComesLater() {
+        SheetLook look = new SheetLook(10.0f);
+        look.push(new Push(7, ONE, 0.0f, 0.0f, 4.0f, 0.0f, false), 10.0f);
+        assertEquals(4.0, away(look, ONE, 10.0f), 1.0e-6);
+        assertTrue(away(look, ONE, 10.2f) > 2.9, "it glides");
+        SheetWay way = new SheetWay(new Vec2(4.0f, 0.0f), Vec2.ZERO, false).after(4.0f);
+        assertEquals(way.now().x, away(look, ONE, 10.2f), 1.0e-3, "whether in one step or in several");
+        look.push(new Push(7, ONE, 0.0f, 0.0f, way.now().x, 0.0f, true), 10.2f);
+        assertEquals(0.0, away(look, ONE, 10.4f), "now it hurries");
+        look.push(new Push(7, ONE, 5.0f, 0.0f, 1.0f, 0.0f, true), 20.0f);
+        assertEquals(0.0, away(look, ONE, 20.0f), "what is only a little late does not jump");
+    }
+
+    /** Also here many small hits never hide a heavy one, and its wave comes as far as on a smooth shield, with a second front behind it. */
+    @Test
+    void theWaveOfAHeavyHitComesToTheFarEndTwice() {
+        ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, SHEETS.size());
+        ShieldSheets.Sheet sheet = SHEETS.all().get(ONE);
+        int far = IntStream.range(0, ShieldSheets.COUNT).boxed().max(Comparator.comparingDouble(i -> SHEETS.all().get(i).middle().distanceTo(sheet.middle()))).orElseThrow();
+        float away = (float) SHEETS.all().get(far).middle().distanceTo(sheet.middle());
+        assertTrue(away > 110.0f);
+        SheetLook look = new SheetLook(0.0f);
+        look.hit(Hit.on(7, body, ONE, sheet.middle(), 1.0f), SHEETS, 1.0f);
+        for (int i = 0; i < 20; i++) {
+            look.hit(Hit.on(7, body, 20, SHEETS.all().get(20).middle(), 0.3f), SHEETS, 1.1f + 0.05f * i);
+        }
+        float comes = 1.0f + away / ShieldWave.speed(1.0f);
+        assertEquals(0.0f, look.near(SHEETS, far, comes - 0.02f));
+        float first = look.near(SHEETS, far, comes + 0.12f);
+        float second = comes + ShieldWave.behind(1.0f) / ShieldWave.speed(1.0f);
+        assertTrue(first > 0.2f && look.near(SHEETS, far, second + 0.1f) > look.near(SHEETS, far, second - 0.02f) + 0.1f, "first " + first);
     }
 
     /** One after the other, the nearest first, and weaker the farther away. */

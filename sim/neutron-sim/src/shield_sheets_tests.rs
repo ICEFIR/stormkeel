@@ -210,7 +210,7 @@ fn a_slanted_sheet_stops_what_goes_through_it() {
     for shape in shapes() {
         let turn = glam::DQuat::from_euler(glam::EulerRot::YXZ, r() * 6.0, r() * 6.0, r() * 6.0);
         let sheet = Sheet { middle: DVec3::new(3.0, -8.0, 40.0), right: turn * DVec3::X, up: turn * DVec3::Y, out: turn * DVec3::Z, outline: Outline::new(&shape) };
-        let sheets = Sheets { size: BIG, pushes: vec![Push { sheet: 0, now: [2.0, -3.0], goal: [2.0, -3.0], waits: 5, told: REST }], places: vec![sheet] };
+        let sheets = Sheets { size: BIG, pushes: vec![Push { sheet: 0, now: [2.0, -3.0], goal: [2.0, -3.0], waits: 5, told: REST, told_hurries: false }], places: vec![sheet] };
         let mut stopped = 0;
         for _ in 0..2000 {
             let over = DVec2::new(r() - 0.5, r() - 0.5) * 80.0;
@@ -231,7 +231,7 @@ fn a_slanted_sheet_stops_what_goes_through_it() {
 #[test]
 fn a_saved_shield_knows_its_places_again() {
     let mut sheets = Sheets::new(BIG);
-    sheets.pushes.push(Push { sheet: 31, now: [1.0, 0.0], goal: [2.0, 0.0], waits: 3, told: REST });
+    sheets.pushes.push(Push { sheet: 31, now: [1.0, 0.0], goal: [2.0, 0.0], waits: 3, told: REST, told_hurries: false });
     assert_eq!(Sheets::from(Stored::from(sheets.clone())), sheets);
     for ship in [Vec3::splat(f32::INFINITY), Vec3::splat(f32::NAN), Vec3::splat(-3.0), Vec3::splat(9e9)] {
         assert!(Sheets::from(Stored { size: ship, pushes: vec![] }).fits().is_err());
@@ -259,7 +259,7 @@ fn slowly(sheets: &Sheets, from: DVec3, to: DVec3) -> Option<f64> {
 fn a_way_is_stopped_where_a_sheet_is_and_nowhere_else() {
     let mut r = numbers();
     let mut sheets = Sheets::new(BIG);
-    sheets.pushes = vec![Push { sheet: 1, now: [3.0, -2.0], goal: [3.0, -2.0], waits: 9, told: REST }, Push { sheet: 9, now: [-4.0, 1.0], goal: REST, waits: 0, told: REST }];
+    sheets.pushes = vec![Push { sheet: 1, now: [3.0, -2.0], goal: [3.0, -2.0], waits: 9, told: REST, told_hurries: false }, Push { sheet: 9, now: [-4.0, 1.0], goal: REST, waits: 0, told: REST, told_hurries: false }];
     let (mut stopped, mut through, mut close) = (0, 0, 0);
     for _ in 0..1500 {
         let mut place = |far: f64| DVec3::new(r() - 0.5, r() - 0.5, r() - 0.5) * 2.0 * far * BIG.as_dvec3();
@@ -377,6 +377,37 @@ fn a_sheet_on_its_way_home_comes_quickly_if_it_is_needed() {
         assert_eq!(fly(&mut sheets, &mut [(next, straight)], 30), [true], "at {next}: {:?}", sheets.pushes);
     }
     assert!(open > 20, "only {open} of 3000 left one open");
+}
+
+/// Players see the sheets move by themselves between the news, also those that hurry home.
+#[test]
+fn who_hears_only_the_news_knows_where_every_sheet_is() {
+    let mut r = numbers();
+    let (mut hurried_home, mut news, mut side) = (0, 0, 1.0);
+    let mut sheets = Sheets::new(BIG);
+    let mut heard = vec![(REST, REST, false); sheets.places.len()];
+    for tick in 0..200_000 {
+        if r() < 0.05 {
+            // Beside one end of a sheet and then beside the other: it is needed at its place again while it still glides back.
+            let straight = DVec3::new(0.0, 0.0, -SHELL);
+            side = -side;
+            sheets.call(DVec3::new(side * (45.5 + 5.0 * r()), 0.0, f64::from(BIG.z)) - straight * 4.0, straight);
+        }
+        sheets.step();
+        for (now, goal, hurries) in &mut heard {
+            *now = if *hurries { towards(*now, *goal, FAST) } else { homewards(*now) };
+        }
+        for push in sheets.pushes.iter_mut().filter(|p| p.is_news()) {
+            (push.told, push.told_hurries) = (push.goal, push.hurries());
+            heard[usize::from(push.sheet)] = (push.now, push.goal, push.hurries());
+            news += 1;
+            hurried_home += usize::from(push.hurries() && push.goal == REST && push.now != REST);
+        }
+        for (sheet, (now, ..)) in heard.iter().enumerate() {
+            assert_eq!(Vec2::from(*now), sheets.now(sheet), "sheet {sheet} in tick {tick}");
+        }
+    }
+    assert!(hurried_home > 5 && news < 200_000 / 4, "{hurried_home} of {news}");
 }
 
 #[test]

@@ -11,8 +11,7 @@ import java.util.List;
 
 /** Draws the sheets of light of all dwarven ships of a frame: one draw for all. */
 final class SheetLight {
-    /** No sheet has more corners. */
-    private static final int CORNERS = 6;
+    private static final int CORNERS = ShieldSheets.CORNERS;
     /** The rune fills a sheet of this size well. */
     private static final double RUNE_WIDE = 26.0;
     private static final double RUNE_HIGH = 38.0;
@@ -55,11 +54,7 @@ final class SheetLight {
         data.put(seen.fine).put((float) seen.rune()).put(0.0f);
         data.put(seen.style.colour()).put(seen.style.pale());
         data.put(seen.lit).put(seen.near).put(seen.light);
-        double[][] corners = seen.sheet.corners(0.0);
-        for (int i = 0; i < CORNERS; i++) {
-            double[] corner = corners[Math.min(i, corners.length - 1)];
-            data.put((float) corner[0]).put((float) corner[1]);
-        }
+        data.put(seen.sheet.outline());
     }
 
     /** Triangles of a flat block, counter-clockwise from outside. Of each corner: its number, 1 at the front and -1 at the back, and 1 on the narrow sides. */

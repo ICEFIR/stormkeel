@@ -466,8 +466,10 @@ impl FlightBank {
         finds.sort_unstable_by(|a, b| a.share.total_cmp(&b.share).then_with(|| a.rank().cmp(&b.rank())));
         let slot = self.slots.get_mut(handle.index as usize).filter(|s| s.flies && s.generation == handle.generation && s.flight.told);
         if let Some(slot) = slot {
+            let straight_on = slot.flight.vel_after(1.0);
             slot.flies = meet(&mut slot.flight, handle, &finds, seen_to, ends, config, batch, shields);
-            if slot.flies && seen_to == 1.0 {
+            // What bounced off something flies another way now. It is looked at anew in the next tick.
+            if slot.flies && seen_to == 1.0 && slot.flight.vel == straight_on {
                 batch.comes.iter().for_each(|&(number, at, way)| shields.comes(number, at, way, slot.flight.damage));
             }
             slot.clear_if_over();

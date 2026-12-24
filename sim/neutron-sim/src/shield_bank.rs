@@ -107,8 +107,6 @@ pub struct Shot {
     part: (f32, f32),
     /// When it enters which shield, and where; the earliest found so far.
     first: Option<(f32, ShieldEntry)>,
-    /// If nothing stops it: the shields with sheets that it comes near, where it is then, and how far it flies in a tick.
-    comes: Vec<(u32, Vec3, Vec3)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -127,15 +125,18 @@ pub struct ShieldBatch<'a> {
     /// A shot with more paths than one batch holds. It goes on in the next one.
     pub held: Option<Shot>,
     shot: Option<Shot>,
+    /// If nothing stops the shot: the shields with sheets that it comes near, where it is then, and how far it flies in a tick. The
+    /// caller keeps the list from batch to batch, as a shot can be held.
+    pub comes: Vec<(u32, Vec3, Vec3)>,
     blast: Option<Blast>,
     bonuses_changed: bool,
     pub ships: Ships,
 }
 
 impl<'a> ShieldBatch<'a> {
-    /// `held` is what the batch before left.
-    pub fn new(config: &'a ShieldsConfig, facts: &'a mut Vec<RawEvent>, held: Option<Shot>) -> Self {
-        Self { config, facts, refused_numbers: 0, held: None, shot: held, blast: None, bonuses_changed: false, ships: Ships::default() }
+    /// `held` and `comes` are what the batch before left.
+    pub fn new(config: &'a ShieldsConfig, facts: &'a mut Vec<RawEvent>, held: Option<Shot>, comes: Vec<(u32, Vec3, Vec3)>) -> Self {
+        Self { config, facts, refused_numbers: 0, held: None, shot: held, comes, blast: None, bonuses_changed: false, ships: Ships::default() }
     }
 
     fn refuse_numbers(&mut self) {
@@ -256,9 +257,10 @@ impl ShieldBank {
             CMD_SHIELD_HELPER => self.report_helper(cmd, batch),
             CMD_SHOT => {
                 let (kind, damage, limit) = (u8::try_from(cmd.p0).ok().and_then(DamageKind::from_u8), f32::from_bits(cmd.p1), f32::from_bits(cmd.p3));
+                batch.comes.clear();
                 match kind {
                     Some(kind) if damage.is_finite() && damage >= 0.0 && limit.is_finite() => {
-                        batch.shot = Some(Shot { tag: cmd.tag, kind, damage: (damage * unit(cmd.p2, batch.config)).min(f32::MAX), limit, part: (0.0, 1.0), first: None, comes: Vec::new() });
+                        batch.shot = Some(Shot { tag: cmd.tag, kind, damage: (damage * unit(cmd.p2, batch.config)).min(f32::MAX), limit, part: (0.0, 1.0), first: None });
                     }
                     _ => batch.refuse_numbers(),
                 }
@@ -408,7 +410,7 @@ impl ShieldBank {
         let Some(shield) = self.standing(cmd.tag, &mut batch.ships) else { return };
         let Some(entry) = way_in(shield, from, to) else {
             if shot.part.1 == 1.0 && shot.limit >= 1.0 && shield.0.sheets.is_some() && shot.damage >= batch.config.rules.calls_sheet_from {
-                shot.comes.push((cmd.tag, to - MIDDLE, (to - from) / (1.0 - shot.part.0)));
+                batch.comes.push((cmd.tag, to - MIDDLE, (to - from) / (1.0 - shot.part.0)));
             }
             return;
         };
@@ -451,11 +453,13 @@ impl ShieldBank {
 
     /// All paths of the shot are known: the first shield it enters takes it, no other pays. Only if there is none does a sheet come.
     fn land(&mut self, batch: &mut ShieldBatch) {
-        let Some(Shot { tag, kind, damage, first, comes, .. }) = batch.shot.take() else { return };
+        let Some(Shot { tag, kind, damage, first, .. }) = batch.shot.take() else { return };
         if let Some((share, entry)) = first {
             self.absorb(ShieldEntry { share, ..entry }, tag, kind, damage, batch);
         } else {
-            comes.into_iter().for_each(|(number, at, way)| self.comes(number, at, way, damage, batch));
+            let mut comes = std::mem::take(&mut batch.comes);
+            comes.drain(..).for_each(|(number, at, way)| self.comes(number, at, way, damage, batch));
+            batch.comes = comes; // with its room
         }
     }
 
@@ -505,10 +509,10 @@ impl ShieldBank {
         let room = room.min(MAX_NEWS);
         let sheets = self.placed.iter_mut().filter_map(|s| Some((s.id, s.sheets.as_mut()?)));
         let pushes = sheets.flat_map(|(id, sheets)| sheets.pushes.iter_mut().map(move |push| (id, push)));
-        for (id, push) in pushes.filter(|(_, push)| push.told != push.goal).take(room) {
-            push.told = push.goal;
-            let [a, b] = push.goal.map(f32::to_bits);
-            events.push(RawEvent { opcode: EVT_SHIELD_SHEET, tag_or_bloc: id, primary_u64: u64::from(push.sheet), a, b, c: 0, d: 0 });
+        for (id, push) in pushes.filter(|(_, push)| push.is_news()).take(room) {
+            (push.told, push.told_hurries) = (push.goal, push.hurries());
+            let ([a, b], [c, d]) = (push.goal.map(f32::to_bits), push.now.map(f32::to_bits));
+            events.push(RawEvent { opcode: EVT_SHIELD_SHEET, tag_or_bloc: id, primary_u64: u64::from(push.sheet) | u64::from(push.hurries()) << 8, a, b, c, d });
         }
         let room = room.saturating_sub(events.len() - before);
         for s in self.placed.iter_mut().filter(|s| s.told != step_of(&s.volume)).take(room) {

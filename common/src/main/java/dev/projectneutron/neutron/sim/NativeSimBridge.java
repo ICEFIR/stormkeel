@@ -426,9 +426,14 @@ public final class NativeSimBridge implements AutoCloseable {
             return (int) primaryU64;
         }
 
-        /** {@code EVT_SHIELD_SHEET}, with the shield in {@code tagOrBloc}: how far a sheet is to be from its place. */
-        public Vec2 shieldSheetPush() {
-            return new Vec2(Float.intBitsToFloat(a), Float.intBitsToFloat(b));
+        /** {@code EVT_SHIELD_SHEET}, with the shield in {@code tagOrBloc}: which of its sheets. */
+        public int shieldSheetMoved() {
+            return (int) primaryU64 & 0xFF;
+        }
+
+        /** And how that moves from now on. */
+        public SheetWay shieldSheetWay() {
+            return new SheetWay(new Vec2(Float.intBitsToFloat(c), Float.intBitsToFloat(d)), new Vec2(Float.intBitsToFloat(a), Float.intBitsToFloat(b)), (primaryU64 & 0x100) != 0);
         }
 
         public boolean shieldRefusedIsHelper() {

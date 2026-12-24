@@ -17,7 +17,33 @@ final class ShieldWave {
     /** Seconds that the last of its light needs. */
     private static final float RESTS = 0.7f;
 
+    /** From this on a blow is a heavy one, which small ones never hide. */
+    private static final float HEAVY = 0.45f;
+    /** So much weaker is the second front of the heaviest. */
+    static final float SECOND = 0.55f;
+
     private ShieldWave() {}
+
+    /** Which of too many hits is not shown: the one with the least of this. A heavy one stays as long as its wave runs. */
+    static float worth(float blow, float age) {
+        float left = Math.max(0.0f, 1.0f - age / lasts(blow));
+        return left == 0.0f ? 0.0f : blow >= HEAVY ? 1.0f + blow + 0.01f * left : (0.35f + 0.65f * blow) * left;
+    }
+
+    /** So many blocks the second front runs behind the first. */
+    static float behind(float blow) {
+        return 9.0f + 17.0f * blow;
+    }
+
+    /** How strong the second front is beside the first; 0 for all but heavy blows. */
+    static float second(float blow) {
+        return SECOND * (float) smooth(0.5, 0.9, blow);
+    }
+
+    /** How much light is left of it after so many blocks, from 1 to 0. */
+    static float left(float blow, float away) {
+        return 1.0f - (float) smooth(0.35, 1.0, away / reach(blow));
+    }
 
     static float speed(float blow) {
         return SPEED * (1.0f + FASTER * blow * blow);
@@ -44,7 +70,7 @@ final class ShieldWave {
     /** How dense its light is so far from the hit; plainer than on the graphics card. @param least it is at least so wide */
     static double at(float blow, float age, double away, double least) {
         double front = speed(blow) * age;
-        double left = (0.35 + 0.65 * blow) * (1.0 - smooth(0.35, 1.0, front / reach(blow)));
+        double left = (0.35 + 0.65 * blow) * left(blow, (float) front);
         double wide = Math.max(least, wide(blow) * (1.0 + 0.5 * front / reach(blow)));
         return left * hill((away - front) / wide) + 0.13 * smooth(0.55, 1.0, blow) * Math.exp(-2.5 * age);
     }

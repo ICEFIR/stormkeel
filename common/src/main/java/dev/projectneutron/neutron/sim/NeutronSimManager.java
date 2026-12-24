@@ -679,6 +679,7 @@ public final class NeutronSimManager {
         tickAudioStaging.clear();
         tickVfxStaging.clear();
 
+        shields.stepped();
         int evCount = bridge.lastEventCount();
         for (int i = 0; i < evCount; i++) {
             NativeSimBridge.SimEvent ev = bridge.readEvent(i);

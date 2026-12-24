@@ -422,6 +422,25 @@ fn a_round_that_is_stopped_comes_to_no_shield_behind() {
     }
 }
 
+/// What bounces flies another way, so no shield on the old one is told of it.
+#[test]
+fn a_round_that_bounces_comes_to_no_shield_on_its_old_way() {
+    let mut h = Host::new();
+    h.door.balls.push(Ball { id: 4, middle: Vec3::new(20.0, 9.0, 9.0), radius: 5.0, strength: 1e6 });
+    h.put(GROUND, [0, -1, -2], [60, -1, 2], STEEL);
+    h.launch(GROUND, DVec3::new(0.5, 4.5, 0.5), Vec3::new(1.0, -0.1, 0.0).normalize());
+    for _ in 0..40 {
+        let before = h.door.came.len();
+        let bounced = h.tick().iter().any(|f| f.opcode == EVT_FLIGHT_BOUNCED);
+        if bounced {
+            assert!(before > 0, "it is told while the round flies straight on");
+            assert_eq!(h.door.came.len(), before);
+            return;
+        }
+    }
+    panic!("it did not bounce");
+}
+
 /// The second round of the same tick flies through the hole of the first, and is as strong behind it as the first was before.
 #[test]
 fn two_rounds_and_one_block() {

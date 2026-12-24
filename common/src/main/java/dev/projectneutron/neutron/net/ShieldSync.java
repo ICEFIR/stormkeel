@@ -4,6 +4,7 @@ import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Push;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Strength;
+import dev.projectneutron.neutron.sim.SheetWay;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntIterator;
@@ -30,7 +31,7 @@ public final class ShieldSync {
     private final IntLinkedOpenHashSet unplaced = new IntLinkedOpenHashSet();
     private final IntLinkedOpenHashSet untold = new IntLinkedOpenHashSet();
     private final List<Candidate> hits = new ArrayList<>();
-    /** Where sheets are to go, by shield and sheet: only the last place counts, but none may stay where it is not. */
+    /** The sheets that move otherwise than was told, by shield and sheet. What each does is asked when it is told. */
     private final Map<Long, Push> pushes = new LinkedHashMap<>();
     private boolean reset;
 
@@ -80,7 +81,7 @@ public final class ShieldSync {
     /**
      * Told with the next message or never: a hit is only worth seeing at once.
      *
-     * @param away how far the player is from the shield, below 0 inside it. If not all find room, the nearest do.
+     * @param away how far the player is from the shield, below 0 inside it. If not all find room, the nearest do, and of one shield the heaviest.
      */
     public void hit(Hit hit, double away) {
         if (away < NeutronShieldsPayload.SEEN_FROM && known.containsKey(hit.id())) {
@@ -95,7 +96,7 @@ public final class ShieldSync {
      * @param pushedNow its sheets of light that are not at rest
      */
     public @Nullable NeutronShieldsPayload next(int bytes, IntFunction<@Nullable Dome> now, IntFunction<List<Push>> pushedNow) {
-        hits.sort(Comparator.comparingDouble(Candidate::away));
+        hits.sort(Comparator.comparingDouble(Candidate::away).thenComparingDouble(candidate -> -candidate.hit.blow()));
         List<Hit> hitsNow = new ArrayList<>(hits.stream().map(Candidate::hit).toList());
         hits.clear();
         if (!reset && gone.isEmpty() && unplaced.isEmpty() && untold.isEmpty() && hitsNow.isEmpty() && pushes.isEmpty()) {
@@ -134,7 +135,7 @@ public final class ShieldSync {
         pushes.values().removeIf(push -> !known.containsKey(push.id()));
         List<Push> pushed = new ArrayList<>();
         for (var it = pushes.values().iterator(); it.hasNext() && left[0] >= NeutronShieldsPayload.PUSH_BYTES && pushed.size() < NeutronShieldsPayload.MAX_HITS; it.remove()) {
-            pushed.add(it.next());
+            pushed.add(asItIs(it.next(), pushedNow));
             left[0] -= NeutronShieldsPayload.PUSH_BYTES;
         }
         hitsNow.removeIf(hit -> !known.containsKey(hit.id()) || unplaced.contains(hit.id())); // on its old body it would be seen elsewhere
@@ -143,6 +144,11 @@ public final class ShieldSync {
         reset = false;
         return first || !told.isEmpty() || !goneNow.isEmpty() || !placed.isEmpty() || !hitsNow.isEmpty() || !pushed.isEmpty()
             ? new NeutronShieldsPayload(first, goneNow, placed, told, hitsNow, pushed) : null;
+    }
+
+    /** It may have waited here for some ticks. One that is not moved any more is at its place. */
+    private static Push asItIs(Push push, IntFunction<List<Push>> pushedNow) {
+        return pushedNow.apply(push.id()).stream().filter(now -> now.sheet() == push.sheet()).findFirst().orElseGet(() -> Push.of(push.id(), push.sheet(), SheetWay.REST));
     }
 
     private void tell(List<Strength> told, int[] left, IntFunction<@Nullable Dome> now, boolean breaksOnly) {

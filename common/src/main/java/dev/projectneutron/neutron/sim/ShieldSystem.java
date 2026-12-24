@@ -45,6 +45,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -52,6 +53,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.LongPredicate;
@@ -166,6 +168,8 @@ final class ShieldSystem {
         final List<Hit> hits = new ArrayList<>();
         /** How far each of its sheets of light is to be from its place; null if it has none. */
         Vec2 @Nullable [] goals;
+        /** How those sheets move that are not at rest, by their number. */
+        final Map<Integer, SheetWay> ways = new TreeMap<>();
         /** The sheets that were told to go somewhere else since the last sync. */
         final List<Push> pushes = new ArrayList<>();
 
@@ -247,6 +251,8 @@ final class ShieldSystem {
 
     /** Shields that changed since players were last told, each once. */
     private final Set<Shield> news = new LinkedHashSet<>();
+    /** Those with sheets of light that are not at rest. */
+    private final Set<Shield> gliding = new LinkedHashSet<>();
     private final Set<ResourceKey<Level>> stale = new LinkedHashSet<>();
 
     private final ShotQueue<Flight> shots = new ShotQueue<>(ROOM);
@@ -345,6 +351,7 @@ final class ShieldSystem {
         changed.remove(shield);
         waiting.remove(shield);
         news.remove(shield);
+        gliding.remove(shield);
         if (shield.placed) {
             removed.add(shield.id);
             freed++;
@@ -620,7 +627,9 @@ final class ShieldSystem {
         if (!body.equals(shield.body)) {
             if (body.sheets() == null || shield.body.sheets() == null || !body.sheets().equals(shield.body.sheets())) {
                 shield.goals = body.sheets() == null ? null : new Vec2[ShieldSheets.COUNT]; // as in Rust, all of a new body are at rest
+                shield.ways.clear();
                 shield.pushes.clear();
+                shield.hits.clear(); // they were told as places on the old body
                 if (shield.goals != null) {
                     Arrays.fill(shield.goals, Vec2.ZERO);
                 }
@@ -649,10 +658,13 @@ final class ShieldSystem {
             }
             case NativeSimBridge.EVT_SHIELD_SHEET -> {
                 Shield shield = byId.get(event.tagOrBloc());
-                int sheet = (int) event.primaryU64();
+                int sheet = event.shieldSheetMoved();
                 if (shield != null && shield.goals != null && sheet < ShieldSheets.COUNT) {
-                    shield.goals[sheet] = event.shieldSheetPush();
-                    shield.pushes.add(Push.of(shield.id, sheet, shield.goals[sheet]));
+                    SheetWay way = event.shieldSheetWay();
+                    shield.goals[sheet] = way.goal();
+                    shield.ways.put(sheet, way);
+                    shield.pushes.add(Push.of(shield.id, sheet, way));
+                    gliding.add(shield);
                     news.add(shield);
                 }
             }
@@ -678,12 +690,31 @@ final class ShieldSystem {
         shield.source.setChanged();
     }
 
+    /** All sheets of light move as Rust has just moved them. Call it with each step, before its events. */
+    void stepped() {
+        gliding.removeIf(shield -> {
+            shield.ways.replaceAll((sheet, way) -> way.after(1.0f));
+            shield.ways.values().removeIf(SheetWay::isAtRest);
+            return shield.ways.isEmpty();
+        });
+    }
+
+    /** If there are too many, the lightest is not shown. */
+    static void show(List<Hit> hits, Hit hit) {
+        if (hits.size() == HITS_SHOWN) {
+            Hit least = Collections.min(hits, Comparator.comparingDouble(Hit::blow));
+            if (least.blow() >= hit.blow()) {
+                return;
+            }
+            hits.remove(least);
+        }
+        hits.add(hit);
+    }
+
     private void wasHit(Shield shield, Vec3 point, int flags) {
         shield.hit = true;
         shield.hitAt = point;
-        if (shield.hits.size() < HITS_SHOWN) {
-            shield.hits.add(Hit.on(shield.id, shield.body, NativeSimBridge.sheetOf(flags), point.subtract(shield.center).subtract(shield.body.middle()), NativeSimBridge.blowOf(flags)));
-        }
+        show(shield.hits, Hit.on(shield.id, shield.body, NativeSimBridge.sheetOf(flags), point.subtract(shield.center).subtract(shield.body.middle()), NativeSimBridge.blowOf(flags)));
         shield.bounced = (flags & NativeSimBridge.SHIELD_BOUNCED) != 0;
         if (news.add(shield)) {
             shield.source.setChanged(); // also if nobody can see it: the wait begins anew
@@ -755,19 +786,9 @@ final class ShieldSystem {
         );
     }
 
-    /** Where the sheets of light of this shield are to be that are not at rest. */
+    /** How the sheets of light of this shield move that are not at rest. */
     List<Push> pushed(int id) {
-        Vec2[] goals = byId.get(id) instanceof Shield shield ? shield.goals : null;
-        if (goals == null) {
-            return List.of();
-        }
-        List<Push> all = new ArrayList<>();
-        for (int i = 0; i < goals.length; i++) {
-            if (!goals[i].equals(Vec2.ZERO)) {
-                all.add(Push.of(id, i, goals[i]));
-            }
-        }
-        return all;
+        return byId.get(id) instanceof Shield shield ? shield.ways.entrySet().stream().map(way -> Push.of(id, way.getKey(), way.getValue())).toList() : List.of();
     }
 
     /** Each shield that looks different since the last sync, once, and where it was hit, with how far that shield is from the eye: below 0 inside. */

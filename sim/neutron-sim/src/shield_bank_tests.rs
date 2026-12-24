@@ -372,7 +372,7 @@ fn a_round_of_our_own_fares_as_a_shot_does() {
     };
     let by_round = |w: &mut WorldSim, kind: DamageKind, damage: f32| {
         let mut facts = vec![];
-        let mut batch = ShieldBatch::new(&w.balance.shields, &mut facts, None);
+        let mut batch = ShieldBatch::new(&w.balance.shields, &mut facts, None, Vec::new());
         let hit = w.shields.entry(1, from, to, &mut Ships::default()).and_then(|entry| w.shields.take(&entry, kind, damage, 4, &mut batch));
         assert_eq!(hit.is_some_and(|h| h.absorbed), !facts.is_empty(), "each hit is told");
         facts.first().copied()
@@ -590,7 +590,7 @@ fn fly_at(w: &mut WorldSim, damage: f32, from: Vec3, ticks: usize) -> (Vec<(u32,
     let (mut at, way, mut told) = (from, Vec3::new(0.0, 0.0, -7.0), vec![]);
     for _ in 0..ticks {
         let events = run(w, 0.05, &shot(4, AP, damage, &[(SHIP, at, at + way)]));
-        told.extend(events.iter().filter(|e| e.opcode == EVT_SHIELD_SHEET).map(|e| (e.primary_u64 as u32, [e.a, e.b].map(f32::from_bits))));
+        told.extend(events.iter().filter(|e| e.opcode == EVT_SHIELD_SHEET).map(|e| (e.primary_u64 as u32 & 0xFF, [e.a, e.b].map(f32::from_bits))));
         if !hits(&events).is_empty() {
             return (told, true);
         }

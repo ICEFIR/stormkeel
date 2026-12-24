@@ -343,6 +343,7 @@ public final class ShipShieldGameTests {
         float[] before = new float[1];
         Vec3[] gap = new Vec3[1];
         double[] near = new double[1];
+        int[] shown = new int[1];
         List<Entity> arrows = new ArrayList<>();
         ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
         player.setNoGravity(true);
@@ -364,8 +365,10 @@ public final class ShipShieldGameTests {
             ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, all, box);
         }).thenExecuteAfter(8, () -> {
             client.replay();
-            NeutronShieldsPayload.Dome dome = client.domes.stream().filter(d -> d.people() == ShieldPeople.DWARF && d.subLevelId() != Ships.GROUND).findFirst().orElseThrow(() -> new GameTestAssertException("players must see the dwarven shield"));
+            NeutronShieldsPayload.Dome dome = client.domes.stream().filter(d -> d.subLevelId() == SubLevelAdapter.anchorOf(level, ship[0].getPlot().getCenterBlock()).subLevelId()).findFirst().orElseThrow(() -> new GameTestAssertException("players must see the dwarven shield"));
             ShieldBody body = dome.body();
+            helper.assertTrue(dome.people() == ShieldPeople.DWARF, "her maker must be told");
+            shown[0] = dome.id();
             helper.assertTrue(body.sheets() != null && body.sheets().all().size() == ShieldSheets.COUNT, "players must be told of sheets, not of " + body);
             Vec3 toMiddle = body.middle().add(0.0, 2.0, 0.0); // from the block at the dock
             for (BlockPos block : blocks) {
@@ -376,6 +379,9 @@ public final class ShipShieldGameTests {
             before[0] = strength(level, ship[0]);
             arrows.add(shootAt(level, ship[0], gap[0], near[0]));
         }).thenExecuteAfter(14, () -> {
+            BlockPos middle = ship[0].getPlot().getCenterBlock();
+            double left = SubLevelAdapter.asSeenFrom(level, middle, arrows.getFirst().position()).z - middle.getZ() - 0.5;
+            helper.assertTrue(left < near[0] - 5.0, "it must have flown past the sheets, not be " + left + " blocks before her after it began at " + near[0]);
             helper.assertTrue(strength(level, ship[0]) > before[0] - 0.01f, "an arrow must go through the gap, but there is " + strength(level, ship[0]) + " left of " + before[0]);
             arrows.add(shootAt(level, ship[0], gap[0].add(-2.0, 0.0, 0.0), near[0]));
         }).thenWaitUntil(() -> helper.assertTrue(arrows.size() == 2 && arrows.get(1).isRemoved() && strength(level, ship[0]) < before[0] - 0.02f, "a sheet must stop the arrow that comes at it")).thenExecute(() -> {
@@ -385,7 +391,7 @@ public final class ShipShieldGameTests {
         }).thenWaitUntil(() -> {
             client.replay();
             helper.assertTrue(strength(level, ship[0]) < before[0] - 0.08f, "a sheet must catch the round before the gap; sheets went " + client.pushes);
-            helper.assertTrue(!client.pushes.isEmpty() && client.pushes.stream().map(NeutronShieldsPayload.Push::sheet).distinct().count() == 1, "players must see one sheet come, not " + client.pushes);
+            helper.assertTrue(client.pushes.stream().filter(push -> push.id() == shown[0]).map(NeutronShieldsPayload.Push::sheet).distinct().count() == 1, "players must see one sheet come, not " + client.pushes);
         }).thenExecute(() -> {
             level.getServer().getPlayerList().remove(player);
             arrows.forEach(Entity::discard);

@@ -58,6 +58,13 @@ final class ShieldBlows {
     }
 
     static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
+        if (JOLTS.isEmpty()) {
+            return;
+        }
+        if (!NeutronConfig.SHIELD_SHAKE.get()) { // it may have been switched off since
+            forget();
+            return;
+        }
         float now = ShieldDomes.now();
         JOLTS.removeIf(jolt -> now - jolt.at > LASTS);
         double turns = 0.0;

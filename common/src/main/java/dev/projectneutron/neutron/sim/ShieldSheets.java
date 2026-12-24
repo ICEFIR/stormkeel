@@ -39,9 +39,10 @@ public final class ShieldSheets {
     /**
      * @param middle from the middle of the ship, along her axes as the three directions; `out` is away from her
      * @param width  of all of it, as `height`
+     * @param outline its corners as {@link #corners}(0) gives them, one after the other, with the last one again until there are {@link #CORNERS}
      * @param edges  of each straight edge of its outline the direction out of it, along the width and the height, and how far it is from the middle
      */
-    public record Sheet(Vec3 middle, Vec3 right, Vec3 up, Vec3 out, double width, double height, double[][] edges) {
+    public record Sheet(Vec3 middle, Vec3 right, Vec3 up, Vec3 out, double width, double height, double[][] edges, float[] outline) {
         /** @param corners of its outline from its middle, counter-clockwise as seen from outside; it nowhere bends inwards */
         static Sheet of(Vec3 middle, Vec3 right, Vec3 up, Vec3 out, double[][] corners) {
             double[][] edges = new double[corners.length][];
@@ -57,7 +58,11 @@ public final class ShieldSheets {
                 width = Math.max(width, 2.0 * Math.abs(from[0]));
                 height = Math.max(height, 2.0 * Math.abs(from[1]));
             }
-            return new Sheet(middle, right, up, out, width, height, edges);
+            float[] outline = new float[2 * CORNERS];
+            for (int i = 0; i < outline.length; i++) {
+                outline[i] = (float) corners[Math.min(i / 2, corners.length - 1)][i % 2];
+            }
+            return new Sheet(middle, right, up, out, width, height, edges, outline);
         }
 
         /** The corners of its outline moved in by so much, but never past half the way to its middle. */
@@ -97,6 +102,8 @@ public final class ShieldSheets {
         }
     }
 
+    /** No sheet has more corners. */
+    public static final int CORNERS = 6;
     private final Vec3 size;
     private final List<Sheet> all;
     private final double reach;

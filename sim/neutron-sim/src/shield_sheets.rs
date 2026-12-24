@@ -234,8 +234,21 @@ pub struct Push {
     pub goal: [f32; 2],
     /// Ticks that it still waits for the shot. At 0 it goes back.
     pub waits: u8,
-    /// The goal the caller knows.
+    /// The goal the caller knows, and whether it knows that the sheet hurries.
     pub told: [f32; 2],
+    pub told_hurries: bool,
+}
+
+impl Push {
+    /// On its way to a shot, which may also be back at its place. Else it glides home.
+    pub fn hurries(&self) -> bool {
+        self.waits > 0
+    }
+
+    /// Whether the caller does not know yet what it does.
+    pub fn is_news(&self) -> bool {
+        self.told != self.goal || self.told_hurries != self.hurries()
+    }
 }
 
 /// The sheets of one shield.
@@ -277,7 +290,7 @@ pub fn is_sound(size: Vec3) -> bool {
 
 const REST: [f32; 2] = [0.0; 2];
 const PUSHED: std::ops::RangeInclusive<f64> = -MOST_PUSH as f64..=MOST_PUSH as f64;
-hashed!(Push { sheet, now in PUSHED, goal in PUSHED, waits, told in PUSHED });
+hashed!(Push { sheet, now in PUSHED, goal in PUSHED, waits, told in PUSHED, told_hurries });
 hashed!(Sheets { size in 0.5..=MOST_HALF as f64, pushes } leaves out { places } if Self::fits);
 
 /// So far, and no farther than this in one step.
@@ -372,7 +385,7 @@ impl Sheets {
         let sheet = i as u8;
         match self.pushes.binary_search_by_key(&sheet, |p| p.sheet) {
             Ok(at) => self.pushes[at] = Push { goal: goal.into(), waits: self.pushes[at].waits.max(waits), ..self.pushes[at] },
-            Err(at) => self.pushes.insert(at, Push { sheet, now: REST, goal: goal.into(), waits, told: REST }),
+            Err(at) => self.pushes.insert(at, Push { sheet, now: REST, goal: goal.into(), waits, told: REST, told_hurries: false }),
         }
     }
 
@@ -388,7 +401,7 @@ impl Sheets {
                 push.now = homewards(push.now);
             }
         }
-        self.pushes.retain(|p| p.waits > 0 || p.now != REST || p.told != REST);
+        self.pushes.retain(|p| p.waits > 0 || p.now != REST || p.is_news());
     }
 }
 

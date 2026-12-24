@@ -171,7 +171,8 @@ pub const EVT_SHIELD_HIT: u32 = 17;
 pub const EVT_SHIELD_STATE: u32 = 18;
 /// Id of a shield (`a` = 0) or helper (`a` = 1) there is no room for; how many there can be.
 pub const EVT_SHIELD_REFUSED: u32 = 19;
-/// Shield id; which of its sheets; how far it is pushed from its place, along its width and height. 0 and 0: it goes back.
+/// Shield id; which of its sheets, and 256 if it hurries there to a shot; how far from its place it is to be, along its width and
+/// height, and how far it is now. If it does not hurry, it glides home.
 pub const EVT_SHIELD_SHEET: u32 = 20;
 
 /// Where a round is: slot; `generation << 32 | slot`; block (3 words), `gun | shell << 8 | still in its own gun << 16
