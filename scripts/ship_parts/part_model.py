@@ -32,6 +32,7 @@ from typing import NamedTuple, Protocol
 
 import numpy as np
 
+from even_numbers import digits, rounded
 from ship_parts.block_grid import Blocks
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.game_textures import SIDES, Side
@@ -126,7 +127,7 @@ def _laid(poly: np.ndarray, sides: dict[str, Side]) -> tuple[Side, np.ndarray, n
     """The side of a block that a face shows, and the ways to the right and down on it. On a slanting face they run down the slope."""
     n = _normal(poly)
     n = n / np.linalg.norm(n)
-    side = sides[max(SIDES, key=lambda s: float(np.dot(SIDES[s][0], n)))]
+    side = sides[max(SIDES, key=lambda s: rounded(float(np.dot(SIDES[s][0], n)), 6))]   # half way between two it is the first of them, not what the last bits say
     right, down = np.array(side.right, float), np.array(side.down, float)
     down -= n * (n @ down)
     down /= np.linalg.norm(down)
@@ -183,7 +184,7 @@ def _whole(faces: list[Face]) -> list[Face]:
         n = _normal(f.corners)
         n = n / np.linalg.norm(n)
         origin = f.corners[0] - np.linalg.lstsq((f.uv[1:] - f.uv[0]), f.corners[1:] - f.corners[0], rcond=None)[0].T @ f.uv[0]   # where the tile begins
-        key = (f.texture, f.light, *(n.round(4) + 0.0), *(origin.round(3) + 0.0))
+        key = (f.texture, f.light, *rounded(n, 4), *rounded(origin, 3))
         rest, mine = tiles.setdefault(key, []), np.hstack([f.corners, f.uv])
         k = 0
         while k < len(rest):
@@ -326,7 +327,7 @@ class PartModel:
                 for f in mine:
                     corner = []
                     for p, t in zip(f.corners, f.uv):
-                        v, vt = " ".join(f"{x + 0.0:.5g}" for x in p.round(5)), " ".join(f"{x + 0.0:.4g}" for x in t.round(4))
+                        v, vt = " ".join(digits(x, 5) for x in rounded(p, 5)), " ".join(digits(x, 4) for x in rounded(t, 4))
                         for word, text, known in (("v", v, places), ("vt", vt, tiles)):
                             if text not in known:
                                 known[text] = len(known) + 1
@@ -450,7 +451,7 @@ def _followers(geared: Mapping[str, tuple[str, float | Sequence[tuple[float, flo
 
 
 def _numbers(v: Sequence[float]) -> list[float]:
-    return [round(float(x), 5) + 0.0 for x in v]
+    return [rounded(float(x), 5) for x in v]
 
 
 def _short(name: str, root: str) -> str:
@@ -536,7 +537,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         """The name under which these faces are in the file; the same faces are there once."""
         if len(faces) > most:
             raise ValueError(f"{who} needs {len(faces):,} faces, and a part may have {most:,}: leave out what is too fine to be seen, make it from larger pieces, or allow more for this model with `most`")
-        same = tuple(sorted((f.texture, f.light, *sorted(map(tuple, (np.hstack([f.corners, f.uv]).round(4) + 0.0).tolist()))) for f in faces))
+        same = tuple(sorted((f.texture, f.light, *sorted(map(tuple, rounded(np.hstack([f.corners, f.uv]), 4).tolist()))) for f in faces))
         if same not in known:
             known[same] = next(s for s in (stem, *(f"{stem}_{k}" for k in range(2, 999))) if s not in out.meshes)
             out.meshes[known[same]] = faces

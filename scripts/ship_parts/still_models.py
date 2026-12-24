@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from even_numbers import digits, rounded
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import Placed, Still, count
 from ship_parts.motion import Node, world_matrices
@@ -85,7 +86,7 @@ def _quaternion(m: np.ndarray) -> tuple[float, float, float, float]:
     """x, y, z, w of a turn, from the largest of its four parts, so that none is lost in the noise."""
     (a, b, c), (d, e, f), (g, h, i) = m
     four = np.array([(1 + a - e - i, b + d, c + g, h - f), (b + d, 1 - a + e - i, f + h, c - g), (c + g, f + h, 1 - a - e + i, d - b), (h - f, c - g, d - b, 1 + a + e + i)])
-    q = four[int(np.argmax(np.diag(four)))]
+    q = four[int(np.argmax(rounded(np.diag(four), 6)))]
     return tuple(float(v) for v in q / np.linalg.norm(q))
 
 
@@ -108,7 +109,7 @@ def _joined(name: str, models: Mapping[str, tuple[dict[str, str], np.ndarray]]) 
             word, _, rest = line.partition(" ")
             if word in ("v", "vt"):
                 has[word == "vt"] += 1
-                lines.append(line if word == "vt" else "v " + " ".join(f"{x + 0.0:.5g}" for x in (np.array(rest.split(), float) - middle).round(5)))
+                lines.append(line if word == "vt" else "v " + " ".join(digits(x, 5) for x in rounded(np.array(rest.split(), float) - middle, 5)))
             elif word == "usemtl":
                 lines.append(f"usemtl {mine[rest]}")
             elif word == "f":

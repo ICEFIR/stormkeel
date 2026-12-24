@@ -21,6 +21,8 @@ import struct
 from typing import Any, NamedTuple
 import zlib
 
+from even_numbers import rounded
+
 Json = dict[str, Any]
 RGBA = tuple[int, int, int, int]
 Point = tuple[float, float, float]
@@ -479,7 +481,7 @@ def _sheet(b: Sheet) -> tuple[Json, set[str]]:
     if turn["angle"]:
         element["rotation"] = turn | {"origin": pivot}
     for end in ("from", "to"):
-        element[end] = [round(c, 4) for c in element[end]]
+        element[end] = [rounded(c, 4) for c in element[end]]
     return element, {skin for skin, _, _ in (b.front, b.back)}
 
 
