@@ -127,7 +127,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<HeatGlassFloorBlock> HEAT_GLASS_FLOOR = add("heat_glass_floor", HeatGlassFloorBlock::new, () -> glass(MapColor.COLOR_BROWN).strength(2, 9));
     public static final DeferredBlock<HeatGlassLidBlock> HEAT_GLASS_LID = add("heat_glass_lid", HeatGlassLidBlock::new, HeatGlassLidBlock.Item::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).forceSolidOn());
     public static final DeferredBlock<HeatGlassRiserBlock> HEAT_GLASS_RISER = add("heat_glass_riser", HeatGlassRiserBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).forceSolidOn());
-    public static final DeferredBlock<HeatGlassPipeBlock> HEAT_GLASS_PIPE = add("heat_glass_pipe", HeatGlassPipeBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).forceSolidOn().lightLevel(s -> s.getValue(HeatGlassPipeBlock.FILLED) ? 15 : 0));
+    public static final DeferredBlock<HeatGlassPipeBlock> HEAT_GLASS_PIPE = add("heat_glass_pipe", HeatGlassPipeBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).forceSolidOn().lightLevel(s -> s.getValue(HeatGlassPipeBlock.FILLED) ? DeepLava.LIGHT : 0));
     public static final DeferredBlock<ForgeFrameBlock> FORGE_FRAME = add("forge_frame", ForgeFrameBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<GunCoilBlock> GUN_COIL = add("gun_coil", p -> new GunCoilBlock(false, p), () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion().lightLevel(GunCoilBlock::light));
     public static final DeferredBlock<GunCoilBlock> GUN_COIL_HALF = add("gun_coil_half", p -> new GunCoilBlock(true, p), () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion().lightLevel(GunCoilBlock::light));

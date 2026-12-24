@@ -429,7 +429,7 @@ public final class BuildingBlockGameTests {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
                 int wanted = state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
                     : state.hasProperty(ForgeLavaBlock.CRUST) ? Map.of(ForgeLavaBlock.Crust.LAKE, 15, ForgeLavaBlock.Crust.RIM, 10, ForgeLavaBlock.Crust.SET, 3, ForgeLavaBlock.Crust.FURNACE, 15, ForgeLavaBlock.Crust.BLAZE, 15).get(state.getValue(ForgeLavaBlock.CRUST))
-                    : state.hasProperty(HeatGlassPipeBlock.FILLED) ? (state.getValue(HeatGlassPipeBlock.FILLED) ? 15 : 0)
+                    : state.hasProperty(HeatGlassPipeBlock.FILLED) ? (state.getValue(HeatGlassPipeBlock.FILLED) ? 12 : 0)
                     : state.hasProperty(GreatClockBlock.PART) ? (state.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0)
                     : state.hasProperty(Fitting.Spire.PART) ? (state.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0)
                     : state.hasProperty(Fitting.Blade.PART) ? Map.of(Fitting.Blade.Part.BUD, 13, Fitting.Blade.Part.FOOT, 14, Fitting.Blade.Part.SHAFT, 12, Fitting.Blade.Part.SHOULDER, 11, Fitting.Blade.Part.TIP, 9).get(state.getValue(Fitting.Blade.PART))

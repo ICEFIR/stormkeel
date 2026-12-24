@@ -13,6 +13,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -25,6 +26,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.pattern.BlockInWorld;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -123,6 +125,11 @@ public class HeatGlassLidBlock extends HeatGlassFloorBlock {
     @Override
     protected boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
         return state.getValue(RISER) == Riser.NONE && context.getItemInHand().is(BuildingBlocks.HEAT_GLASS_RISER.asItem());
+    }
+
+    @Override
+    public boolean shouldDisplayFluidOverlay(BlockState state, BlockAndTintGetter level, BlockPos pos, FluidState fluid) {
+        return state.getValue(RISER) != Riser.NONE && fluid.getType() instanceof DeepLava;
     }
 
     /** A lid laid where a riser stands takes it over. */

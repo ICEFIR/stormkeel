@@ -123,7 +123,7 @@ public final class NeutronBlocks {
     public static final Supplier<DeepLava.Running> RUNNING_DEEP_LAVA_FLUID = FLUIDS.register("running_deep_lava", DeepLava.Running::new);
     public static final DeferredBlock<DeepLavaBlock> DEEP_LAVA = BLOCKS.register(
         "deep_lava",
-        () -> new DeepLavaBlock(BlockBehaviour.Properties.of().mapColor(MapColor.FIRE).replaceable().noCollission().strength(100).lightLevel(state -> 15).pushReaction(PushReaction.DESTROY).noLootTable().liquid().sound(SoundType.EMPTY))
+        () -> new DeepLavaBlock(BlockBehaviour.Properties.of().mapColor(MapColor.FIRE).replaceable().noCollission().strength(100).lightLevel(state -> DeepLava.LIGHT).pushReaction(PushReaction.DESTROY).noLootTable().liquid().sound(SoundType.EMPTY))
     );
 
     private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =

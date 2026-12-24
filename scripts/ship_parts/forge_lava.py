@@ -182,6 +182,14 @@ def course(t: float, upright: bool, place: int) -> np.ndarray:
     return np.tile((_falling() if upright else _course())[rows], (1, 2))[::-1]
 
 
+def brink(t: float, place: int) -> np.ndarray:
+    """The top of a block that pours over an edge behind a riser, whose front shows `fall_<place>`. The game cuts a top out of the middle of a picture and,
+    seen along the stream, the other way round than a front. So this one is mirrored and half a block aside, and ends where the front begins, an eighth
+    of a block down, for the lava is not quite a block high."""
+    rows = (np.arange(2 * PX) + PX * place - 3 * PX // 2 + PX // 8 - round(TALL * t)) % TALL
+    return _falling()[rows][:, (PX + PX // 2 - 1 - np.arange(2 * PX)) % PX][::-1]
+
+
 @lru_cache(maxsize=48)
 def _pool(t: float) -> np.ndarray:
     """Heat of lava at rest, four blocks each way: the lake again, with fewer waves."""
@@ -232,6 +240,7 @@ SHEETS = {"lake": (lake, 8.0), "rim": (lambda t=0.0: lake(t, 0.45), 8.0), "set":
 POOL, PLACES = FIRE // PX, TALL // PX
 LIQUID = {f"pool_{x}_{z}": (partial(pool, x=x, z=z), 8.0) for x in range(POOL) for z in range(POOL)}
 LIQUID |= {f"{way}_{k}": (partial(course, upright=way == "fall", place=k), 9.6 if way == "fall" else 19.2) for way in ("run", "fall") for k in range(PLACES)}
+LIQUID |= {f"brink_{k}": (partial(brink, place=k), 9.6) for k in range(PLACES)}
 LOOKS = {"melt": Look("lake"), "melt_hot": Look("lake", hotter=1), "melt_fire": Look("furnace", hotter=1), "melt_blaze": Look("furnace", hotter=2),
          "melt_cool": Look("rim"), "melt_cold": Look("set"), "melt_thread": Look("thread", "x")}
 LOOKS |= {f"melt_fall_{k}": Look("fall", "x", k) for k in range(FALL)} | {f"melt_run_{k}": Look("run", "y", k) for k in range(RUN)}
