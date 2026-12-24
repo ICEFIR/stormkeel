@@ -9,7 +9,7 @@ use crate::WorldSim;
 
 const MARK: &[u8; 4] = b"NSIM";
 /// Raise it when the layout of any stored struct changes. Other versions are refused, not guessed at.
-const VERSION: u32 = 8;
+const VERSION: u32 = 9;
 const HEAD: usize = 4 + 4 + 8;
 
 /// Why bytes are not a world. It ends up in the server's log.
@@ -324,8 +324,8 @@ mod tests {
     fn bytes_that_are_no_snapshot_are_refused_with_a_reason() {
         let good = world().to_snapshot().unwrap();
         let longer = [&good[..], &[0]].concat();
-        let version = [&good[..4], &9u32.to_le_bytes(), &good[8..]].concat();
-        for (bytes, why) in [(&[][..], "cut off"), (&good[..3], "cut off"), (&b"<html>not a world at all</html>"[..], "not a snapshot"), (&longer[..], "too many"), (&version[..], "version 9"), (&vec![0; MAX_SNAPSHOT_BYTES + 1][..], "more than")] {
+        let version = [&good[..4], &99u32.to_le_bytes(), &good[8..]].concat();
+        for (bytes, why) in [(&[][..], "cut off"), (&good[..3], "cut off"), (&b"<html>not a world at all</html>"[..], "not a snapshot"), (&longer[..], "too many"), (&version[..], "version 99"), (&vec![0; MAX_SNAPSHOT_BYTES + 1][..], "more than")] {
             let Err(Refused(said)) = WorldSim::from_snapshot(bytes) else { panic!("accepted: {why}") };
             assert!(said.contains(why), "{said}");
         }
@@ -334,8 +334,8 @@ mod tests {
     /// Written by the code of that time. It has a tick, ships and shields, but no rounds in the air.
     #[test]
     fn saves_of_older_versions_are_refused_by_their_version() {
-        // 3 is from before the guns. 4 holds three projectors, from before a shield said what makes it.
-        for (version, old) in [(3, &include_bytes!("../tests/saves/version-3.nsim")[..]), (4, include_bytes!("../tests/saves/version-4.nsim"))] {
+        // 3 is from before the guns. 4 holds three projectors, from before a shield said what makes it, 5 a shield that is still a ball, and 8 is from the first missiles.
+        for (version, old) in [(3, &include_bytes!("../tests/saves/version-3.nsim")[..]), (4, include_bytes!("../tests/saves/version-4.nsim")), (5, include_bytes!("../tests/saves/version-5.nsim")), (8, include_bytes!("../tests/saves/version-8.nsim"))] {
             let Err(Refused(said)) = WorldSim::from_snapshot(old) else { panic!("version {version} was read") };
             assert_eq!(said, format!("written in version {version}, but this is version {VERSION}"));
         }
@@ -347,7 +347,7 @@ mod tests {
         let size = |w: &WorldSim| w.encode().unwrap().len();
         let (empty, mut one) = (WorldSim::new(), WorldSim::new());
         one.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
-        assert_eq!((VERSION, size(&world()), size(&one) - size(&empty)), (8, 41051, 70));
+        assert_eq!((VERSION, size(&world()), size(&one) - size(&empty)), (9, 41059, 78));
     }
 
     #[test]

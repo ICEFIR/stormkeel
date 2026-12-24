@@ -22,6 +22,7 @@ import org.jetbrains.annotations.Nullable;
 public final class MachineRun {
     /** Degrees or blocks by which a joint may stand off the place where a sequence takes it. */
     private static final double NEAR = 1e-3;
+    private static final long NEVER = Long.MAX_VALUE;
 
     private final Joints joints = new Joints();
     private MachineClock clock = MachineClock.IDLE;
@@ -31,6 +32,35 @@ public final class MachineRun {
     private String driven = "";
     /** The clock comes from the world and has not been ticked yet. */
     private boolean saved;
+
+    /** At this tick the machine stands still, for somebody who has no room. Until it goes on it is this tick for all that is asked or ordered. */
+    private long waits = NEVER;
+
+    boolean waiting() {
+        return waits != NEVER;
+    }
+
+    void waitAt(long tick) {
+        waits = tick;
+    }
+
+    /** It goes on from where it waited, as if the time in between had not been. */
+    void goOn(long now) {
+        if (waiting()) {
+            joints.shift(now - waits);
+            clock = clock.shifted(now - waits);
+            waits = NEVER;
+        }
+    }
+
+    /** The time of the machine at a tick of the level. */
+    long time(long tick) {
+        return Math.min(tick, waits);
+    }
+
+    private double time(double tick) {
+        return waiting() ? Math.min(tick, waits) : tick;
+    }
 
     public Joints joints() {
         return joints;
@@ -68,7 +98,8 @@ public final class MachineRun {
     }
 
     /** Where all leading joints are, for {@link MachinePose}. Drawing, touching and pushing ask the same. */
-    public Map<Integer, Double> at(Machine machine, @Nullable MachineMoves moves, double tick) {
+    public Map<Integer, Double> at(Machine machine, @Nullable MachineMoves moves, double level) {
+        double tick = time(level);
         Map<Integer, Double> out = new HashMap<>();
         if (moves != null) {
             out.putAll(MachineMoves.joints(machine, moves.rest()));
@@ -92,7 +123,7 @@ public final class MachineRun {
      * Nothing either in the moment after a reload in which an older file goes on: its numbers belong to another list of parts and things. */
     public Map<Integer, Hold> carries(@Nullable MachineMoves moves, double tick) {
         MachineMoves file = file(moves);
-        return file == null || file != moves ? Map.of() : clock.carries(file, tick);
+        return file == null || file != moves ? Map.of() : clock.carries(file, time(tick));
     }
 
     /** Whether anything has gone on by itself since its last order, and so may stand elsewhere than the world last heard. It stays so after an arrival. */
@@ -103,7 +134,8 @@ public final class MachineRun {
     // What follows is for the server alone. Each returns whether anything changed, and so has to be told.
 
     /** A goal for one joint, which must be one that leads. No change if a sequence holds it. */
-    public boolean to(@Nullable MachineMoves moves, String joint, double goal, double pace, long now) {
+    public boolean to(@Nullable MachineMoves moves, String joint, double goal, double pace, long tick) {
+        long now = time(tick);
         if (!free(moves, joint)) {
             return false;
         }
@@ -114,7 +146,8 @@ public final class MachineRun {
     }
 
     /** Why this sequence cannot start now, for a log or a player; null if it can. */
-    public @Nullable String hinders(MachineMoves moves, String name, long now) {
+    public @Nullable String hinders(MachineMoves moves, String name, long tick) {
+        long now = time(tick);
         if (!knows(moves)) {
             return "the file of " + clock.sequence() + " has changed";
         }
@@ -141,12 +174,13 @@ public final class MachineRun {
     }
 
     /** Takes the joints that the sequence moves. No change if anything {@link #hinders} it. */
-    public boolean start(MachineMoves moves, String name, long now) {
-        return start(moves, name, null, now);
+    public boolean start(MachineMoves moves, String name, long tick) {
+        return start(moves, name, null, tick);
     }
 
     /** @param who starts it, see {@link MachineClock#who} */
-    public boolean start(MachineMoves moves, String name, @Nullable UUID who, long now) {
+    public boolean start(MachineMoves moves, String name, @Nullable UUID who, long tick) {
+        long now = time(tick);
         if (hinders(moves, name, now) != null) {
             return false;
         }
@@ -161,7 +195,8 @@ public final class MachineRun {
     }
 
     /** 1 forward, 0 stops, -1 back; in between when power is short. */
-    public boolean pace(MachineMoves moves, double pace, long now) {
+    public boolean pace(MachineMoves moves, double pace, long tick) {
+        long now = time(tick);
         if (!knows(moves) || !clock.mayPace(moves, pace) || pace == clock.pace()) {
             return false;
         }
@@ -170,7 +205,8 @@ public final class MachineRun {
     }
 
     /** What the sequence waits for has come. No change if it waits for something else. A sequence that was waited for lets go by itself. */
-    public boolean release(MachineMoves moves, String condition, long now) {
+    public boolean release(MachineMoves moves, String condition, long tick) {
+        long now = time(tick);
         if (!knows(moves) || !condition.equals(clock.awaits(moves, now)) || moves.sequences().containsKey(condition)) {
             return false;
         }
@@ -179,7 +215,8 @@ public final class MachineRun {
     }
 
     /** Ends a loop where it stands. */
-    public boolean leave(MachineMoves moves, long now) {
+    public boolean leave(MachineMoves moves, long tick) {
+        long now = time(tick);
         if (!knows(moves) || !clock.loops(moves)) {
             return false;
         }
@@ -193,7 +230,8 @@ public final class MachineRun {
      *
      * @param loop one that begins at rest, see {@link MachineDrive}; null if nothing here runs with the drive
      */
-    boolean follow(@Nullable MachineMoves moves, @Nullable String loop, double pace, long now) {
+    boolean follow(@Nullable MachineMoves moves, @Nullable String loop, double pace, long tick) {
+        long now = time(tick);     // while it waits for somebody the drive may change its pace, but not its place
         if (!clock.sequence().equals(driven)) {
             driven = "";      // it is over, or its file has changed
         }
@@ -230,7 +268,7 @@ public final class MachineRun {
     public record Ticked(List<Fired> fires, boolean told) {}
 
     public Ticked tick(@Nullable MachineMoves moves, long now) {
-        if (clock.idle()) {
+        if (clock.idle() || waiting()) {
             return new Ticked(List.of(), false);
         }
         if (moves == null || !knows(moves)) {      // another file: the sequence is dropped, and its joints stay where the old one had them
@@ -255,16 +293,21 @@ public final class MachineRun {
     }
 
     /** For the players. A clock from the world that will not be accepted at the first tick is not told as if it were good. */
-    CompoundTag tell(@Nullable MachineMoves moves, long now) {
+    CompoundTag tell(@Nullable MachineMoves moves, long tick) {
+        long now = time(tick);
         CompoundTag tag = new CompoundTag();
         tag.put("joints", joints.tell());
+        if (waiting()) {
+            tag.putLong("waits", waits);   // the world does not store it: whoever had no room may be gone
+        }
         if (clock.run() > 0) {      // also while nothing runs, or the runs would be counted anew
             tag.put("clock", (saved && file(moves) == null ? clock.over(now) : clock).tell());
         }
         return tag;
     }
 
-    CompoundTag save(@Nullable MachineMoves moves, long now) {
+    CompoundTag save(@Nullable MachineMoves moves, long tick) {
+        long now = time(tick);
         CompoundTag tag = new CompoundTag();
         Joints stand = joints;
         MachineMoves file = clock.idle() ? null : file(moves);
@@ -290,6 +333,7 @@ public final class MachineRun {
         joints.load(tag.getList("joints", Tag.TAG_COMPOUND));
         clock = tag.contains("clock") ? MachineClock.read(tag.getCompound("clock")) : MachineClock.IDLE;
         saved = !tag.getCompound("clock").contains("since");
+        waits = tag.contains("waits") ? tag.getLong("waits") : NEVER;
         driven = tag.getString("driven");
     }
 

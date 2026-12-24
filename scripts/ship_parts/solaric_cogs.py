@@ -8,16 +8,19 @@ The fronts have a drawing of their own, 32 pixels a block, the same from all sid
 from __future__ import annotations
 
 from functools import lru_cache
+import json
 import math
 from typing import NamedTuple
 
 import numpy as np
 
 from ship_parts import forged
+from ship_parts.block_grid import KINDS
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.koldrun_works import gear_train
 from ship_parts.motion import Node
 from ship_parts.part_model import Look, PartModel, Sheet, part_model
+from ship_parts.sequence import TICKS
 
 PIXEL = 1 / 16
 MODULE = 15                       # pixels of pitch diameter for each tooth
@@ -212,7 +215,7 @@ def glow() -> np.ndarray:
     return np.dstack([*(np.full(r.shape, c) for c in WARM), 255 * full]).round().astype(np.uint8)
 
 
-SMOOTH = {("forged_steel", "soot"): "cog_iron", ("forged_brass", ""): "cog_brass", ("forged_dark_brass", ""): "cog_dark_brass"}   # metal that goes on to all sides
+SMOOTH = {("forged_steel", "soot"): "cog_iron", ("forged_steel", "plain"): "smooth_steel", ("forged_brass", ""): "cog_brass", ("forged_dark_brass", ""): "cog_dark_brass"}   # metal that goes on to all sides
 
 
 def _metal(kind: str, look: str = "") -> np.ndarray:
@@ -247,6 +250,7 @@ def bearings(iron: str, brass: str) -> BlockMesh:
 
 
 ROOT = "cog pair"
+LOOP, RPM = "turn", 4       # what runs with the drive of the ship, and turns of the large wheel in a minute at full speed
 
 
 class _Own:
@@ -259,9 +263,22 @@ class _Own:
         return False
 
 
+def smooth(kind: str, look: str = "") -> Look:
+    """A forged metal without the frame that a single block of it has."""
+    return Look(f"neutron:{kind}" + (f"[temper={look}]" if look else ""), tile=f"neutron:block/{SMOOTH[kind, look]}")
+
+
+def still_looks() -> dict[str, Look]:
+    """What the small parts of a Solaric ship wear as still models: the metals of her hull, which go on over a part as they do over many
+    blocks. The tile of a whole block, squeezed onto a rod or a pipe, makes a busy grid. The tips of teeth are whole blocks and keep theirs."""
+    brass, dark, steel = smooth("forged_brass"), smooth("forged_dark_brass"), smooth("forged_steel", "plain")
+    metal = {"plate": brass, "bright": brass, "aged": dark, "forged_dark_brass": dark, "steel": steel, "forged_steel plain": steel}
+    lit = {"amber": 15, "lantern": 15}
+    return {k: Look(v.cube or v.other, lit.get(k, 0)) for k, v in KINDS.items() if v.cube or v.other} | {"oak_dk": Look("minecraft:dark_oak_planks")} | metal
+
+
 def machine(mirrored: bool = False) -> PartModel:
     """The pair as the game loads it; the small wheel follows the large one."""
-    smooth = lambda kind, look="": Look(f"neutron:{kind}" + (f"[temper={look}]" if look else ""), tile=f"neutron:block/{SMOOTH[kind, look]}")
     looks: dict[str, Look | Sheet] = {"iron": smooth("forged_steel", "soot"), "brass": smooth("forged_brass")}
     meshes = {"cog bearings": bearings("iron", "brass")}
     for w, p in zip(WHEELS, places()):
@@ -277,6 +294,15 @@ def machine(mirrored: bool = False) -> PartModel:
                       mirrored=mirrored, untouched=[n.name for n in all_], geared={small: (large, ratio())})
 
 
+def moves(m: PartModel) -> dict:
+    """The one loop of a machine: whole turns of both wheels, so that it ends as it began. On both sides of the ship they turn the same way."""
+    joint, large, small = m.parts[1]["name"], *(w.teeth for w in WHEELS)
+    turns = small // math.gcd(large, small)
+    length = round(turns * 60 / RPM * TICKS)
+    turn = {"joint": joint, "from": 0, "to": 360 * turns, "start": 0, "length": length, "curve": "even"}
+    return {"format": 1, "machine": m.name, "rest": {joint: 0}, "sequences": {LOOP: {"length": length, "loop": True, "steps": [{"name": LOOP, "start": 0, "length": length, "moves": [turn]}]}}}
+
+
 def across() -> dict[str, int]:
     """How many blocks each drawing is wide."""
     return dict.fromkeys(SMOOTH.values(), 1) | {f"cog_{w.name.replace(' ', '_')}": w.size for w in WHEELS} | {"hall_glow": GLOW}
@@ -288,4 +314,5 @@ def files() -> dict[str, str]:
     out = {}
     for m in (machine(), machine(True)):
         out |= {f"{'data' if name.endswith('.json') else 'assets'}/neutron/machines/{name}": text for name, text in m.files().items()}
+        out |= {f"data/neutron/{folder}/{m.name}.json": json.dumps(said, indent=1) + "\n" for folder, said in (("machine_moves", moves(m)), ("machine_drives", {"loop": LOOP}))}
     return out

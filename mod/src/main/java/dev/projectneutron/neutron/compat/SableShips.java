@@ -37,6 +37,16 @@ public final class SableShips extends Ships {
         }
 
         @Override
+        public long blocksMark() {
+            return SubLevelAdapter.blocksMark(world, id);
+        }
+
+        @Override
+        public void eachColumn(Columns visit) {
+            SubLevelAdapter.eachColumn(world, id, visit);
+        }
+
+        @Override
         public void shootAway(Collection<BlockPos> hostBlocks) {}
 
         @Override
@@ -123,6 +133,11 @@ public final class SableShips extends Ships {
     @Override
     public boolean isTrueToSize(Level level, long ship) {
         return SubLevelAdapter.isTrueToSize(level, ship);
+    }
+
+    @Override
+    public @Nullable WorldHit clipWorld(Level level, Vec3 from, Vec3 to) {
+        return SubLevelAdapter.clipWorld(level, from, to);
     }
 
     @Override

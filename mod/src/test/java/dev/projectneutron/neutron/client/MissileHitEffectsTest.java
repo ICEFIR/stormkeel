@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.client;
 
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import net.minecraft.world.phys.AABB;
@@ -123,7 +124,7 @@ class MissileHitEffectsTest {
                     }
                 }
             }
-            return best == null ? null : new SubLevelAdapter.WorldHit(best, new Vec3(0, 1, 0));
+            return best == null ? null : new Ships.WorldHit(best, new Vec3(0, 1, 0));
         };
 
         // Off-center probe at (10.1, 64.0, 10.1) misses the centered fence post and lands on the true floor at y=55.
@@ -166,7 +167,7 @@ class MissileHitEffectsTest {
         Vec3 rawPlotHit = new Vec3(20_000_000.0, 64.0, 20_000_000.0);
         Vec3 localWestNormal = new Vec3(-1.0, 0.0, 0.0);
 
-        SubLevelAdapter.WorldHit shipHit = SubLevelAdapter.transformHit(rotatedShip, rawPlotHit, localWestNormal);
+        Ships.WorldHit shipHit = SubLevelAdapter.transformHit(rotatedShip, rawPlotHit, localWestNormal);
         Vec3 viewer = new Vec3(0.0, 64.0, 20.0);
         assertTrue(ClientMissileTracker.isMissileOutOfRange(rawPlotHit, viewer), "raw plot coordinate would fail range check");
         assertEquals(40.0, shipHit.point().x, 1e-4);
@@ -185,7 +186,7 @@ class MissileHitEffectsTest {
 
         // Floor scan above a ship deck at y=60.2 finds the deck through WorldClipper.
         double deckY = MissileHitEffects.findFloorBelow(shipHit.point(), shipHit.normal(),
-            (from, to) -> new SubLevelAdapter.WorldHit(new Vec3(from.x, 60.2, from.z), new Vec3(0, 1, 0)));
+            (from, to) -> new Ships.WorldHit(new Vec3(from.x, 60.2, from.z), new Vec3(0, 1, 0)));
         assertEquals(60.2, deckY, 1e-6);
     }
 

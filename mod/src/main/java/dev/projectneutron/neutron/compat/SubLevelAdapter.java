@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.compat;
 
+import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
+import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.sim.NeutronWorldSavedData;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
@@ -13,13 +15,17 @@ import dev.ryanhcode.sable.platform.SableEventPlatform;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.LevelPlot;
+import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -31,6 +37,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -246,6 +253,38 @@ public final class SubLevelAdapter {
         return new View(corner, new Quaterniond());
     }
 
+    /**
+     * Where the block stored at {@code levelPos} is in this tick, or was in the one before. `ship` is null on the ground. Of the two, a
+     * ship's people have gone along with the later one only after their own turn in the tick.
+     */
+    public record Frame(Vec3 corner, Quaterniond turn, @Nullable UUID ship) {}
+
+    public static Frame frameOf(Level level, BlockPos levelPos, boolean before) {
+        Vec3 corner = Vec3.atLowerCornerOf(levelPos);
+        if (SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel ship) {
+            Pose3dc pose = before ? ship.lastPose() : ship.logicalPose();
+            return new Frame(pose.transformPosition(corner), new Quaterniond(pose.orientation()), ship.getUniqueId());
+        }
+        return new Frame(corner, new Quaterniond(), null);
+    }
+
+    /** Whether a ship takes this one along by itself, for they stand on its blocks. */
+    public static boolean ridesOnBlocks(Entity entity) {
+        return SableCompanion.INSTANCE.getTrackingSubLevel(entity) != null;
+    }
+
+    /** The solid boxes of a ship's blocks in an area, both counted from the corner of the block at {@code levelPos}, which must be one of the ship. */
+    public static List<AABB> solidNear(Level level, BlockPos levelPos, AABB area) {
+        List<AABB> found = new ArrayList<>();
+        BlockPos lo = BlockPos.containing(area.getMinPosition()), hi = BlockPos.containing(area.getMaxPosition());
+        for (BlockPos at : BlockPos.betweenClosed(lo, hi)) {
+            BlockPos there = levelPos.offset(at);
+            Vec3 corner = Vec3.atLowerCornerOf(at);
+            getNeighborState(level, levelPos, there).getCollisionShape(level, there).forAllBoxes((x0, y0, z0, x1, y1, z1) -> found.add(new AABB(x0, y0, z0, x1, y1, z1).move(corner)));
+        }
+        return found;
+    }
+
     /** Local point of a world position, at the current physics pose. Null when the sub-level is no longer loaded. */
     public static @Nullable Vec3 toLocalPos(ServerLevel level, long subLevelId, Vec3 worldPos) {
         if (subLevelId == MAIN_WORLD_SUBLEVEL_ID) {
@@ -395,14 +434,11 @@ public final class SubLevelAdapter {
         return subLevel == null ? null : new Motion(subLevel.logicalPose(), subLevel.lastPose(), Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()));
     }
 
-    /** World hit point and outward unit normal of a ray clip, projecting Sable ship plot hits into world space. */
-    public record WorldHit(Vec3 point, Vec3 normal) {}
-
     /**
      * Clips a world-space ray against terrain and Sable ships, returning the hit location and outward face normal in
      * world coordinates (never raw ship plot coordinates). Returns {@code null} on miss.
      */
-    public static @Nullable WorldHit clipWorld(Level level, Vec3 from, Vec3 to) {
+    public static @Nullable Ships.WorldHit clipWorld(Level level, Vec3 from, Vec3 to) {
         BlockHitResult hit = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
         if (hit.getType() == HitResult.Type.MISS) {
             return null;
@@ -411,15 +447,15 @@ public final class SubLevelAdapter {
         Vec3 rawNormal = Vec3.atLowerCornerOf(hit.getDirection().getNormal());
         return SableCompanion.INSTANCE.getContaining(level, hit.getBlockPos()) instanceof SubLevel ship
             ? transformHit(poseNow(ship), rawPoint, rawNormal)
-            : new WorldHit(rawPoint, rawNormal);
+            : new Ships.WorldHit(rawPoint, rawNormal);
     }
 
     /** Projects a plot-space hit point and block face normal into world space using {@code pose}. */
-    public static WorldHit transformHit(Pose3dc pose, Vec3 plotPoint, Vec3 localNormal) {
+    public static Ships.WorldHit transformHit(Pose3dc pose, Vec3 plotPoint, Vec3 localNormal) {
         Vec3 worldPoint = pose.transformPosition(plotPoint);
         Vector3d rot = pose.orientation().transform(new Vector3d(localNormal.x, localNormal.y, localNormal.z));
         Vec3 worldNormal = new Vec3(rot.x, rot.y, rot.z);
-        return new WorldHit(worldPoint, worldNormal.lengthSqr() > 1e-8 ? worldNormal.normalize() : localNormal);
+        return new Ships.WorldHit(worldPoint, worldNormal.lengthSqr() > 1e-8 ? worldNormal.normalize() : localNormal);
     }
 
     /** Where a position in the level is in the world: on a ship if it lies in the ship's plot, else where it says. */
@@ -572,6 +608,80 @@ public final class SubLevelAdapter {
             subLevel.logicalPose().transformNormalInverse(worldImpulse)
         );
         return true;
+    }
+
+    /** One number for where the blocks of a ship are, see {@link BlocksMark}. 0 if it is not loaded. */
+    static long blocksMark(ServerLevel level, long subLevelId) {
+        SubLevel subLevel = resolve(level, subLevelId);
+        long mark = 0L;
+        if (subLevel != null) {
+            for (PlotChunkHolder holder : subLevel.getPlot().getLoadedChunks()) {
+                LevelChunk chunk = holder.getChunk(); // they come in no order, so this only adds up
+                mark += HashCommon.mix(chunk.getPos().toLong() + 1L) + ((BlocksMark) chunk).neutron$blocksMark();
+            }
+        }
+        return mark;
+    }
+
+    /** See {@link Ships.Ship#eachColumn}. */
+    static void eachColumn(ServerLevel level, long subLevelId, Ships.Columns visit) {
+        SubLevel subLevel = resolve(level, subLevelId);
+        if (subLevel == null) {
+            return;
+        }
+        LevelPlot plot = subLevel.getPlot();
+        for (PlotChunkHolder holder : plot.getLoadedChunks()) {
+            LevelChunk chunk = holder.getChunk();
+            for (int x = 0; x < 16; x++) {
+                for (int z = 0; z < 16; z++) {
+                    int low = edge(chunk, x, z, 1);
+                    if (low != Integer.MIN_VALUE) {
+                        visit.column(chunk.getPos().getBlockX(x), chunk.getPos().getBlockZ(z), low, edge(chunk, x, z, -1) + 1);
+                    }
+                }
+            }
+        }
+        for (PlotChunkHolder holder : plot.getLoadedChunks()) {
+            for (BlockEntity block : holder.getChunk().getBlockEntities().values()) {
+                if (block instanceof MovesOnItsOwn moves) {
+                    moves.atRest(box -> visitBox(box, visit));
+                }
+            }
+        }
+        // Create takes the blocks of a machine out of the level while it moves, and remembers where they stood.
+        AABB all = new AABB(plot.getChunkMin().getMinBlockX(), level.getMinBuildHeight(), plot.getChunkMin().getMinBlockZ(),
+            plot.getChunkMax().getMaxBlockX() + 1, level.getMaxBuildHeight(), plot.getChunkMax().getMaxBlockZ() + 1);
+        for (AbstractContraptionEntity machine : level.getEntitiesOfClass(AbstractContraptionEntity.class, all)) {
+            BlockPos rest = machine.getContraption().anchor;
+            for (BlockPos block : machine.getContraption().getBlocks().keySet()) {
+                int y = rest.getY() + block.getY();
+                visit.column(rest.getX() + block.getX(), rest.getZ() + block.getZ(), y, y + 1);
+            }
+        }
+    }
+
+    private static void visitBox(AABB box, Ships.Columns visit) {
+        for (int x = Mth.floor(box.minX); x < Mth.ceil(box.maxX); x++) {
+            for (int z = Mth.floor(box.minZ); z < Mth.ceil(box.maxZ); z++) {
+                visit.column(x, z, Mth.floor(box.minY), Mth.ceil(box.maxY));
+            }
+        }
+    }
+
+    /** The lowest block of a column, or the highest if it looks downwards; the least number if there is none. */
+    private static int edge(LevelChunk chunk, int x, int z, int step) {
+        LevelChunkSection[] sections = chunk.getSections();
+        for (int i = step > 0 ? 0 : sections.length - 1; i >= 0 && i < sections.length; i += step) {
+            if (!sections[i].hasOnlyAir()) {
+                for (int y = step > 0 ? 0 : 15; y >= 0 && y < 16; y += step) {
+                    BlockState state = sections[i].getBlockState(x, y, z);
+                    if (!state.isAir() && !(state.getBlock() instanceof ModuleBodyBlock)) {
+                        return SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i), y);
+                    }
+                }
+            }
+        }
+        return Integer.MIN_VALUE;
     }
 
     /** Plots are never terrain, not even one whose sub-level has just been removed. */
