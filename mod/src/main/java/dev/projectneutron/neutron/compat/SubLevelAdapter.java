@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.compat;
 
+import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
+import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.sim.NeutronWorldSavedData;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
@@ -13,13 +15,17 @@ import dev.ryanhcode.sable.platform.SableEventPlatform;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.LevelPlot;
+import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -31,6 +37,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -544,6 +551,80 @@ public final class SubLevelAdapter {
             subLevel.logicalPose().transformNormalInverse(worldImpulse)
         );
         return true;
+    }
+
+    /** One number for where the blocks of a ship are, see {@link BlocksMark}. 0 if it is not loaded. */
+    static long blocksMark(ServerLevel level, long subLevelId) {
+        SubLevel subLevel = resolve(level, subLevelId);
+        long mark = 0L;
+        if (subLevel != null) {
+            for (PlotChunkHolder holder : subLevel.getPlot().getLoadedChunks()) {
+                LevelChunk chunk = holder.getChunk(); // they come in no order, so this only adds up
+                mark += HashCommon.mix(chunk.getPos().toLong() + 1L) + ((BlocksMark) chunk).neutron$blocksMark();
+            }
+        }
+        return mark;
+    }
+
+    /** See {@link Ships.Ship#eachColumn}. */
+    static void eachColumn(ServerLevel level, long subLevelId, Ships.Columns visit) {
+        SubLevel subLevel = resolve(level, subLevelId);
+        if (subLevel == null) {
+            return;
+        }
+        LevelPlot plot = subLevel.getPlot();
+        for (PlotChunkHolder holder : plot.getLoadedChunks()) {
+            LevelChunk chunk = holder.getChunk();
+            for (int x = 0; x < 16; x++) {
+                for (int z = 0; z < 16; z++) {
+                    int low = edge(chunk, x, z, 1);
+                    if (low != Integer.MIN_VALUE) {
+                        visit.column(chunk.getPos().getBlockX(x), chunk.getPos().getBlockZ(z), low, edge(chunk, x, z, -1) + 1);
+                    }
+                }
+            }
+        }
+        for (PlotChunkHolder holder : plot.getLoadedChunks()) {
+            for (BlockEntity block : holder.getChunk().getBlockEntities().values()) {
+                if (block instanceof MovesOnItsOwn moves) {
+                    moves.atRest(box -> visitBox(box, visit));
+                }
+            }
+        }
+        // Create takes the blocks of a machine out of the level while it moves, and remembers where they stood.
+        AABB all = new AABB(plot.getChunkMin().getMinBlockX(), level.getMinBuildHeight(), plot.getChunkMin().getMinBlockZ(),
+            plot.getChunkMax().getMaxBlockX() + 1, level.getMaxBuildHeight(), plot.getChunkMax().getMaxBlockZ() + 1);
+        for (AbstractContraptionEntity machine : level.getEntitiesOfClass(AbstractContraptionEntity.class, all)) {
+            BlockPos rest = machine.getContraption().anchor;
+            for (BlockPos block : machine.getContraption().getBlocks().keySet()) {
+                int y = rest.getY() + block.getY();
+                visit.column(rest.getX() + block.getX(), rest.getZ() + block.getZ(), y, y + 1);
+            }
+        }
+    }
+
+    private static void visitBox(AABB box, Ships.Columns visit) {
+        for (int x = Mth.floor(box.minX); x < Mth.ceil(box.maxX); x++) {
+            for (int z = Mth.floor(box.minZ); z < Mth.ceil(box.maxZ); z++) {
+                visit.column(x, z, Mth.floor(box.minY), Mth.ceil(box.maxY));
+            }
+        }
+    }
+
+    /** The lowest block of a column, or the highest if it looks downwards; the least number if there is none. */
+    private static int edge(LevelChunk chunk, int x, int z, int step) {
+        LevelChunkSection[] sections = chunk.getSections();
+        for (int i = step > 0 ? 0 : sections.length - 1; i >= 0 && i < sections.length; i += step) {
+            if (!sections[i].hasOnlyAir()) {
+                for (int y = step > 0 ? 0 : 15; y >= 0 && y < 16; y += step) {
+                    BlockState state = sections[i].getBlockState(x, y, z);
+                    if (!state.isAir() && !(state.getBlock() instanceof ModuleBodyBlock)) {
+                        return SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i), y);
+                    }
+                }
+            }
+        }
+        return Integer.MIN_VALUE;
     }
 
     /** Plots are never terrain, not even one whose sub-level has just been removed. */

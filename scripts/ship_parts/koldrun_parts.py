@@ -94,6 +94,22 @@ def dark_bronze(g: Blocks) -> Blocks:
     return g
 
 
+FORGED = {"iron": "dark_iron", "iron_worn": "dark_iron", "umber": "dark_bronze", "umber_riv": "dark_bronze"}   # single riveted blocks, and the great plates that run on over them
+
+
+def forged(g: Blocks) -> Blocks:
+    """Lays the forged plates over all iron and dark bronze of a finished piece, in place. A shape that has no plates, a low wall, stays as it is."""
+    for c, b in g.cells.items():
+        if b.kind in FORGED:
+            plate = b._replace(kind=FORGED[b.kind])
+            try:
+                plate.id
+            except KeyError:
+                continue
+            g.cells[c] = plate
+    return g
+
+
 def pair(g: Blocks, module: Blocks, x: int, d: int, z: int, turns: int = 0, both: bool = True, over: bool = False) -> None:
     """Place a wall piece with its wall face d blocks to port, and its mirror image to starboard. Named features keep their side."""
     one = Named()

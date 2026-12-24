@@ -108,6 +108,8 @@ def placed(ship: Ship, data: dict, name: str) -> Placed:
             owner |= dict.fromkeys(g.cells, part)
     out.blocks = [(whole(c), state, owner[c]) for c, state in here.states().items()] + [(whole(c), state, "line") for c, state in ship.lines.items()]
     out.glow = {whole(c): level for c, level in getattr(ship, "glow", {}).items()}
+    out.feet = {whole(c): v for c, v in getattr(ship, "feet", {}).items()}
+    out.carried = {part: whole(foot) for part, foot in getattr(ship, "carried", {}).items()}
     looks, world = {whole(c): s for c, s in rest.states().items()}, world_matrices(ship.nodes, {})
     bodies = Bodies(ship.nodes, ship.built, ship.hung)
     moving: dict[str, Moving] = {}

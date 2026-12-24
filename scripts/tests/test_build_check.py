@@ -16,7 +16,7 @@ import numpy as np
 
 import joins_table
 from block_meshes import blade_parts
-from ship_parts.block_grid import BLADES, FITTED, LINES, STEP, Blocks, Kind, _outline, reaches
+from ship_parts.block_grid import BLADES, FITTED, LINES, ROUNDS, STEP, Blocks, Kind, _outline, reaches
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface, unheld
 from ship_parts.clearance import Matter
@@ -116,6 +116,12 @@ class BuildCheck(unittest.TestCase):
         for other in (("south", False), ("north", True)):
             self.assertEqual(faults(*stack(blade_parts(2)), *stack(blade_parts(3), *other, low=2)), "")
             self.assertIn("part=tip", faults(*stack(["foot", "shaft"]), *stack(["shaft", "shoulder", "tip"], *other, low=2)))
+
+    def test_a_property_left_out_of_the_answers_may_not_matter(self) -> None:
+        band = "neutron:blue_light_band_half[color=%s,corner=false,face=down,glow=0,side=north,waterlogged=false]"
+        self.assertEqual({"half_line[corner=false,face=down,glow=0,side=north]": "1"}, joins_table.packed({band % "blue": "1", band % "gold": "1"}))
+        with self.assertRaisesRegex(ValueError, "two answers"):
+            joins_table.packed({band % "blue": "1", band % "gold": "0"})
 
     def test_every_state_joins_as_the_game_says(self) -> None:
         """`joins_by_the_game.json` holds the game's own answers for a block beside and above; `just joins-table` asks again."""
@@ -549,10 +555,10 @@ class BuildCheck(unittest.TestCase):
             seen[role(state)] += 1
             if b.shape == "cube" or role(state) not in (SOLID, PARTIAL):
                 continue
-            if b.kind in FITTED or b.kind in BLADES:
+            if b.kind in FITTED or b.kind in BLADES or b.kind in ROUNDS:
                 own = Blocks()
                 own.cells[0, 0, 0] = b
-                drawn = np.array([np.stack([f.min((0, 1)), f.max((0, 1))], 1) for f in own.mesh().solids]) * 16
+                drawn = np.array([np.stack([f.min((0, 1)), f.max((0, 1))], 1) for f in own.mesh().solids]).clip(0, 1) * 16      # what dips into the water below carries nothing there
             else:
                 drawn = np.array([box for box, _ in _outline(b, g.links(cell))]) * 16
             filled = np.array(boxes(state))
