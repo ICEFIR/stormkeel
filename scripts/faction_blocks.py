@@ -16,6 +16,7 @@ import functools
 import math
 from typing import NamedTuple
 
+import chains
 import pearl_tile
 
 RGB = tuple[float, float, float]
@@ -29,7 +30,7 @@ STEPS = "abcde"
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
 # scale; warm iron, holdstone, glass, brass and canvas colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "ladder_iron": (0.225, 0.225, 0.235), "chain_iron": (0.242, 0.215, 0.194), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "ladder_iron": (0.225, 0.225, 0.235), "chain_iron": (0.242, 0.215, 0.194), "chain_steel": (0.29, 0.314, 0.353), "chain_crystal": (0.44, 0.77, 0.91), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "pearl": (0.83, 0.87, 0.91), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.26, 0.253, 0.397),
     "clear_blue": (0.33, 0.64, 0.81), "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
@@ -217,6 +218,12 @@ def dark_iron_ladder() -> Tile:
         for k, ink in enumerate("dcca"):
             g.box((x + k, x + k + 1), (0, 32), ink)
     return solid(g, "ladder_iron", (0.62, 0.80, 1.0, 1.45, 1.75), extra={"-": (0, 0, 0, 0)})
+
+
+def linked(name: str, ink: str, base: str, steps: tuple[float, ...]) -> Tile:
+    """The sides of the bars of a chain, see `chains`."""
+    rows = chains.rows(name, ink)
+    return Tile(rows, settle(rows, BASE[base], steps))
 
 
 def dark_iron_chain() -> Tile:
@@ -1468,6 +1475,10 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "fiorwing_pale": lambda: Tile(Grid("p").rows(), {"p": rgba((0.84, 0.94, 0.98))}),   # one calm sheet, so no lines
         "fiorwing_pane": lambda: Tile(Grid("p").rows(), {"p": rgba((0.38, 0.68, 1.0))}),
         "gilded_ceramic": gilded_ceramic,
+        "crystal_chain": lambda: linked("crystal_chain", "crystal", "chain_crystal", (0.80, 0.9, 1.0, 1.14, 1.24)),
+        "crystal_chain_ring": lambda: linked("crystal_chain", "ring", "court_gold", (0.70, 0.86, 1.0, 1.08, 1.18)),
+        "pearl_chain": lambda: linked("pearl_chain", "pearl", "pearl", (0.78, 0.9, 1.0, 1.04, 1.08)),
+        "pearl_chain_ring": lambda: linked("pearl_chain", "ring", "court_gold", (0.70, 0.86, 1.0, 1.08, 1.18)),
         "gold_plain": lambda: solid(Grid(), "court_gold"),
         "gold_trim": lambda: polished("court_gold"),
         "gun_crystal": gun_crystal,
@@ -1492,6 +1503,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     },
     "solaric": {
         "bolted_steel": lambda: bolted(0, STEEL),
+        "studded_steel_chain": lambda: linked("studded_steel_chain", "steel", "chain_steel", (0.66, 0.86, 1.0, 1.15, 1.4)),
+        "studded_steel_chain_stud": lambda: linked("studded_steel_chain", "stud", "brass", (0.66, 0.86, 1.0, 1.10, 1.3)),
         "brass_hoop": lambda: forged_hoop(10, BASE["brass"], False),
         "brass_plate": brass_plate,
         "brass_window": brass_window,

@@ -1,0 +1,116 @@
+{
+  "variants": {
+    "axis=x,east=false,north=false,south=false,west=false": {
+      "model": "neutron:block/heat_glass_floor_alone",
+      "y": 90
+    },
+    "axis=x,east=false,north=false,south=false,west=true": {
+      "model": "neutron:block/heat_glass_floor_s",
+      "y": 90
+    },
+    "axis=x,east=false,north=false,south=true,west=false": {
+      "model": "neutron:block/heat_glass_floor_e",
+      "y": 90
+    },
+    "axis=x,east=false,north=false,south=true,west=true": {
+      "model": "neutron:block/heat_glass_floor_es",
+      "y": 90
+    },
+    "axis=x,east=false,north=true,south=false,west=false": {
+      "model": "neutron:block/heat_glass_floor_w",
+      "y": 90
+    },
+    "axis=x,east=false,north=true,south=false,west=true": {
+      "model": "neutron:block/heat_glass_floor_sw",
+      "y": 90
+    },
+    "axis=x,east=false,north=true,south=true,west=false": {
+      "model": "neutron:block/heat_glass_floor_ew",
+      "y": 90
+    },
+    "axis=x,east=false,north=true,south=true,west=true": {
+      "model": "neutron:block/heat_glass_floor_esw",
+      "y": 90
+    },
+    "axis=x,east=true,north=false,south=false,west=false": {
+      "model": "neutron:block/heat_glass_floor_n",
+      "y": 90
+    },
+    "axis=x,east=true,north=false,south=false,west=true": {
+      "model": "neutron:block/heat_glass_floor_ns",
+      "y": 90
+    },
+    "axis=x,east=true,north=false,south=true,west=false": {
+      "model": "neutron:block/heat_glass_floor_ne",
+      "y": 90
+    },
+    "axis=x,east=true,north=false,south=true,west=true": {
+      "model": "neutron:block/heat_glass_floor_nes",
+      "y": 90
+    },
+    "axis=x,east=true,north=true,south=false,west=false": {
+      "model": "neutron:block/heat_glass_floor_nw",
+      "y": 90
+    },
+    "axis=x,east=true,north=true,south=false,west=true": {
+      "model": "neutron:block/heat_glass_floor_nsw",
+      "y": 90
+    },
+    "axis=x,east=true,north=true,south=true,west=false": {
+      "model": "neutron:block/heat_glass_floor_new",
+      "y": 90
+    },
+    "axis=x,east=true,north=true,south=true,west=true": {
+      "model": "neutron:block/heat_glass_floor_nesw",
+      "y": 90
+    },
+    "axis=z,east=false,north=false,south=false,west=false": {
+      "model": "neutron:block/heat_glass_floor_alone"
+    },
+    "axis=z,east=false,north=false,south=false,west=true": {
+      "model": "neutron:block/heat_glass_floor_w"
+    },
+    "axis=z,east=false,north=false,south=true,west=false": {
+      "model": "neutron:block/heat_glass_floor_s"
+    },
+    "axis=z,east=false,north=false,south=true,west=true": {
+      "model": "neutron:block/heat_glass_floor_sw"
+    },
+    "axis=z,east=false,north=true,south=false,west=false": {
+      "model": "neutron:block/heat_glass_floor_n"
+    },
+    "axis=z,east=false,north=true,south=false,west=true": {
+      "model": "neutron:block/heat_glass_floor_nw"
+    },
+    "axis=z,east=false,north=true,south=true,west=false": {
+      "model": "neutron:block/heat_glass_floor_ns"
+    },
+    "axis=z,east=false,north=true,south=true,west=true": {
+      "model": "neutron:block/heat_glass_floor_nsw"
+    },
+    "axis=z,east=true,north=false,south=false,west=false": {
+      "model": "neutron:block/heat_glass_floor_e"
+    },
+    "axis=z,east=true,north=false,south=false,west=true": {
+      "model": "neutron:block/heat_glass_floor_ew"
+    },
+    "axis=z,east=true,north=false,south=true,west=false": {
+      "model": "neutron:block/heat_glass_floor_es"
+    },
+    "axis=z,east=true,north=false,south=true,west=true": {
+      "model": "neutron:block/heat_glass_floor_esw"
+    },
+    "axis=z,east=true,north=true,south=false,west=false": {
+      "model": "neutron:block/heat_glass_floor_ne"
+    },
+    "axis=z,east=true,north=true,south=false,west=true": {
+      "model": "neutron:block/heat_glass_floor_new"
+    },
+    "axis=z,east=true,north=true,south=true,west=false": {
+      "model": "neutron:block/heat_glass_floor_nes"
+    },
+    "axis=z,east=true,north=true,south=true,west=true": {
+      "model": "neutron:block/heat_glass_floor_nesw"
+    }
+  }
+}

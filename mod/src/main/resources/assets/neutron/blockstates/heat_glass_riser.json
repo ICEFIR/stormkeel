@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "neutron:block/heat_glass_riser"
+    },
+    "facing=east": {
+      "model": "neutron:block/heat_glass_riser",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "neutron:block/heat_glass_riser",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "neutron:block/heat_glass_riser",
+      "y": 270
+    }
+  }
+}
