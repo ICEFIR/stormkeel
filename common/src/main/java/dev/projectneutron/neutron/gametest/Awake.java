@@ -17,13 +17,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 /**
- * Land that runs. In a chunk that does not tick nothing falls, flies, flows or is counted, nobody is found and a ship is put away. All land within
+ * Land that runs. In a chunk that does not tick nothing falls, flies, flows or is counted, much is not found and a ship is put away. All land within
  * {@link #AROUND} blocks of a test's room runs from its start to its end. Whatever goes further out needs {@link #land} first, and a test that needs
  * sleeping land goes far away.
  */
 public final class Awake {
     private static final long PATIENCE = TimeUnit.SECONDS.toNanos(30);
-    private static final TicketType<Long> TICKET = TicketType.create("neutron_game_test", Long::compare);
+    /** Tests that are stopped by hand never say that they are over. So a hold ends by itself after twice the ticks of the longest test. */
+    private static final TicketType<Long> TICKET = TicketType.create("neutron_game_test", Long::compare, 24_000);
     private static final int TICKS = 2;   // the distance at which everything in the chunk itself ticks
 
     /** So many blocks round the room of every test run by themselves. */
@@ -49,8 +50,8 @@ public final class Awake {
 
     /** For every test as its room is made. @return whether all land around it runs by now */
     public static BooleanSupplier around(GameTestInfo test) {
-        AABB room = test.getStructureBounds();
-        List<ChunkPos> chunks = held(test, BlockPos.containing(room.minX - AROUND, 0, room.minZ - AROUND), BlockPos.containing(room.maxX + AROUND, 0, room.maxZ + AROUND));
+        AABB land = landOf(test);
+        List<ChunkPos> chunks = held(test, BlockPos.containing(land.getMinPosition()), BlockPos.containing(land.getMaxPosition()));
         return () -> chunks.stream().allMatch(chunk -> runs(test.getLevel(), chunk));
     }
 
@@ -75,10 +76,14 @@ public final class Awake {
         }
     }
 
+    private static AABB landOf(GameTestInfo test) {
+        return test.getStructureBounds().inflate(AROUND, 0, AROUND);
+    }
+
     /** The first thing in a test of each mod: all that {@link #around} promises runs, though nobody asked for it. */
     public static void mustRunAround(GameTestHelper helper) {
-        BlockPos at = helper.absolutePos(BlockPos.ZERO);
-        List<ChunkPos> asleep = ChunkPos.rangeClosed(new ChunkPos(at.offset(-AROUND, 0, -AROUND)), new ChunkPos(at.offset(AROUND, 0, AROUND))).filter(chunk -> !runs(helper.getLevel(), chunk)).toList();
+        AABB land = landOf(helper.testInfo);
+        List<ChunkPos> asleep = ChunkPos.rangeClosed(new ChunkPos(BlockPos.containing(land.getMinPosition())), new ChunkPos(BlockPos.containing(land.getMaxPosition()))).filter(chunk -> !runs(helper.getLevel(), chunk)).toList();
         helper.assertTrue(asleep.isEmpty(), "land beside a test does not run: " + asleep);
     }
 

@@ -346,8 +346,8 @@ public final class ShipRamGameTests {
             .thenSucceed();
     }
 
-    /** As many ships as there can be. A parked one that is awake is among them, so it needs no other place when it is launched. */
-    @GameTest(template = "empty", timeoutTicks = 400)
+    /** As many ships as there can be. A parked one that is awake is among them, so it needs no other place when it is launched. No other test may have ships meanwhile. */
+    @GameTest(batch = "fleetIsFull", template = "empty", timeoutTicks = 400)
     public static void parkedShipCanBeLaunchedAmongTheMost(GameTestHelper helper) {
         ServerShips ships = ServerShips.get();
         Vec3i size = new Vec3i(4, 4, 4);

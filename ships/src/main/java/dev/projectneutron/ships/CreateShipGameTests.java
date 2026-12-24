@@ -1,6 +1,7 @@
 package dev.projectneutron.ships;
 
 import com.simibubi.create.AllItems;
+import dev.projectneutron.neutron.gametest.Awake;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
@@ -34,6 +35,7 @@ public final class CreateShipGameTests {
         }
         Vec3 start = new Vec3(here.x, here.y + 40 + 24 * (launched % 8), firstLane + 32 * (launched / 8));
         launched++;
+        Awake.land(helper, BlockPos.containing(start), 80); // the lanes keep their place, wherever this test stands
         return FixedPath.launch(helper.getLevel().dimension(), start, DemoDeck.SIZE);
     }
 
