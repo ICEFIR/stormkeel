@@ -10,7 +10,7 @@ use hearthcrag::character::Character;
 use hearthcrag::drive::{Ask, Drive};
 use hearthcrag::hull::Hull;
 use hearthcrag::pilot::{Auto, Manner, Pilot, Wish};
-use hearthcrag::scenery::{self, flat_ground, palette, solid_box, test_hull};
+use hearthcrag::scenery::{self, empty_sky, flat_ground, palette, solid_box, test_hull};
 use hearthcrag::thrusters::{Aim, Levers, Make, Thruster, Thrusters};
 
 struct Counting;
@@ -128,7 +128,7 @@ fn a_helm_takes_no_memory() {
         power: 1.0,
     };
     let all: Vec<_> = (0..60).map(one).collect();
-    let mut thrusters = Thrusters::new(&makes, &all);
+    let mut thrusters = Thrusters::new(&makes, &all).unwrap();
     let (mut pilot, can) = (Pilot::default(), thrusters.envelope(&ship));
     let manner = Manner {
         ahead: 20.0,
@@ -155,9 +155,9 @@ fn a_helm_takes_no_memory() {
     (10..200).for_each(&mut tick);
     assert_eq!(COUNT.load(Ordering::Relaxed), before);
 
-    let mut world = World::new(empty_sky(), env, 1);
+    let mut world = scenery::world(empty_sky(), env, 1);
     let ship = world.insert(1, Box::new(ship)).unwrap();
-    let mut drive = Drive::new(Thrusters::new(&makes, &all));
+    let mut drive = Drive::new(Thrusters::new(&makes, &all).unwrap());
     let mut ship = world.get_mut(ship).unwrap();
     let mut tick = |i: usize| {
         let ask = Ask {

@@ -14,7 +14,7 @@
 use glam::DVec3;
 
 use crate::body::Env;
-use crate::thrusters::{Envelope, Levers, Order, Seen, Wrench};
+use crate::thrusters::{Envelope, Levers, Order, Seen, Wrench, tame};
 use crate::world::TICK;
 
 /// Each from -1 to 1.
@@ -35,6 +35,31 @@ pub struct Manner {
     pub side: f64,
     pub climb: f64,
     pub turn: f64,
+}
+
+impl Wish {
+    fn tamed(self) -> Self {
+        let share = |v| tame(v, -1.0, 1.0, 0.0);
+        Self {
+            ahead: share(self.ahead),
+            side: share(self.side),
+            climb: share(self.climb),
+            turn: share(self.turn),
+        }
+    }
+}
+
+impl Manner {
+    /// The same with speeds that can be divided by.
+    fn tamed(&self) -> Self {
+        let speed = |v| tame(v, 1e-3, 1e4, 1e-3);
+        Self {
+            ahead: speed(self.ahead),
+            side: speed(self.side),
+            climb: speed(self.climb),
+            turn: speed(self.turn),
+        }
+    }
 }
 
 /// An automatic control. Everything in which those of one people differ from the others is a number here.
@@ -158,13 +183,17 @@ impl Pilot {
 
     /// Flies to a place and holds it, until the player goes elsewhere. Only the third generation can.
     pub fn go_to(&mut self, place: DVec3) {
-        (self.place, self.height) = (Some(place), Some(place.y));
+        if place.is_finite() {
+            (self.place, self.height) = (Some(place), Some(place.y));
+        }
     }
 
     /// Says that the ship's guns will push her with so many newton seconds, in the world. The third generation begins to
     /// push against it `ticks` before the shot, and is done as long after.
     pub fn brace(&mut self, impulse: DVec3, ticks: f64) {
-        self.kick = (impulse, 2.0 * ticks, 2.0 * ticks);
+        if impulse.is_finite() && ticks.is_finite() && ticks > 0.0 {
+            self.kick = (impulse, 2.0 * ticks, 2.0 * ticks);
+        }
     }
 
     /// Learns from how the ship moved since the last call.
@@ -188,6 +217,7 @@ impl Pilot {
     /// Has to be told what really came of the push and turn, on hull axes, so that it can learn from it.
     pub fn told(&mut self, ship: impl Into<Seen>, env: &Env, given: Wrench) {
         let ship = ship.into();
+        let env = env.tamed();
         let faster = ship.rot * given.push / ship.mass - DVec3::Y * env.gravity;
         let own = ship.spin.cross(ship.inertia * ship.spin);
         let turning = ship.inv_inertia * (ship.rot * given.turn - own);
@@ -205,6 +235,8 @@ impl Pilot {
         (levers, wish): (Levers, Wish),
     ) -> Order {
         let ship = &ship.into();
+        let env = &env.tamed();
+        let (manner, levers, wish) = (&manner.tamed(), levers.tamed(), wish.tamed());
         self.learn(ship, auto);
         let (mass, pos, vel, spin) = (ship.mass, ship.pos, ship.vel, ship.spin);
         let (bow, starboard) = level_axes(ship);
@@ -280,8 +312,9 @@ impl Pilot {
         // Height. Without a control the lever says how much she lifts, amidships just what she weighed when she was whole.
         let mut push = DVec3::Y * env.gravity;
         if says || auto.generation == 1 && levers.lift.is_none() {
-            let most = (auto.strength * can.up / mass - env.gravity)
-                .clamp(0.02 * env.gravity, env.gravity);
+            // Something of the kind also where there is little weight to compare it with, or none.
+            let usual = env.gravity.abs().max(1.0);
+            let most = (auto.strength * can.up / mass - env.gravity).clamp(0.02 * usual, usual);
             let time = lag(can.push_lag.y);
             let wanted = if says && wish.climb != 0.0 {
                 self.height = None;
@@ -309,17 +342,20 @@ impl Pilot {
             } else if self.place.is_none() && vel.with_y(0.0).length() < 0.05 * manner.ahead {
                 self.place = Some(pos);
             }
-            for (axis, full, most, wish) in [
-                (bow, manner.ahead, [can.astern, can.ahead], wish.ahead),
-                (starboard, manner.side, [can.side; 2], wish.side),
+            let ahead = [can.astern, can.ahead];
+            for (axis, full, most, after, wish) in [
+                (bow, manner.ahead, ahead, can.push_lag.x, wish.ahead),
+                (
+                    starboard,
+                    manner.side,
+                    [can.side; 2],
+                    can.push_lag.z,
+                    wish.side,
+                ),
             ] {
                 let going = vel.dot(axis);
                 let off = self.place.map_or(0.0, |p| (p - pos).dot(axis));
-                let time = lag(if full == manner.ahead {
-                    can.push_lag.x
-                } else {
-                    can.push_lag.z
-                });
+                let time = lag(after);
                 let brake = CALM * auto.strength * most[(off < 0.0) as usize] / mass;
                 let wanted = wish * full + approach(off, brake, 1.5 * time).clamp(-full, full);
                 let [least, most] = most.map(|m| auto.strength * m / mass);

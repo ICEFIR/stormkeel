@@ -204,7 +204,8 @@ impl Drive {
         let time = (3.0 * own.abs().dot(self.can.push_lag)).max(3.0 * TICK);
         let allowed = (most - ship.vel.dot(way)) / time;
         let mut push = ship.rot * order.want.push;
-        // By hand nobody wants a push along the ground. The levers give it: soon as much as they say.
+        // By hand nobody wants a push along the ground. The levers give it: soon as much as they say. While she is held back
+        // they do not drive her along the edge either, or the side jets would have to make up for it.
         if let Some(Levers {
             engines: [a, b], ..
         }) = order.levers
@@ -216,7 +217,7 @@ impl Drive {
                 self.can.astern
             };
             let along = ship.rot * DVec3::new(says * full, 0.0, self.given.push.z);
-            push = along.with_y(push.y);
+            push = way * along.dot(way) + DVec3::Y * push.y;
         }
         let excess = push.dot(way) - allowed * ship.mass;
         if excess > 0.0 {

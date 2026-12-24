@@ -1291,6 +1291,7 @@ pub fn fit(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
         let others = ships.drives.iter().filter(|d| *d.0 != id);
         let others: usize = others.map(|d| d.1.drive.thrusters.most_groups()).sum();
         let thrusters = Thrusters::turned(makes(), &all, Quarter(bow as u8));
+        let thrusters = thrusters.map_err(|bad| Refusal(Status::Thruster, bad as u32))?;
         if others + thrusters.most_groups() > MAX_GROUPS {
             return refuse(Status::TooMany);
         }
