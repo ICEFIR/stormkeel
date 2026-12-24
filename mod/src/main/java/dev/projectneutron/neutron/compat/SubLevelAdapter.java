@@ -262,6 +262,48 @@ public final class SubLevelAdapter {
     }
 
     /**
+     * A ship as she is drawn.
+     *
+     * @param self   what she is to the engine: a ship that comes back is another one, even with the same name
+     * @param low    the lowest corner of the chunk sections that hold her where she is stored, and {@code high} the highest block in them
+     * @param aboard from a place in the world to the same place where she is stored, as she stands at the moment it is asked
+     */
+    public record DrawnShip(UUID id, Object self, BlockPos low, BlockPos high, List<LevelChunk> chunks, UnaryOperator<Vec3> aboard) {}
+
+    /** Every ship a client knows, as long as she has blocks. It goes through all their chunks, so not for every frame. Render thread. */
+    public static List<DrawnShip> shipsDrawn(Level level) {
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        List<DrawnShip> ships = new ArrayList<>();
+        if (container == null) {
+            return ships;
+        }
+        for (SubLevel ship : container.getAllSubLevels()) {
+            if (ship.isRemoved()) {
+                continue;
+            }
+            List<LevelChunk> chunks = new ArrayList<>();
+            BlockPos low = null, high = null;
+            for (PlotChunkHolder holder : ship.getPlot().getLoadedChunks()) {
+                LevelChunk chunk = holder.getChunk();
+                for (int i = 0; chunk != null && i < chunk.getSectionsCount(); i++) {
+                    if (!chunk.getSection(i).hasOnlyAir()) {
+                        BlockPos corner = SectionPos.of(chunk.getPos(), chunk.getSectionYFromSectionIndex(i)).origin();
+                        low = low == null ? corner : BlockPos.min(low, corner);
+                        high = high == null ? corner : BlockPos.max(high, corner);
+                    }
+                }
+                if (chunk != null) {
+                    chunks.add(chunk);
+                }
+            }
+            if (low != null) {
+                ships.add(new DrawnShip(ship.getUniqueId(), ship, low, high.offset(15, 15, 15), chunks, place -> poseNow(ship).transformPositionInverse(place)));
+            }
+        }
+        return ships;
+    }
+
+    /**
      * Where the block stored at {@code levelPos} is in this tick, or was in the one before. `ship` is null on the ground. Of the two, a
      * ship's people have gone along with the later one only after their own turn in the tick.
      */

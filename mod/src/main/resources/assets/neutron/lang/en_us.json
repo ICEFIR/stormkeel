@@ -387,7 +387,7 @@
   "block.neutron.round_foot": "Round Foot",
   "block.neutron.still_model": "Still Models",
   "neutron.configuration.ownShader": "Stormkeel's own shader",
-  "neutron.configuration.ownShader.tooltip": "Off: the plain game. Light: fuller colours, and a glow round what shines. Full: also the light of the sun on every side. It steps aside by itself while a shader pack is in use.",
+  "neutron.configuration.ownShader.tooltip": "Off: the plain game. Light: fuller colours, and a glow round what shines. Full: also the light of sun and moon on every side, and the shadows of ships. It steps aside by itself while a shader pack is in use.",
   "neutron.configuration.ownShader.off": "Off",
   "neutron.configuration.ownShader.light": "Light",
   "neutron.configuration.ownShader.full": "Full",
