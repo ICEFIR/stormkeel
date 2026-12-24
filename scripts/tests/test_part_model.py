@@ -324,6 +324,20 @@ class PartModelTest(unittest.TestCase):
                         if abs(out[1]) < 0.5:
                             self.assertLess(down[1], -2.5)   # and it stands
 
+    def test_a_joined_picture_goes_on_over_several_blocks(self) -> None:
+        faces = part_model("thing", [Node("thing", None, "thing")], "thing", {"thing": box((0, 6), (0, 1), (0, 1), "plate")}, {"plate": Look("made:white", span=4)}, Plain(), {}).meshes["thing"]
+        top = [f for f in faces if area(f.corners)[1] > 1e-6]
+        self.assertEqual(len(top), 2)   # six blocks long: one picture and a half
+        for f in top:
+            self.assertAlmostEqual(np.linalg.norm(area(f.corners)), 16 * np.linalg.norm(area([(*p, 0) for p in f.uv])), 6)
+
+    def test_a_picture_over_a_place_refuses_a_face_beside_it(self) -> None:
+        look = Look("made:white", over=((0, 0, 1), (2, 0, 0), (0, 0, -1)))
+        faces = lambda wide: part_model("thing", [Node("thing", None, "thing")], "thing", {"thing": box((0, wide), (0, 1), (0, 1), "sheet")}, {"sheet": look}, Plain(), {}).meshes["thing"]
+        self.assertEqual({(round(float(u), 3), round(float(v), 3)) for f in faces(1) for u, v in f.uv}, {(0, 0), (0.5, 0), (0, 1), (0.5, 1)})
+        with self.assertRaisesRegex(ValueError, "lies beside the picture"):
+            faces(3)
+
     def test_what_cannot_be_is_refused(self) -> None:
         nodes, meshes = gun()
         with self.assertRaisesRegex(ValueError, "gun needs 96 faces, and a part may have 20"):
