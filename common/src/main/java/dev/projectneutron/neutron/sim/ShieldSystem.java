@@ -306,8 +306,16 @@ final class ShieldSystem {
         gliding.clear();
         stale.clear();
         shots.clear();
+        forgetAsked();
         motionsOf = -1L;
         clearFirst = false;
+    }
+
+    /** What was found for the last question. Each of them leads to a world, which could not go while it is here. */
+    private void forgetAsked() {
+        paths.clear();
+        near.clear();
+        held.clear();
     }
 
     // --- Blocks come, change and go ---
@@ -844,6 +852,7 @@ final class ShieldSystem {
         }
         news.clear();
         stale.clear();
+        forgetAsked();
         lastBlasts = blasts;
         lastWorkNanos = workNanos;
         blasts = 0;
@@ -1305,6 +1314,7 @@ final class ShieldSystem {
             shelter(bridge, level, explosion, reach, blocks, entities);
         } finally {
             bridge.end();
+            forgetAsked();
             long took = System.nanoTime() - start;
             workNanos += took;
             longestNanos = Math.max(longestNanos, took);
