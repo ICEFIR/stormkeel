@@ -345,13 +345,13 @@ WINDING = ((0.075, 0.115, 0.165), (0.07, 0.22, 0.36), (0.09, 0.38, 0.60), (0.32,
 
 
 def gun_coil_winding(glow: int) -> Tile:
-    """One step of an electric winding: smooth, with soft flecks that run no way, so that it may lie on any side of a bar."""
+    """One step of an electric winding: smooth, with flecks one hardly sees, which run no way, so that it may lie on any side of a bar."""
     g = Grid("b", 32)
     for y in range(0, 32, 2):
         for x in range(0, 32, 2):
             wave = math.sin((x + 2 * y) * math.pi / 16) + math.sin((2 * x - y) * math.pi / 16 + 1)
             g.box((x, x + 2), (y, y + 2), "a" if wave < -1.1 else "c" if wave > 1.1 else "b")
-    return Tile(g.rows(), {ink: rgba(tuple(min(1, v * share) for v in WINDING[glow])) for ink, share in (("a", 0.95), ("b", 1), ("c", 1.05))})
+    return Tile(g.rows(), {ink: rgba(tuple(min(1, v * share) for v in WINDING[glow])) for ink, share in (("a", 0.985), ("b", 1), ("c", 1.015))})
 
 
 def gun_coil_plate() -> Tile:
