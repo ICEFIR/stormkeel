@@ -4,6 +4,10 @@ ShipNetwork.clientHandler -> static BiConsumer
 [stays] One small value for each thread that reads messages.
 ShipNetwork$ToServer.DECODING -> static ThreadLocal
 
+[stays] Not a thing but a stretch of time: whoever asks for it closes it in the next line, in a `try`.
+ShipFrame.runOnDeck -> ShipFrame$Placement.atFeet
+ShipPlayer.reachFrom -> ShipFrame$Placement.atEye
+
 [4 meshes] Freed by hand. Kept meshes have no limit together, and those of ships keep old places of textures after a reload (audit, B5 and C).
 ShipMesh.build -> VertexBuffer.new
 ShipMesh.builder -> ByteBufferBuilder.new
@@ -14,9 +18,14 @@ ShipMesh.sections -> growing Long2ObjectOpenHashMap
 EngineWorld$Hull.build -> EngineWorld.nativeBuild
 EngineWorld.buffer -> ByteBuffer.allocateDirect
 EngineWorld.ended -> growing List
+EngineWorld.insert -> EngineWorld$Hull.build
 EngineWorld.new -> EngineWorld.nativeCreate
 EngineWorld.refused -> growing List
 EngineWorld.splits -> growing List
+ServerShips.new -> Slipway.new
+ServerShips.openFleet -> ShipFleet.new
+ShipFleet.new -> EngineWorld.open
+ShipFleet.read -> EngineWorld$Hull.build
 Slipway.laid -> growing Set
 Slipway.new -> Executors.newSingleThreadExecutor
 Slipway.new -> Thread.new

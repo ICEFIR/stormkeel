@@ -1,5 +1,6 @@
 package dev.projectneutron.ships;
 
+import dev.projectneutron.neutron.life.ServerLives;
 import dev.projectneutron.neutron.ship.Slipway;
 import dev.projectneutron.ships.NeutronShips;
 import java.io.IOException;
@@ -229,6 +230,9 @@ public final class ServerShips {
     public void unload(ServerShip ship) {
         land(ship);
         ship.loaded = false;
+        if (ships.get(ship.id) == ship) { // not one from before a restart, whose number another one has now
+            ServerLives.endShip(ship.id);
+        }
         for (ChunkPos chunk : ship.chunks()) {
             host.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.ticket, true);
         }
@@ -289,6 +293,7 @@ public final class ServerShips {
         ship.unsent.clear();
         ship.unpaired.clear();
         removalListeners.forEach(listener -> listener.accept(ship.id));
+        ServerLives.endShip(ship.id);
         load(ship); // It may have been asleep, and what is on disk cannot leave.
     }
 

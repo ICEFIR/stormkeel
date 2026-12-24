@@ -45,12 +45,11 @@ public final class LifeGameTests {
         helper.startSequence().thenExecuteAfter(5, () -> {
             helper.assertTrue(!life.isClosed() && freed.isEmpty() && ServerLives.ofShip(level, idOf(level, ship)) == life, "she flies, so her life goes on");
             SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
-        }).thenExecuteAfter(2, () -> {
             helper.assertTrue(life.isClosed() && freed.equals(List.of("hers")), "with her everything of hers must go, but " + life.left() + " is left");
         }).thenSucceed();
     }
 
-    /** Two halves and one block between them. That one breaks. */
+    /** Two halves and one block between them. That one breaks. If one half keeps her number, it is still she. */
     @GameTest(template = "empty", batch = "life_split", timeoutTicks = 400)
     public static void aShipThatBreaksInTwoHasTwoLives(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();

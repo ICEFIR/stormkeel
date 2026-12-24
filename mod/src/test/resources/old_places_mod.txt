@@ -25,14 +25,17 @@ LookCard$Pictures.made -> growing List
 LookCard$Program.attach -> GL33C.glCreateShader
 LookCard$Program.new -> GL33C.glCreateProgram
 LookCard$Program.places -> growing Map
+LookCard.castEach -> GlMapCard.new
 LookCard.new -> GL33C.glGenFramebuffers
 LookCard.new -> GL33C.glGenVertexArrays
+OwnShader.static -> LookCard::new
 ShipMap.filled -> growing LongOpenHashSet
 ShipMap.unread -> growing ObjectLinkedOpenHashSet
 ShipMaps.maps -> growing Map
 
 [4 meshes] Freed by hand. Kept meshes have no limit together, and those of ships keep old places of textures after a reload (audit, B5 and C).
 Kept.all -> growing Map
+KeptFaces.draw -> SolidMesh.new
 SolidMesh.format -> static VertexFormat
 SolidMesh.new -> VertexBuffer.new
 SolidMesh.static -> ByteBufferBuilder.new x2

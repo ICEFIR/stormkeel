@@ -1,9 +1,9 @@
 package dev.projectneutron.neutron.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import dev.projectneutron.neutron.life.Scope;
 import dev.projectneutron.neutron.life.ServerLives;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
@@ -13,15 +13,11 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.GameShuttingDownEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 
-import java.lang.ref.WeakReference;
-
 /** Where the lifetimes of a client end. All on the render thread, so whatever lies on the graphics card can be freed there. */
-final class ClientLives {
-    private static WeakReference<ClientLevel> seen = new WeakReference<>(null);
-
+public final class ClientLives {
     private ClientLives() {}
 
-    static void register(IEventBus modEventBus) {
+    public static void register(IEventBus modEventBus) {
         // Registered first, so what others make of the new files comes after it.
         modEventBus.addListener(EventPriority.HIGHEST, (RegisterClientReloadListenersEvent event) ->
             event.registerReloadListener((ResourceManagerReloadListener) files -> ServerLives.ends(Scope.RESOURCES::end)));
@@ -30,18 +26,17 @@ final class ClientLives {
                 endWorld();
             }
         });
-        // A server that sends a player on to another one clears the world without a word.
+        // Older versions of NeoForge say nothing when a server sends the player on to another one. There is no world for a while then.
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ClientTickEvent.Pre event) -> {
-            ClientLevel now = Minecraft.getInstance().level;
-            if (!seen.refersTo(now)) {
+            if (Minecraft.getInstance().level == null) {
                 ServerLives.ends(Scope.CLIENT_WORLD::end);
-                seen = new WeakReference<>(now);
             }
         });
-        // The world is still drawn once more after this, and unloaded then.
+        // One picture is still drawn after this, and with a world there are more: that one is unloaded later. What somebody asks for in between
+        // goes with the process.
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (GameShuttingDownEvent event) -> {
             if (Minecraft.getInstance().level == null) {
-                endGame();
+                RenderSystem.recordRenderCall(ClientLives::endGame);
             }
         });
     }

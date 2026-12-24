@@ -2,25 +2,28 @@ package dev.projectneutron.neutron.life;
 
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Collection;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/** A map that never holds more than so many and is empty when its lifetime ends. Its values stay in the order in which their keys came. */
+/** A map that never holds more than so many and is empty when its lifetime ends; after that it takes nothing more. Its values stay in the order in which their keys came. */
 public final class LimitedMap<K, V> {
+    private final Lifetime life;
     private final int most;
     private final Full<V> full;
     private final Consumer<? super V> gone;
-    private final Map<K, V> all = new LinkedHashMap<>();
+    private final LinkedHashMap<K, V> all = new LinkedHashMap<>();
 
-    /** @param gone told of each value that leaves it, however that comes about, so that it can end what belongs to it */
+    /** @param gone told once of each value that leaves it, however that comes about, so that it can end what belongs to it. It is not in the map any more then */
     public LimitedMap(Lifetime life, int most, Full<V> full, Consumer<? super V> gone) {
         if (most < 1) {
             throw new IllegalArgumentException("a map for " + most);
         }
+        this.life = life;
         this.most = most;
         this.full = full;
         this.gone = gone;
@@ -31,26 +34,28 @@ public final class LimitedMap<K, V> {
         this(life, most, full, value -> {});
     }
 
-    /** Whether it is in it now. If not, {@code gone} was told of it at once. */
+    /** Whether it was taken. If not, {@code gone} was told of it at once. */
     public boolean put(K key, V value) {
-        if (all.containsKey(key)) {
+        V goes;
+        if (life.isClosed()) {
+            goes = value;
+        } else if (all.containsKey(key)) {
             V before = all.put(key, value);
-            if (before != value) {
-                gone.accept(before);
+            goes = before == value ? null : before;
+        } else {
+            goes = all.size() >= most ? full.goes(Collections.unmodifiableCollection(all.values()), value) : null;
+            if (goes != value) {
+                if (goes != null) {
+                    V out = goes;
+                    all.remove(all.entrySet().stream().filter(one -> one.getValue() == out).map(Map.Entry::getKey).findFirst().orElseThrow());
+                }
+                all.put(key, value);
             }
-            return true;
         }
-        if (all.size() >= most) {
-            V goes = full.goes(Collections.unmodifiableCollection(all.values()), value);
-            if (goes == value) {
-                gone.accept(value);
-                return false;
-            }
-            K out = all.entrySet().stream().filter(one -> one.getValue() == goes).map(Map.Entry::getKey).findFirst().orElseThrow();
-            remove(out);
+        if (goes != null) { // last of all, for whoever is told may put something in itself
+            gone.accept(goes);
         }
-        all.put(key, value);
-        return true;
+        return goes != value;
     }
 
     public @Nullable V get(Object key) {
@@ -66,13 +71,9 @@ public final class LimitedMap<K, V> {
     }
 
     public void removeIf(Predicate<? super V> test) {
-        all.values().removeIf(value -> {
-            boolean goes = test.test(value);
-            if (goes) {
-                gone.accept(value);
-            }
-            return goes;
-        });
+        List<V> go = new ArrayList<>();
+        all.values().removeIf(value -> test.test(value) && go.add(value));
+        Lifetime.each(go, gone);
     }
 
     /** To look at only. */
@@ -84,9 +85,10 @@ public final class LimitedMap<K, V> {
         return all.size();
     }
 
+    /** The last one goes first. */
     public void clear() {
-        while (!all.isEmpty()) {
-            remove(all.keySet().iterator().next());
-        }
+        List<V> go = new ArrayList<>(all.sequencedValues().reversed());
+        all.clear();
+        Lifetime.each(go, gone);
     }
 }

@@ -21,7 +21,7 @@ public interface Full<T> {
         return (all, fresh) -> all.iterator().next();
     }
 
-    /** The one worth least goes. Of several worth the same it is the one that came last, so a new one has to be worth more to get in. */
+    /** The one worth least goes. Of several worth the same the oldest goes. A new one that is worth no more than the least is not taken. */
     static <T> Full<T> dropWeakest(ToDoubleFunction<? super T> worth) {
         return (all, fresh) -> {
             T weakest = fresh;

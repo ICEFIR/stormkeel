@@ -20,8 +20,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the reason why it is as it is. The list only gets shorter: whatever is new has to follow the rule.
  */
 class OldPlacesTest {
-    /** So many are left. Whoever moves one lowers the number. To raise it a reviewer has to agree, and to say so in the record of the review. */
-    private static final Map<String, Integer> LEFT = Map.of("common", 97, "mod", 96, "ships", 71);
+    /**
+     * So many are left, and a sum over their lines, so that none can be put in the place of another unseen. Whoever moves one lowers the number.
+     * To raise it, or to change the sum while the number stays, a reviewer has to agree, and to say so in the record of the review.
+     */
+    private static final Map<String, String> LEFT = Map.of("common", "103 things, sum 898c6138", "mod", "101 things, sum 244974f7", "ships", "78 things, sum 9b7ebd3f");
     /** The mod whose classes these are. The common ones are compiled into both. */
     private static final String HERE = System.getProperty("neutron.life.module", "mod");
 
@@ -42,6 +45,12 @@ class OldPlacesTest {
         return places;
     }
 
+    /** A line that ends with "x3" stands for three. */
+    private static String counted(List<String> places) {
+        int number = places.stream().mapToInt(place -> place.matches(".* x\\d+") ? Integer.parseInt(place.substring(place.lastIndexOf('x') + 1)) : 1).sum();
+        return number + " things, sum " + Integer.toHexString(String.join("\n", new TreeSet<>(places)).hashCode());
+    }
+
     @Test
     void whateverHasToBeFreedHasAnOwner() throws IOException {
         Set<String> known = new TreeSet<>(old("common"));
@@ -53,14 +62,14 @@ class OldPlacesTest {
         solved.removeAll(found);
         assertEquals(Set.of(), fresh, "\nThese have no owner. Get them from a Lifetime, a Keeper, a LimitedList or a LimitedMap (package life), or make a table that never changes. "
             + "If one only has a new name, change its line in old_places_*.txt. ");
-        assertEquals(Set.of(), solved, "\nThese are not there any more. Take their lines out of old_places_*.txt and lower the number in this test. ");
+        assertEquals(Set.of(), solved, "\nThese are not there any more. Take their lines out of old_places_*.txt and lower the number in the other test. ");
     }
 
     @Test
     void theListOnlyGetsShorter() throws IOException {
         for (String part : List.of("common", HERE)) {
             List<String> places = old(part);
-            assertEquals(LEFT.get(part), places.size(), part + ": the number may only go down");
+            assertEquals(LEFT.get(part), counted(places), part + ": the number may only go down");
             assertEquals(places.size(), Set.copyOf(places).size(), part + " says something twice");
         }
     }

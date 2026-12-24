@@ -19,6 +19,7 @@ public final class Keeper<T> {
     private final Function<Lifetime, T> make;
     private @Nullable Lifetime life;
     private @Nullable T kept;
+    private boolean isMaking;
     private boolean failed;
 
     /**
@@ -35,14 +36,24 @@ public final class Keeper<T> {
 
     public T get() {
         if (kept == null) {
+            if (isMaking) {
+                throw new IllegalStateException(name + " is asked for while it is made");
+            }
             Lifetime fresh = where.get().within(name, most + 1); // and the line below
             fresh.keep(this, Keeper::forget);
+            isMaking = true;
             try {
-                kept = make.apply(fresh);
+                T made = make.apply(fresh);
+                if (fresh.isClosed()) {
+                    throw new IllegalStateException(name + " ended while it was made");
+                }
+                kept = made;
                 life = fresh;
             } catch (RuntimeException | Error e) {
                 closeAfter(e, fresh);
                 throw e;
+            } finally {
+                isMaking = false;
             }
         }
         return kept;

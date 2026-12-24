@@ -9,7 +9,7 @@ import java.util.function.Supplier;
  * place each, see {@link ServerLives} and {@code ClientLives}. A dimension or a ship has its own inside the server's.
  */
 public enum Scope implements Supplier<Lifetime> {
-    /** From start to exit. Only for what is there once, however many worlds are played. */
+    /** From start to exit. Only for what is there once, however many worlds are played. On a client it belongs to the render thread. */
     GAME("the game"),
     /** What was made of files that a resource pack may change. Ends with each reload, also in the middle of a world. */
     RESOURCES("loaded resources"),
@@ -20,7 +20,7 @@ public enum Scope implements Supplier<Lifetime> {
     /** So many owners there may be, each with a limit of its own. */
     private static final int OWNERS = 4096;
     private final String called;
-    private @Nullable Lifetime open;
+    private volatile @Nullable Lifetime open;
 
     Scope(String called) {
         this.called = called;
@@ -34,15 +34,18 @@ public enum Scope implements Supplier<Lifetime> {
         return open;
     }
 
-    /** Frees all that is in it. */
+    /** Frees all that is in it. Whoever asks for it meanwhile gets the one that is ending, which takes nothing more. */
     public void end() {
-        Lifetime ends;
-        synchronized (this) {
-            ends = open;
-            open = null;
+        Lifetime ends = open;
+        if (ends == null || ends.isClosed()) {
+            return;
         }
-        if (ends != null) {
+        try {
             ends.close();
+        } finally {
+            if (ends.isClosed()) { // not if another thread asked for it
+                open = null; // only now, so nothing that is freed can begin a new one by asking
+            }
         }
     }
 }

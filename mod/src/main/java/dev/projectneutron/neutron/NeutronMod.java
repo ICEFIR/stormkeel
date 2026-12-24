@@ -15,6 +15,7 @@ import dev.projectneutron.neutron.flora.FaeDecor;
 import dev.projectneutron.neutron.flora.FaeFlora;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
 import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.life.ServerLives;
 import dev.projectneutron.neutron.module.BodyWork;
 import dev.projectneutron.neutron.module.Drives;
 import dev.projectneutron.neutron.module.MachineFeet;
@@ -63,6 +64,7 @@ public final class NeutronMod {
         SubLevelAdapter.registerShipListener(ship -> {
             simManager.releaseShip(ship);
             Turbines.releaseShip(ship);
+            ServerLives.endShip(ship);
         });
         simManager.tellPlayersToo(Turbines::tell);
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Turbines.clear());

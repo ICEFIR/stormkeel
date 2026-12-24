@@ -21,8 +21,10 @@ class LifetimeTest {
 
     @AfterEach
     void end() {
+        Lifetime server = Scope.SERVER.get();
         Scope.SERVER.end();
-        assertEquals(List.of(), Scope.SERVER.get().left());
+        assertTrue(server.isClosed());
+        assertEquals(List.of(), server.left());
     }
 
     private Object keep(Lifetime life, Object thing) {
@@ -79,13 +81,99 @@ class LifetimeTest {
     }
 
     @Test
-    void tooManyAreAFaultInTests() {
+    void oneTooManyIsRefusedAndFreed() {
         Lifetime small = world.within("a small one", 2);
         keep(small, "a");
         keep(small, "b");
         assertThrows(IllegalStateException.class, () -> keep(small, "c"));
         assertEquals(List.of("c"), freed);
         assertEquals(2, small.left().size());
+    }
+
+    @Test
+    void whatIsFreedCannotBeginANewServer() {
+        Lifetime server = Scope.SERVER.get();
+        keep(server, "older");
+        server.keep("asks", thing -> {
+            Scope.SERVER.end(); // it is ending already
+            assertEquals(List.of(), freed, "what is older may still be needed here");
+            Scope.SERVER.get().keep("late", freed::add);
+        });
+        assertThrows(IllegalStateException.class, Scope.SERVER::end);
+        assertEquals(List.of("late", "older"), freed);
+        assertNotSame(server, Scope.SERVER.get());
+    }
+
+    @Test
+    void anotherThreadMayNeitherKeepNorEnd() throws InterruptedException {
+        keep(world, "a");
+        List<Class<?>> thrown = new ArrayList<>();
+        Thread other = new Thread(() -> {
+            thrown.add(assertThrows(IllegalStateException.class, world::close).getClass());
+            thrown.add(assertThrows(IllegalStateException.class, () -> keep(world, "b")).getClass());
+        });
+        other.start();
+        other.join();
+        assertEquals(2, thrown.size());
+        assertEquals(List.of("b"), freed, "it is not kept, so it is freed at once");
+        assertFalse(world.isClosed());
+        world.close();
+        assertEquals(List.of("b", "a"), freed);
+    }
+
+    @Test
+    void aFailureLeavesNothingInAListOrAMap() {
+        List<Integer> told = new ArrayList<>();
+        LimitedList<Integer> list = new LimitedList<>(world, 9, Full.refuseNew(), i -> {
+            told.add(i);
+            if (i % 2 == 0) {
+                throw new IllegalStateException("cannot free " + i);
+            }
+        });
+        LimitedMap<Integer, Integer> map = new LimitedMap<>(world, 9, Full.refuseNew(), list::add);
+        IntStream.range(0, 6).forEach(list::add);
+        assertThrows(IllegalStateException.class, () -> list.removeIf(i -> i < 3));
+        assertEquals(List.of(0, 1, 2), told);
+        assertEquals(List.of(3, 4, 5), list.view());
+        map.put(1, 7);
+        assertThrows(IllegalStateException.class, world::close);
+        assertEquals(List.of(0, 1, 2, 7, 5, 4, 3), told, "each once, the last first");
+        assertEquals(0, list.size() + map.size());
+    }
+
+    @Test
+    void whoeverIsToldMayAddSomethingItself() {
+        List<LimitedList<Integer>> itself = new ArrayList<>();
+        LimitedList<Integer> list = new LimitedList<>(world, 1, Full.dropOldest(), i -> {
+            freed.add(i);
+            if (i == 1) {
+                itself.getFirst().add(3);
+            }
+        });
+        itself.add(list);
+        list.add(1);
+        list.add(2);
+        assertEquals(List.of(3), list.view(), "never more than one");
+        assertEquals(List.of(1, 2), freed);
+        world.close();
+        assertFalse(list.add(4));
+        assertEquals(0, list.size());
+        assertEquals(List.of(1, 2, 3, 4), freed);
+    }
+
+    @Test
+    void aKeeperGivesNothingThatHasEnded() {
+        Keeper<Object> keeper = new Keeper<>(Scope.SERVER, "a card", 3, life -> {
+            Object made = keep(life, "a");
+            life.close();
+            return made;
+        });
+        assertThrows(IllegalStateException.class, keeper::get);
+        assertNull(keeper.ifMade());
+        List<Keeper<Object>> itself = new ArrayList<>();
+        itself.add(new Keeper<>(Scope.SERVER, "a snake", 3, life -> itself.getFirst().get()));
+        assertThrows(IllegalStateException.class, itself.getFirst()::get);
+        assertNull(itself.getFirst().ifMade());
     }
 
     @Test

@@ -70,7 +70,7 @@ neoForge {
         gameTestServer {
             type = 'gameTestServer'
             systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
-            systemProperty 'neutron.life.test', 'true' // More than a limit allows is a fault here, and what is left says where it was made.
+            systemProperty 'neutron.life.test', 'true' // What is left says where it was made.
             systemProperty 'neutron.ship.testFaults', 'true' // One test lets the engine fail on purpose.
         }
     }

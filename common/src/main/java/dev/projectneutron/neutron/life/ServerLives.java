@@ -1,20 +1,18 @@
 package dev.projectneutron.neutron.life;
 
 import dev.projectneutron.neutron.Neutron;
-import dev.projectneutron.neutron.compat.Ships;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
  * Where the lifetimes of a server end: its own, that of each dimension, and that of each ship. All on the server thread.
  *
- * <p>The life of a ship ends when it is no longer there as a whole: unloaded, destroyed or taken away. If it breaks in two, each part that gets a
- * number of its own has a new life. It is looked at once a tick, so it holds for every engine that moves ships.
+ * <p>The life of a ship ends when she is unloaded, destroyed or taken away: whoever moves the ships says so with {@link #endShip}. If a part breaks
+ * off, it gets a number and a life of its own. The part that keeps the number goes on.
  */
 public final class ServerLives {
     /** Far more than there ever are. Whoever gets there has forgotten to end them. */
@@ -38,7 +36,6 @@ public final class ServerLives {
 
     public static void register() {
         // Last of all, as others still use what is theirs in the same event.
-        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ServerTickEvent.Post event) -> afterTick());
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (LevelEvent.Unload event) -> {
             if (event.getLevel() instanceof ServerLevel level && DIMENSIONS.ifMade() instanceof LimitedMap<ServerLevel, Dimension> open) {
                 ends(() -> open.remove(level));
@@ -57,7 +54,7 @@ public final class ServerLives {
         return dimension(level).life;
     }
 
-    /** From now until this ship is not there any more, see above. */
+    /** From now until {@link #endShip}. */
     public static Lifetime ofShip(ServerLevel world, long id) {
         Dimension dimension = dimension(world);
         Ship known = dimension.ships.get(id);
@@ -81,10 +78,11 @@ public final class ServerLives {
         return known;
     }
 
-    private static void afterTick() {
+    /** This ship is not there any more, or only on disk. To be called when everybody else has let go of her. She may come back at once under the same number. */
+    public static void endShip(long id) {
         LimitedMap<ServerLevel, Dimension> open = DIMENSIONS.ifMade();
         if (open != null) {
-            open.view().values().forEach(dimension -> ends(() -> dimension.ships.removeIf(ship -> Ships.get().byId(dimension.level, ship.id) == null)));
+            open.view().values().forEach(dimension -> ends(() -> dimension.ships.remove(id)));
         }
     }
 

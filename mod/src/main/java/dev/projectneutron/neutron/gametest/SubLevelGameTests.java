@@ -14,6 +14,8 @@ import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.ShipPose;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.life.Lifetime;
+import dev.projectneutron.neutron.life.ServerLives;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload.DrydockHoloDto;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
@@ -470,14 +472,17 @@ public final class SubLevelGameTests {
         long id = SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId();
         SubLevelData[] saved = new SubLevelData[1];
         ServerSubLevel[] reloaded = new ServerSubLevel[1];
+        Lifetime life = ServerLives.ofShip(level, id);
 
         helper.startSequence().thenExecuteAfter(SETTLE_TICKS, () -> {
             assertSettings(helper, level, id, "after assembly");
+            helper.assertTrue(!life.isClosed(), "she is there, so her life goes on");
             saved[0] = SubLevelSerializer.toData(ship, List.of());
             container.removeSubLevel(ship, SubLevelRemovalReason.UNLOADED);
             helper.assertTrue(domesOn(level, id).isEmpty(), "an unloaded ship must have no active shield");
             helper.assertTrue(holosOn(level, id).isEmpty(), "an unloaded ship must have no active hologram");
             reloaded[0] = SubLevelSerializer.fullyLoad(level, SubLevelSerializer.fromData(saved[0].fullTag()));
+            helper.assertTrue(life.isClosed() && ServerLives.ofShip(level, id) != life, "she comes back at once with the same id, but to a new life");
         }).thenExecuteAfter(SETTLE_TICKS, () -> {
             helper.assertTrue(SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId() == id, "a reloaded ship must keep its id");
             assertSettings(helper, level, id, "after reload");

@@ -1,5 +1,7 @@
 package dev.projectneutron.ships;
 
+import dev.projectneutron.neutron.life.Lifetime;
+import dev.projectneutron.neutron.life.ServerLives;
 import dev.projectneutron.neutron.ship.EngineFault;
 import java.util.ArrayList;
 import java.util.List;
@@ -291,11 +293,15 @@ public final class ShipFlightGameTests {
         ServerShip other = gunboat(helper, 20);
         Course ahead = Course.fly(new Vec3(0, 0, -SPEED), new Quaterniond());
         Vec3[] at = new Vec3[2];
+        Lifetime life = ServerLives.ofShip(ship.world, ship.id);
+        Lifetime othersLife = ServerLives.ofShip(other.world, other.id);
         helper.startSequence()
             .thenExecute(() -> helper.assertTrue(ships.launch(ship, ahead) == null && ships.launch(other, ahead) == null, "launch"))
             .thenIdle(60)
             .thenExecute(() -> {
+                helper.assertTrue(!life.isClosed(), "she flies, so her life goes on");
                 ships.unload(ship);
+                helper.assertTrue(life.isClosed() && !othersLife.isClosed(), "her life ends when she is unloaded, and only hers");
                 at[0] = ship.pose().position();
                 at[1] = other.pose().position();
             })
@@ -310,6 +316,7 @@ public final class ShipFlightGameTests {
                 helper.assertTrue(ship.pose().position().equals(at[0]) && ships.launch(ship, ahead) == null, "loaded again, it can fly again");
                 ships.remove(ship);
                 ships.remove(other);
+                helper.assertTrue(othersLife.isClosed(), "whoever is taken away has no life any more");
             })
             .thenSucceed();
     }
@@ -327,9 +334,11 @@ public final class ShipFlightGameTests {
         int tickets = tickets();
         helper.assertTrue(ships.launch(now, ahead) == null, "launch after the restart");
         helper.assertTrue(!ships.steer(old, Course.hover(new Quaterniond())) && !ships.fleet(now.world).carries(old), "the old one is nobody");
+        Lifetime life = ServerLives.ofShip(now.world, now.id);
         ships.load(old);
         ships.unload(old);
         ships.drop(old);
+        helper.assertTrue(!life.isClosed(), "the old one must not end the life of the new one");
         helper.assertTrue(tickets() == tickets, "the old one must not touch the plot, had " + tickets + " tickets, now " + tickets());
         helper.assertTrue(ships.byId(now.id) == now && ships.steer(now, ahead), "the new one flies on and obeys");
         Vec3 at = now.pose().position();

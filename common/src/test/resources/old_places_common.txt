@@ -20,6 +20,7 @@ ShieldLight.oval -> BufferUtils.createFloatBuffer
 [5 handles into Rust] Closed by hand. A failure at the wrong moment leaves a world, a hull or the builder's thread behind (audit, C).
 NativeSimBridge.new -> ByteBuffer.allocateDirect x5
 NativeSimBridge.new -> NativeSimBridge.nativeCreateWorld
+NeutronSimManager.newBridge -> NativeSimBridge.new
 
 [7 numbers of ships] Ships can be told faster than they are forgotten (audit, A2).
 PlayerSyncState.knownShips -> growing Set

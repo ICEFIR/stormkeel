@@ -6,18 +6,20 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/** A list that never holds more than so many and is empty when its lifetime ends. The oldest is first. */
+/** A list that never holds more than so many and is empty when its lifetime ends. After that it takes nothing more. */
 public final class LimitedList<T> {
+    private final Lifetime life;
     private final int most;
     private final Full<T> full;
     private final Consumer<? super T> gone;
     private final List<T> all = new ArrayList<>();
 
-    /** @param gone told of each one that leaves it, however that comes about, so that it can end what belongs to it */
+    /** @param gone told once of each that leaves it, however that comes about, so that it can end what belongs to it. It is not in the list any more then */
     public LimitedList(Lifetime life, int most, Full<T> full, Consumer<? super T> gone) {
         if (most < 1) {
             throw new IllegalArgumentException("a list for " + most);
         }
+        this.life = life;
         this.most = most;
         this.full = full;
         this.gone = gone;
@@ -28,34 +30,29 @@ public final class LimitedList<T> {
         this(life, most, full, one -> {});
     }
 
-    /** Whether it is in it now. If not, {@code gone} was told of it at once. */
+    /** Whether it was taken. If not, {@code gone} was told of it at once. */
     public boolean add(T fresh) {
-        if (all.size() >= most) {
-            T goes = full.goes(view(), fresh);
-            if (goes != fresh) {
+        T goes = life.isClosed() ? fresh : all.size() >= most ? full.goes(view(), fresh) : null;
+        if (goes != fresh) {
+            if (goes != null) {
                 int at = 0;
                 while (all.get(at) != goes) {
                     at++;
                 }
                 all.remove(at);
             }
-            gone.accept(goes);
-            if (goes == fresh) {
-                return false;
-            }
+            all.add(fresh);
         }
-        all.add(fresh);
-        return true;
+        if (goes != null) { // last of all, for whoever is told may add something itself
+            gone.accept(goes);
+        }
+        return goes != fresh;
     }
 
     public void removeIf(Predicate<? super T> test) {
-        all.removeIf(one -> {
-            boolean goes = test.test(one);
-            if (goes) {
-                gone.accept(one);
-            }
-            return goes;
-        });
+        List<T> go = new ArrayList<>();
+        all.removeIf(one -> test.test(one) && go.add(one));
+        Lifetime.each(go, gone);
     }
 
     /** To look at only. */
@@ -67,9 +64,10 @@ public final class LimitedList<T> {
         return all.size();
     }
 
+    /** The last one goes first. */
     public void clear() {
-        while (!all.isEmpty()) {
-            gone.accept(all.removeFirst());
-        }
+        List<T> go = new ArrayList<>(all.reversed());
+        all.clear();
+        Lifetime.each(go, gone);
     }
 }
