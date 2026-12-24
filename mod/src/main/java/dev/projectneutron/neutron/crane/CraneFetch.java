@@ -80,7 +80,7 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
                 return CranePlanner.hinders(shape, shells.on(field, gone), grab, x, shell.y(), shell.z()) == null;
             }).toList());
         }
-        Map<Integer, Shell> most = most(shape, fit, goal);
+        Map<Integer, Shell> most = most(shape, fit, line, goal);
         Next next = most.isEmpty() ? null : take(shape, field, shells, pose, x, most, took, goal);
         for (int grab : empty) {        // if a way is blocked, the first that can be had alone
             for (Shell shell : fit.get(grab)) {
@@ -110,8 +110,12 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
         return home == null ? null : new Next(trip, mine, home);
     }
 
-    /** One shell for as many grabs as can take one at the same time, and of all such choices the one with the shortest ways to the goals. */
-    private static Map<Integer, Shell> most(CraneShape shape, Map<Integer, List<Shell>> fit, Goal goal) {
+    /**
+     * One shell for as many grabs as can take one at the same time. Of all such choices it is the one in which each grab begins its own part of the
+     * line: of nine shells the first, fourth and seventh. So the next trips find as many as this one, and no rest is left at the sides. Where there
+     * are fewer shells than grabs, it is the one with the shortest ways to the goals.
+     */
+    private static Map<Integer, Shell> most(CraneShape shape, Map<Integer, List<Shell>> fit, List<Shell> line, Goal goal) {
         record Choice(int count, double way, int grab, Shell shell, Choice before) {}
         List<Choice> all = new ArrayList<>();      // every one ends with its last grab
         fit.forEach((grab, shells) -> {
@@ -124,7 +128,7 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
                         best = before;
                     }
                 }
-                double way = Math.abs(shell.y() - goal.y.get(grab));
+                double way = line.size() < shape.grabs() ? Math.abs(shell.y() - goal.y.get(grab)) : Math.abs(line.indexOf(shell) - (double) grab * line.size() / shape.grabs());
                 mine.add(new Choice(best == null ? 1 : best.count + 1, best == null ? way : best.way + way, grab, shell, best));
             }
             all.addAll(mine);

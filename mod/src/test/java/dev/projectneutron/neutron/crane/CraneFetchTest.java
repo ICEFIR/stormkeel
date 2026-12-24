@@ -89,6 +89,20 @@ class CraneFetchTest {
     }
 
     @Test
+    void aFullLineIsClearedWithoutARest() {
+        CraneShape wider = new CraneShape(3, 8, 50, 16, 7, 26, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13);
+        for (int y = -16; y <= 16; y += 4) {
+            shells.put("iron", 32, y, 3);
+        }
+        for (int trip = 0; trip < 3; trip++) {
+            CraneFetch fetch = CraneFetch.plan(wider, field, shells, parked, TRAYS, "iron");
+            assertEquals(3, fetch.took().size());
+            fetch.took().values().forEach(shells::take);
+        }
+        assertTrue(shells.all().isEmpty());
+    }
+
+    @Test
     void ofTwoLikePlacesItTakesTheOneItReachesSooner() {
         shells.put("iron", 40, 0, 3);
         int near = shells.put("iron", 22, 0, 3);
