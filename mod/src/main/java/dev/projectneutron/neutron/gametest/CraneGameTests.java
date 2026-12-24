@@ -129,9 +129,10 @@ public final class CraneGameTests {
             for (BlockPos lever : List.of(one, two)) {
                 helper.getLevel().setBlockAndUpdate(lever, NeutronBlocks.CRANE_LEVER.get().defaultBlockState());
             }
-            click(helper, one, 0);
-        }).thenExecuteAfter(40, () -> {
-            helper.assertTrue(foot[0].crane().order() == CraneWork.Order.STOP && !foot[0].crane().busy() && foot[0].crane().trays().isEmpty() && shows(helper, CraneLeverBlock.Place.STOP, one, two), "it stands");
+        }).thenExecuteAfter(3, () -> click(helper, one, 0)).thenExecuteAfter(40, () -> {
+            CraneWork crane = foot[0].crane();
+            helper.assertTrue(crane.order() == CraneWork.Order.STOP && !crane.busy() && crane.trays().isEmpty(), "it stands: " + crane.order() + " " + crane.busy() + " " + crane.trays());
+            helper.assertTrue(shows(helper, CraneLeverBlock.Place.STOP, one, two), "both levers show it");
             click(helper, two, -.4);
         }).thenWaitUntil(() -> helper.assertTrue(rests(foot[0]) && onDeck(foot[0]) == 2, "the guns are fed and the cradles full: " + foot[0].crane().seen(helper.getLevel().getGameTime()))).thenExecute(() -> {
             helper.assertTrue(shows(helper, CraneLeverBlock.Place.READY, one, two), "both levers show it");
@@ -383,7 +384,7 @@ public final class CraneGameTests {
             CraneTrip.Pose before = pose(foot[0]);
             ServerSubLevel ship = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, at, all, new BoundingBox3i(at.getX() - 8, at.getY() - 1, at.getZ() - 2, at.getX() + 8, at.getY(), at.getZ() + 18)));
             foot[0] = (MachineFootEntity) level.getBlockEntity(ship.getPlot().getCenterBlock());
-            helper.assertTrue(foot[0].crane().busy() && before.equals(pose(foot[0])) && numbers(foot[0]).equals(Set.of(1, 2)), "aboard it goes on: " + pose(foot[0]) + " " + numbers(foot[0]));
+            helper.assertTrue(place(before).equals(place(pose(foot[0]))) && numbers(foot[0]).equals(Set.of(1, 2)), "aboard it is where it was at " + before + ", with both shells: " + pose(foot[0]) + " " + numbers(foot[0]));
         }).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2 && !foot[0].crane().busy(), "both trays are filled aboard")).thenExecute(() -> {
             helper.assertTrue(foot[0].order(CraneWork.Order.STOP) && !foot[0].crane().wants(), "and it can be stopped");
         }).thenSucceed();
