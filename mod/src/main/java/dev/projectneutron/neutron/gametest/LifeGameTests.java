@@ -84,8 +84,9 @@ public final class LifeGameTests {
     @GameTest(template = "empty", batch = "life_split", timeoutTicks = 600)
     public static void aShipThatBreaksInTwoHasTwoLivesAndHerShieldGoesWithItsHalf(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
+        Awake.land(helper, helper.absolutePos(new BlockPos(2, 40, 14)), 32); // in land that does not run a ship is put away, and her shield with her
         List<Halves> ships = List.of(twoHalves(helper, helper.absolutePos(new BlockPos(2, 40, 2)), 3), twoHalves(helper, helper.absolutePos(new BlockPos(2, 40, 26)), -3));
-        helper.startSequence().thenWaitUntil(() -> ships.forEach(ship -> helper.assertTrue(shieldsOf(level, Set.of(ship.whole)).size() == 1, "her shield must be up")))
+        helper.startSequence().thenWaitUntil(() -> ships.forEach(ship -> helper.assertTrue(shieldsOf(level, Set.of(ship.whole)).size() == 1, "her shield must be up, but she has " + shieldsOf(level, Set.of(ship.whole)) + ", and these ships are there: " + near(level, ship.middle))))
             .thenExecute(() -> ships.forEach(ship -> level.destroyBlock(ship.between, false)))
             .thenWaitUntil(() -> ships.forEach(ship -> {
                 Set<Long> parts = near(level, ship.middle);
