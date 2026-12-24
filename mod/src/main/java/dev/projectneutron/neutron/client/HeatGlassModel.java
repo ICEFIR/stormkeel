@@ -39,7 +39,7 @@ import org.joml.Vector3f;
 
 /**
  * Draws heat glass: a sheet of it an eighth of a block behind either face, bars where its pane ends and plates where bars cross. All of it
- * hangs on the block's own state; its place only chooses the part of the slow waves in the glass. The two textures are laid out in
+ * hangs on the block's own state, and a pane also ends where its neighbour is gone; its place only chooses the part of the slow waves in the glass. The two textures are laid out in
  * `scripts/heat_glass.py`. A `kindled` one has a sheet of amber in its middle that shines by itself.
  */
 public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGlassModel> {
@@ -58,7 +58,7 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
     }
 
     /** What a face shows. */
-    enum Skin { GLASS, BAR, PLATE, DEPTH, AMBER }
+    enum Skin { GLASS, UPRIGHT, LEVEL, PLATE, DEPTH, AMBER }
 
     /**
      * An upright or level face in sixteenths: `x` to the right, `y` up, `z` towards the front, which is south or west. It looks along `axis`,
@@ -92,8 +92,9 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
                 boolean upright = side < 2, large = side == 1 || side == 2;   // whether it lies at the larger numbers
                 double low = large ? 16 - HALF : 0, high = low + HALF;
                 double x0 = upright ? low : 0, x1 = upright ? high : 16, y0 = upright ? 0 : low, y1 = upright ? 16 : high;
-                faces.add(new Face(Skin.BAR, 2, true, x0, y0, 16 - BAR, x1, y1, 16 - BAR, 0, 0));
-                faces.add(new Face(Skin.BAR, 2, false, x0, y0, BAR, x1, y1, BAR, 0, 0));
+                Skin bar = upright ? Skin.UPRIGHT : Skin.LEVEL;
+                faces.add(new Face(bar, 2, true, x0, y0, 16 - BAR, x1, y1, 16 - BAR, 0, 0));
+                faces.add(new Face(bar, 2, false, x0, y0, BAR, x1, y1, BAR, 0, 0));
                 double in = large ? low : high, out = large ? 16 : 0;
                 faces.add(depth(upright, !large, in, 0, 16, BAR, 16 - BAR));   // the side that looks into the pane
                 faces.add(depth(upright, large, out, 0, 16, 0, 16));           // and the one at the edge of the block
@@ -121,6 +122,7 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
 
     static final class Baked implements IDynamicBakedModel {
         private static final ModelProperty<Integer> PLACE = new ModelProperty<>();
+        private static final ModelProperty<BlockState> SHOWN = new ModelProperty<>();
         private static final ChunkRenderTypeSet LAYERS = ChunkRenderTypeSet.of(RenderType.solid(), RenderType.translucent());
         /** Light at which the amber sheet is drawn at least. */
         private static final int SHINE = 13;
@@ -128,22 +130,22 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
         private record Look(@Nullable BlockState state, int place, boolean clear) {}
 
         private final boolean kindled;
-        private final TextureAtlasSprite glass, frame, particle;
+        private final TextureAtlasSprite glass, frame, iron;
         private final ItemTransforms transforms;
         private final Map<Look, Map<Optional<Direction>, List<BakedQuad>>> drawn = new ConcurrentHashMap<>();
 
-        Baked(boolean kindled, TextureAtlasSprite glass, TextureAtlasSprite frame, TextureAtlasSprite particle, ItemTransforms transforms) {
+        Baked(boolean kindled, TextureAtlasSprite glass, TextureAtlasSprite frame, TextureAtlasSprite iron, ItemTransforms transforms) {
             this.kindled = kindled;
             this.glass = glass;
             this.frame = frame;
-            this.particle = particle;
+            this.iron = iron;
             this.transforms = transforms;
         }
 
         @Override
         public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
             int along = state.getValue(HeatGlassBlock.AXIS) == Direction.Axis.Z ? pos.getX() : pos.getZ();
-            return data.derive().with(PLACE, (along & 1) + 2 * (~pos.getY() & 1)).build();
+            return data.derive().with(PLACE, (along & 1) + 2 * (~pos.getY() & 1)).with(SHOWN, HeatGlassBlock.shown(level, pos, state)).build();
         }
 
         @Override
@@ -154,11 +156,12 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
         @Override
         public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource random, ModelData data, @Nullable RenderType type) {
             int place = data.has(PLACE) ? data.get(PLACE) : 0;
+            BlockState shown = data.has(SHOWN) ? data.get(SHOWN) : state;
             if (type != null) {
-                return quads(state, side, place, type == RenderType.translucent());
+                return quads(shown, side, place, type == RenderType.translucent());
             }
-            List<BakedQuad> all = new ArrayList<>(quads(state, side, place, false));   // items, and cracks while it is broken
-            all.addAll(quads(state, side, place, true));
+            List<BakedQuad> all = new ArrayList<>(quads(shown, side, place, false));   // items, and cracks while it is broken
+            all.addAll(quads(shown, side, place, true));
             return all;
         }
 
@@ -186,7 +189,7 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
         }
 
         private BakedQuad quad(Face face, Direction[] ways, Direction out) {
-            TextureAtlasSprite sprite = face.skin == Skin.GLASS ? glass : frame;
+            TextureAtlasSprite sprite = face.skin == Skin.GLASS ? glass : face.skin == Skin.DEPTH ? iron : frame;
             int light = face.skin == Skin.AMBER ? SHINE : 0;
             double[] low = {face.x0, face.y0, face.z0}, high = {face.x1, face.y1, face.z1};
             int s = face.axis == 0 ? 2 : 0, t = face.axis == 1 ? 2 : 1;   // the two ways along the face
@@ -211,9 +214,12 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
                 if (face.skin == Skin.GLASS) {
                     u = (face.u + (k == 1 || k == 2 ? 1 : 0)) / 16f;
                     v = (face.v + (k >= 2 ? 0 : 1)) / 16f;
-                } else {   // four pictures of a block: bar and plate above, depth and amber below
+                } else if (face.skin == Skin.DEPTH) {   // the plain iron of the outer frame
+                    u = (float) corners[k][s] / 16;
+                    v = 1 - (float) corners[k][t] / 16;
+                } else {   // four pictures of a block: upright bars and plates above, level bars and amber below
                     u = (float) corners[k][s] / 32 + (face.skin == Skin.PLATE || face.skin == Skin.AMBER ? 0.5f : 0);
-                    v = 0.5f - (float) corners[k][t] / 32 + (face.skin == Skin.DEPTH || face.skin == Skin.AMBER ? 0.5f : 0);
+                    v = 0.5f - (float) corners[k][t] / 32 + (face.skin == Skin.LEVEL || face.skin == Skin.AMBER ? 0.5f : 0);
                 }
                 quad.addVertex(at[k].x, at[k].y, at[k].z).setColor(-1).setUv(sprite.getU(u), sprite.getV(v)).setLight(LightTexture.pack(light, light)).setNormal(normal.x, normal.y, normal.z);
             }
@@ -242,7 +248,7 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
 
         @Override
         public TextureAtlasSprite getParticleIcon() {
-            return particle;
+            return iron;
         }
 
         @Override

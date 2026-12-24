@@ -31,10 +31,10 @@ class HeatGlassModelTest {
             List<Face> faces = HeatGlassModel.faces(on, 0, 0, 0, false);
             for (boolean front : new boolean[] {true, false}) {
                 assertEquals(Skin.GLASS, seen(faces, on[0] ? 7.9 : 8.1, on[3] ? 7.9 : 8.1, front), "the middle is clear, " + bits);
-                assertEquals(on[0] ? Skin.GLASS : Skin.BAR, seen(faces, 1, free(on[2], on[3]), front), "left, " + bits);
-                assertEquals(on[1] ? Skin.GLASS : Skin.BAR, seen(faces, 15, free(on[2], on[3]), front), "right, " + bits);
-                assertEquals(on[2] ? Skin.GLASS : Skin.BAR, seen(faces, 16 - free(on[0], on[1]), 15, front), "up, " + bits);
-                assertEquals(on[3] ? Skin.GLASS : Skin.BAR, seen(faces, 16 - free(on[0], on[1]), 1, front), "down, " + bits);
+                assertEquals(on[0] ? Skin.GLASS : Skin.UPRIGHT, seen(faces, 1, free(on[2], on[3]), front), "left, " + bits);
+                assertEquals(on[1] ? Skin.GLASS : Skin.UPRIGHT, seen(faces, 15, free(on[2], on[3]), front), "right, " + bits);
+                assertEquals(on[2] ? Skin.GLASS : Skin.LEVEL, seen(faces, 16 - free(on[0], on[1]), 15, front), "up, " + bits);
+                assertEquals(on[3] ? Skin.GLASS : Skin.LEVEL, seen(faces, 16 - free(on[0], on[1]), 1, front), "down, " + bits);
                 assertEquals(!on[0] && !on[2], seen(faces, 1, 15, front) == Skin.PLATE, "corner, " + bits);
                 assertEquals(!on[1] && !on[3], seen(faces, 15, 1, front) == Skin.PLATE, "corner, " + bits);
             }
@@ -54,11 +54,15 @@ class HeatGlassModelTest {
                     boolean plane = a != b && a.axis() == b.axis() && a.far() == b.far() && low(a, a.axis()) == low(b, a.axis());
                     int s = a.axis() == 0 ? 2 : 0, t = a.axis() == 1 ? 2 : 1;
                     // where two bars meet under a plate one does not see them
-                    boolean hidden = a.skin() == Skin.BAR && b.skin() == Skin.BAR;
+                    boolean hidden = bar(a) && bar(b);
                     assertTrue(!plane || hidden || !(over(a, b, s) && over(a, b, t)), bits + ": " + a + " and " + b);
                 }
             }
         }
+    }
+
+    private static boolean bar(Face f) {
+        return f.skin() == Skin.UPRIGHT || f.skin() == Skin.LEVEL;
     }
 
     private static double low(Face f, int axis) {

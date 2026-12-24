@@ -86,23 +86,24 @@ def _rivet(c: np.ndarray, x: float, y: float, base: np.ndarray = IRON, r: float 
 
 
 def bars() -> np.ndarray:
-    """Four pictures of one block: half a bar along each side, the plates in the corners, the depth of the metal, and the amber sheet."""
+    """Four pictures of one block: half a bar along its left and right side, the plates in the corners, half a bar above and below, and the amber sheet."""
     y, x = np.mgrid[0:BLOCK, 0:BLOCK] + 0.5
     beside, level = np.minimum(x, BLOCK - x), np.minimum(y, BLOCK - y)
-    edge = np.minimum(beside, level)
-    bar = _iron(BLOCK, 11)
-    bar[(edge >= BAR - 1) & (edge < BAR)] = IRON * 0.55
-    bar[(edge >= BAR - 2) & (edge < BAR - 1)] = IRON * 1.4
-    for at in ((4, 16), (28, 16), (16, 4), (16, 28)):
-        _rivet(bar, *at, r=2.4)
+    def bar(edge: np.ndarray, *rivets: tuple[int, int]) -> np.ndarray:
+        c = _iron(BLOCK, 11)
+        c[(edge >= BAR - 1) & (edge < BAR)] = IRON * 0.55
+        c[(edge >= BAR - 2) & (edge < BAR - 1)] = IRON * 1.4
+        for at in rivets:
+            _rivet(c, *at, r=2.4)
+        return c
     plate = _iron(BLOCK, 17, BRONZE)
     rim = np.maximum(beside, level)
     plate[(rim >= PLATE - 1)] = BRONZE * 0.5
     plate[(rim >= PLATE - 2) & (rim < PLATE - 1)] = BRONZE * 1.35
     for at in ((6, 6), (26, 6), (6, 26), (26, 26)):
         _rivet(plate, *at, base=BRONZE)
-    side = _iron(BLOCK, 13) * 0.82
-    sheet = np.concatenate([np.concatenate([bar, plate], 1), np.concatenate([side, np.broadcast_to(AMBER, side.shape)], 1)])
+    upright, across = bar(beside, (4, 16), (28, 16)), bar(level, (16, 4), (16, 28))
+    sheet = np.concatenate([np.concatenate([upright, plate], 1), np.concatenate([across, np.broadcast_to(AMBER, across.shape)], 1)])
     return sheet.clip(0, 255).astype(np.uint8)
 
 

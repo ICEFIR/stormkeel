@@ -472,7 +472,7 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
-    /** Laid block after block, heat glass cuts itself into few even panes; it does so again when one is broken, and glass that only loses its neighbour ends there. */
+    /** Laid block after block, heat glass cuts itself into few even panes; it does so again when one is broken, and glass that only loses its neighbour is drawn as if it ended there. */
     @GameTest(template = "empty")
     public static void heatGlassCutsItselfIntoPanes(GameTestHelper helper) {
         Block glass = BuildingBlocks.HEAT_GLASS.get();
@@ -490,6 +490,15 @@ public final class BuildingBlockGameTests {
         helper.assertTrue(row(helper, start, 5).equals("o [-]"), "without its second block it is " + row(helper, start, 5));
         helper.setBlock(start.east(4), Blocks.AIR);
         helper.assertTrue(row(helper, start, 5).equals("o [] "), "without its last block it is " + row(helper, start, 5));
+        BlockState middle = glass.defaultBlockState().setValue(HeatGlassBlock.LEFT, true).setValue(HeatGlassBlock.RIGHT, true);
+        for (int i = 0; i < 5; i++) {   // as a command builds it, one after the other: each keeps what it was given, though its neighbour is not there yet
+            helper.setBlock(start.east(i), Blocks.AIR);
+        }
+        for (int i = 0; i < 4; i++) {
+            BlockState given = middle.setValue(HeatGlassBlock.LEFT, i > 0).setValue(HeatGlassBlock.RIGHT, i < 3);
+            helper.setBlock(start.east(i), Block.updateFromNeighbourShapes(given, helper.getLevel(), helper.absolutePos(start.east(i))));
+        }
+        helper.assertTrue(row(helper, start, 5).equals("[--] "), "built by commands it is " + row(helper, start, 5));
         BlockState left = glass.defaultBlockState().setValue(HeatGlassBlock.LEFT, true).setValue(HeatGlassBlock.UP, true);
         for (Rotation turn : Rotation.values()) {   // the side on which the pane goes on turns with a ship
             BlockState turned = left.rotate(helper.getLevel(), helper.absolutePos(start), turn);
@@ -504,6 +513,9 @@ public final class BuildingBlockGameTests {
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < length; i++) {
             BlockState state = helper.getBlockState(start.east(i));
+            if (state.getBlock() instanceof HeatGlassBlock) {
+                state = HeatGlassBlock.shown(helper.getLevel(), helper.absolutePos(start.east(i)), state);
+            }
             if (!(state.getBlock() instanceof HeatGlassBlock)) {
                 out.append(' ');
             } else {
