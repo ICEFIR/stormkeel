@@ -27,6 +27,8 @@ const SPARE: f64 = 0.8;
 const STEPS: usize = 30;
 /// Share of the weight by which the answer may be off.
 const CLOSE: f64 = 1e-7;
+/// Farthest cell along an axis, far beyond any hull.
+const FARTHEST: i32 = 1 << 24;
 /// How dear it is to use anything at all, next to missing the speed that is wanted. It spreads the load.
 const EFFORT: f64 = 1e-4;
 
@@ -332,12 +334,13 @@ impl Thrusters {
 
     /// Finds the groups. The thrusters are named on the ship's own axes, and all else afterwards is on those of the bow. If a
     /// thruster cannot be, it says which: its make does not exist or has numbers that make no sense,
-    /// its way is not of length 1, its power no share, or another one is in its cell.
+    /// its way is not of length 1, its power no share, its cell beyond any hull, or another one is in that.
     pub fn turned(makes: &[Make], thrusters: &[Thruster], bow: Quarter) -> Result<Self, usize> {
         let bad = |t: &Thruster| {
             let way = (t.way.length_squared() - 1.0).abs() < 1e-6;
             let make = makes.get(t.make).is_some_and(Make::is_sound);
-            !(make && way && (0.0..=1.0).contains(&t.power))
+            let near = t.at.iter().all(|v| (-FARTHEST..=FARTHEST).contains(v));
+            !(make && way && near && (0.0..=1.0).contains(&t.power))
         };
         if let Some(bad) = thrusters.iter().position(bad) {
             return Err(bad);
@@ -801,9 +804,13 @@ impl Thrusters {
         let (up, vel, spin) = local(ship);
         let mut sums = [(0.0, 0.0); 3];
         for g in self.groups.iter().filter(|g| g.real.count > 0.0) {
-            let (which, way) = match self.makes[g.make].aim {
-                Aim::Lift => (2, up),
-                Aim::Nozzle if g.way.x > 0.7 => ((g.real.at.z > centre.z) as usize, g.way),
+            // One that points astern does the other way what the lever says.
+            let (which, way, sign) = match self.makes[g.make].aim {
+                Aim::Lift => (2, up, 1.0),
+                Aim::Nozzle if g.way.x.abs() > 0.7 => {
+                    let starboard = g.real.at.z > centre.z;
+                    (starboard as usize, g.way, g.way.x.signum())
+                }
                 _ => continue,
             };
             let wind = vel + spin.cross(g.real.at - centre);
@@ -811,7 +818,7 @@ impl Thrusters {
             let (along, against) = self.makes[g.make].left(wind, way);
             let left = if g.now[0] > 0.0 { along } else { against };
             let strong = self.makes[g.make].strongest * g.real.count;
-            sums[which].0 += strong * tame(g.now[0] / left, -1.0, 1.0, 0.0);
+            sums[which].0 += sign * strong * tame(g.now[0] / left, -1.0, 1.0, 0.0);
             sums[which].1 += strong;
         }
         let [port, starboard, lift] =

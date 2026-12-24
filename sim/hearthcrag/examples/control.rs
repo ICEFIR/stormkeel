@@ -870,7 +870,7 @@ fn cost() {
             };
             for i in 0..each as i32 {
                 all.push(Thruster {
-                    at: [gx, i % 6, gz + i / 6 % 5],
+                    at: [gx + i / 30, i % 6, gz + i / 6 % 5],
                     way: [DVec3::X, DVec3::Y, DVec3::Z][g % 3],
                     make: g % 3,
                     power: 1.0,
