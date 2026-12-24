@@ -27,6 +27,7 @@ AXLE = (ALL, (6, 10), (6, 10))   # of what turns: given along x
 CAULDRON_FEET = tuple((x, y, (0, 3)) for a in ((0, 4), (12, 16)) for b in ((0, 4), (12, 16)) for x, y in ((a, (b[0] and 14, b[1] if b[0] else 2)), ((a[0] and 14, a[1] if a[0] else 2), b)))   # an angle in each corner
 POT = Piece({}, (((5, 11), (5, 11), (0, 6)),), tile="hoop")
 FLAT = Piece({"facing": (*SIDES, "up", "down")} | DRY, ((ALL, (15, 16), ALL),), "back", "oak_dk", False)   # lies on the wall behind it
+ROW = {"left": ("true", "false"), "right": ("true", "false")}   # ends of a piece that goes on in its neighbours, as seen from its front
 FURNITURE: dict[str, Piece] = {
     "minecraft:red_bed": Piece({"facing": SIDES, "part": ("foot", "head"), "occupied": ("false",)}, ((ALL, ALL, (3, 9)),), tile="banner"),
     "minecraft:campfire": Piece({"facing": SIDES, "lit": ("true", "false"), "signal_fire": ("false",)} | DRY, ((ALL, ALL, (0, 7)),), tile="lamp"),
@@ -51,6 +52,12 @@ FURNITURE: dict[str, Piece] = {
     "neutron:wood_carving": FLAT._replace(states={"carving": ("ship", "names", "tally"), "facing": (*SIDES, "up", "down")} | DRY),
     "neutron:kettle": Piece({"facing": SIDES, "sunk": ("0", "1", "2")} | DRY, (((3, 13), (3, 13), (0, 12)),), "floor", "iron_black", False),
     "neutron:mugs": Piece({"facing": SIDES, "mugs": ("1", "2", "3"), "sunk": ("0", "1", "2")} | DRY, (((1, 15), (1, 15), (0, 7)),), "floor", "hoop", False),
+    "neutron:fae_bookshelf": Piece({"facing": SIDES, "top": ("true", "false")} | ROW | {f"slot_{n}_occupied": NO for n in range(6)}, ((ALL, (5, 16), ALL),), tile="ceramic"),
+    "neutron:fae_bench": Piece({"facing": SIDES, "book": NO} | ROW | DRY, ((ALL, (0, 14), (0, 8)),), tile="ceramic"),
+    "neutron:fae_table": Piece({"facing": SIDES, "book": NO} | ROW, ((ALL, ALL, (12, 15)),), tile="ceramic"),
+    "neutron:fae_lectern": Piece({"facing": SIDES, "has_book": NO, "powered": ("false",)}, (((4, 12), (4, 12), (0, 14)), (ALL, (1, 14), (14, 16))), tile="ceramic"),
+    "neutron:crystal_reading_lamp": Piece({"facing": SIDES, "wall": ("false",)}, (((4, 12), (4, 12), (0, 2)), ((7, 9), (7, 9), (2, 11)), ((3, 13), (3, 13), (11, 16))), "floor", "lamp"),
+    "neutron:fae_ring_door": Piece({"facing": SIDES} | ROW, ((ALL, (7, 9), ALL),), tile="gilt", body=False),
     "minecraft:lever": Piece({"face": ("floor",), "facing": SIDES, "powered": NO}, (((5, 11), (4, 12), (0, 3)), ((7, 9), (7, 9), (3, 10))), "floor", "hoop", False),
 }
 

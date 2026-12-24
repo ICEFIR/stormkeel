@@ -1,0 +1,57 @@
+package dev.projectneutron.neutron.reading;
+
+import dev.projectneutron.neutron.Neutron;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour.Properties;
+import net.minecraft.world.level.material.MapColor;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.BlockEntityTypeAddBlocksEvent;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+/** Furniture of the fae's reading places. `scripts/fae_reading.py` draws it. */
+public final class FaeReading {
+    private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(Neutron.MOD_ID);
+    private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(Neutron.MOD_ID);
+    private static final List<DeferredBlock<? extends Block>> ALL = new ArrayList<>();
+
+    public static final DeferredBlock<FaeBookshelfBlock> BOOKSHELF = add("fae_bookshelf", FaeBookshelfBlock::new, SoundType.CHISELED_BOOKSHELF, 1.5f, 0);
+    public static final DeferredBlock<FaeBenchBlock> BENCH = add("fae_bench", FaeBenchBlock::new, SoundType.CALCITE, 1, 0);
+    public static final DeferredBlock<FaeTableBlock> TABLE = add("fae_table", FaeTableBlock::new, SoundType.CALCITE, 1, 0);
+    public static final DeferredBlock<FaeLecternBlock> LECTERN = add("fae_lectern", FaeLecternBlock::new, SoundType.CALCITE, 1.5f, 0);
+    public static final DeferredBlock<ReadingLampBlock> LAMP = add("crystal_reading_lamp", ReadingLampBlock::new, SoundType.AMETHYST, 0.5f, ReadingLampBlock.LIGHT);
+    public static final DeferredBlock<FaeRingDoorBlock> RING_DOOR = add("fae_ring_door", FaeRingDoorBlock::new, SoundType.AMETHYST, 3, FaeRingDoorBlock.LIGHT);
+
+    private FaeReading() {}
+
+    public static void register(IEventBus modEventBus) {
+        BLOCKS.register(modEventBus);
+        ITEMS.register(modEventBus);
+        modEventBus.addListener((BlockEntityTypeAddBlocksEvent event) -> {
+            event.modify(BlockEntityType.CHISELED_BOOKSHELF, BOOKSHELF.get());
+            event.modify(BlockEntityType.LECTERN, LECTERN.get());
+        });
+        ResourceKey<?> tab = ResourceKey.create(Registries.CREATIVE_MODE_TAB, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "building"));
+        modEventBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
+            if (event.getTabKey().equals(tab)) {
+                ALL.forEach(event::accept);
+            }
+        });
+    }
+
+    private static <B extends Block> DeferredBlock<B> add(String id, Function<Properties, B> make, SoundType sound, float strength, int light) {
+        DeferredBlock<B> block = BLOCKS.register(id, () -> make.apply(Properties.of().mapColor(MapColor.QUARTZ).sound(sound).strength(strength).noOcclusion().lightLevel(state -> light)));
+        ITEMS.registerSimpleBlockItem(block);
+        ALL.add(block);
+        return block;
+    }
+}

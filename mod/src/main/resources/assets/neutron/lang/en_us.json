@@ -414,5 +414,11 @@
   "block.neutron.emberlit_holdstone": "Emberlit Holdstone",
   "block.neutron.emberlit_holdstone_bricks": "Emberlit Holdstone Bricks",
   "subtitles.neutron.lava.flow": "Lava flows",
-  "subtitles.neutron.lava.drain": "Lava runs dry"
+  "subtitles.neutron.lava.drain": "Lava runs dry",
+  "block.neutron.fae_bookshelf": "Fae Bookshelf",
+  "block.neutron.fae_bench": "Fae Bench",
+  "block.neutron.fae_table": "Fae Table",
+  "block.neutron.fae_lectern": "Fae Lectern",
+  "block.neutron.crystal_reading_lamp": "Crystal Reading Lamp",
+  "block.neutron.fae_ring_door": "Fae Ring Door"
 }

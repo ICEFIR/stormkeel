@@ -1,0 +1,215 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north",
+        "left": "false",
+        "right": "false"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_middle"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "false",
+        "right": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_right"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "true",
+        "right": "false"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_left"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "true",
+        "right": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_alone"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "book": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_book"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "false",
+        "right": "false"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_middle",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "false",
+        "right": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_right",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "true",
+        "right": "false"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_left",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "true",
+        "right": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_alone",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "book": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_book",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "false",
+        "right": "false"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_middle",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "false",
+        "right": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_right",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "true",
+        "right": "false"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_left",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "true",
+        "right": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_alone",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "book": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_book",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "false",
+        "right": "false"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_middle",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "false",
+        "right": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_right",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "true",
+        "right": "false"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_left",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "true",
+        "right": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_alone",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "book": "true"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_bench_book",
+        "y": 270
+      }
+    }
+  ]
+}
