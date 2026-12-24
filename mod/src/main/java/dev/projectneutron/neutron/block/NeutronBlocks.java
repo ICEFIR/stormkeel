@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.block;
 
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.module.DriveControlBlock;
+import dev.projectneutron.neutron.module.DriveControlEntity;
 import dev.projectneutron.neutron.module.MachineFootBlock;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
@@ -79,6 +81,11 @@ public final class NeutronBlocks {
         () -> new MachineFootBlock(CombatBlocks.metalProps(MapColor.GOLD, 4.0f, 10.0f).pushReaction(PushReaction.BLOCK))
     );
 
+    public static final DeferredBlock<DriveControlBlock> DRIVE_CONTROL = BLOCKS.register(
+        "drive_control",
+        () -> new DriveControlBlock(CombatBlocks.metalProps(MapColor.GOLD, 4.0f, 10.0f))
+    );
+
     public static final DeferredBlock<ModulePartBlock> FIORWING_ROW = BLOCKS.register(
         "fiorwing_row",
         () -> new ModulePartBlock(ceramicProps())
@@ -129,6 +136,12 @@ public final class NeutronBlocks {
         BLOCK_ENTITIES.register(
             "machine_foot",
             () -> BlockEntityType.Builder.of(MachineFootEntity::new, MACHINE_FOOT.get()).build(null)
+        );
+
+    public static final Supplier<BlockEntityType<DriveControlEntity>> DRIVE_CONTROL_ENTITY =
+        BLOCK_ENTITIES.register(
+            "drive_control",
+            () -> BlockEntityType.Builder.of(DriveControlEntity::new, DRIVE_CONTROL.get()).build(null)
         );
 
     public static final Supplier<BlockEntityType<ModuleBodyEntity>> MODULE_BODY_ENTITY =

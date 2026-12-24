@@ -187,7 +187,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
 
-    /** Heavy plates of the old dwarven guns: each comes as a block and as a slope, the irons also as slabs. */
+    /** Forged plates of the dwarves, four blocks long and two high: each comes as a block and as a slope, some in more shapes. */
     public static final List<String> GUN_METALS = List.of("dark_iron", "dark_bronze", "worn_iron", "old_bronze");
 
     public static final DeferredBlock<Block> BRASS_PLATE = block("brass_plate", BuildingBlocks::brass);
@@ -223,11 +223,15 @@ public final class BuildingBlocks {
     static {
         for (String metal : GUN_METALS) {
             Supplier<Properties> properties = metal.endsWith("iron") ? BuildingBlocks::iron : BuildingBlocks::bronze;
-            block(metal, properties);
+            DeferredBlock<Block> plate = block(metal, properties);
             add(metal + "_slope", EvenSlopeBlock::new, properties);
+            if (metal.startsWith("dark")) {
+                stairsAndSlab(plate, properties);
+                add(metal + "_upright_slab", UprightSlabBlock::new, properties);
+            } else if (metal.equals("worn_iron")) {
+                add(metal + "_slab", SlabBlock::new, properties);
+            }
         }
-        slabs("dark_iron", BuildingBlocks::iron);
-        add("worn_iron_slab", SlabBlock::new, BuildingBlocks::iron);
         stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
         add("riveted_iron_upright_slab", UprightSlabBlock::new, BuildingBlocks::iron);
         add("riveted_iron_wall", WallBlock::new, () -> iron().forceSolidOn());

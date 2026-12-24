@@ -300,7 +300,7 @@ fn a_shell_flies_and_falls() {
 /// Each gun fires as fast as the table says, whatever its caliber and barrel. The great gun pushes harder and goes deeper.
 #[test]
 fn every_gun_has_a_speed_of_its_own() {
-    let mut seen = Vec::new();
+    let mut seen = std::collections::BTreeMap::new();
     for gun in Host::new().config.munitions.gun.clone() {
         let mut h = Host::new();
         h.put(GROUND, [30, -3, -3], [90, 3, 3], LIGHT);
@@ -310,10 +310,11 @@ fn every_gun_has_a_speed_of_its_own() {
         assert!((speed_in(&start) - Vec3::X * gun.muzzle_speed).length() < 1e-3, "{}", gun.key);
         let facts = h.run().to_vec();
         assert_eq!(ends(&facts), [OVER_STOPPED], "{}", gun.key);
-        seen.push((f32::from_bits(start.a), broken(&facts).len()));
+        seen.insert(gun.id, (f32::from_bits(start.a), broken(&facts).len()));
     }
     println!("push in newton seconds, and light hull it goes through: {seen:?}");
-    assert!(seen[1].0 > 10.0 * seen[0].0 && seen[1].1 > 3 * seen[0].1, "{seen:?}");
+    let (small, great) = (seen[&1], seen[&2]);
+    assert!(great.0 > 10.0 * small.0 && great.1 > 3 * small.1, "{seen:?}");
 }
 
 /// Two walls of light hull break, the third stops it; steel and what is in no table stop it at once.

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:dark_bronze"
+    }
+  },
+  "result": {
+    "id": "neutron:dark_bronze_slab",
+    "count": 6
+  }
+}

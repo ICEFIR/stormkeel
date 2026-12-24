@@ -5,15 +5,18 @@
     },
     "side=east": {
       "model": "neutron:block/dark_iron_upright_slab",
-      "y": 90
+      "y": 90,
+      "uvlock": true
     },
     "side=south": {
       "model": "neutron:block/dark_iron_upright_slab",
-      "y": 180
+      "y": 180,
+      "uvlock": true
     },
     "side=west": {
       "model": "neutron:block/dark_iron_upright_slab",
-      "y": 270
+      "y": 270,
+      "uvlock": true
     },
     "side=double": {
       "model": "neutron:block/dark_iron"
