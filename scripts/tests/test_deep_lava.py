@@ -42,13 +42,18 @@ class DeepLavaTest(unittest.TestCase):
                 seam = np.abs(np.take(sheet, 0, axis) - np.take(sheet, period - 1 if axis else -1, axis)).mean()
                 self.assertLess(seam, 1.5 * lines.max(), (name, axis))
 
-    def test_it_has_crust_and_veins_and_is_as_bright_at_rest_as_on_its_way(self) -> None:
+    def test_it_has_crust_and_veins_where_it_lies_and_streaks_where_it_falls(self) -> None:
         light = {}
         for way in ("run", "fall", "pool"):
-            shades = np.concatenate([picture(f"liquid/{name}").ravel() for name in LIQUID if name.startswith(way)])
-            self.assertTrue(0.08 < (shades <= 2).mean() < 0.35 and (shades >= 8).mean() > 0.01, way)
-            light[way] = (SHADES[shades] @ (0.299, 0.587, 0.114)).mean()
-        self.assertLess(max(light.values()) - min(light.values()), 12, light)
+            sheet = np.concatenate([top_first(name)[:PX, :PX] for name in (f"{way}_{k}" for k in range(PLACES))]) if way != "pool" else np.concatenate([top_first(n) for n in LIQUID if n.startswith("pool")])
+            crust = (sheet <= 2).mean()
+            self.assertTrue(crust == 0 and 0.01 < (sheet == 3).mean() < 0.05 if way == "fall" else 0.08 < crust < 0.35, (way, crust, (sheet == 3).mean()))   # falling lava has a few dark red flakes only
+            self.assertGreater((sheet >= 8).mean(), 0.01, way)
+            light[way] = (SHADES[sheet] @ (0.299, 0.587, 0.114)).mean()
+            if way == "fall":
+                self.assertGreater(np.abs(np.diff(sheet, axis=1)).mean(), 3 * np.abs(np.diff(sheet, axis=0)).mean())   # it is drawn out downwards
+        self.assertLess(abs(light["run"] - light["pool"]), 12, light)
+        self.assertTrue(light["run"] < light["fall"] < 1.35 * light["run"], light)
 
     def test_game_and_scripts_agree(self) -> None:
         look, block = ((JAVA / name).read_text(encoding="utf-8") for name in ("client/DeepLavaLook.java", "block/DeepLava.java"))

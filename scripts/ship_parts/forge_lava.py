@@ -148,20 +148,29 @@ def _along(seed: int, short: float, long: float, stretch: float) -> np.ndarray:
     return (out[:, PX:] * (1 - share) + out[:, :PX] * share) / np.hypot(share, 1 - share) / np.sqrt(15)
 
 
-@lru_cache(maxsize=2)
-def _course(upright: bool) -> np.ndarray:
-    """The lava of the lake as it runs, one block wide, first row at the top: warm bed, bright veins and pieces of crust. In a fall it is drawn out."""
-    s, first, (bed, veins, raft_) = (2.6, 14, ((20, 60), (13, 26), (8, 14))) if upright else (1.25, 2, ((20, 60), (22, 44), (13, 24)))
-    noise = lambda k, waves: _along(first + k, *waves, s)
+@lru_cache
+def _course() -> np.ndarray:
+    """The lava of the lake as it runs in a gutter one block wide, first row at the top: warm bed, bright veins and pieces of crust."""
+    noise = lambda seed, short, long: _along(seed, short, long, 1.25)
     grain = _grain(TALL, PX, 74)
-    broad, alive = np.abs(noise(120, veins)), _soft(noise(220, (30, 80)), -0.7, 0.9)
-    heat = _COARSE(0.52 + 0.07 * noise(100, bed) + 0.02 * grain) + (0.36 * np.exp(-(broad / 0.10) ** 1.4) + 0.13 * np.exp(-(broad / 0.32) ** 2)) * alive
-    raft = _COARSE(noise(140, raft_) + 0.16 * noise(240, (4, 8)) + 0.10 * grain)
-    edge = np.percentile(raft, 78 if upright else 76)
-    split = 0.32 * np.exp(-(np.abs(noise(340, (10, 20))) / 0.10) ** 2)
-    crust = 0.05 + 0.09 * _COARSE(_soft(noise(440, (5, 11)), -0.3, 1.2)) + split
+    broad, alive = np.abs(noise(122, 22, 44)), _soft(noise(222, 30, 80), -0.7, 0.9)
+    heat = _COARSE(0.52 + 0.07 * noise(102, 20, 60) + 0.02 * grain) + (0.36 * np.exp(-(broad / 0.10) ** 1.4) + 0.13 * np.exp(-(broad / 0.32) ** 2)) * alive
+    raft = _COARSE(noise(142, 13, 24) + 0.16 * noise(242, 4, 8) + 0.10 * grain)
+    edge = np.percentile(raft, 76)
+    crust = 0.05 + 0.09 * _COARSE(_soft(noise(442, 5, 11), -0.3, 1.2)) + 0.32 * np.exp(-(np.abs(noise(342, 10, 20)) / 0.10) ** 2)
     rim = 0.12 * _COARSE(np.exp(-((raft - edge + 0.07) / 0.10) ** 2))
     out = np.clip(np.where(raft > edge, crust, heat + rim), 0, 1)
+    out.setflags(write=False)
+    return out
+
+
+@lru_cache
+def _falling() -> np.ndarray:
+    """Lava that falls has no time for a crust: long streaks from yellow to deep orange, and here and there a small dark red flake."""
+    streaks = 0.75 * _along(511, 6, 11, 9) + 0.45 * _along(512, 3.5, 6, 7) + 0.35 * _along(513, 20, 40, 2)
+    heat = np.maximum(0.58 + 0.115 * streaks + 0.012 * _grain(TALL, PX, 76), 0.42)
+    flake = _along(514, 5, 8, 2.6) + 0.2 * _along(515, 3, 5, 2)
+    out = np.clip(np.where(flake > np.percentile(flake, 97), 0.28, heat), 0, 0.93)
     out.setflags(write=False)
     return out
 
@@ -170,7 +179,7 @@ def course(t: float, upright: bool, place: int) -> np.ndarray:
     """Heat of running lava as the game wants it for the block at one `place` along the stream: two blocks by two, of which a surface shows the middle
     and a side one quarter. All of it goes along by whole pixels; the next place goes on where this one ends."""
     rows = (np.arange(2 * PX) + PX * place - round(TALL * t)) % TALL
-    return np.tile(_course(upright)[rows], (1, 2))[::-1]
+    return np.tile((_falling() if upright else _course())[rows], (1, 2))[::-1]
 
 
 @lru_cache(maxsize=48)
