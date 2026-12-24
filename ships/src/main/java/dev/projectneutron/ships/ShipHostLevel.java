@@ -164,6 +164,9 @@ public final class ShipHostLevel extends ServerLevel {
         ServerShip ship = shipAt(pos.getX(), pos.getZ());
         if (ship != null) {
             ship.unfitUntil = 0; // The engine may take it now.
+            if (ShipHelm.isControl(oldState) || ShipHelm.isControl(newState)) {
+                ship.helm.partsChanged();
+            }
         }
     }
 

@@ -234,11 +234,11 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
     public static final DeferredBlock<SashWindowBlock> SASH_WINDOW = add("sash_window", SashWindowBlock::new, () -> glass(MapColor.SAND));
     public static final DeferredBlock<SashWindowBlock> BRASS_SASH_WINDOW = add("brass_sash_window", SashWindowBlock::new, () -> glass(MapColor.COLOR_ORANGE));
-    public static final DeferredBlock<Block> RED_CANVAS = block("red_canvas", BuildingBlocks::canvas);
-    public static final DeferredBlock<Block> CRIMSON_CANVAS = block("crimson_canvas", BuildingBlocks::canvas);
-    public static final DeferredBlock<Block> TEAL_CANVAS = block("teal_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_CYAN));
-    public static final DeferredBlock<Block> OCHRE_CANVAS = block("ochre_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_YELLOW));
-    public static final DeferredBlock<RotatedPillarBlock> RED_CANVAS_SEAM = add("red_canvas_seam", RotatedPillarBlock::new, BuildingBlocks::canvas);
+    public static final DeferredBlock<Block> RED_CANVAS = add("red_canvas", Canvas.Full::new, BuildingBlocks::canvas);
+    public static final DeferredBlock<Block> CRIMSON_CANVAS = add("crimson_canvas", Canvas.Full::new, BuildingBlocks::canvas);
+    public static final DeferredBlock<Block> TEAL_CANVAS = add("teal_canvas", Canvas.Full::new, () -> canvas().mapColor(MapColor.TERRACOTTA_CYAN));
+    public static final DeferredBlock<Block> OCHRE_CANVAS = add("ochre_canvas", Canvas.Full::new, () -> canvas().mapColor(MapColor.TERRACOTTA_YELLOW));
+    public static final DeferredBlock<RotatedPillarBlock> RED_CANVAS_SEAM = add("red_canvas_seam", Canvas.Seamed::new, BuildingBlocks::canvas);
     public static final DeferredBlock<Block> CREAM_PLASTER = block("cream_plaster", BuildingBlocks::plaster);
     public static final DeferredBlock<Block> OXBLOOD_PANEL =
         block("oxblood_panel", () -> Properties.of().mapColor(MapColor.COLOR_RED).strength(2, 3).sound(SoundType.WOOD).ignitedByLava());
@@ -320,11 +320,10 @@ public final class BuildingBlocks {
         add("brass_plate_upright_slab", UprightSlabBlock::new, BuildingBlocks::brass);
         add("brass_plate_wall", WallBlock::new, () -> brass().forceSolidOn());
         add("brass_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
-        add("red_canvas_slab", SlabBlock::new, BuildingBlocks::canvas);
-        add("red_canvas_upright_slab", UprightSlabBlock::new, BuildingBlocks::canvas);
-        slabs("crimson_canvas", BuildingBlocks::canvas);
-        slabs("teal_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_CYAN));
-        slabs("ochre_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_YELLOW));
+        canvasSlabs("red_canvas", BuildingBlocks::canvas);
+        canvasSlabs("crimson_canvas", BuildingBlocks::canvas);
+        canvasSlabs("teal_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_CYAN));
+        canvasSlabs("ochre_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_YELLOW));
         add("red_canvas_seam_slab", SeamedCanvas.Slab::new, BuildingBlocks::canvas);
         add("red_canvas_seam_upright_slab", SeamedCanvas.UprightSlab::new, BuildingBlocks::canvas);
         add("cream_plaster_upright_slab", UprightSlabBlock::new, BuildingBlocks::plaster);
@@ -360,6 +359,11 @@ public final class BuildingBlocks {
     private static void slabs(String id, Supplier<Properties> properties) {
         add(id + "_slab", SlabBlock::new, properties);
         add(id + "_upright_slab", UprightSlabBlock::new, properties);
+    }
+
+    private static void canvasSlabs(String id, Supplier<Properties> properties) {
+        add(id + "_slab", Canvas.Slab::new, properties);
+        add(id + "_upright_slab", Canvas.UprightSlab::new, properties);
     }
 
     private static void stairsAndSlab(DeferredBlock<? extends Block> base, Supplier<Properties> properties) {

@@ -1,8 +1,8 @@
 package dev.projectneutron.neutron.block;
 
 import dev.projectneutron.neutron.Neutron;
-import dev.projectneutron.neutron.module.CraneLeverBlock;
-import dev.projectneutron.neutron.module.CraneLeverEntity;
+import dev.projectneutron.neutron.module.MachineLeverBlock;
+import dev.projectneutron.neutron.module.MachineLeverEntity;
 import dev.projectneutron.neutron.module.DriveControlBlock;
 import dev.projectneutron.neutron.module.DriveControlEntity;
 import dev.projectneutron.neutron.module.MachineFootBlock;
@@ -88,9 +88,9 @@ public final class NeutronBlocks {
         () -> new DriveControlBlock(CombatBlocks.metalProps(MapColor.GOLD, 4.0f, 10.0f))
     );
 
-    public static final DeferredBlock<CraneLeverBlock> CRANE_LEVER = BLOCKS.register(
-        "crane_lever",
-        () -> new CraneLeverBlock(CombatBlocks.metalProps(MapColor.COLOR_BLACK, 4.0f, 10.0f).noOcclusion())
+    public static final DeferredBlock<MachineLeverBlock> MACHINE_LEVER = BLOCKS.register(
+        "machine_lever",
+        () -> new MachineLeverBlock(CombatBlocks.metalProps(MapColor.COLOR_BLACK, 4.0f, 10.0f).noOcclusion())
     );
 
     public static final DeferredBlock<ModulePartBlock> FIORWING_ROW = BLOCKS.register(
@@ -160,10 +160,10 @@ public final class NeutronBlocks {
             () -> BlockEntityType.Builder.of(DriveControlEntity::new, DRIVE_CONTROL.get()).build(null)
         );
 
-    public static final Supplier<BlockEntityType<CraneLeverEntity>> CRANE_LEVER_ENTITY =
+    public static final Supplier<BlockEntityType<MachineLeverEntity>> MACHINE_LEVER_ENTITY =
         BLOCK_ENTITIES.register(
-            "crane_lever",
-            () -> BlockEntityType.Builder.of(CraneLeverEntity::new, CRANE_LEVER.get()).build(null)
+            "machine_lever",
+            () -> BlockEntityType.Builder.of(MachineLeverEntity::new, MACHINE_LEVER.get()).build(null)
         );
 
     public static final Supplier<BlockEntityType<ModuleBodyEntity>> MODULE_BODY_ENTITY =
