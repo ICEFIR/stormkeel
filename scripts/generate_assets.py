@@ -477,6 +477,8 @@ def blocks_across(name: str) -> tuple[int, int]:
         return 16, 16
     if name in FORGE_WINDOWS:
         return FORGE_WINDOWS[name], FORGE_WINDOWS[name]
+    if name in fae_queen_wing_skin.across():
+        return fae_queen_wing_skin.across()[name]
     wide = (WIDE | solaric_cogs.across()).get(name, 1)
     return wide, wide
 
