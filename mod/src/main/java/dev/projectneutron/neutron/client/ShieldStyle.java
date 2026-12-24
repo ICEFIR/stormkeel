@@ -1,81 +1,35 @@
 package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.block.ShieldPeople;
-import org.jetbrains.annotations.Nullable;
-
-import java.lang.reflect.RecordComponent;
-import java.util.Arrays;
-import java.util.List;
 
 /**
- * How shields look and feel: one table, a row for each look. Both ways of drawing read it, `ShieldLook` directly and the
- * shaders of `ShieldCard` as `style.tile` and so on, so that a new look is a new row and nothing else.
- * Lengths are in radii or radians, times in seconds, light from 0 to 1.
+ * How the shield of a people looks. All its numbers are here; its shape comes from the server.
  *
- * @param tile        light of a surface at rest, `rim` more of it where it is seen from the side
- * @param edge        light of a pattern's lines at rest, `rune` of its signs
- * @param plate       how much of a hit the whole plate takes on, 0 if only the struck place lights up; `plateWidth` how near it must be
- * @param turns       how often its rings turn in a second
- * @param rises       how long it takes to come up, `fades` to go out and `fails` to break, `pieceFails` for each piece of it
- * @param hit         how long the light of a hit runs, `glow` how long the pattern stays to be seen round it and `glowWidth` how far
- * @param waveSpeed   how fast a hit runs at first, `waveWidth` how wide its band is and `waveLight` how bright; `struckWidth` the struck place
- * @param flicker     how much a weak one flickers, `flickerSpeed` how fast
- * @param paint       the colours of tile, edge and rune; null: the colour of the crystal
+ * @param colour of its light, `pale` where it is strongest, `cold` as it breaks
+ * @param rest   how dense it is inside while nothing happens; `rim` its edge by day and `rimAtNight` by night
+ * @param wakes  seconds until it stands, and `breaks` until it is gone
  */
-record ShieldStyle(float tile, float rim, float edge, float rune, float plate, float plateWidth, float turns,
-                   float rises, float fades, float fails, float pieceFails,
-                   float hit, float glow, float glowWidth, float waveSpeed, float waveWidth, float waveLight, float struckWidth,
-                   float flicker, float flickerSpeed, float @Nullable [][] paint) {
-    private static final ShieldStyle PLAIN = of(0.012f, 0.13f, 0, 0, 0, 0, null);
-    private static final ShieldStyle FAE = of(0.004f, 0.1f, 0.07f, 0, 0.35f, 0,
-        new float[][] {{1.0f, 0.76f, 0.86f}, {1.0f, 0.95f, 0.94f}, {1.0f, 1.0f, 1.0f}});
-    private static final ShieldStyle HUMAN = of(0, 0.035f, 0.075f, 0.16f, 0, 0.02f,
-        new float[][] {{1.0f, 0.86f, 0.6f}, {0.92f, 0.62f, 0.24f}, {1.0f, 0.9f, 0.55f}});
-    private static final ShieldStyle DWARF = of(0.006f, 0.06f, 0.07f, 0.07f, 0.6f, 0,
-        new float[][] {{0.85f, 0.42f, 0.14f}, {1.0f, 0.62f, 0.24f}, {1.0f, 0.86f, 0.36f}});
+record ShieldStyle(float[] colour, float[] pale, float[] cold, float rest, float rim, float rimAtNight, float wakes, float breaks) {
+    private static final ShieldStyle FAE = new ShieldStyle(rgb(0.62f, 0.95f, 1.0f), rgb(1.0f, 1.0f, 1.0f), rgb(0.62f, 0.95f, 1.0f), 0.022f, 0.63f, 0.32f, 1.2f, 1.1f);
+    private static final ShieldStyle HUMAN = new ShieldStyle(rgb(1.0f, 0.80f, 0.20f), rgb(1.0f, 0.98f, 0.80f), rgb(0.95f, 0.20f, 0.07f), 0.024f, 0.46f, 0.36f, 1.2f, 1.1f);
+    private static final ShieldStyle DWARF = new ShieldStyle(rgb(1.0f, 0.31f, 0.0f), rgb(1.0f, 0.78f, 0.36f), rgb(0.55f, 0.08f, 0.03f), 0.016f, 0.46f, 0.36f, 1.8f, 1.6f);
+    private static final ShieldStyle[] PLAIN = {plain(0.22f, 0.88f, 1.0f), plain(1.0f, 0.80f, 0.22f), plain(0.76f, 0.32f, 1.0f), plain(1.0f, 0.54f, 0.16f), plain(0.20f, 0.92f, 0.52f)};
 
-    private static final List<RecordComponent> NUMBERS = Arrays.stream(ShieldStyle.class.getRecordComponents()).filter(c -> c.getType() == float.class).toList();
-
-    /** They all move alike so far. */
-    private static ShieldStyle of(float tile, float rim, float edge, float rune, float plate, float turns, float @Nullable [][] paint) {
-        return new ShieldStyle(tile, rim, edge, rune, plate, 0.5f, turns, 1.6f, 0.8f, 1.3f, 0.35f, 0.8f, 2.5f, 1.1f, 3.4f, 0.2f, 0.6f, 0.3f, 0.6f, 5.0f, paint);
-    }
-
-    static ShieldStyle of(ShieldPeople people) {
+    /** @param crystal colours only a shield that no people made */
+    static ShieldStyle of(ShieldPeople people, int crystal) {
         return switch (people) {
-            case PLAIN -> PLAIN;
             case FAE -> FAE;
             case HUMAN -> HUMAN;
             case DWARF -> DWARF;
+            case PLAIN -> PLAIN[Math.clamp(crystal, 0, PLAIN.length - 1)];
         };
     }
 
-    /** The colours of tile, edge and rune. */
-    float[][] paint(float[] crystal) {
-        return paint == null ? new float[][] {crystal, crystal, crystal} : paint;
+    private static ShieldStyle plain(float red, float green, float blue) {
+        return new ShieldStyle(rgb(red, green, blue), rgb(1.0f, 1.0f, 1.0f), rgb(red, green, blue), 0.022f, 0.42f, 0.32f, 1.2f, 1.1f);
     }
 
-    static List<String> names() {
-        return NUMBERS.stream().map(RecordComponent::getName).toList();
-    }
-
-    /** In the order of `names()`. */
-    float[] numbers() {
-        float[] numbers = new float[NUMBERS.size()];
-        for (int i = 0; i < numbers.length; i++) {
-            try {
-                numbers[i] = (float) NUMBERS.get(i).getAccessor().invoke(this);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException(e);
-            }
-        }
-        return numbers;
-    }
-
-    /** The same table for the shaders. */
-    static String glsl() {
-        StringBuilder text = new StringBuilder("struct Style {\n");
-        names().forEach(name -> text.append("    float ").append(name).append(";\n"));
-        return text.append("};\nuniform Style style;\n").toString();
+    private static float[] rgb(float red, float green, float blue) {
+        return new float[] {red, green, blue};
     }
 }

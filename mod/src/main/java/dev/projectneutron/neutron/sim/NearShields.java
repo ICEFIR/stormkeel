@@ -11,7 +11,7 @@ import java.util.List;
  * many there are, a way never takes more commands than this.
  */
 final class NearShields {
-    /** So much earlier than by its radius a shield may already count, for all that rounding can do. */
+    /** So much larger a shield counts here, for all that rounding can do. */
     private static final double MARGIN = 0.5;
 
     record Near(int id, Vec3[] seen, double from) {}
@@ -31,8 +31,8 @@ final class NearShields {
         seenTo = 1.0;
     }
 
-    void add(int id, double radius, Vec3[] seen) {
-        double from = reaches(seen, radius + MARGIN);
+    void add(int id, ShieldBody body, Vec3[] seen) {
+        double from = reaches(seen, body.grown(MARGIN));
         if (from <= 1.0) {
             all.add(new Near(id, seen, from));
         }
@@ -72,25 +72,8 @@ final class NearShields {
         return all;
     }
 
-    /** After which share of the way it is this near to the middle, or infinity. 0 if it is from the beginning. */
-    static double reaches(Vec3[] seen, double radius) {
-        int pieces = seen.length - 1;
-        for (int i = 0; i < pieces; i++) {
-            Vec3 from = seen[i];
-            if (from.lengthSqr() <= radius * radius) {
-                return (double) i / pieces;
-            }
-            Vec3 way = seen[i + 1].subtract(from);
-            double length = way.lengthSqr();
-            double inward = -from.dot(way);
-            double under = inward * inward - length * (from.lengthSqr() - radius * radius);
-            if (length > 0.0 && inward > 0.0 && under >= 0.0) {
-                double t = (inward - Math.sqrt(under)) / length;
-                if (t <= 1.0) {
-                    return (i + Math.max(0.0, t)) / pieces;
-                }
-            }
-        }
-        return Double.POSITIVE_INFINITY;
+    /** After which share of the way it comes into this body, or infinity. 0 if it is inside from the beginning. */
+    static double reaches(Vec3[] seen, ShieldBody body) {
+        return body.holds(seen[0]) ? 0.0 : ShieldWay.entry(seen, body);
     }
 }
