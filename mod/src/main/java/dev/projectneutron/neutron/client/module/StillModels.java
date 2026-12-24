@@ -94,13 +94,9 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
         if (level == null || level.getGameTime() % LOOK_AGAIN != 0) {
             return;
         }
-        for (StillModelEntity keeper : SHARES.keepers()) {
-            if (keeper.getLevel() != level) {   // a player who goes to another dimension leaves a world whole: nobody removes its blocks
-                LIES.remove(keeper);
-                SHARES.remove(keeper, section -> bare(level, section));
-            }
-        }
-        SHARES.look(section -> bare(level, section)).forEach(section -> again(level, section));
+        // A player who goes to another dimension leaves a world whole: nobody removes its blocks, so those of any other level are let go here.
+        LIES.keySet().removeIf(keeper -> keeper.getLevel() != level);
+        SHARES.look(keeper -> keeper.getLevel() == level, section -> bare(level, section)).forEach(section -> again(level, section));
     }
 
     private static boolean bare(Level level, long section) {
@@ -131,9 +127,8 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
     private static Map<Long, List<Face>> lie(StillModelEntity keeper) {
         Map<Long, List<Face>> out = new HashMap<>();
         BlockPos home = keeper.getBlockPos();
-        int count = keeper.models().stream().mapToInt(one -> all.getOrDefault(one.file(), Map.of()).getOrDefault(one.shape(), List.of()).size()).reduce(0, (x, y) -> (int) Math.min(Integer.MAX_VALUE, (long) x + y));
-        if (count > StillLimits.FACES) {   // asked before any face is copied: a short list can name a large shape a thousand times
-            LOG.error("the still models of the unseen block at {} have {} faces, more than {}: none is shown", home.toShortString(), count, StillLimits.FACES);
+        if (!StillLimits.fit(keeper.models().stream().mapToInt(one -> all.getOrDefault(one.file(), Map.of()).getOrDefault(one.shape(), List.of()).size()))) {   // asked before any face is copied: a short list can name a large shape a thousand times
+            LOG.error("the still models of the unseen block at {} have more than {} faces: none is shown", home.toShortString(), StillLimits.FACES);
             return out;
         }
         for (StillModelEntity.Placed one : keeper.models()) {

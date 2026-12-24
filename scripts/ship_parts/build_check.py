@@ -572,6 +572,11 @@ def whole(m: Matter) -> int:
     return int(((abs(sides - 1) < 1e-6).all(2) & (abs(across - 2 ** 0.5) < 1e-6)).all(1).sum())
 
 
+def count(ship: Placed) -> tuple[int, int]:
+    """How many blocks of a ship stand, unseen and planned ones too, and how many move. Whoever asks for her limit asks here."""
+    return len(ship.blocks) + len(ship.stills) + ship.planned, sum(len(m.blocks) for m in ship.moving) + sum(len(m.states) for m in ship.machines)
+
+
 def check(ship: Placed) -> Report:
     unknown, twice, apart, hang, spill, joints = [], [], [], [], [], []
     owner: dict[Cell, str] = {}
@@ -693,8 +698,7 @@ def check(ship: Placed) -> Report:
     for state, n in (Counter(everything.values()) + turned).items():
         plain, kin, s = read(state)
         shopping[plain] += 0 if kin == "door" and s["half"] == "upper" else 2 * n if "double" in (s.get("type"), s.get("side")) else n
-    standing = len(ship.blocks) + len(ship.stills) + ship.planned
-    moving = len(placed) - len(ship.blocks) + turned.total()
+    standing, moving = count(ship)
     total = standing + moving
     space = Body(everything, [])
     for m in ship.machines:   # what is made of blocks may stand turned, but not in a place that is taken

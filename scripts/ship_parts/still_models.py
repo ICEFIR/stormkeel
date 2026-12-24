@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection, Mapping
+from dataclasses import replace
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import Placed, Still
+from ship_parts.build_check import Placed, Still, count
 from ship_parts.motion import Node, world_matrices
 from ship_parts.part_model import Look, Sheet, Textures, part_model
 
@@ -179,7 +180,7 @@ def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Shee
         stills[home] = [Still(f"neutron:{name}", shape, tuple((WORLD @ at - corner).tolist()), _quaternion(WORLD @ turn @ MODEL.T)) for shape, turn, at in some]
         if (far := max(abs(v) for m in stills[home] for v in m.at)) > most["FAR"]:
             raise ValueError(f"no free place beside a block is near the still models round {some[0][2].round(1).tolist()}: the next one is {far:.0f} blocks away, and {most['FAR']} are allowed")
-    if (total := len(full)) > placed.cap:
+    if (total := sum(count(replace(placed, stills=stills)))) > placed.cap:
         raise ValueError(f"with {len(stills)} unseen blocks for still models the ship has {total:,} blocks, more than {placed.cap:,}")
     placed.stills, placed.still = stills, still
     return files

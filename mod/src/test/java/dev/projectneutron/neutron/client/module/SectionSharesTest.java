@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 
 class SectionSharesTest {
@@ -29,7 +30,11 @@ class SectionSharesTest {
     }
 
     private void look() {
-        make(shares.look(section -> !filled.contains(section)));
+        look(keeper -> true);
+    }
+
+    private void look(Predicate<String> stays) {
+        make(shares.look(stays, section -> !filled.contains(section)));
     }
 
     private Map<SectionShares.Piece<String>, Long> times() {
@@ -53,6 +58,18 @@ class SectionSharesTest {
         set("b", HOME_B, SHARED, HOME_B);
         assertEquals(1L, times().get(new SectionShares.Piece<>("a", SHARED)));
         assertEquals(List.of(), shown.get(HOME_A));
+    }
+
+    /** A player has come from another world, where a keeper had faces in a section of the same number. It goes at the next look, and just then that section is found bare. */
+    @Test
+    void aKeeperOfAWorldThatWasLeftGoesWhileItsSectionIsFoundBare() {
+        filled.add(SHARED);
+        set("old", HOME_A, SHARED);
+        set("new", HOME_B, SHARED);
+        filled.remove(SHARED);
+        look(keeper -> !keeper.equals("old"));
+        assertEquals(Map.of(new SectionShares.Piece<>("new", SHARED), 1L), times());
+        assertEquals(List.of(new SectionShares.Piece<>("new", SHARED)), shown.get(HOME_B));
     }
 
     /** Keepers come, change and go, blocks too, in any order: after each look every piece is there exactly once. */
@@ -94,6 +111,6 @@ class SectionSharesTest {
         for (String keeper : new ArrayList<>(want.keySet())) {
             make(shares.remove(keeper, section -> !filled.contains(section)));
         }
-        assertTrue(times().isEmpty() && shares.keepers().isEmpty());
+        assertTrue(times().isEmpty() && shares.drawnBy(100).isEmpty());
     }
 }

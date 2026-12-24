@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.LongPredicate;
+import java.util.function.Predicate;
 
 /**
  * Which chunk section draws which piece. A keeper lies in one section, its home, which has a block, and its pieces lie in some sections.
@@ -60,9 +61,14 @@ final class SectionShares<K> {
         map.computeIfPresent(section, (k, some) -> some.remove(keeper) && some.isEmpty() ? null : some);
     }
 
-    /** Looks at every section again: one may have got its first block, or lost its last. */
-    Set<Long> look(LongPredicate isBare) {
+    /** Lets go of the keepers that do not stay, and looks at every section again: one may have got its first block, or lost its last. */
+    Set<Long> look(Predicate<K> stays, LongPredicate isBare) {
         Set<Long> anew = new HashSet<>();
+        for (K keeper : List.copyOf(all.keySet())) {
+            if (!stays.test(keeper)) {
+                anew.addAll(remove(keeper, isBare));
+            }
+        }
         in.keySet().forEach(section -> look(section, isBare, anew));
         return anew;
     }
@@ -84,10 +90,6 @@ final class SectionShares<K> {
             all.get(keeper).sections.stream().filter(bare::contains).forEach(other -> out.add(new Piece<>(keeper, other)));
         }
         return out;
-    }
-
-    Set<K> keepers() {
-        return Set.copyOf(all.keySet());
     }
 
     void clear() {
