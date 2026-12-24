@@ -67,6 +67,7 @@ fn kit(plan: Plan, blocks: &[Block], hull: Hull) -> Kit {
         top: plan.top.1,
         cruise: 1.0,
         cost,
+        draws: 0.0,
     };
     let makes = vec![
         Make {
@@ -850,6 +851,7 @@ fn cost() {
             top: 50.0,
             cruise: 1.0,
             cost: 1.0,
+            draws: 0.0,
         };
         let makes = [
             make(Aim::Nozzle, 1.0, 0.0, 0.36),
@@ -945,4 +947,38 @@ fn cost() {
             );
         }
     }
+    // As many as a ship may have, laid out so that each looks at the most others.
+    let make = Make {
+        aim: Aim::Lift,
+        strongest: 1e6,
+        back: 0.0,
+        swing: 0.0,
+        swing_time: 1.0,
+        spool: 1.0,
+        top: 50.0,
+        cruise: 1.0,
+        cost: 1.0,
+        draws: 0.0,
+    };
+    let all: Vec<_> = (0..4096)
+        .map(|i| Thruster {
+            at: [i % 64, 0, i / 64],
+            way: DVec3::Y,
+            make: 0,
+            power: 1.0,
+        })
+        .collect();
+    let mut us: Vec<_> = (0..20)
+        .map(|_| {
+            let start = Instant::now();
+            let t = Thrusters::new(&[make], &all).unwrap();
+            assert!(t.groups() > 1);
+            start.elapsed().as_secs_f64() * 1e6
+        })
+        .collect();
+    us.sort_by(f64::total_cmp);
+    println!(
+        "4,096 thrusters in a plate, named at once: {:.0} us",
+        us[10]
+    );
 }

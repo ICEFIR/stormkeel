@@ -194,6 +194,8 @@
     "neutron:round_rim",
     "neutron:round_steps",
     "neutron:round_foot",
-    "neutron:dark_iron_chain"
+    "neutron:dark_iron_chain",
+    "neutron:gun_coil",
+    "neutron:gun_coil_half"
   ]
 }
