@@ -220,48 +220,131 @@ public final class DeepLavaGameTests {
         }).thenWaitUntil(() -> cells.stream().filter(cell -> !cell.equals(cells.getFirst()) && !cell.equals(other)).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "it should drain, also at " + cell))).thenSucceed();
     }
 
-    /** Fed by two springs, it stays full everywhere when the nearer one is closed and when it is opened again: every block changes its number once at most, and then all is calm. */
-    @GameTest(template = "empty", batch = "deep_lava_springs", timeoutTicks = 1600)
+    /** Looks at every block on every tick, and counts how often each changes until all is calm. */
+    private static final class Watch {
+        private final GameTestHelper helper;
+        private final List<BlockPos> cells;
+        private final Map<BlockPos, BlockState> seen = new HashMap<>();
+        private final Map<BlockPos, Integer> changes = new HashMap<>();
+        private int tick, last;
+        private boolean mayGo;
+
+        Watch(GameTestHelper helper, List<BlockPos> cells) {
+            this.helper = helper;
+            this.cells = cells;
+            cells.forEach(cell -> seen.put(cell, helper.getBlockState(cell)));
+            helper.onEachTick(this::look);
+        }
+
+        private void look() {
+            tick++;
+            for (BlockPos cell : cells) {
+                BlockState now = helper.getBlockState(cell);
+                helper.assertTrue(mayGo || !now.getFluidState().isEmpty(), "it blinks at " + cell);
+                if (seen.put(cell, now) != now) {
+                    changes.merge(cell, 1, Integer::sum);
+                    last = tick;
+                }
+            }
+        }
+
+        /** Something changed, no block more than once, and for a while nothing has, nor waits to. */
+        void calm(String when) {
+            changes.forEach((cell, times) -> helper.assertTrue(times == 1, when + " " + cell + " changed " + times + " times"));
+            helper.assertTrue(!changes.isEmpty() && tick - last > REST, when + " it should be calm after " + changes.size() + " changes, but the last was " + (tick - last) + " ticks ago");
+            for (BlockPos cell : cells) {
+                BlockPos at = helper.absolutePos(cell);
+                helper.assertFalse(helper.getLevel().getFluidTicks().hasScheduledTick(at, NeutronBlocks.RUNNING_DEEP_LAVA_FLUID.get()), when + " the lava at " + cell + " should rest");
+            }
+            changes.clear();
+        }
+
+        /** From now on the lava may go, and in the end all of it has. */
+        void letGo() {
+            mayGo = true;
+        }
+
+        void empty(String when) {
+            calm(when);
+            cells.forEach(cell -> helper.assertTrue(helper.getBlockState(cell).getFluidState().isEmpty(), when + " nothing should be left at " + cell));
+        }
+    }
+
+    /** Fed by two springs, it stays full everywhere when the nearer one is closed and when it is opened again; with both closed it drains. */
+    @GameTest(template = "empty", batch = "deep_lava_springs", timeoutTicks = 2400)
     public static void oneOfTwoSpringsIsClosedWithoutABlink(GameTestHelper helper) {
         List<BlockPos> near = way(new BlockPos(1, 30, 8), "eee"), far = way(near.getLast().north(6), "ssssss"), on = way(near.getLast(), "e".repeat(12));
         Set<BlockPos> all = new LinkedHashSet<>(near);
         all.addAll(far);
         all.addAll(on);
-        List<BlockPos> cells = List.copyOf(all);   // the near spring first
-        cut(helper, cells);
+        cut(helper, List.copyOf(all));   // the near spring first
         helper.setBlock(far.getFirst(), source());
-        Map<BlockPos, BlockState> seen = new HashMap<>();
-        Map<BlockPos, Integer> changes = new HashMap<>();
-        boolean[] counts = {false};
-        int[] tick = {0}, last = {0};
-        helper.onEachTick(() -> {
-            tick[0]++;
-            for (BlockPos cell : counts[0] ? cells.subList(1, cells.size()) : List.<BlockPos>of()) {
-                BlockState now = helper.getBlockState(cell), before = seen.put(cell, now);
-                helper.assertTrue(now.getFluidState().getType() instanceof DeepLava, "it blinks at " + cell);
-                if (before != null && before != now) {
-                    changes.merge(cell, 1, Integer::sum);
-                    last[0] = tick[0];
-                }
-            }
-        });
-        Runnable calm = () -> {
-            changes.forEach((cell, times) -> helper.assertTrue(times == 1, cell + " changed " + times + " times"));
-            helper.assertTrue(!changes.isEmpty() && tick[0] - last[0] > REST, "after " + changes.size() + " changes it should be calm, not still changing " + (tick[0] - last[0]) + " ticks ago");
-            rests(helper, cells);
-            changes.clear();
-        };
+        all.removeAll(List.of(near.getFirst(), far.getFirst()));
+        Watch[] watch = new Watch[1];
         helper.startSequence().thenWaitUntil(() -> lava(helper, on.getLast())).thenExecuteAfter(REST, () -> {
             helper.assertTrue(run(helper, near.getLast()) == 3 && run(helper, on.getLast()) == 15, "both count from the near spring");
-            counts[0] = true;
-        }).thenExecuteAfter(2, () -> helper.setBlock(near.getFirst(), Blocks.STONE)).thenExecuteAfter(400, () -> {
-            calm.run();
+            watch[0] = new Watch(helper, List.copyOf(all));
+            helper.setBlock(near.getFirst(), Blocks.STONE);
+        }).thenExecuteAfter(400, () -> {
+            watch[0].calm("with the near spring closed");
             helper.assertTrue(run(helper, near.getLast()) == 6 && run(helper, on.getLast()) == 18 && run(helper, near.get(1)) == 8, "all count from the far spring, not " + helper.getBlockState(on.getLast()));
             helper.setBlock(near.getFirst(), source());
         }).thenExecuteAfter(700, () -> {   // lava that rises takes its time, as in the game
-            calm.run();
+            watch[0].calm("with the near spring open again");
             helper.assertTrue(run(helper, near.getLast()) == 3 && run(helper, on.getLast()) == 15, "and again from the near one");
-        }).thenSucceed();
+            watch[0].letGo();
+            helper.setBlock(near.getFirst(), Blocks.STONE);
+            helper.setBlock(far.getFirst(), Blocks.STONE);
+        }).thenExecuteAfter(500, () -> watch[0].empty("with both springs closed")).thenSucceed();
+    }
+
+    /** A gutter that runs in a ring does not feed itself. */
+    @GameTest(template = "empty", batch = "deep_lava_ring", timeoutTicks = 1200)
+    public static void aRingDrains(GameTestHelper helper) {
+        List<BlockPos> feed = way(new BlockPos(1, 30, 4), "ee"), ring = way(feed.getLast().east(), "nneeeesssswwwwn");
+        List<BlockPos> cells = new ArrayList<>(feed);
+        cells.addAll(ring);
+        cut(helper, cells);
+        List<BlockPos> lava = List.copyOf(cells.subList(1, cells.size()));
+        Watch[] watch = new Watch[1];
+        helper.startSequence().thenWaitUntil(() -> lava.forEach(cell -> lava(helper, cell))).thenExecuteAfter(4 * REST, () -> {
+            helper.assertTrue(run(helper, ring.get(8)) == 11, "the far side of the ring lies eleven blocks from the spring, not " + helper.getBlockState(ring.get(8)));
+            rests(helper, cells);
+            watch[0] = new Watch(helper, lava);
+            watch[0].letGo();
+            helper.setBlock(cells.getFirst(), Blocks.STONE);
+        }).thenExecuteAfter(400, () -> watch[0].empty("without its spring the ring")).thenSucceed();
+    }
+
+    /** A hall as it is built: two springs over two pipes, their gutters meet, go down eight steps and along an aisle. One spring closed changes nothing to see, both closed drain it. */
+    @GameTest(template = "empty", batch = "deep_lava_throne", timeoutTicks = 3600)
+    public static void aThroneHallRunsAndDrains(GameTestHelper helper) {
+        BlockPos one = new BlockPos(1, 45, 1), other = one.east(6);
+        List<BlockPos> left = way(one, "dddddd" + "eee"), right = way(other, "dddddd" + "ww"), on = way(left.getLast(), "s" + "ds".repeat(8) + "s".repeat(19));
+        Set<BlockPos> all = new LinkedHashSet<>(left);
+        all.addAll(right);
+        all.addAll(on);
+        cut(helper, List.copyOf(all));
+        for (int i = 1; i <= 5; i++) {
+            helper.setBlock(one.below(i), BuildingBlocks.HEAT_GLASS_PIPE.get());
+            helper.setBlock(other.below(i), BuildingBlocks.HEAT_GLASS_PIPE.get());
+        }
+        helper.setBlock(other, source());
+        all.removeAll(List.of(one, other));
+        List<BlockPos> pipe = left.subList(1, 6), rest = all.stream().filter(cell -> !pipe.contains(cell)).toList();
+        Watch[] watch = new Watch[1];
+        helper.startSequence().thenWaitUntil(() -> lava(helper, on.getLast())).thenExecuteAfter(4 * REST, () -> {
+            helper.assertTrue(run(helper, left.getLast()) == 3 && run(helper, on.getLast()) == 20, "it should count anew from the last step, not " + helper.getBlockState(on.getLast()));
+            rests(helper, List.copyOf(all));
+            watch[0] = new Watch(helper, rest);
+            helper.setBlock(one, Blocks.STONE);
+        }).thenExecuteAfter(400, () -> {
+            watch[0].calm("with one spring closed");
+            pipe.forEach(cell -> helper.assertTrue(helper.getBlockState(cell).getFluidState().isEmpty(), "its pipe should be empty"));
+            helper.assertTrue(run(helper, left.get(6)) == 6 && run(helper, on.getLast()) == 20, "the other one feeds it up to the foot of the empty pipe");
+            watch[0].letGo();
+            helper.setBlock(other, Blocks.STONE);
+        }).thenExecuteAfter(1000, () -> watch[0].empty("with both springs closed")).thenSucceed();
     }
 
     /** On an open floor it covers what the game's own lava covers. */

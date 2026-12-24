@@ -5,6 +5,7 @@ import dev.projectneutron.neutron.item.NeutronItems;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
@@ -108,25 +109,32 @@ public abstract class DeepLava extends LavaFluid {
         if (!covered && above.getFluidState().getType().isSame(this)) {
             return getFlowing(8, true);
         }
-        int most = 0, open = 0;
+        int most = 0;
         Set<Direction> ways = EnumSet.noneOf(Direction.class);
+        Map<BlockPos, BlockState> gutter = new HashMap<>();
         for (Direction side : Direction.Plane.HORIZONTAL) {
             BlockState there = SubLevelAdapter.getNeighborState(level, pos, pos.relative(side));
             if (open(level, pos, state, side, there)) {
                 ways.add(side);
                 FluidState from = there.getFluidState();
-                if (from.getType().isSame(this)) {
+                if (from.getType().isSame(this) && !feeds(from) && from.getValue(RUN) > 0) {
+                    gutter.put(pos.relative(side), there);
+                } else if (from.getType().isSame(this)) {
                     most = Math.max(most, from.getAmount());
-                    open = Math.max(open, feeds(from) || from.getValue(RUN) > 0 ? 0 : from.getAmount());
                 }
             }
         }
         if (covered && narrow(level, pos, ways)) {
-            int run = way(level, pos, state);
+            int run = way(level, pos, state, pos);
             if (run <= REACH) {
                 return getFlowing(run < REACH ? FULL : LAST, false).setValue(RUN, run);
             }
-            most = open;   // what lies in the gutter beside it has no spring either, or ends here
+        } else {
+            for (Map.Entry<BlockPos, BlockState> from : gutter.entrySet()) {   // out of a gutter, but not back out of one that only this block feeds
+                if (way(level, from.getKey(), from.getValue(), pos) <= REACH) {
+                    most = Math.max(most, from.getValue().getFluidState().getAmount());
+                }
+            }
         }
         int left = most - getDropOff(level);
         return left <= 0 ? Fluids.EMPTY.defaultFluidState() : getFlowing(left, false);
@@ -138,17 +146,21 @@ public abstract class DeepLava extends LavaFluid {
     }
 
     /**
-     * How many blocks the lava in the gutter comes to get to `pos` by the shortest way, or more than `REACH`. It is followed to what feeds it, block by block, and
-     * not read from the neighbours' own numbers: those would go on feeding each other when a spring is closed.
+     * The one rule of a gutter: a block of it holds lava as long as a spring, or the foot of a fall, is at most `REACH` blocks away along the gutter, and `RUN` is the
+     * shortest such way. The way is followed block by block, without the block `but`, and never read from the neighbours' numbers, which may be out of date: so
+     * streams that meet keep the smaller number, a ring cannot feed itself, and what has no spring left goes. More than `REACH` means there is none.
      */
-    private static int way(Level level, BlockPos pos, BlockState state) {
-        Set<BlockPos> seen = new HashSet<>(Set.of(pos));
+    private static int way(Level level, BlockPos pos, BlockState state, BlockPos but) {
+        Set<BlockPos> seen = new HashSet<>(List.of(pos, but));
         Map<BlockPos, BlockState> here = Map.of(pos, state);
         for (int far = 1; far <= REACH && !here.isEmpty(); far++) {
             Map<BlockPos, BlockState> next = new HashMap<>();
             for (Map.Entry<BlockPos, BlockState> from : here.entrySet()) {
                 for (Direction side : Direction.Plane.HORIZONTAL) {
                     BlockPos at = from.getKey().relative(side);
+                    if (at.equals(but)) {
+                        continue;
+                    }
                     BlockState there = SubLevelAdapter.getNeighborState(level, pos, at);
                     if (there.getFluidState().getType() instanceof DeepLava && open(level, from.getKey(), from.getValue(), side, there)) {
                         if (feeds(there.getFluidState())) {
