@@ -398,6 +398,8 @@
   "block.neutron.gun_coil_half": "Gun Coil Half",
   "subtitles.neutron.weapon.great_gun_near": "Great gun fires",
   "subtitles.neutron.weapon.great_gun_far": "Great gun rolls in the distance",
+  "subtitles.neutron.lava.flow": "Lava flows",
+  "subtitles.neutron.lava.drain": "Lava runs dry",
   "block.neutron.heat_glass_floor": "Heat Glass Floor",
   "block.neutron.deep_lava": "Deep Lava",
   "item.neutron.deep_lava_bucket": "Deep Lava Bucket",

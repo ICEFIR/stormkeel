@@ -55,7 +55,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.LongConsumer;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /**
@@ -218,6 +221,46 @@ public final class SubLevelAdapter {
      */
     public static BlockState getNeighborState(BlockGetter blocks, BlockPos levelPos, BlockPos neighborPos) {
         return blocks instanceof Level level ? getNeighborState(level, levelPos, neighborPos) : blocks.getBlockState(neighborPos);
+    }
+
+    /**
+     * Every loaded block of a kind within a cube around a place in the world, on the ground and aboard every ship as it lies now, with its
+     * place in the level. It costs little where there is none, for a chunk knows by sections what kinds it has.
+     */
+    public static void eachNear(Level level, Vec3 world, int reach, Predicate<BlockState> kind, BiConsumer<BlockPos, BlockState> visit) {
+        eachIn(level, world, reach, (x, z) -> isTerrain(level, new BlockPos(x << 4, 0, z << 4)) ? level.getChunkSource().getChunkNow(x, z) : null, kind, visit);
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container == null) {
+            return;
+        }
+        for (SubLevel subLevel : container.getAllSubLevels()) {
+            if (!subLevel.isRemoved() && subLevel.boundingBox().toMojang().inflate(reach).contains(world)) {
+                LevelPlot plot = subLevel.getPlot();
+                eachIn(level, poseNow(subLevel).transformPositionInverse(world), reach, (x, z) -> plot.getChunk(plot.toLocal(new ChunkPos(x, z))), kind, visit);
+            }
+        }
+    }
+
+    private static void eachIn(Level level, Vec3 middle, int reach, BiFunction<Integer, Integer, LevelChunk> chunks, Predicate<BlockState> kind, BiConsumer<BlockPos, BlockState> visit) {
+        BlockPos low = BlockPos.containing(middle).offset(-reach, -reach, -reach), high = low.offset(2 * reach, 2 * reach, 2 * reach);
+        for (int chunkX = low.getX() >> 4; chunkX <= high.getX() >> 4; chunkX++) {
+            for (int chunkZ = low.getZ() >> 4; chunkZ <= high.getZ() >> 4; chunkZ++) {
+                LevelChunk chunk = chunks.apply(chunkX, chunkZ);
+                for (int y = Math.max(low.getY() >> 4, level.getMinSection()); chunk != null && y <= Math.min(high.getY() >> 4, level.getMaxSection() - 1); y++) {
+                    LevelChunkSection section = chunk.getSection(chunk.getSectionIndexFromSectionY(y));
+                    if (section.hasOnlyAir() || !section.maybeHas(kind)) {
+                        continue;
+                    }
+                    BlockPos corner = new BlockPos(chunkX << 4, y << 4, chunkZ << 4);
+                    for (BlockPos at : BlockPos.betweenClosed(BlockPos.max(low, corner), BlockPos.min(high, corner.offset(15, 15, 15)))) {
+                        BlockState state = section.getBlockState(at.getX() & 15, at.getY() & 15, at.getZ() & 15);
+                        if (kind.test(state)) {
+                            visit.accept(at.immutable(), state);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /**
