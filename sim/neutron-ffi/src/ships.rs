@@ -15,9 +15,12 @@ use std::time::Instant;
 
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env, Load};
+use hearthcrag::drive::{Ask, Drive, People};
 use hearthcrag::helm::Helm;
 use hearthcrag::hull::{Block, Hull, Materials, Refused as Unfit, SECTION as SIDE};
+use hearthcrag::pilot::Wish;
 use hearthcrag::record::RECORD_BYTES;
+use hearthcrag::thrusters::{Aim, Levers, Make, Quarter, Seen, Thruster, Thrusters};
 use hearthcrag::world::{
     Bits, Cells, Fault, Ground, MAX_SPEED, Terrain, Tie, Unwelcome, Waits, World,
 };
@@ -25,6 +28,7 @@ use jni::JNIEnv;
 use jni::objects::{JByteBuffer, JClass, JMethodID};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::{jboolean, jint, jlong};
+use neutron_sim::drives::{DriveAim, DrivesConfig};
 use neutron_sim::handles::SlotHandle;
 
 use crate::ranges_disjoint;
@@ -33,12 +37,13 @@ use crate::ranges_disjoint;
 /// write one field after the other, so whoever changes their order changes the text as well.
 ///
 /// `hull` is followed by its materials, blocks and `tie`s, `tick` by its commands, `ticked` and `records` by their
-/// ships, and `fault` by ids. The numbers of a command are those of `helm` or `push`. The ground comes in a
+/// ships, and `fault` by ids. The numbers of a command are those of `helm`, `push` or `drive`. `fit` is followed by its
+/// `thruster`s. The ground comes in a
 /// buffer of its own: any number of `ground`, each followed by `rough` if it is a [`ROUGH`] section. So do
 /// changes of ships: any number of `batch`, each followed by its `set`s, its `load`s and its
 /// `tie`s. A tie names its blocks by their place among the blocks or `set`s before it, perhaps none. If it
 /// `ends`, that is 1 and it names none. After the ships of `ticked` come its
-/// `refused`, then its `split`s, then its `ended`. `cells` is followed by its `section`s.
+/// `refused`, then its `split`s, then its `ended`, then its `flown`, each followed by its `group`s. `cells` is followed by its `section`s.
 pub const LAYOUT: &str = "\
 hull: abi u32, ties u32, materials u32, blocks u32; \
 material: kg u32, zero u32, strength f64, key u64; \
@@ -47,18 +52,23 @@ tie: key u64, to 3i32, first u32, count u32, ends u32; \
 built: hull u64, blocks u64, fingerprint u64; \
 join: abi u32, zero u32, id u64, hull u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64; \
 tick: abi u32, commands u32, zero 3u64; \
-command: ship u64, kind u32, zero u32, numbers 10f64; \
-helm: velocity 3f64, facing 4f64, accel f64, turn f64, lift f64; \
-push: point 3f64, impulse 3f64, zero 4f64; \
+command: ship u64, kind u32, zero u32, numbers 16f64; \
+helm: velocity 3f64, facing 4f64, accel f64, turn f64, lift f64, zero 6f64; \
+push: point 3f64, impulse 3f64, zero 10f64; \
+drive: engines 2f64, wheel f64, lift f64, trim 2f64, wish 4f64, generation f64, people f64, way 2f64, most f64, zero f64; \
+fit: abi u32, thrusters u32, ship u64, bow u32, zero u32; \
+thruster: cell 3i32, make u32, way 3i32, zero u32, power f64; \
 ground: at 3i32, what u32; \
 rough: bits 64u64; \
 batch: ship u64, kind u32, sets u32, helm u32, at 3i32, loads u32, ties u32; \
 set: at 3i32, material u32; \
 load: key u64, kg f64, point 3f64, own 6f64, on 3i32, zero u32; \
-ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, fallen u32, ids u64, dug u32, zero u32; \
+ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, fallen u32, ids u64, dug u32, flown u32; \
 refused: batch u32, status u32, ship u64, at 3i32, zero u32; \
 split: ship u64, part u64; \
 ended: ship u64; \
+flown: ship u64, lift f64, push f64, turn f64, reserve f64, brake f64, after f64, power f64, engines 2f64, wheel f64, lever f64, trim 2f64, generation u32, groups u32; \
+group: number u32, share f32, at 3f32, push 3f32; \
 cells: abi u32, sections u32; \
 section: at 3i32, zero u32, bits 64u64; \
 lost: ship u64, at 3i32, material u32, crushed u32, zero u32; \
@@ -94,6 +104,9 @@ pub const MAX_LOADS: usize = 1024;
 pub const MAX_TIES: usize = 1024;
 pub const MAX_SHIP_TIES: usize = 1 << 16;
 pub const MAX_COMMANDS: usize = 1024;
+/// Thrusters of one ship, and groups of them on all ships of a world.
+pub const MAX_THRUSTERS: usize = 4096;
+pub const MAX_GROUPS: usize = 8192;
 pub const MAX_BLOCKS: usize = 1 << 20;
 /// Rough sections in one tick, and all other entries about the ground.
 pub const MAX_ROUGH: usize = 64;
@@ -105,7 +118,9 @@ pub const BLOCK_BYTES: usize = 16;
 pub const BUILT_BYTES: usize = 24;
 pub const JOIN_BYTES: usize = 128;
 pub const TICK_HEADER: usize = 32;
-pub const COMMAND_BYTES: usize = 96;
+pub const COMMAND_BYTES: usize = 144;
+pub const FIT_HEADER: usize = 24;
+pub const THRUSTER_BYTES: usize = 40;
 pub const SHIP_BYTES: usize = 168;
 pub const GROUND_BYTES: usize = 16;
 pub const ROUGH_BYTES: usize = 512;
@@ -119,21 +134,30 @@ pub const TICKED_HEADER: usize = 56;
 pub const REFUSED_BYTES: usize = 32;
 pub const SPLIT_BYTES: usize = 16;
 pub const ENDED_BYTES: usize = 8;
+pub const FLOWN_BYTES: usize = 120;
+pub const GROUP_BYTES: usize = 32;
 pub const CELLS_HEADER: usize = 8;
 pub const SECTION_BYTES: usize = 528;
 pub const LOST_BYTES: usize = 32;
 pub const DUG_BYTES: usize = 12;
 /// What the buffer for the results of a tick has to hold, so that whatever happens fits.
 pub const RESULT_BYTES: usize = TICKED_HEADER
-    + MAX_BODIES * (SHIP_BYTES + SPLIT_BYTES + ENDED_BYTES)
+    + MAX_BODIES * (SHIP_BYTES + SPLIT_BYTES + ENDED_BYTES + FLOWN_BYTES)
+    + MAX_GROUPS * GROUP_BYTES
     + MAX_BATCHES * REFUSED_BYTES;
 pub const STORED_BYTES: usize = 8 + RECORD_BYTES;
 
 /// Steers towards velocity[3] and attitude[4] with at most so much acceleration and turn; the last number
-/// is the share of the weight that it carries.
+/// is the share of the weight that it carries. Then six zeros. The thrusters of the ship do nothing meanwhile.
 pub const HELM: u32 = 1;
-/// Pushes at a point[3] with an impulse[3] in newton seconds, both in ship coordinates; then four zeros.
+/// Pushes at a point[3] with an impulse[3] in newton seconds, both in ship coordinates; then ten zeros.
 pub const PUSH: u32 = 2;
+/// What is asked of the thrusters of a ship. The levers: engines to port and starboard, wheel, lift, trim[2]. The wish:
+/// ahead, side, climb, turn. The generation of the control that has power, or 0, and whose it is: 0 human, 1 dwarven, 2 fae.
+/// A level direction as x and z in the world, both 0 for none, and the highest speed along it. The last number is 0.
+pub const DRIVE: u32 = 3;
+/// The lever for the lift when it is amidships and says nothing.
+pub const AMIDSHIPS: f64 = -1.0;
 
 /// A batch of which nothing is done. The ship was taken out after the host had asked for it.
 pub const NOTHING: u32 = 0;
@@ -194,7 +218,8 @@ pub enum Status {
     IdTaken = 8,
     /// More ships, blocks, materials or commands than may be. Nothing is ever cut off.
     TooMany = 9,
-    /// Detail: which command. A kind that does not exist, or a second helm for a ship.
+    /// Detail: which command. A kind that does not exist, a second helm for a ship, or one for thrusters on a ship that
+    /// has none.
     Command = 10,
     NoBlocks = 11,
     TooLarge = 12,
@@ -224,6 +249,8 @@ pub enum Status {
     Tie = 23,
     /// No hull waits under this handle: it was never built, joined already or was given back.
     NoHull = 24,
+    /// Detail: which thruster. Its make does not exist, it points nowhere, or another is in its cell.
+    Thruster = 25,
 }
 
 /// Why a call was refused, and where.
@@ -254,6 +281,8 @@ struct Ships {
     /// Ships by id, and the ones that have a helm this tick. Reused from tick to tick.
     known: Vec<(u64, SlotHandle)>,
     steered: Vec<bool>,
+    /// What flies the ships that have thrusters.
+    drives: BTreeMap<u64, Flown>,
     /// What the host said about the ground, taken apart. This grows to what one tick may say, also if that is
     /// refused in the end: with `spare` at most about 560 kB.
     sections: Vec<([i32; 3], Option<Cells>)>,
@@ -305,6 +334,12 @@ fn ties_of<'a>(ranges: &[TieRange], cells: &'a [[i32; 3]]) -> Vec<Tie<'a>> {
         cells: &cells[range.clone()],
     };
     ranges.iter().map(one).collect()
+}
+
+struct Flown {
+    drive: Drive,
+    /// Whether there was a block for each thruster that was named. Those without are left out of the drive.
+    stands: Vec<bool>,
 }
 
 /// A batch that was refused, by its number, with the first cell at fault.
@@ -361,6 +396,7 @@ pub fn create(threads: i32, low: i32, high: i32, crushing: bool) -> i64 {
             fail_next: false,
             known: Vec::with_capacity(MAX_BODIES),
             steered: Vec::with_capacity(MAX_BODIES),
+            drives: BTreeMap::new(),
             sections: Vec::new(),
             cells: Vec::new(),
             spare: Vec::new(),
@@ -650,6 +686,54 @@ pub fn join(handle: i64, input: &[u8]) -> Outcome {
 enum Order {
     Helm(Helm, f64),
     Push(DVec3, DVec3),
+    Drive(Ask),
+}
+
+/// A number from -1 to 1.
+fn lever(read: &mut Reader) -> Option<f64> {
+    Some(read.f64()).filter(|v| (-1.0..=1.0).contains(v))
+}
+
+fn ask(read: &mut Reader) -> Option<Ask> {
+    let mut next = || lever(read);
+    let (engines, wheel) = ([next()?, next()?], next()?);
+    let lift = Some(next()?).filter(|&v| v != AMIDSHIPS);
+    if lift.is_some_and(|v| v < 0.0) {
+        return None;
+    }
+    let levers = Levers {
+        engines,
+        wheel,
+        lift,
+        trim: [next()?, next()?],
+    };
+    let wish = Wish {
+        ahead: next()?,
+        side: next()?,
+        climb: next()?,
+        turn: next()?,
+    };
+    let generation = read.f64();
+    let people = read.f64();
+    let way = DVec3::new(lever(read)?, 0.0, lever(read)?);
+    let most = read.share(MAX_SPEED)?;
+    read.zeros::<8>()?;
+    let bound = (way != DVec3::ZERO).then_some((way, most));
+    if bound.is_some_and(|b| (b.0.length_squared() - 1.0).abs() > ROUNDED) {
+        return None;
+    }
+    Some(Ask {
+        levers,
+        wish,
+        generation: [0.0, 1.0, 2.0, 3.0].iter().position(|&g| g == generation)? as u8,
+        people: match people {
+            0.0 => People::Human,
+            1.0 => People::Dwarven,
+            2.0 => People::Fae,
+            _ => return None,
+        },
+        bound,
+    })
 }
 
 /// Ship, kind and numbers of a command that has the right length.
@@ -666,16 +750,19 @@ fn order(bytes: &[u8], at: u32) -> Result<(u64, Order), Refusal> {
                     max_accel: read.share(MAX_ACCEL)?,
                     max_turn: read.share(MAX_ACCEL)?,
                 };
-                Order::Helm(helm, read.share(1.0)?)
+                let lift = read.share(1.0)?;
+                read.zeros::<48>()?;
+                Order::Helm(helm, lift)
             }
+            DRIVE => Order::Drive(ask(&mut read)?),
             _ => {
                 let push = Order::Push(read.vector(MAX_REACH)?, read.vector(MAX_IMPULSE)?);
-                read.zeros::<32>()?;
+                read.zeros::<80>()?;
                 push
             }
         })
     };
-    if kind != HELM && kind != PUSH {
+    if !(HELM..=DRIVE).contains(&kind) {
         return Err(Refusal(Status::Command, at));
     }
     let order = numbers().ok_or(Refusal(Status::Number, at))?;
@@ -943,8 +1030,9 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
         for (bytes, at) in orders() {
             let (ship, order) = order(bytes, at)?;
             let i = place(&ships.known, ship, at)?;
-            let helm = matches!(order, Order::Helm(..));
-            if helm && std::mem::replace(&mut ships.steered[i], true) {
+            let helm = !matches!(order, Order::Push(..));
+            let nothing = matches!(order, Order::Drive(_)) && !ships.drives.contains_key(&ship);
+            if nothing || helm && std::mem::replace(&mut ships.steered[i], true) {
                 return Err(Refusal(Status::Command, at));
             }
         }
@@ -979,8 +1067,8 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
         }
         let env = ships.world.env;
         for (bytes, at) in orders() {
-            let (ship, order) = order(bytes, at)?;
-            let handle = ships.known[place(&ships.known, ship, at)?].1;
+            let (id, order) = order(bytes, at)?;
+            let handle = ships.known[place(&ships.known, id, at)?].1;
             // It may just have been shot to pieces.
             let Some(mut ship) = ships.world.get_mut(handle) else {
                 continue;
@@ -988,6 +1076,19 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
             match order {
                 Order::Helm(helm, lift) => helm.steer(ship, &env, lift),
                 Order::Push(point, impulse) => ship.push(point, impulse),
+                Order::Drive(ask) => {
+                    let flown = ships.drives.get_mut(&id).unwrap();
+                    flown.drive.steer(&mut ship, &env, Some(&ask));
+                }
+            }
+        }
+        // Those of which nothing was said go on by themselves.
+        for (&(id, handle), steered) in ships.known.iter().zip(&ships.steered) {
+            if !steered
+                && let Some(flown) = ships.drives.get_mut(&id)
+                && let Some(mut ship) = ships.world.get_mut(handle)
+            {
+                flown.drive.steer(&mut ship, &env, None);
             }
         }
         assert!(!ships.fail_next, "a panic on purpose, see fail_next_tick");
@@ -1003,6 +1104,9 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
             return tell_fault(&Fault { ships: broken }, out);
         }
         ships.note_wreckage();
+        for ship in &ships.ended {
+            ships.drives.remove(ship);
+        }
         let splits = &ships.world.wreckage.splits;
         let parts = splits.iter().map(|s| s.1.len()).sum();
         let mut write = Writer(out);
@@ -1021,7 +1125,7 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
         }
         write.put(&ships.world.ids_left().to_le_bytes());
         write.put(&(ships.world.wreckage.terrain.len() as u32).to_le_bytes());
-        write.put(&[0; 4]);
+        write.put(&(ships.drives.len() as u32).to_le_bytes());
         for (_, body) in ships.world.bodies() {
             write.put(&body.id().to_le_bytes());
             write.put(&body.hull().blocks().to_le_bytes());
@@ -1057,6 +1161,183 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
         for ship in &ships.ended {
             write.put(&ship.to_le_bytes());
         }
+        for (_, body) in ships.world.bodies() {
+            if let Some(flown) = ships.drives.get(&body.id()) {
+                tell_drive(body, &flown.drive, &mut write);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Writes `flown` and its groups. Whatever is no number there is 0.
+fn tell_drive(body: &Body, drive: &Drive, write: &mut Writer) {
+    let told = drive.told();
+    let by_control = match usize::from(told.generation) {
+        0 => 0.0,
+        generation => drives().control.kw_per_t[generation - 1] * body.mass(),
+    };
+    let levers = &told.levers;
+    let [port, starboard] = levers.engines;
+    let sound = |v: f64| if v.is_finite() { v } else { 0.0 };
+    let shown = [
+        told.lift,
+        told.push,
+        told.turn,
+        told.reserve,
+        told.brake,
+        told.brakes_after,
+    ];
+    let lift = levers.lift.unwrap_or(AMIDSHIPS);
+    write.put(&body.id().to_le_bytes());
+    write.floats(&shown.map(sound));
+    write.floats(&[told.power + by_control, port, starboard, levers.wheel, lift].map(sound));
+    write.floats(&levers.trim.map(sound));
+    write.put(&u32::from(told.generation).to_le_bytes());
+    write.put(&(drive.thrusters.groups() as u32).to_le_bytes());
+    let bow = drive.thrusters.bow;
+    for (number, at, push, share) in drive.thrusters.pushes(Seen::of(body, bow)) {
+        write.put(&(number as u32).to_le_bytes());
+        let (at, push) = (bow.to_own(at), bow.to_own(push));
+        for v in [share, at.x, at.y, at.z, push.x, push.y, push.z] {
+            write.put(&(sound(v) as f32).to_le_bytes());
+        }
+    }
+}
+
+/// The table, and its makes as the engine takes them.
+fn drives() -> &'static DrivesConfig {
+    static TABLE: OnceLock<DrivesConfig> = OnceLock::new();
+    TABLE.get_or_init(|| DrivesConfig::embedded().expect("drives.toml is checked by a test"))
+}
+
+fn makes() -> &'static [Make] {
+    static MAKES: OnceLock<Vec<Make>> = OnceLock::new();
+    MAKES.get_or_init(|| {
+        let make = |d: &neutron_sim::drives::DriveSpec| Make {
+            aim: match d.aim {
+                DriveAim::Thruster => Aim::Nozzle,
+                DriveAim::Lift => Aim::Lift,
+                DriveAim::Rudder => Aim::Vane,
+                DriveAim::Fin => Aim::Fin,
+            },
+            strongest: d.newtons,
+            back: d.back,
+            swing: d.swing_deg.to_radians().tan(),
+            swing_time: d.swing_seconds,
+            spool: d.seconds,
+            top: d.top_speed,
+            cruise: d.cruise,
+            cost: d.cost,
+            draws: d.kw_per_kn,
+        };
+        drives().drive.iter().map(make).collect()
+    })
+}
+
+/// Says which cells of a ship are thrusters, instead of all that was said before; none takes the helm of thrusters away.
+/// `out` gets the number of the group for each, as the ticks name it, or 0xffffffff if there is no block in its cell. Such
+/// a one is left out.
+pub fn fit(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
+    with(handle, |ships| {
+        if input.len() < FIT_HEADER {
+            return refuse(Status::Size);
+        }
+        let mut read = Reader(input);
+        if read.u32() != SHIP_ABI {
+            return refuse(Status::Abi);
+        }
+        let (count, id, bow) = (read.u32() as usize, read.u64(), read.u32());
+        read.zeros::<4>().ok_or(Refusal(Status::Number, 0))?;
+        if count > MAX_THRUSTERS {
+            return refuse(Status::TooMany);
+        }
+        if input.len() != FIT_HEADER + count * THRUSTER_BYTES || out.len() < 4 * count {
+            return refuse(Status::Size);
+        }
+        if bow > 3 {
+            return refuse(Status::Number);
+        }
+        let ship = ships.world.bodies().find(|(_, b)| b.id() == id);
+        let hull = ship.ok_or(Refusal(Status::UnknownShip, 0))?.1.hull();
+        let (mut all, mut cells) = (Vec::with_capacity(count), HashSet::with_capacity(count));
+        let mut stands = Vec::with_capacity(count);
+        for i in 0..count {
+            let bad = Refusal(Status::Thruster, i as u32);
+            let at = [read.u32(), read.u32(), read.u32()].map(|v| v as i32);
+            let make = read.u32();
+            let make = drives()
+                .drive
+                .iter()
+                .position(|d| d.id == make)
+                .ok_or(bad)?;
+            let way = [read.u32(), read.u32(), read.u32()].map(|v| f64::from(v as i32));
+            let way = DVec3::from_array(way);
+            read.zeros::<4>().ok_or(bad)?;
+            let power = read.share(1.0).ok_or(bad)?;
+            if way.length_squared() != 1.0 || !cells.insert(at) {
+                return Err(bad);
+            }
+            stands.push(hull.has_block(at));
+            if stands[i] {
+                all.push(Thruster {
+                    at,
+                    way,
+                    make,
+                    power,
+                });
+            }
+        }
+        let others = ships.drives.iter().filter(|d| *d.0 != id);
+        let others: usize = others.map(|d| d.1.drive.thrusters.most_groups()).sum();
+        let thrusters = Thrusters::turned(makes(), &all, Quarter(bow as u8));
+        if others + thrusters.most_groups() > MAX_GROUPS {
+            return refuse(Status::TooMany);
+        }
+        let mut write = Writer(out);
+        let mut group = thrusters.group_of();
+        for &stands in &stands {
+            let group = if stands {
+                group.next().unwrap() as u32
+            } else {
+                u32::MAX
+            };
+            write.put(&group.to_le_bytes());
+        }
+        drop(group);
+        if count == 0 {
+            ships.drives.remove(&id);
+        } else if let Some(flown) = ships.drives.get_mut(&id) {
+            flown.drive.refit(thrusters);
+            flown.stands = stands;
+        } else {
+            let drive = Drive::new(thrusters);
+            ships.drives.insert(id, Flown { drive, stands });
+        }
+        Ok(())
+    })
+}
+
+/// Gives the thrusters of a ship their power, a share from 0 to 1 for each that was named, also for those left out.
+pub fn power(handle: i64, id: u64, input: &[u8]) -> Outcome {
+    with(handle, |ships| {
+        let flown = ships
+            .drives
+            .get_mut(&id)
+            .ok_or(Refusal(Status::UnknownShip, 0))?;
+        let (shares, rest) = input.as_chunks::<8>();
+        if !rest.is_empty() || shares.len() != flown.stands.len() {
+            return refuse(Status::Size);
+        }
+        let share = |bytes: &[u8; 8]| f64::from_le_bytes(*bytes);
+        let bad = shares.iter().position(|b| !(0.0..=1.0).contains(&share(b)));
+        if let Some(bad) = bad {
+            return Err(Refusal(Status::Number, bad as u32));
+        }
+        let standing = shares.iter().zip(&flown.stands).filter(|s| *s.1);
+        flown
+            .drive
+            .set_power(standing.map(|s| share(s.0)).enumerate());
         Ok(())
     })
 }
@@ -1181,6 +1462,7 @@ pub fn remove(handle: i64, id: u64) -> Outcome {
         let ship = ships.world.bodies().find(|(_, b)| b.id() == id);
         let ship = ship.ok_or(Refusal(Status::UnknownShip, 0))?.0;
         ships.world.remove(ship);
+        ships.drives.remove(&id);
         Ok(())
     })
 }
@@ -1353,6 +1635,37 @@ pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeJo
         // SAFETY: the range lies in a direct buffer that lives through the call, and that `EngineWorld` uses on this
         // thread only.
         join(world, unsafe { std::slice::from_raw_parts(input, len) })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeFit(
+    mut env: JNIEnv,
+    _class: JClass,
+    world: jlong,
+    input: JByteBuffer,
+    input_len: jint,
+    out: JByteBuffer,
+    out_len: jint,
+) -> jlong {
+    let call = |input: &[u8], out: &mut [u8]| fit(world, input, out);
+    guarded(|| with_buffers(&mut env, (&input, input_len), (&out, out_len), call))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativePower(
+    env: JNIEnv,
+    _class: JClass,
+    world: jlong,
+    ship: jlong,
+    input: JByteBuffer,
+    input_len: jint,
+) -> jlong {
+    guarded(|| {
+        let (input, len) = direct(&env, &input, input_len)?;
+        // SAFETY: as for a ship that joins.
+        let input = unsafe { std::slice::from_raw_parts(input, len) };
+        power(world, ship as u64, input)
     })
 }
 

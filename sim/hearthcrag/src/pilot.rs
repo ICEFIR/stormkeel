@@ -13,8 +13,8 @@
 
 use glam::DVec3;
 
-use crate::body::{Body, Env};
-use crate::thrusters::{Envelope, Levers, Order, Wrench};
+use crate::body::Env;
+use crate::thrusters::{Envelope, Levers, Order, Seen, Wrench};
 use crate::world::TICK;
 
 /// Each from -1 to 1.
@@ -144,7 +144,7 @@ fn approach(off: f64, brake: f64, time: f64) -> f64 {
 }
 
 /// The course and starboard as they lie on the map.
-fn level_axes(ship: &Body) -> (DVec3, DVec3) {
+fn level_axes(ship: &Seen) -> (DVec3, DVec3) {
     let bow = (ship.rot * DVec3::X).with_y(0.0);
     let bow = bow.try_normalize().unwrap_or(DVec3::X);
     (bow, bow.cross(DVec3::Y))
@@ -168,7 +168,7 @@ impl Pilot {
     }
 
     /// Learns from how the ship moved since the last call.
-    fn learn(&mut self, ship: &Body, auto: &Auto) {
+    fn learn(&mut self, ship: &Seen, auto: &Auto) {
         if auto.generation < 2 {
             (self.drift, self.twist) = (DVec3::ZERO, DVec3::ZERO);
         } else if let (Some([vel, spin, faster, turning]), false) = (self.before, self.kick.2 > 0.0)
@@ -180,28 +180,35 @@ impl Pilot {
         }
     }
 
+    /// Something else moved the ship, or nothing could.
+    pub fn look_away(&mut self) {
+        self.before = None;
+    }
+
     /// Has to be told what really came of the push and turn, on hull axes, so that it can learn from it.
-    pub fn told(&mut self, ship: &Body, env: &Env, given: Wrench) {
-        let faster = ship.rot * given.push / ship.mass() - DVec3::Y * env.gravity;
-        let own = ship.spin.cross(ship.world_inertia() * ship.spin);
-        let turning = ship.inv_world_inertia() * (ship.rot * given.turn - own);
+    pub fn told(&mut self, ship: impl Into<Seen>, env: &Env, given: Wrench) {
+        let ship = ship.into();
+        let faster = ship.rot * given.push / ship.mass - DVec3::Y * env.gravity;
+        let own = ship.spin.cross(ship.inertia * ship.spin);
+        let turning = ship.inv_inertia * (ship.rot * given.turn - own);
         self.before = Some([ship.vel, ship.spin, faster, turning]);
     }
 
     /// What is to be done in the next tick. Below the second generation the levers count, above it the wish.
     pub fn steer(
         &mut self,
-        ship: &Body,
+        ship: impl Into<Seen>,
         env: &Env,
         can: &Envelope,
         manner: &Manner,
         auto: &Auto,
         (levers, wish): (Levers, Wish),
     ) -> Order {
+        let ship = &ship.into();
         self.learn(ship, auto);
-        let (mass, pos, vel, spin) = (ship.mass(), ship.pos, ship.vel, ship.spin);
+        let (mass, pos, vel, spin) = (ship.mass, ship.pos, ship.vel, ship.spin);
         let (bow, starboard) = level_axes(ship);
-        let (inertia, back) = (ship.world_inertia(), ship.rot.conjugate());
+        let (inertia, back) = (ship.inertia, ship.rot.conjugate());
         // Most that it can turn faster about an axis, and how long it takes to answer there.
         let own = |axis: DVec3| {
             let a = (back * axis).abs();
@@ -346,7 +353,7 @@ impl Pilot {
             weights,
             levers: (!says).then_some(levers),
             ease,
-            wheel: -tips * (auto.wheel * mass * env.gravity * ship.radius()),
+            wheel: -tips * (auto.wheel * mass * env.gravity * ship.radius),
         }
     }
 }

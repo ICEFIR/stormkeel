@@ -2,10 +2,13 @@
 
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env};
-use hearthcrag::hull::Hull;
+use hearthcrag::drive::{Ask, Drive, People};
+use hearthcrag::hull::{Block, Hull};
 use hearthcrag::pilot::{Auto, Manner, Pilot, Wish};
 use hearthcrag::scenery::{self, empty_sky, palette, solid_box};
-use hearthcrag::thrusters::{Aim, Envelope, Levers, Make, Thruster, Thrusters, Wrench, carry_out};
+use hearthcrag::thrusters::{
+    Aim, Envelope, Levers, Make, Quarter, Thruster, Thrusters, Wrench, carry_out,
+};
 use hearthcrag::world::{TICK, World};
 use neutron_sim::handles::SlotHandle;
 
@@ -42,6 +45,7 @@ fn kit(mass: f64, each: i32) -> (Vec<Make>, Vec<Thruster>) {
         top: 30.0,
         cruise: 1.0,
         cost: 1.0,
+        draws: 1.0,
     };
     let makes = vec![
         Make {
@@ -401,7 +405,7 @@ fn every_force_has_a_place() {
         s.decide();
         let before = s.body();
         let (mut push, mut turn) = (DVec3::ZERO, DVec3::ZERO);
-        for (at, p, share) in s.thrusters.pushes(before) {
+        for (_, at, p, share) in s.thrusters.pushes(before) {
             let block = at.floor().to_array().map(|v| v as i32);
             assert!(share.abs() <= 3.0 && before.hull().has_block(block));
             push += p;
@@ -411,5 +415,195 @@ fn every_force_has_a_place() {
         assert!((push - s.given.push).length() < 1e-9 * weight);
         assert!((turn - s.given.turn).length() < 1e-9 * weight);
         s.go();
+    }
+}
+
+/// A ship as the host has it, with one call a tick.
+struct Hosted {
+    world: World,
+    ship: SlotHandle,
+    drive: Drive,
+}
+
+impl Hosted {
+    fn new() -> Self {
+        let ship = Ship::new(Auto::NONE, false);
+        let (makes, all) = kit(ship.body().mass(), 1);
+        Self {
+            drive: Drive::new(Thrusters::new(&makes, &all)),
+            world: ship.world,
+            ship: ship.ship,
+        }
+    }
+
+    fn body(&self) -> &Body {
+        self.world.get(self.ship).unwrap()
+    }
+
+    fn fly(&mut self, seconds: f64, ask: Option<&Ask>) {
+        for _ in 0..(seconds / TICK).round() as usize {
+            let env = self.world.env;
+            let mut ship = self.world.get_mut(self.ship).unwrap();
+            self.drive.steer(&mut ship, &env, ask);
+            self.world.step().unwrap();
+        }
+    }
+}
+
+/// A gyro takes its time, both ways. When it is gone, the levers stay where it had them until a hand moves one.
+#[test]
+fn a_control_wakes_and_runs_down() {
+    let mut s = Hosted::new();
+    let mut ask = Ask {
+        generation: 2,
+        people: People::Dwarven,
+        ..Ask::default()
+    };
+    ask.wish.ahead = 1.0;
+    s.fly(7.8, Some(&ask));
+    assert_eq!(s.drive.told().generation, 0, "it wakes for eight seconds");
+    assert!(s.body().vel.length() < 0.1, "and the wish waits");
+    s.fly(10.0, Some(&ask));
+    assert_eq!(s.drive.told().generation, 2);
+    assert!(s.body().vel.x > 5.0);
+    ask.generation = 0;
+    s.fly(19.8, Some(&ask));
+    assert_eq!(s.drive.told().generation, 2, "it runs on without power");
+    s.fly(1.0, Some(&ask));
+    let (told, going) = (*s.drive.told(), s.body().vel.x);
+    assert_eq!(told.generation, 0);
+    assert!(told.levers.lift.is_some(), "{told:?}");
+    s.fly(4.0, Some(&ask));
+    assert!(
+        (s.body().vel.x - going).abs() < 1.0,
+        "she goes on as before"
+    );
+    // The hand takes the levers from where they stand, and that changes nothing.
+    ask.levers = s.drive.told().levers;
+    s.fly(1.0, Some(&ask));
+    assert_eq!(s.drive.told().levers, ask.levers);
+    ask.levers.engines = [-1.0; 2];
+    s.fly(1.0, Some(&ask));
+    assert!(s.body().vel.x < going - 1.0, "now the hand has her");
+}
+
+/// Whoever steers and however hard: she is never faster along the bound than the host allows, and stops as soon as the told
+/// numbers promise.
+#[test]
+fn a_bound_holds_against_every_helm() {
+    for generation in 0..=3 {
+        for turned in [0.0f64, 0.7] {
+            let mut s = Hosted::new();
+            let mut ask = Ask {
+                generation,
+                ..Ask::default()
+            };
+            (ask.levers.engines, ask.wish.ahead) = ([1.0; 2], 1.0);
+            let way = DVec3::new(turned.cos(), 0.0, turned.sin());
+            ask.bound = Some((way, 6.0));
+            let mut most = 0.0f64;
+            for _ in 0..300 {
+                s.fly(TICK, Some(&ask));
+                most = most.max(s.body().vel.dot(way));
+            }
+            assert!(
+                (5.0..6.3).contains(&most),
+                "generation {generation}: {most}"
+            );
+
+            ask.bound = None;
+            s.fly(6.0, Some(&ask));
+            ask.bound = Some((way, 0.0));
+            let (at, going) = (s.body().pos, s.body().vel.dot(way));
+            assert!(going > 5.0, "generation {generation}, {turned}: {going}");
+            s.fly(TICK, Some(&ask));
+            let (brake, after) = (0.8 * s.drive.told().brake, s.drive.told().brakes_after);
+            s.fly(20.0, Some(&ask));
+            let took = (s.body().pos - at).dot(way);
+            let promised = going * going / (2.0 * brake) + going * 4.0 * after;
+            assert!(
+                took < promised,
+                "generation {generation}: {took} of {promised}"
+            );
+            let left = s.body().vel.dot(way);
+            assert!(
+                left < 0.1,
+                "generation {generation}, {turned}: {left}, {took} of {promised}"
+            );
+        }
+    }
+}
+
+/// With nobody at the helm the engines stop. Less power is less push, and a lost block gives none whatever it is said to
+/// get.
+#[test]
+fn power_and_an_empty_helm() {
+    let mut s = Hosted::new();
+    let mut ask = Ask::default();
+    ask.levers.engines = [1.0; 2];
+    s.fly(2.0, Some(&ask));
+    let full = s.drive.told().power;
+    let (_, all) = kit(1.0, 1);
+    let mains = || (0..all.len()).filter(|&i| all[i].make == 0);
+    s.drive.set_power(mains().map(|i| (i, 0.5)));
+    s.fly(2.0, Some(&ask));
+    assert!(s.drive.told().power < 0.9 * full);
+    let lost = mains().next().unwrap();
+    let groups: Vec<usize> = s.drive.thrusters.group_of().collect();
+    s.world.hit(s.ship, &[all[lost].at]);
+    s.drive.set_power([(lost, 1.0)].into_iter());
+    s.fly(1.0, Some(&ask));
+    let left = s.drive.thrusters.pushes(s.body());
+    assert!(left.map(|p| p.0).all(|group| group != groups[lost]));
+    s.fly(3.0, None);
+    assert!(s.drive.told().push < 0.05, "{:?}", s.drive.told());
+}
+
+/// A ship may be built with her bow any way. She flies the same.
+#[test]
+fn the_bow_may_point_anywhere() {
+    let fly = |quarter: u8, start: DQuat| {
+        let bow = Quarter(quarter);
+        let own = |at: [i32; 3]| {
+            let middle = DVec3::from_array(at.map(|v| f64::from(v) + 0.5));
+            bow.to_own(middle).to_array().map(|v| v.floor() as i32)
+        };
+        let blocks = solid_box([14, 5, 7])
+            .into_iter()
+            .map(|b| Block { at: own(b.at), ..b });
+        let hull = Hull::build(&blocks.collect::<Vec<_>>(), palette()).unwrap();
+        let body = Body::new(hull, DVec3::Y * 1000.0, start);
+        let (makes, all) = kit(body.mass(), 1);
+        let turned = |t: Thruster| Thruster {
+            at: own(t.at),
+            way: bow.to_own(t.way),
+            ..t
+        };
+        let all: Vec<_> = all.into_iter().map(turned).collect();
+        let mut world = scenery::world(empty_sky(), Env::default(), 1);
+        let ship = world.insert(1, Box::new(body)).unwrap();
+        let mut s = Hosted {
+            drive: Drive::new(Thrusters::turned(&makes, &all, bow)),
+            world,
+            ship,
+        };
+        let mut ask = Ask {
+            generation: 2,
+            ..Ask::default()
+        };
+        (ask.wish.ahead, ask.wish.turn) = (1.0, 0.3);
+        s.fly(5.0, Some(&ask));
+        s.world.hit(ship, &[all[0].at]);
+        s.fly(5.0, Some(&ask));
+        (s.body().vel, s.drive.told().power)
+    };
+    let (vel, power) = fly(0, DQuat::IDENTITY);
+    assert!(vel.length() > 10.0);
+    for quarter in 1..4 {
+        // Laid so that the bow is the same way in the world.
+        let back = DQuat::from_rotation_y(-f64::from(quarter) * std::f64::consts::FRAC_PI_2);
+        let (other, needs) = fly(quarter, back);
+        assert!(vel.distance(other) < 1e-3, "{quarter}: {vel} {other}");
+        assert!((needs / power - 1.0).abs() < 1e-3);
     }
 }

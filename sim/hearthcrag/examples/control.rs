@@ -67,6 +67,7 @@ fn kit(plan: Plan, blocks: &[Block], hull: Hull) -> Kit {
         top: plan.top.1,
         cruise: 1.0,
         cost,
+        draws: 0.0,
     };
     let makes = vec![
         Make {
@@ -850,6 +851,7 @@ fn cost() {
             top: 50.0,
             cruise: 1.0,
             cost: 1.0,
+            draws: 0.0,
         };
         let makes = [
             make(Aim::Nozzle, 1.0, 0.0, 0.36),

@@ -7,13 +7,13 @@
 //! All pushes and turns here are on hull axes, turns about the centre of mass. Nothing takes memory after
 //! [`Thrusters::new`], and nothing depends on time or on the order in which thrusters were named.
 
-use glam::DVec3;
+use glam::{DMat3, DQuat, DVec3};
 
 use crate::body::{Body, ShipMut};
 use crate::hull::Hull;
 use crate::world::TICK;
 
-const G: f64 = 9.81;
+pub(crate) const G: f64 = 9.81;
 /// Thrusters this close to each other along every axis are side by side.
 const NEAR: i32 = 3;
 /// A group is at most this part of the length between all thrusters, or three blocks. A row of lift cores along the
@@ -65,6 +65,8 @@ pub struct Make {
     pub cruise: f64,
     /// How dear its power is next to that of others. The dear ones only do what the cheap ones cannot, or not yet.
     pub cost: f64,
+    /// Watts for each newton it gives.
+    pub draws: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,6 +106,84 @@ pub struct Order {
     pub ease: f64,
     /// The turn that a heavy wheel aboard gives by itself.
     pub wheel: DVec3,
+}
+
+/// What a helm knows of a ship, on axes on which her bow is along x and up along y.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    pub rot: DQuat,
+    /// Of the centre of mass, like the velocity.
+    pub pos: DVec3,
+    pub vel: DVec3,
+    pub spin: DVec3,
+    pub mass: f64,
+    /// In host coordinates, but on these axes.
+    pub centre: DVec3,
+    pub radius: f64,
+    /// In the world, and the other way round.
+    pub inertia: DMat3,
+    pub inv_inertia: DMat3,
+}
+
+impl Seen {
+    /// With the bow turned from the ship's own x by so many quarters about her y.
+    pub fn of(ship: &Body, bow: Quarter) -> Self {
+        Self {
+            rot: ship.rot * bow.turn(),
+            pos: ship.pos,
+            vel: ship.vel,
+            spin: ship.spin,
+            mass: ship.mass(),
+            centre: bow.to_bow(ship.centre()),
+            radius: ship.radius(),
+            inertia: ship.world_inertia(),
+            inv_inertia: ship.inv_world_inertia(),
+        }
+    }
+}
+
+impl From<&Body> for Seen {
+    fn from(ship: &Body) -> Self {
+        Self::of(ship, Quarter::default())
+    }
+}
+
+/// Which way a ship was built: her bow is along x, -z, -x or z of her own coordinates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Quarter(pub u8);
+
+impl Quarter {
+    fn turn(self) -> DQuat {
+        // Exact, so that a ship flies the same whichever way she was built.
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        let (y, w) = [(0.0, 1.0), (half, half), (1.0, 0.0), (half, -half)][self.0 as usize % 4];
+        DQuat::from_xyzw(0.0, y, 0.0, w)
+    }
+
+    /// From the ship's own axes to those of the bow, and back.
+    pub fn to_bow(self, v: DVec3) -> DVec3 {
+        let DVec3 { x, y, z } = v;
+        [
+            v,
+            DVec3::new(-z, y, x),
+            DVec3::new(-x, y, -z),
+            DVec3::new(z, y, -x),
+        ][self.0 as usize % 4]
+    }
+
+    pub fn to_own(self, v: DVec3) -> DVec3 {
+        Self((4 - self.0 % 4) % 4).to_bow(v)
+    }
+
+    /// The same for cells: that in which the middle of this one comes to lie.
+    fn cell_to_bow(self, at: [i32; 3]) -> [i32; 3] {
+        let middle = DVec3::from_array(at.map(|v| f64::from(v) + 0.5));
+        self.to_bow(middle).to_array().map(|v| v.floor() as i32)
+    }
+
+    fn cell_to_own(self, at: [i32; 3]) -> [i32; 3] {
+        Self((4 - self.0 % 4) % 4).cell_to_bow(at)
+    }
 }
 
 /// A push in newtons and a turn in newton metres.
@@ -158,9 +238,14 @@ struct Row {
 #[derive(Clone, Debug)]
 pub struct Thrusters {
     makes: Vec<Make>,
+    /// Everything else here is on the axes of the bow.
+    pub bow: Quarter,
+    /// By place.
     all: Vec<Thruster>,
     /// Which group each belongs to.
     of: Vec<usize>,
+    /// Where each one that was named is in these.
+    named: Vec<usize>,
     groups: Vec<Group>,
     rows: Vec<Row>,
     /// What the last tick found, to begin with.
@@ -180,10 +265,27 @@ impl std::fmt::Debug for Row {
 }
 
 impl Thrusters {
-    /// Finds the groups.
+    /// For a ship whose bow is along her own x.
     pub fn new(makes: &[Make], thrusters: &[Thruster]) -> Self {
-        let mut all = thrusters.to_vec();
-        all.sort_by_key(|t| t.at);
+        Self::turned(makes, thrusters, Quarter::default())
+    }
+
+    /// Finds the groups. The thrusters are named on the ship's own axes, and all else afterwards is on those of the bow.
+    pub fn turned(makes: &[Make], thrusters: &[Thruster], bow: Quarter) -> Self {
+        let on_bow = |t: &Thruster| Thruster {
+            at: bow.cell_to_bow(t.at),
+            way: bow.to_bow(t.way),
+            ..*t
+        };
+        let thrusters: Vec<Thruster> = thrusters.iter().map(on_bow).collect();
+        let mut by_place: Vec<usize> = (0..thrusters.len()).collect();
+        by_place.sort_by_key(|&i| thrusters[i].at);
+        let all: Vec<Thruster> = by_place.iter().map(|&i| thrusters[i]).collect();
+        let mut named = vec![0; all.len()];
+        by_place
+            .iter()
+            .enumerate()
+            .for_each(|(place, &i)| named[i] = place);
         let mut of = vec![usize::MAX; all.len()];
         let mut groups = Vec::new();
         let mut open = Vec::new();
@@ -201,10 +303,17 @@ impl Thrusters {
             let (mut lo, mut hi) = (all[first].at, all[first].at);
             while let Some(i) = open.pop() {
                 let a = all[i];
-                for (j, b) in all.iter().enumerate() {
-                    let near = (0..3).all(|k| (a.at[k] - b.at[k]).abs() <= NEAR);
+                // They lie by x, then y, then z, so those near it are in short rows.
+                let rows = (-NEAR..=NEAR).flat_map(|x| (-NEAR..=NEAR).map(move |y| (x, y)));
+                let near = rows.flat_map(|(x, y)| {
+                    let row = |z: i32| [a.at[0] + x, a.at[1] + y, a.at[2] + z];
+                    all.partition_point(|t| t.at < row(-NEAR))
+                        ..all.partition_point(|t| t.at <= row(NEAR))
+                });
+                for j in near {
+                    let b = all[j];
                     let fits = (0..3).all(|k| hi[k].max(b.at[k]) - lo[k].min(b.at[k]) <= reach);
-                    if of[j] == usize::MAX && near && fits && a.make == b.make && a.way == b.way {
+                    if of[j] == usize::MAX && fits && a.make == b.make && a.way == b.way {
                         (0..3).for_each(|k| {
                             (lo[k], hi[k]) = (lo[k].min(b.at[k]), hi[k].max(b.at[k]))
                         });
@@ -230,9 +339,11 @@ impl Thrusters {
         }
         let mut found = Self {
             makes: makes.to_vec(),
+            bow,
             rows: Vec::with_capacity(3 * groups.len()),
             all,
             of,
+            named,
             groups,
             last: [0.0; 6],
             given: Wrench::default(),
@@ -242,6 +353,18 @@ impl Thrusters {
         found.add_up();
         found.built = found.lift();
         found
+    }
+
+    /// Lets each group begin with what thrusters of its kind did in the cell of one of its own.
+    pub fn take_over(&mut self, before: &Self) {
+        for (t, &g) in self.all.iter().zip(&self.of) {
+            if let Ok(i) = before.all.binary_search_by_key(&t.at, |b| b.at) {
+                let (was, now) = (&before.groups[before.of[i]], &mut self.groups[g]);
+                if (was.make, was.way) == (now.make, now.way) {
+                    now.now = was.now;
+                }
+            }
+        }
     }
 
     /// Sums the groups. One that lost all is empty and does nothing.
@@ -263,7 +386,7 @@ impl Thrusters {
     pub fn check(&mut self, hull: &Hull) -> bool {
         let mut lost = false;
         for t in self.all.iter_mut().filter(|t| t.power > 0.0) {
-            if !hull.has_block(t.at) {
+            if !hull.has_block(self.bow.cell_to_own(t.at)) {
                 t.power = 0.0;
                 lost = true;
             }
@@ -274,19 +397,57 @@ impl Thrusters {
         lost
     }
 
+    /// Gives some more or less power, each by its place in the list that was named. Returns whether that changed
+    /// anything. One whose block is gone loses it again at the next [`Thrusters::check`].
+    pub fn set_power(&mut self, powers: impl Iterator<Item = (usize, f64)>) -> bool {
+        let mut changed = false;
+        for (thruster, power) in powers {
+            let has = &mut self.all[self.named[thruster]].power;
+            changed |= std::mem::replace(has, power) != power;
+        }
+        if changed {
+            self.add_up();
+        }
+        changed
+    }
+
+    /// The group of each that was named, by the number it has in [`Thrusters::pushes`].
+    pub fn group_of(&self) -> impl Iterator<Item = usize> {
+        self.named.iter().map(|&i| self.of[i])
+    }
+
+    /// Groups there ever were, also those that lost all.
+    pub fn most_groups(&self) -> usize {
+        self.groups.len()
+    }
+
+    /// Watts that they take for what they give now.
+    pub fn power(&self) -> f64 {
+        let each = |g: &Group| {
+            let make = &self.makes[g.make];
+            make.draws * make.strongest * g.real.count * g.now[0].abs()
+        };
+        self.groups.iter().map(each).sum()
+    }
+
     pub fn groups(&self) -> usize {
         self.groups.iter().filter(|g| g.real.count > 0.0).count()
     }
 
-    /// What each group does now, for whoever carries it out or draws it: where it pushes in host coordinates, with how
+    /// What each group that is left does now, for whoever carries it out or draws it: its number, where it pushes in host coordinates, with how
     /// many newtons, and what share of its full push that is.
-    pub fn pushes(&self, ship: &Body) -> impl Iterator<Item = (DVec3, DVec3, f64)> {
-        let (up, vel, spin) = local(ship);
-        let centre = ship.centre();
+    pub fn pushes(
+        &self,
+        ship: impl Into<Seen>,
+    ) -> impl Iterator<Item = (usize, DVec3, DVec3, f64)> {
+        let ship: Seen = ship.into();
+        let (up, vel, spin) = local(&ship);
+        let centre = ship.centre;
         self.groups
             .iter()
-            .filter(|g| g.real.count > 0.0)
-            .map(move |g| {
+            .enumerate()
+            .filter(|(_, g)| g.real.count > 0.0)
+            .map(move |(i, g)| {
                 let at = self.place(g, g.real, centre);
                 let wind = vel + spin.cross(at - centre);
                 let full = self.full(g, g.real, wind);
@@ -296,7 +457,7 @@ impl Thrusters {
                     g.way
                 };
                 let push = way * g.now[0] + g.sides[0] * g.now[1] + g.sides[1] * g.now[2];
-                (at, push * full + self.hold(g, wind, ship.mass()), g.now[0])
+                (i, at, push * full + self.hold(g, wind, ship.mass), g.now[0])
             })
     }
 
@@ -333,13 +494,13 @@ impl Thrusters {
     }
 
     /// The same of all of them.
-    fn fins(&self, ship: &Body) -> Wrench {
+    fn fins(&self, ship: &Seen) -> Wrench {
         let (_, vel, spin) = local(ship);
-        let centre = ship.centre();
+        let centre = ship.centre;
         let mut all = Wrench::default();
         for g in &self.groups {
             let arm = self.place(g, g.real, centre) - centre;
-            let push = self.hold(g, vel + spin.cross(arm), ship.mass());
+            let push = self.hold(g, vel + spin.cross(arm), ship.mass);
             all.push += push;
             all.turn += arm.cross(push);
         }
@@ -347,12 +508,12 @@ impl Thrusters {
     }
 
     /// Fills the rows: with what they can do in one tick with that much ease, or otherwise with all they can do in time.
-    fn look(&mut self, ship: &Body, ease: Option<f64>, hand: Option<Levers>) {
+    fn look(&mut self, ship: &Seen, ease: Option<f64>, hand: Option<Levers>) {
         let (up, vel, spin) = local(ship);
-        let centre = ship.centre();
+        let centre = ship.centre;
         let unit = units(ship);
         // Amidships the lever stands where all that were built in would carry her. It does not know of any that are lost.
-        let lift = hand.map_or(0.0, |l| l.lift.unwrap_or(ship.mass() * G / self.built));
+        let lift = hand.map_or(0.0, |l| l.lift.unwrap_or(ship.mass * G / self.built));
         let mut rows = std::mem::take(&mut self.rows);
         rows.clear();
         for g in &self.groups {
@@ -467,24 +628,36 @@ impl Thrusters {
             .max(1e-9)
     }
 
-    /// How fast the lift alone could take her up, by the strength of each core.
+    /// How fast the lift alone could take her up, and the main thrusters ahead.
     fn rises(&self) -> f64 {
-        let lifts = self
-            .groups
-            .iter()
-            .filter(|g| self.makes[g.make].aim == Aim::Lift);
-        let each = |g: &Group| self.makes[g.make].strongest * g.real.count / self.makes[g.make].top;
-        self.lift() / lifts.map(each).sum::<f64>().max(1e-9)
+        self.top(|g| self.makes[g.make].aim == Aim::Lift)
+    }
+
+    fn fastest(&self) -> f64 {
+        self.top(|g| self.makes[g.make].aim == Aim::Nozzle && g.way.x > 0.7)
+    }
+
+    /// Speed at which these can push no more, by the strength of each.
+    fn top(&self, these: impl Fn(&Group) -> bool) -> f64 {
+        let (mut all, mut slow) = (0.0, 0.0);
+        for g in self.groups.iter().filter(|g| these(g)) {
+            let make = &self.makes[g.make];
+            let strong = make.strongest * g.real.count;
+            all += strong;
+            slow += strong / make.top;
+        }
+        if slow > 0.0 { all / slow } else { 1.0 }
     }
 
     /// Shares out what is wanted for the next tick, as well as they can within it. Returns what comes of it.
-    pub fn share_out(&mut self, ship: &Body, order: &Order) -> Wrench {
+    pub fn share_out(&mut self, ship: impl Into<Seen>, order: &Order) -> Wrench {
+        let ship = &ship.into();
         self.look(ship, Some(order.ease), order.levers);
         let unit = units(ship);
         let fins = self.fins(ship);
         let want = std::array::from_fn(|k| (order.want.row()[k] - fins.row()[k]) / unit[k]);
         self.steps = find(&mut self.rows, want, &order.weights, &mut self.last);
-        let (centre, mut given, mut i) = (ship.centre(), Wrench::default(), 0);
+        let (centre, mut given, mut i) = (ship.centre, Wrench::default(), 0);
         for g in &mut self.groups {
             let make = &self.makes[g.make];
             g.now[0] = self.rows[i].share;
@@ -497,7 +670,7 @@ impl Thrusters {
                 }
             }
         }
-        for (at, push, _) in self.pushes(ship) {
+        for (_, at, push, _) in self.pushes(*ship) {
             given.push += push;
             given.turn += (at - centre).cross(push);
         }
@@ -508,8 +681,9 @@ impl Thrusters {
 
     /// Where the levers would stand for what the thrusters do now. They move along with a control, so that nothing jerks
     /// when a hand takes over from it.
-    pub fn levers(&self, ship: &Body) -> Levers {
-        let centre = ship.centre();
+    pub fn levers(&self, ship: impl Into<Seen>) -> Levers {
+        let ship = &ship.into();
+        let centre = ship.centre;
         let mut sums = [(0.0, 0.0); 3];
         for g in self.groups.iter().filter(|g| g.real.count > 0.0) {
             let which = match self.makes[g.make].aim {
@@ -538,7 +712,8 @@ impl Thrusters {
 
     /// What they can do together at most, each way without turning or pushing the ship any other way and while they
     /// carry her. It takes some tens of microseconds, and is needed only when a thruster comes or goes.
-    pub fn envelope(&mut self, ship: &Body) -> Envelope {
+    pub fn envelope(&mut self, ship: impl Into<Seen>) -> Envelope {
+        let ship = &ship.into();
         let unit = units(ship);
         self.look(ship, None, None);
         // Whatever else she does, she carries herself. If she cannot, she keeps some of what is left to stay level.
@@ -586,6 +761,7 @@ impl Thrusters {
             lift: self.lift(),
             built: self.built,
             rises: self.rises(),
+            fastest: self.fastest(),
             turn: DVec3::from_array(turn.map(|t| t.0)),
             push_lag: DVec3::new(ahead.1.max(astern.1), up.1, side.1),
             turn_lag: DVec3::from_array(turn.map(|t| t.1)),
@@ -607,6 +783,8 @@ pub struct Envelope {
     pub turn: DVec3,
     /// Metres per second at which a ship can rise no more, see [`Make::top`].
     pub rises: f64,
+    /// The same for the main thrusters ahead.
+    pub fastest: f64,
     /// Seconds that they take to it.
     pub push_lag: DVec3,
     pub turn_lag: DVec3,
@@ -614,13 +792,14 @@ pub struct Envelope {
 
 impl Envelope {
     /// What is left of the lift while she rises, or how much more it is while she is forced down.
-    pub(crate) fn lifts(&self, ship: &Body) -> f64 {
+    pub(crate) fn lifts(&self, ship: &Seen) -> f64 {
         (1.0 - ship.vel.y / self.rises).clamp(0.0, HARDEST)
     }
 
     /// For ships that nobody aboard flies: moves what is given towards what is wanted, as far as the thrusters could that
     /// were counted into this. No thruster is looked at.
-    pub fn follow(&self, ship: &Body, given: &mut Wrench, order: &Order) {
+    pub fn follow(&self, ship: impl Into<Seen>, given: &mut Wrench, order: &Order) {
+        let ship = &ship.into();
         let want = order.want;
         let lo = DVec3::new(-self.astern, 0.0, -self.side);
         let hi = DVec3::new(self.ahead, self.up * self.lifts(ship), self.side);
@@ -642,15 +821,15 @@ pub fn carry_out(ship: &mut ShipMut, given: Wrench) {
 }
 
 /// Up, velocity and spin on hull axes.
-fn local(ship: &Body) -> (DVec3, DVec3, DVec3) {
+fn local(ship: &Seen) -> (DVec3, DVec3, DVec3) {
     let back = ship.rot.conjugate();
     (back * DVec3::Y, back * ship.vel, back * ship.spin)
 }
 
 /// The weight, and that at the end of the ship. In these units all numbers are about 1.
-fn units(ship: &Body) -> [f64; 6] {
-    let weight = ship.mass() * G;
-    let turn = weight * ship.radius();
+fn units(ship: &Seen) -> [f64; 6] {
+    let weight = ship.mass * G;
+    let turn = weight * ship.radius;
     [weight, weight, weight, turn, turn, turn]
 }
 
