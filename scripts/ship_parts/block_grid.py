@@ -90,10 +90,11 @@ KINDS: dict[str, Kind] = {
     "hoop_dk": Kind("hoop_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab"),
     "barrel": Kind("crate", "minecraft:barrel"),
     "iron": Kind("iron_plate", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", "neutron:riveted_iron_wall", half="neutron:riveted_iron_upright_slab"),
-    "black": Kind("iron_black", "neutron:blackened_iron", "neutron:blackened_iron_slab"),   # the skin of old guns
+    "black": Kind("iron_black", "neutron:blackened_iron", "neutron:blackened_iron_slab", half="neutron:blackened_iron_upright_slab"),   # the skin of old guns
     "iron_worn": Kind("iron_worn", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", half="neutron:riveted_iron_upright_slab"),
     # Heavy plates of the old guns. Their blocks and their slopes join into long plates, as `forged.py` draws them.
-    **{name: Kind(tile, f"neutron:{name}", slope=f"neutron:{name}_slope") for name, tile in (("dark_iron", "iron_worn"), ("dark_bronze", "umber"), ("worn_iron", "iron_plate"), ("old_bronze", "hoop_dk"))},
+    **{name: Kind(tile, f"neutron:{name}", slab, half=half, slope=f"neutron:{name}_slope") for name, tile, slab, half in (("dark_iron", "iron_worn", "neutron:dark_iron_slab", "neutron:dark_iron_upright_slab"),
+       ("dark_bronze", "umber", "", ""), ("worn_iron", "iron_plate", "neutron:worn_iron_slab", ""), ("old_bronze", "umber_riv", "", ""))},
     "umber": Kind("umber", "neutron:umber_bronze", "neutron:umber_bronze_slab", "neutron:umber_bronze_stairs", half="neutron:umber_bronze_upright_slab"),   # dark bronze, so that window and fire are brighter than any metal
     "copper": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),  # pipes: the game's copper turns pink in evening light
     "plank": Kind("plank", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
@@ -121,7 +122,9 @@ KINDS: dict[str, Kind] = {
     "shutter": Kind("timber", other="minecraft:spruce_trapdoor"),
     "lantern": Kind("lamp", other="minecraft:lantern"),
     "chain": Kind("chain", other="minecraft:chain"),
-    "ladder": Kind("timber", other="minecraft:ladder[facing=?]"),   # it looks away from the wall it hangs on
+    "ladder": Kind("timber", other="minecraft:ladder[facing=?]"),   # it looks away from the wall it hangs on, and so do ours
+    "iron_ladder": Kind("iron_dk", other="neutron:dark_iron_ladder[facing=?]"),
+    "pearl_ladder": Kind("ivory_hi", other="neutron:pearl_ladder[facing=?]"),
     "rungs": Kind("iron_dk", other="create:andesite_ladder[facing=?]"),   # the same of dark iron
 }
 
@@ -679,7 +682,9 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts = [(((6.5 * p, 9.5 * p), (7.5 * p, 8.5 * p), full), tile), (((7.5 * p, 8.5 * p), (6.5 * p, 9.5 * p), full), tile)]
     elif (plain := b.kind.partition("[")[0]) in FURNITURE:
         parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, *(b.kind.partition(f"{word}=")[2].partition(",")[0].rstrip("]") for word in ("facing", "axis")))]
-    elif b.kind in ("ladder", "rungs"):
+    elif b.kind == "pearl_ladder":   # rungs alone, each let into the wall at both ends
+        parts = [(box, tile) for z in (0, 4, 8, 12) for box in (((3 * p, 13 * p), (14 * p, 15 * p), (z * p, (z + 1) * p)), ((3 * p, 4 * p), (15 * p, 1), (z * p, (z + 1) * p)), ((12 * p, 13 * p), (15 * p, 1), (z * p, (z + 1) * p)))]
+    elif b.kind in ("ladder", "iron_ladder", "rungs"):
         parts = [((x, (14 * p, 15 * p), full), tile) for x in ((2 * p, 4 * p), (12 * p, 14 * p))] + [(((p, 15 * p), (15 * p, 1), (z * p, (z + 2) * p)), tile) for z in (1, 5, 9, 13)]
     else:
         raise KeyError(f"no outline for {b}")
