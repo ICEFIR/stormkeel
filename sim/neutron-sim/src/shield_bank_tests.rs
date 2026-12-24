@@ -459,6 +459,13 @@ fn numbers_that_are_none_change_nothing() {
     assert!(w.to_snapshot().is_ok());
 }
 
+/// The promise is 2 ms on our own machine. GitHub's shared machines are slower and uneven: the shots at sheets take 1.0 to 1.4 ms here and 2.1
+/// to 2.2 there. So they get 3 ms, which these shots still break if they become twice as slow.
+fn assert_quick(what: &str, micros: f64) {
+    let limit = if std::env::var_os("GITHUB_ACTIONS").is_some() { 3000.0 } else { 2000.0 };
+    assert!(micros < limit, "{what} took {micros:.0} us, the limit is {limit:.0} us");
+}
+
 /// `just sim-soak`: a thousand shields under fire are a small part of a tick, and so are a thousand explosions.
 #[test]
 #[ignore = "run via `just sim-soak`"]
@@ -481,7 +488,8 @@ fn soak_a_thousand_shields() {
         assert_eq!(hit, 4000, "every blast meets four shields");
     }
     println!("1000 shields: {:.0} us a tick at rest, {:.0} us with 200 shots; 1000 blasts at four shields each: {:.0} us", fastest[0], fastest[1], fastest[2]);
-    assert!(fastest[1] < 2000.0 && fastest[2] < 2000.0, "{fastest:?} us");
+    assert_quick("a tick with 200 shots at 1000 shields", fastest[1]);
+    assert_quick("1000 blasts at four shields each", fastest[2]);
 }
 
 /// `just sim-soak`: a thousand heavy shots that each come at two dwarven ships, some stopped and most calling sheets, stay a small part of a tick.
@@ -511,7 +519,7 @@ fn soak_a_thousand_shots_at_sheets() {
     }
     println!("1000 heavy shots, each at two of {SHIPS} dwarven ships: {fastest:.0} us a tick, {stopped} stopped, {moved} sheets on their way");
     assert!(stopped > 50 && moved > 50, "{stopped} stopped and {moved} moved prove little");
-    assert!(fastest < 2000.0, "{fastest:.0} us");
+    assert_quick("a tick with 1000 heavy shots at sheets", fastest);
 }
 
 /// A long oval round a ship: shots, blasts and another crystal all meet the same one.
