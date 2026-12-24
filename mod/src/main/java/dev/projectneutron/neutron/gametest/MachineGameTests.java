@@ -411,8 +411,11 @@ public final class MachineGameTests {
         };
         Vec3[] own = new Vec3[1];
         helper.startSequence().thenExecuteFor(5, stand).thenExecute(() -> {
+            helper.assertTrue(MachineRiders.told(player) == null, "their computer has said nothing yet");
+            MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, new Vec3(50, 0, 0)), player);
+        }).thenExecuteFor(4, stand).thenExecute(() -> {
             Vec3 told = MachineRiders.told(player);
-            helper.assertTrue(told != null && told.distanceTo(stands) < 0.01, "before they say anything it is what the server sees, not " + told);
+            helper.assertTrue(told != null && told.distanceTo(stands) < 0.01, "a lie is replaced by what the server sees, but told is " + told);
             own[0] = MachineRiders.seenFrom(player);
             MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, own[0].add(0.5, 0, 0)), player);
         }).thenExecuteFor(4, stand).thenExecute(() -> {
