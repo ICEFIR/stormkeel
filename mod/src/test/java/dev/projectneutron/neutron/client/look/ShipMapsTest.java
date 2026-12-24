@@ -320,6 +320,37 @@ class ShipMapsTest {
     }
 
     @Test
+    void whatIsStillBeingReadCountsAsUsed() {
+        int crowd = 64;
+        DrawnPart.Room room = new DrawnPart.Room(crowd);
+        BlockPos low = new BlockPos(0, 64, 0), high = new BlockPos(15, 79, 15);
+        List<DrawnThing> many = new ArrayList<>(), others = new ArrayList<>();
+        for (int i = 0; i < crowd; i++) {
+            many.add(new FakeThing(low).with(FakeThing.plate(2, 2, 6, 6, 5), new Matrix4f()));
+            others.add(new FakeThing(low).with(FakeThing.plate(2, 2, 6, 6, 9), new Matrix4f()));
+        }
+        ShipMap one = new ShipMap(card, room, low, high, 1), two = new ShipMap(card, room, low, high, 1);
+        one.refresh(Map.of(), many, low, high);
+        while (one.work(false, 0)) {
+            // works out all parts
+        }
+        assertEquals(0, room.left());
+        one.work(true, 0);   // takes up the section, with all its layers
+        one.refresh(Map.of(), List.of(), low, high);
+        assertEquals(0, room.left(), "the parts have gone, but what they showed is still read");
+        two.refresh(Map.of(), others, low, high);
+        while (two.work(false, 0)) {
+            assertEquals(0, room.left());
+        }
+        one.work(true, 0);
+        assertEquals(ShipMap.LAYERS, room.left(), "what has been read is free");
+        one.delete();
+        assertEquals(crowd, room.left(), "and all of it once the map has gone");
+        two.delete();
+        assertEquals(crowd, room.left());
+    }
+
+    @Test
     void aCrowdOnOneShipDoesNotHoldUpAnother() {
         List<DrawnThing> crowd = new ArrayList<>();
         for (int i = 0; i < 300; i++) {

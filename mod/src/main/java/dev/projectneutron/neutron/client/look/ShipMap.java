@@ -62,7 +62,7 @@ final class ShipMap {
     /** The section that is read just now, what has been found in it, and the parts that have still to be laid over it. */
     private @Nullable SectionPos reading;
     private final byte[] halves = new byte[SECTION * SECTION * SECTION];
-    private final List<byte[]> layers = new ArrayList<>();
+    private final List<DrawnPart.Layer> layers = new ArrayList<>();
     private boolean empty;
     private final LongOpenHashSet filled = new LongOpenHashSet();
     private final ObjectLinkedOpenHashSet<SectionPos> unread = new ObjectLinkedOpenHashSet<>();
@@ -225,10 +225,11 @@ final class ShipMap {
             return;
         }
         for (int k = 0; k < LAYERS && !layers.isEmpty(); k++) {
-            byte[] layer = layers.removeLast();
+            DrawnPart.Layer layer = layers.removeLast();
             for (int i = 0; i < halves.length; i++) {
-                halves[i] |= layer[i];
+                halves[i] |= layer.halves[i];
             }
+            layer.letGo();
         }
         if (layers.isEmpty()) {
             send(reading);
@@ -242,10 +243,9 @@ final class ShipMap {
         }
         Column column = columns.get(ChunkPos.asLong(at.x(), at.z()));
         boolean air = column == null || column.isEmpty(at.y());
-        layers.clear();
         if (within(at, partsLow, partsHigh)) {
             for (DrawnPart part : partsIn.getOrDefault(at.asLong(), Set.of())) {
-                layers.add(part.in(at.asLong()));
+                layers.add(part.in(at.asLong()).hold());
             }
         }
         empty = air && layers.isEmpty();
@@ -300,6 +300,8 @@ final class ShipMap {
 
     void delete() {
         parts.values().forEach(DrawnPart::delete);
+        layers.forEach(DrawnPart.Layer::letGo);
+        layers.clear();
         card.drop(cells);
         card.drop(coarse);
     }

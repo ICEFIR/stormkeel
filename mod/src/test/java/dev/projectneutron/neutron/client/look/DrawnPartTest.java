@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -18,13 +19,13 @@ class DrawnPartTest {
     private final DrawnPart.Room room = new DrawnPart.Room(64);
 
     private static LongSet all(DrawnPart part) {
-        LongSet changed = LongSet.of();
+        LongSet changed = new LongOpenHashSet();
         if (!part.works()) {
             part.look(0);
         }
         for (int i = 0; part.works(); i++) {
             assertTrue(i < 100_000, "never ends");
-            changed = part.step(50);
+            changed.addAll(part.step(50));
         }
         return changed;
     }
@@ -32,7 +33,7 @@ class DrawnPartTest {
     private static int count(DrawnPart part) {
         int count = 0;
         for (long section : part.sections()) {
-            for (byte halves : part.in(section)) {
+            for (byte halves : part.in(section).halves) {
                 count += Integer.bitCount(halves & 255);
             }
         }
@@ -44,7 +45,7 @@ class DrawnPartTest {
         for (BlockPos home : new BlockPos[] {new BlockPos(0, 64, 0), new BlockPos(20_480_016, 64, -20_480_000), new BlockPos(-29_999_984, -64, 29_999_984)}) {
             DrawnPart part = new DrawnPart(new FakeThing(home).with(PLATE, new Matrix4f()), room);
             assertEquals(LongSet.of(SectionPos.of(home).asLong()), all(part));
-            byte[] halves = part.in(SectionPos.of(home).asLong());
+            byte[] halves = part.in(SectionPos.of(home).asLong()).halves;
             for (int i = 0; i < 4096; i++) {
                 int x = i & 15, z = i >> 4 & 15, y = i >> 8;
                 boolean whole = y == 4 && x >= 2 && x < 6 && z >= 3 && z < 7, rim = y == 4 && x >= 2 && x <= 6 && z >= 3 && z <= 7;
@@ -72,7 +73,7 @@ class DrawnPartTest {
         float[] slope = {0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 15.9f, 15.9f, 15.9f, 15.9f, 15.9f, 15.9f, 0.1f};
         DrawnPart part = new DrawnPart(new FakeThing(BlockPos.ZERO).with(new FakeThing.Flat(new Object(), List.of(slope), new Vector3f(0.7071f, -0.7071f, 0)), new Matrix4f()), room);
         all(part);
-        byte[] halves = part.in(0);
+        byte[] halves = part.in(0).halves;
         for (int x = 0; x < 32; x++) {
             for (int z = 0; z < 32; z++) {
                 int marked = 0;
@@ -117,11 +118,11 @@ class DrawnPartTest {
         FakeThing thing = new FakeThing(BlockPos.ZERO).with(PLATE, new Matrix4f());
         DrawnPart part = new DrawnPart(thing, room);
         all(part);
-        byte[] before = part.in(0).clone();
+        byte[] before = part.in(0).halves.clone();
         thing.with(PLATE, new Matrix4f().translation(5, 0, 0));
         part.look(0);
         assertTrue(part.step(20).isEmpty() && part.works());
-        assertArrayEquals(before, part.in(0));
+        assertArrayEquals(before, part.in(0).halves);
         assertEquals(LongSet.of(0L), all(part));
         thing.with(PLATE, new Matrix4f().translation(5, 32, 0));
         assertEquals(LongSet.of(0L, SectionPos.asLong(0, 2, 0)), all(part), "where it was and where it is");
@@ -185,5 +186,55 @@ class DrawnPartTest {
         DrawnPart over = new DrawnPart(new FakeThing(BlockPos.ZERO).with(new FakeThing.Flat(new Object(), java.util.stream.IntStream.range(0, 4).mapToObj(i -> new float[] {-120, 40 * i, -120, -120, 40 * i, 120, 120, 40 * i, 120, 120, 40 * i, -120}).toList(), new Vector3f(0, 1, 0)), new Matrix4f()), large);
         all(over);
         assertTrue(over.sections().isEmpty(), "one thing alone may not take everything");
+    }
+
+    @Test
+    void aRebuildNeverHoldsMoreThanOnePartMay() {
+        DrawnPart.Room large = new DrawnPart.Room(4096);
+        DrawnThing.Mesh sheets = new FakeThing.Flat(new Object(), java.util.stream.IntStream.range(0, 2).mapToObj(i -> new float[] {-120, 40 * i, -120, -120, 40 * i, 120, 120, 40 * i, 120, 120, 40 * i, -120}).toList(), new Vector3f(0, 1, 0));
+        FakeThing thing = new FakeThing(BlockPos.ZERO).with(sheets, new Matrix4f());
+        DrawnPart part = new DrawnPart(thing, large);
+        all(part);
+        int many = part.sections().size();
+        assertTrue(many > DrawnPart.MOST / 2, many + " sections, so old and new together are too many");
+        DrawnPart.Layer read = part.in(part.sections().iterator().nextLong()).hold();
+        thing.with(sheets, new Matrix4f().translation(0, 80, 0));
+        part.look(0);
+        for (int i = 0; part.works(); i++) {
+            assertTrue(i < 100_000, "never ends");
+            if (part.due(0)) {
+                part.step(500);
+            } else {
+                read.letGo();
+                read = null;
+            }
+            assertTrue(4096 - large.left() <= DrawnPart.MOST, 4096 - large.left() + " sections held");
+        }
+        assertEquals(many, part.sections().size());
+        if (read != null) {
+            assertEquals(4096 - many - 1, large.left(), "what is still read still counts");
+            read.letGo();
+        }
+        assertEquals(4096 - many, large.left());
+    }
+
+    @Test
+    void waitsForItsOwnLayersAndGoesOnOnceTheyAreRead() {
+        DrawnPart.Room small = new DrawnPart.Room(1);
+        FakeThing thing = new FakeThing(BlockPos.ZERO).with(PLATE, new Matrix4f());
+        DrawnPart part = new DrawnPart(thing, small);
+        all(part);
+        DrawnPart.Layer read = part.in(0).hold();
+        thing.with(PLATE, new Matrix4f().translation(0, 32, 0));
+        part.look(0);
+        assertEquals(LongSet.of(0L), part.step(500), "what it showed goes first");
+        part.step(500);
+        assertTrue(part.works() && !part.due(0), "nothing to do until the old one has been read");
+        assertEquals(0, small.left());
+        read.letGo();
+        assertTrue(part.due(0));
+        assertEquals(LongSet.of(SectionPos.asLong(0, 2, 0)), all(part));
+        part.delete();
+        assertEquals(1, small.left());
     }
 }

@@ -31,6 +31,34 @@ final class DrawnPart {
         }
     }
 
+    /**
+     * What a part shows in one section. Once it is published nobody writes to it, so whoever is still reading it may hold it, even
+     * after the part has changed or gone. It counts as used until the last one lets it go.
+     */
+    static final class Layer {
+        final byte[] halves = new byte[SIZE * SIZE * SIZE];
+        private final DrawnPart part;
+        private int holders = 1;
+
+        private Layer(DrawnPart part) {
+            this.part = part;
+            part.held++;
+            part.room.left--;
+        }
+
+        Layer hold() {
+            holders++;
+            return this;
+        }
+
+        void letGo() {
+            if (--holders == 0) {
+                part.held--;
+                part.room.left++;
+            }
+        }
+    }
+
     private static final int SIZE = ShipMap.SECTION;
     /** A movement below this, in blocks, does not change its shadow. */
     private static final float SEEN = 0.25f;
@@ -44,7 +72,7 @@ final class DrawnPart {
     private static final float LONGEST = 256.0f;
     /** Squared, in blocks: a face as good as without an area is none. */
     private static final float NO_AREA = 1e-8f;
-    /** What one thing may hold at most, in sections, so that neither its room nor the look at what has changed gets out of hand. */
+    /** What one thing may hold at most, in sections, what it showed before and shall show next together, so that neither its room nor the look at what has changed gets out of hand. */
     static final int MOST = 512;
     /** A new section costs as much as so many points. */
     private static final int NEW_SECTION = 64;
@@ -55,10 +83,14 @@ final class DrawnPart {
     private final Room room;
     private final SectionPos section;
     private final Vector3f corner;
-    private Long2ObjectOpenHashMap<byte[]> halves = new Long2ObjectOpenHashMap<>();
-    private Long2ObjectOpenHashMap<byte[]> growing = new Long2ObjectOpenHashMap<>();
+    private Long2ObjectOpenHashMap<Layer> halves = new Long2ObjectOpenHashMap<>();
+    private Long2ObjectOpenHashMap<Layer> growing = new Long2ObjectOpenHashMap<>();
     /** What {@link #halves}, or while it works {@link #growing}, shows. */
     private List<Piece> pieces = List.of();
+    /** All its layers that anybody holds. */
+    private int held;
+    /** There was no room, and some of its own layers are still being read. */
+    private boolean waits;
     private boolean works;
     private boolean looked;
     private long nextLook;
@@ -83,7 +115,7 @@ final class DrawnPart {
         corner = new Vector3f(home.getX() & 15, home.getY() & 15, home.getZ() & 15);
     }
 
-    byte @Nullable [] in(long section) {
+    @Nullable Layer in(long section) {
         return halves.get(section);
     }
 
@@ -97,7 +129,11 @@ final class DrawnPart {
 
     /** Whether there is anything to do at this moment. */
     boolean due(long time) {
-        return works || !looked || time - nextLook >= 0;
+        return works && !(waits && isStillRead()) || !works && (!looked || time - nextLook >= 0);
+    }
+
+    private boolean isStillRead() {
+        return held > halves.size() + growing.size();
     }
 
     /** Begins to work it out anew if it has changed. Not while it still works: what it shows then is of one moment. */
@@ -139,10 +175,11 @@ final class DrawnPart {
     /**
      * Goes on for about so many points.
      *
-     * @return the sections that look different now; empty until it is done
+     * @return the sections that look different now; empty until it is done, unless what it showed before had to go first
      */
     LongSet step(int points) {
         left = points;
+        waits = false;
         while (left > 0) {
             if (piece == pieces.size()) {
                 return finish();
@@ -163,9 +200,7 @@ final class DrawnPart {
             for (int i = 0; i <= many; i++) {
                 float u = (float) i / many;
                 if (!mark(half(0, u, v, normal.x), half(1, u, v, normal.y), half(2, u, v, normal.z))) {
-                    drop(growing);   // rather no shadow than half of one, until it changes again
-                    piece = pieces.size();
-                    return finish();
+                    return noRoom();
                 }
             }
             if (++row > rows) {
@@ -174,6 +209,22 @@ final class DrawnPart {
             }
         }
         return LongSet.of();
+    }
+
+    /** The row is done again as soon as there is room. */
+    private LongSet noRoom() {
+        LongSet gone = new LongOpenHashSet(halves.keySet());
+        if (!gone.isEmpty()) {
+            drop(halves);
+        } else if (isStillRead()) {
+            waits = true;
+        } else {
+            drop(growing);   // rather no shadow than half of one, until it changes again
+            piece = pieces.size();
+            row = 0;
+            return finish();
+        }
+        return gone;
     }
 
     /** Puts the next face where it stands. */
@@ -223,15 +274,16 @@ final class DrawnPart {
         // No corner lies farther off than LONGEST, so this is a section right by its thing and never wraps round.
         long key = section.offset(x >> 5, y >> 5, z >> 5).asLong();
         if (last == null || key != lastKey) {
-            last = growing.get(key);
-            if (last == null) {
-                if (room.left == 0 || growing.size() == MOST) {
+            Layer known = growing.get(key);
+            if (known == null) {
+                if (room.left == 0 || held == MOST) {
+                    last = null;
                     return false;
                 }
-                room.left--;
                 left -= NEW_SECTION;
-                growing.put(key, last = new byte[SIZE * SIZE * SIZE]);
+                growing.put(key, known = new Layer(this));
             }
+            last = known.halves;
             lastKey = key;
         }
         last[(x >> 1 & 15) + SIZE * ((z >> 1 & 15) + SIZE * (y >> 1 & 15))] |= (byte) (1 << (x & 1) + 2 * (y & 1) + 4 * (z & 1));
@@ -241,8 +293,8 @@ final class DrawnPart {
     private LongSet finish() {
         LongOpenHashSet other = new LongOpenHashSet(halves.keySet());
         other.addAll(growing.keySet());
-        other.removeIf((long key) -> Arrays.equals(halves.get(key), growing.get(key)));
-        Long2ObjectOpenHashMap<byte[]> old = halves;
+        other.removeIf((long key) -> halves.containsKey(key) && growing.containsKey(key) && Arrays.equals(halves.get(key).halves, growing.get(key).halves));
+        Long2ObjectOpenHashMap<Layer> old = halves;
         halves = growing;
         growing = old;
         drop(growing);
@@ -251,13 +303,13 @@ final class DrawnPart {
         return other;
     }
 
-    private void drop(Long2ObjectOpenHashMap<byte[]> sections) {
-        room.left += sections.size();
+    private void drop(Long2ObjectOpenHashMap<Layer> sections) {
+        sections.values().forEach(Layer::letGo);
         sections.clear();
         last = null;
     }
 
-    /** Gives its room back. */
+    /** Gives its room back, as far as nobody else still reads it. */
     void delete() {
         drop(halves);
         drop(growing);
