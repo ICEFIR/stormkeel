@@ -664,9 +664,10 @@ public final class DeepLavaGameTests {
     @GameTest(template = "empty", batch = "deep_lava_pipe_ship", timeoutTicks = 400)
     public static void aboardOnlyWhoIsInThePipeBurns(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(4, 40, 4)), low = dock.offset(-2, -1, -2), high = dock.offset(4, 1, 2);
+        BlockPos near = new BlockPos(4, 40, 4), corner = near.east(15 - (helper.absolutePos(near).getX() & 15));   // at the end of a chunk, so that the pool always lies in the next one
+        BlockPos dock = helper.absolutePos(corner), low = dock.offset(-2, -1, -2), high = dock.offset(4, 1, 2);
         BlockState full = BuildingBlocks.HEAT_GLASS_PIPE.get().defaultBlockState().setValue(HeatGlassPipeBlock.FILLED, true);
-        clearAfter(helper, new BlockPos(2, 39, 2), new BlockPos(8, 41, 6));
+        clearAfter(helper, corner.offset(-2, -1, -2), corner.offset(4, 1, 2));
         BlockPos.betweenClosed(low, new BlockPos(high.getX(), low.getY(), high.getZ())).forEach(at -> level.setBlock(at, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS));
         level.setBlock(dock, full, Block.UPDATE_CLIENTS);
         BlockPos pool = new BlockPos(3, 0, 0);
@@ -707,7 +708,10 @@ public final class DeepLavaGameTests {
                 helper.assertTrue(unharmed(who.get(name)), "the glass should hurt nobody " + name + " on a ship turned by " + turned[0]);
             }
             for (String name : List.of("in the pipe", "in the lava")) {
-                helper.assertFalse(unharmed(who.get(name)), "aboard one should burn " + name);
+                Chicken one = who.get(name);
+                BlockPos filled = home.offset(name.equals("in the lava") ? pool : BlockPos.ZERO);
+                helper.assertFalse(unharmed(one), "aboard one should burn " + name + ", standing at " + one.position() + ", " + (level.isPositionEntityTicking(one.blockPosition()) ? "" : "where nobody moves, ")
+                    + "with " + level.getBlockState(filled) + " at " + ship.logicalPose().transformPosition(Vec3.atBottomCenterOf(filled)) + " on a ship turned by " + turned[0]);
             }
         }).thenSucceed();
     }
