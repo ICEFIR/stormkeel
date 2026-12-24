@@ -11,17 +11,15 @@ import dev.projectneutron.neutron.module.StillModelEntity;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.SectionPos;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -31,7 +29,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.AddSectionGeometryEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
@@ -43,59 +40,86 @@ import org.slf4j.Logger;
 /**
  * Still models: `assets/<namespace>/still/<file>.obj` and `.mtl`, read as those of machines are. All that one keeper names is one mesh on
  * the graphics card, drawn by its {@link StillModelRenderer}, however far it reaches and whatever lies in the chunk sections there. Each
- * face has the light of its own place. That is looked at again when the game makes one of these sections anew, as it does when light or
- * blocks change there, and when the light at some places round the keeper is another. The light in the blocks of a ship does not know where
+ * face has the light of its own place, and {@link BakedLight} finds out when that is another. The light in the blocks of a ship does not know where
  * she is; so in a hall no face of her models is brighter by the sky than its place in the hall.
  */
 public final class StillModels extends SimplePreparableReloadListener<Map<ResourceLocation, Map<String, List<Face>>>> {
     private static final Logger LOG = LogUtils.getLogger();
     private static final FileToIdConverter FILES = new FileToIdConverter("still", ".obj");
     private static Map<ResourceLocation, Map<String, List<Face>>> all = Map.of();
-    /** Ticks between two looks at the light: a mesh is not made anew more often, however much changes. */
-    private static final int LOOK_AGAIN = 10;
+
+    /** Where faces beside each other get their light from: three blocks, counted from the keeper, as one of them may lie in a wall. */
+    private record Spot(BlockPos near, BlockPos middle, BlockPos far) {
+        static Spot of(Face f) {
+            float x = 0, y = 0, z = 0;
+            for (int i = 0; i < 12; i += 3) {
+                x += f.at()[i] / 4;
+                y += f.at()[i + 1] / 4;
+                z += f.at()[i + 2] / 4;
+            }
+            Vector3f n = f.normal();
+            return new Spot(BlockPos.containing(x + 0.1 * n.x, y + 0.1 * n.y, z + 0.1 * n.z), BlockPos.containing(x + 0.6 * n.x, y + 0.6 * n.y, z + 0.6 * n.z), BlockPos.containing(x + 1.1 * n.x, y + 1.1 * n.y, z + 1.1 * n.z));
+        }
+
+        /** The brightest of the three. */
+        int light(Around around) {
+            int block = 0, sky = 0;
+            for (BlockPos at : new BlockPos[] {near, middle, far}) {
+                int here = LevelRenderer.getLightColor(around.level, at.offset(around.home));
+                block = Math.max(block, LightTexture.block(here));
+                sky = Math.max(sky, LightTexture.sky(here));
+            }
+            return around.dim(LightTexture.pack(block, sky), Vec3.atCenterOf(middle.offset(around.home)));
+        }
+    }
 
     /** What a keeper shows, places counted from its corner. */
     static final class Lie {
         final List<Face> solid, clear;
         final AABB box;
-        private final Set<Long> sections;
-        private final BlockPos[] watched;
+        private final Map<Face, Integer> spotOf = new IdentityHashMap<>();
+        private final List<Spot> spots;
+        private final BakedLight light;
         /** Another one means that the mesh is made anew. */
         Object look = new Object();
-        private int[] light;
-        private boolean asked;
 
         private Lie(StillModelEntity keeper, List<Face> faces) {
             solid = faces.stream().filter(f -> !f.clear()).toList();
             clear = faces.stream().filter(Face::clear).toList();
-            BlockPos home = keeper.getBlockPos();
             Vector3f low = new Vector3f(), high = new Vector3f(1);
-            Set<Long> in = new HashSet<>();
+            Map<Spot, Integer> numbers = new LinkedHashMap<>();
             for (Face f : faces) {
                 for (int i = 0; i < 12; i += 3) {
                     Vector3f v = new Vector3f(f.at()[i], f.at()[i + 1], f.at()[i + 2]);
                     low.min(v);
                     high.max(v);
-                    in.add(SectionPos.asLong(home.offset((int) Math.floor(v.x), (int) Math.floor(v.y), (int) Math.floor(v.z))));
                 }
+                Spot spot = Spot.of(f);
+                numbers.putIfAbsent(spot, numbers.size());
+                spotOf.put(f, numbers.get(spot));
             }
-            sections = Set.copyOf(in);
-            box = new AABB(low.x, low.y, low.z, high.x, high.y, high.z).move(home);
-            watched = new BlockPos[27];
-            for (int i = 0; i < 27; i++) {
-                watched[i] = BlockPos.containing(box.minX + (box.maxX - box.minX) * (i % 3) / 2, box.minY + (box.maxY - box.minY) * (i / 3 % 3) / 2, box.minZ + (box.maxZ - box.minZ) * (i / 9) / 2);
+            spots = List.copyOf(numbers.keySet());
+            light = new BakedLight(spots.size());
+            box = new AABB(low.x, low.y, low.z, high.x, high.y, high.z).move(keeper.getBlockPos());
+        }
+
+        private void tick(StillModelEntity keeper) {
+            Around around = Around.of(keeper);
+            if (light.tick(keeper.getLevel().getGameTime(), i -> spots.get(i).light(around))) {
+                look = new Object();
             }
         }
 
-        private void look(StillModelEntity keeper) {
-            Level level = keeper.getLevel();
+        /** Writes some of its faces. Kept or sent anew, they have the same light, until it is found to be another. */
+        void write(StillModelEntity keeper, List<Face> faces, PoseStack.Pose pose, VertexConsumer out) {
             Around around = Around.of(keeper);
-            int[] now = Arrays.stream(watched).mapToInt(at -> around.dim(LevelRenderer.getLightColor(level, at), Vec3.atCenterOf(at))).toArray();
-            if (asked || light != null && !Arrays.equals(light, now)) {
-                look = new Object();
+            int[] lit = light.get(i -> spots.get(i).light(around));
+            for (int i = 0, end; i < faces.size(); i = end) {   // neighbours in one light go together
+                int here = lit[spotOf.get(faces.get(i))];
+                for (end = i + 1; end < faces.size() && lit[spotOf.get(faces.get(end))] == here; end++) {
+                }
+                MachineRenderer.write(faces.subList(i, end), MachineRenderer::shade, here, pose, out, MachineRenderer::sprite);
             }
-            asked = false;
-            light = now;
         }
     }
 
@@ -124,7 +148,6 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
     /** Only the client's own thread asks. */
     private static final Map<StillModelEntity, Lie> LIES = new HashMap<>();
-    private static final Map<Long, Set<Lie>> IN = new HashMap<>();
 
     static @Nullable Lie of(StillModelEntity keeper) {
         return LIES.get(keeper);
@@ -162,7 +185,6 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
     public static void forget() {
         LIES.clear();
-        IN.clear();
     }
 
     public static void onClientTick(ClientTickEvent.Post event) {
@@ -172,36 +194,19 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
         }
         for (StillModelEntity keeper : List.copyOf(LIES.keySet())) {
             if (keeper.getLevel() != level) {   // a player who goes to another dimension leaves a world whole: nobody removes its blocks
-                drop(keeper);
-            } else if (Math.floorMod(level.getGameTime() + keeper.getBlockPos().hashCode(), LOOK_AGAIN) == 0) {   // not all of a ship in one tick
-                LIES.get(keeper).look(keeper);
-            }
-        }
-    }
-
-    /** The game makes a section anew: a block or the light has changed there. */
-    public static void section(AddSectionGeometryEvent event) {
-        for (Lie lie : IN.getOrDefault(SectionPos.asLong(event.getSectionOrigin()), Set.of())) {
-            lie.asked = true;
-        }
-    }
-
-    private static void drop(StillModelEntity keeper) {
-        Lie was = LIES.remove(keeper);
-        if (was != null) {
-            for (long section : was.sections) {
-                IN.computeIfPresent(section, (k, some) -> some.remove(was) && some.isEmpty() ? null : some);
+                LIES.remove(keeper);
+            } else {
+                LIES.get(keeper).tick(keeper);
             }
         }
     }
 
     /** A keeper has come, changed or gone. */
     public static void changed(StillModelEntity keeper) {
-        drop(keeper);
-        if (!keeper.isRemoved()) {
-            Lie lie = new Lie(keeper, faces(keeper));
-            LIES.put(keeper, lie);
-            lie.sections.forEach(section -> IN.computeIfAbsent(section, k -> new HashSet<>()).add(lie));
+        if (keeper.isRemoved()) {
+            LIES.remove(keeper);
+        } else {
+            LIES.put(keeper, new Lie(keeper, faces(keeper)));
         }
     }
 
@@ -232,30 +237,5 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
             }
         }
         return out;
-    }
-
-    /** Writes faces with the light that is at their places now. */
-    static void write(StillModelEntity keeper, List<Face> faces, PoseStack.Pose pose, VertexConsumer out) {
-        Around around = Around.of(keeper);
-        for (Face f : faces) {
-            MachineRenderer.write(List.of(f), MachineRenderer::shade, light(around, f), pose, out, MachineRenderer::sprite);
-        }
-    }
-
-    /** The brightest of three places before a face, as one of them may lie in a block. */
-    private static int light(Around around, Face f) {
-        float x = 0, y = 0, z = 0;
-        for (int i = 0; i < 12; i += 3) {
-            x += f.at()[i] / 4;
-            y += f.at()[i + 1] / 4;
-            z += f.at()[i + 2] / 4;
-        }
-        int block = 0, sky = 0;
-        for (float way : new float[] {0.1f, 0.6f, 1.1f}) {
-            int here = LevelRenderer.getLightColor(around.level, around.home.offset((int) Math.floor(x + way * f.normal().x), (int) Math.floor(y + way * f.normal().y), (int) Math.floor(z + way * f.normal().z)));
-            block = Math.max(block, LightTexture.block(here));
-            sky = Math.max(sky, LightTexture.sky(here));
-        }
-        return around.dim(LightTexture.pack(block, sky), Vec3.atLowerCornerOf(around.home).add(x + 0.6 * f.normal().x, y + 0.6 * f.normal().y, z + 0.6 * f.normal().z));
     }
 }

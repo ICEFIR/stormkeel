@@ -19,10 +19,10 @@ public final class StillModelRenderer implements BlockEntityRenderer<StillModelE
             return;
         }
         if (!lie.solid.isEmpty()) {
-            KeptFaces.draw(keeper, 0, lie.look, pose, buffers, 1, (at, out) -> StillModels.write(keeper, lie.solid, at.last(), out));
+            KeptFaces.draw(keeper, 0, lie.look, pose, buffers, 1, (at, out) -> lie.write(keeper, lie.solid, at.last(), out));
         }
         if (!lie.clear.isEmpty()) {
-            StillModels.write(keeper, lie.clear, pose.last(), buffers.getBuffer(RenderType.translucent()));
+            lie.write(keeper, lie.clear, pose.last(), buffers.getBuffer(RenderType.translucent()));
         }
     }
 
