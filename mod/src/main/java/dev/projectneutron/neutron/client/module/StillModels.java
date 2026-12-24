@@ -93,6 +93,11 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
         if (level == null || level.getGameTime() % LOOK_AGAIN != 0) {
             return;
         }
+        if (LIES.keySet().removeIf(keeper -> keeper.getLevel() != level)) {   // a player who goes to another dimension leaves a world whole: nobody removes its blocks
+            IN.values().forEach(keepers -> keepers.removeIf(keeper -> keeper.getLevel() != level));
+            IN.values().removeIf(Set::isEmpty);
+            BARE.retainAll(IN.keySet());
+        }
         for (long section : List.copyOf(IN.keySet())) {
             if (bare(level, section) ? BARE.add(section) : BARE.remove(section)) {
                 again(level, section);
