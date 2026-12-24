@@ -438,7 +438,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {}), *r.get("children", {}).values()) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
-        for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
+        for renderer in (p for folder in ("mod", "common") for p in (SCRIPTS.parent / folder / "src/main/java").rglob("*Renderer.java")):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
         pond = {name for name, (module, _) in gen.WATER.items() if module == "still_water"}   # a liquid, not a building block: see test_still_water
         self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS) | set(gen.FORGE_WINDOWS), used)
@@ -458,7 +458,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_model_of_ours_begins_its_faces_in_one_place(self) -> None:
         """`Faces.begin` asks for smooth light; a model that makes a face by itself can forget it."""
-        made = [p.name for p in (SCRIPTS.parent / "mod/src/main/java").rglob("*.java") if "new QuadBakingVertexConsumer(" in p.read_text(encoding="utf-8")]
+        made = [p.name for folder in ("mod", "common") for p in (SCRIPTS.parent / folder / "src/main/java").rglob("*.java") if "new QuadBakingVertexConsumer(" in p.read_text(encoding="utf-8")]
         self.assertEqual(["Faces.java"], made)
 
     def test_copper_slabs_have_the_roof_top_of_their_full_block(self) -> None:

@@ -13,7 +13,7 @@ import java.util.List;
 /**
  * Compact server-to-client batched audio & VFX cue payload (D-004, D-008).
  *
- * All coordinates are ship/sub-level-local and anchored via `subLevelId` through `SubLevelAdapter`
+ * All coordinates are ship/sub-level-local and anchored via `subLevelId` through `Ships`
  * on the client. Decode enforces strict count caps and finite-float sanitization so corrupted or
  * malicious frames can never allocate unbounded lists or poison client rendering/audio.
  */
