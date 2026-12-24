@@ -5,6 +5,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.LightLayer;
@@ -44,12 +45,12 @@ public final class OwnShader {
         boolean sky = level.dimensionType().hasSkyLight() && camera.getFluidInCamera() == FogType.NONE;
         SunHour hour = SunHour.of(level.getSunAngle(partial));
         Matrix4f lens = event.getProjectionMatrix();
-        float dry = 1.0f - 0.8f * level.getRainLevel(partial);
+        float dry = 1.0f - 0.8f * level.getRainLevel(partial), seen = sky ? open(level, camera.getBlockPosition()) : 0.0f;
         return new LookCard.Frame(
             1.0f / lens.m00(), 1.0f / lens.m11(), lens.m22(), lens.m32(),
             event.getModelViewMatrix().transformDirection(hour.way()).normalize(), hour.low() * dry, hour.night(),
-            sky ? open(level, camera.getBlockPosition()) * dry : 0.0f, sky ? mc.gameRenderer.getRenderDistance() : 0.0f,
-            blind(camera) ? 0.0f : sky ? hour.glow() : 1.0f, full
+            seen * dry, sky ? mc.gameRenderer.getRenderDistance() : 0.0f,
+            blind(camera) ? 0.0f : Mth.lerp(seen, 1.0f, hour.glow()), full
         );
     }
 

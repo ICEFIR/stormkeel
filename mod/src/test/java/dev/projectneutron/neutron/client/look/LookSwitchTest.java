@@ -31,6 +31,20 @@ final class LookSwitchTest {
         }
     }
 
+    /** Not even asked for, whatever the player switches: else each frame would change OpenGL and put it back for nothing. */
+    private void staysOff() {
+        assertFalse(look.isOn());
+        pack = true;
+        assertFalse(look.isOn());
+        pack = false;
+        assertFalse(look.isOn(), "after a pack");
+        for (LookOption one : LookOption.values()) {
+            option = one;
+            assertFalse(look.isOn(), one.name());
+        }
+        frame();
+    }
+
     @Test
     void withoutIrisThereIsNoPack() {
         assertFalse(ShaderPacks.inUse());
@@ -85,7 +99,7 @@ final class LookSwitchTest {
         fails = true;
         frame();
         fails = false;
-        frame();
+        staysOff();
         assertEquals(List.of("made"), seen);
     }
 
@@ -95,7 +109,7 @@ final class LookSwitchTest {
         look.draw(card -> {
             throw new IllegalStateException("a test: no room for a picture");
         });
-        frame();
+        staysOff();
         look.rest();
         assertEquals(List.of("made", "draws", "ends"), seen);
     }

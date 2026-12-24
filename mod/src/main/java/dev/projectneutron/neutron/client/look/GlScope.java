@@ -11,7 +11,9 @@ import java.nio.ByteBuffer;
 
 /**
  * What {@link LookCard} changes in OpenGL, as it was before, and put back at the end whatever happens in between: whoever draws
- * after us must not notice. It is set through the game's own functions, as those remember what is bound.
+ * after us must not notice. It is set through the game's own functions, as those remember what is bound. Only blending and the
+ * colours that are written are not: each picture of a frame can have its own, we draw into the first alone, and the game's
+ * functions would change all of them. What it remembers of the two is true again at the end.
  */
 final class GlScope implements AutoCloseable {
     static final int TEXTURES = 4;
@@ -26,7 +28,7 @@ final class GlScope implements AutoCloseable {
     private final int[] textures = new int[TEXTURES];
     private final int[] samplers = new int[TEXTURES];
     private final int[] view = new int[4];
-    private final boolean blends = GL33C.glIsEnabled(GL33C.GL_BLEND);
+    private final boolean blends = GL33C.glIsEnabledi(GL33C.GL_BLEND, 0);
     private final boolean testsDepth = GL33C.glIsEnabled(GL33C.GL_DEPTH_TEST);
     private final boolean culls = GL33C.glIsEnabled(GL33C.GL_CULL_FACE);
     private final boolean cuts = GL33C.glIsEnabled(GL33C.GL_SCISSOR_TEST);
@@ -49,12 +51,12 @@ final class GlScope implements AutoCloseable {
             sampler(i, 0); // one that another mod has left there would change how we read
         }
         BufferUploader.reset();
-        RenderSystem.disableBlend();
+        GL33C.glDisablei(GL33C.GL_BLEND, 0);
         RenderSystem.disableDepthTest();
         RenderSystem.disableCull();
         RenderSystem.disableScissor(); // it would also cut the copy
         RenderSystem.depthMask(false);
-        RenderSystem.colorMask(true, true, true, true);
+        GL33C.glColorMaski(0, true, true, true, true);
     }
 
     private static void sampler(int unit, int sampler) {
@@ -77,10 +79,10 @@ final class GlScope implements AutoCloseable {
         GlStateManager._glBindFramebuffer(GL33C.GL_READ_FRAMEBUFFER, readFrame);
         GlStateManager._glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER, drawFrame);
         GlStateManager._viewport(view[0], view[1], view[2], view[3]);
-        RenderSystem.colorMask(writes[0], writes[1], writes[2], writes[3]);
+        GL33C.glColorMaski(0, writes[0], writes[1], writes[2], writes[3]);
         RenderSystem.depthMask(writesDepth);
         if (blends) {
-            RenderSystem.enableBlend();
+            GL33C.glEnablei(GL33C.GL_BLEND, 0);
         }
         if (testsDepth) {
             RenderSystem.enableDepthTest();

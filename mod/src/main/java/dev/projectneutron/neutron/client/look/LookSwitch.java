@@ -21,6 +21,7 @@ final class LookSwitch<C> {
     private final Consumer<C> end;
     private @Nullable C card;
     private boolean tried;
+    private boolean failed;
     private boolean rests = true;
 
     /** @param rest gives its memory back for a while; {@code end}: for good */
@@ -32,9 +33,9 @@ final class LookSwitch<C> {
         this.end = end;
     }
 
-    /** Whether the player wants it and no shader pack is in use. If not, it rests. */
+    /** Whether the player wants it, no shader pack is in use and nothing has failed. If not, it rests. */
     boolean isOn() {
-        if (option.get() == LookOption.OFF || pack.getAsBoolean()) {
+        if (failed || option.get() == LookOption.OFF || pack.getAsBoolean()) {
             rest();
             return false;
         }
@@ -54,6 +55,7 @@ final class LookSwitch<C> {
             }
         } catch (RuntimeException e) {
             Neutron.LOGGER.warn("Our own shader does not run on this graphics card, so the picture stays plain", e);
+            failed = true;
             C broken = card;
             card = null;
             if (broken != null) {
