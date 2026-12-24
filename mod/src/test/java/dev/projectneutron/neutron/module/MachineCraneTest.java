@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 
 /** One grab on a portal, and a ram that takes what lies in the tray. */
 class MachineCraneTest {
-    private static final String MACHINE = """
+    static final String MACHINE = """
         {"foot": [0, 0, 0], "parts": [
           {"name": "base", "parent": null, "mesh": "box", "hinge": [0, 0, 0]},
           {"name": "portal", "parent": "base", "mesh": "box", "hinge": [0, 0, 5], "axis": [0, 0, 1], "slide": [0, 10]},
@@ -35,12 +35,12 @@ class MachineCraneTest {
           {"name": "ram", "parent": "base", "mesh": "box", "hinge": [0, 1, 8], "axis": [0, 0, 1], "slide": [-3, 0]}],
          "geared": {"cog": ["crab", 18]},
          "things": [{"name": "shell", "mesh": "box", "faces": 1, "at": [0, 0, 0]}]}""";
-    private static final String MOVES = """
+    static final String MOVES = """
         {"format": 1, "machine": "crane", "rest": {"ram": 0}, "sequences": {
           "ram": {"length": 20, "steps": [{"name": "all", "start": 0, "length": 20, "moves": [
               {"joint": "ram", "from": 0, "to": -3, "start": 0, "length": 10, "curve": "ease"}, {"joint": "ram", "from": -3, "to": 0, "start": 10, "length": 10, "curve": "ease"}],
               "marks": [{"name": "taken", "at": 5, "node": "ram", "server": true}]}]}}}""";
-    private static final String FILE = """
+    static final String FILE = """
         {"zero": [0, 0, 2],
          "rails": {"portal": [3, 13], "legs": [6, 7], "leg": 1, "joint": ["portal", -3, 1]},
          "beam": {"side": 4, "apart": 4, "under": 10},
@@ -93,16 +93,16 @@ class MachineCraneTest {
     void aBadFileLeavesTheOldSetInForce() {
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath("neutron", "crane_of_a_test");
         String bad = FILE.replace("\"low\": 0", "\"low\": -2");
-        Machines.learn(id, MACHINE, MOVES, bad);
+        assertTrue(Machines.learn(id, MACHINE, MOVES, bad, false));
         assertTrue(Machines.refusesCrane(id) && Machines.craneOfServer(id) == null);
-        Machines.learn(id, MACHINE, MOVES, FILE);
+        assertTrue(Machines.learn(id, MACHINE, MOVES, FILE, true));
         MachineCrane good = Machines.craneOfServer(id);
         assertFalse(Machines.refusesCrane(id));
-        Machines.learn(id, MACHINE.replace("shell", "egg"), "", bad);
+        assertFalse(Machines.learn(id, MACHINE.replace("shell", "egg"), "", bad, true));
         assertEquals(good, Machines.craneOfServer(id));
         assertTrue(Machines.ofServer(id).thing("shell") == 0 && Machines.movesOfServer(id) != null, "machine, moves and crane are one set");
         assertFalse(Machines.refusesCrane(id));
-        Machines.learn(id, MACHINE, MOVES, FILE.replace("\"long\": 1,", "\"long\": 1.2,"));
+        Machines.learn(id, MACHINE, MOVES, FILE.replace("\"long\": 1,", "\"long\": 1.2,"), true);
         assertEquals(1.2, Machines.craneOfServer(id).kind().shellLong());
     }
 

@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.module;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -34,7 +35,9 @@ class MachinesTest {
         files.forEach((name, text) -> resources.put(id("machines/" + name + ".json"), new Resource(null, () -> new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)))));
         Map<ResourceLocation, Resource> moves = new LinkedHashMap<>();
         files.forEach((name, text) -> moves.put(id("machine_moves/" + name + ".json"), new Resource(null, () -> new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)))));
-        assertEquals(Set.of(id("good")), Machines.read(resources, moves, Map.of()).keySet());
-        assertEquals("", Machines.read(resources, moves, Map.of()).get(id("good")).moves(), "its moves are no good, but it is here");
+        Machines.Whole whole = Machines.check(folder -> folder.equals("machines") ? resources : folder.equals("machine_moves") ? moves : Map.of());
+        assertEquals(Set.of(id("good")), whole.files().keySet());
+        assertEquals("", whole.files().get(id("good")).moves(), "its moves are no good, but it is here");
+        assertFalse(whole.good());
     }
 }

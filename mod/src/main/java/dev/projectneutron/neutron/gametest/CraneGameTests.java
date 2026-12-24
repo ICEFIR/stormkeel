@@ -73,7 +73,7 @@ public final class CraneGameTests {
          "closed": [[1, 5, -4, 4, 2]]}""";
 
     private static void learn() {
-        Machines.learn(CRANE, MACHINE, MOVES, FILE);
+        Machines.learn(CRANE, MACHINE, MOVES, FILE, true);
     }
 
     /** A deck high up, and the foot of the crane on it. */
@@ -173,11 +173,11 @@ public final class CraneGameTests {
             foot[0].lay("iron", 9, 4);
         }).thenExecuteAfter(15, () -> {
             CraneTrip.Pose before = pose(foot[0]);
-            Machines.learn(CRANE, MACHINE, MOVES, bad);
+            helper.assertFalse(Machines.learn(CRANE, MACHINE, MOVES, bad, true), "a bad file must not be used");
             helper.assertTrue(foot[0].crane().busy() && before.equals(pose(foot[0])) && numbers(foot[0]).equals(Set.of(1, 2)), "it goes on: " + pose(foot[0]));
         }).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2 && !foot[0].crane().busy(), "and brings both")).thenExecute(() -> {
             helper.assertTrue(foot[0].start("ram"), "the guns get them: " + foot[0].hinders("ram"));
-            Machines.learn(CRANE, MACHINE, MOVES, bad);
+            helper.assertFalse(Machines.learn(CRANE, MACHINE, MOVES, bad, true), "a bad file must not be used");
         }).thenExecuteAfter(10, () -> helper.assertTrue(numbers(foot[0]).isEmpty(), "both are in the guns: " + numbers(foot[0]))).thenSucceed();
     }
 
@@ -187,7 +187,7 @@ public final class CraneGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos at = place(helper);
         ResourceLocation id = CRANE.withSuffix("_bad");
-        Machines.learn(id, MACHINE, MOVES.replace("gametest_gantry", id.getPath()), FILE.replace("\"yoke 1\"", "\"yoke 7\""));
+        Machines.learn(id, MACHINE, MOVES.replace("gametest_gantry", id.getPath()), FILE.replace("\"yoke 1\"", "\"yoke 7\""), false);
         level.setBlockAndUpdate(at, NeutronBlocks.MACHINE_FOOT.get().defaultBlockState());
         MachineFootEntity foot = (MachineFootEntity) level.getBlockEntity(at);
         CompoundTag tag = new CompoundTag();
