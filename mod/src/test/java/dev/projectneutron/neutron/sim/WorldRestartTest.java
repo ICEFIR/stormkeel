@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
@@ -93,6 +94,21 @@ final class WorldRestartTest {
                 bridge.queueLaunchStrikeWing(tag++, 1, 0, 4, 0, 900.0f, 20.0f, 5.0f);
             }
             assertEquals(NativeSimBridge.STATUS_OK, bridge.stepTick(tick, 0.05f, 0).statusCode());
+        }
+    }
+
+    /** Then the last look at the simulation fails, and still nothing of this server stays. */
+    @Test
+    void aServerWhoseSimulationIsGoneStopsAsAnyOther() throws IOException, ReflectiveOperationException {
+        ShieldSystem shields = ShieldListsTest.of(manager);
+        for (int round = 0; round < 3; round++) {
+            start("a");
+            assertEquals(3, ShieldListsTest.fill(shields, List.of("held", "near", "paths")).size());
+            manager.bridge().close();
+            assertThrows(RuntimeException.class, this::state);
+            manager.close();
+            assertFalse(manager.isRunning());
+            assertEquals(List.of(), ShieldListsTest.full(shields));
         }
     }
 

@@ -10,6 +10,7 @@ import dev.projectneutron.neutron.module.CraneLeverBlock;
 import dev.projectneutron.neutron.module.CraneLeverEntity;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFootEntity;
+import dev.projectneutron.neutron.module.MachineGuns;
 import dev.projectneutron.neutron.module.Machines;
 import dev.projectneutron.neutron.net.NeutronMachinesPayload;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
@@ -388,6 +389,35 @@ public final class CraneGameTests {
         }).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2 && !foot[0].crane().busy(), "both trays are filled aboard")).thenExecute(() -> {
             helper.assertTrue(foot[0].order(CraneWork.Order.STOP) && !foot[0].crane().wants(), "and it can be stopped");
         }).thenSucceed();
+    }
+
+    /** A barrel that is there only while the portal of the crane is at its end: the shot asks where the crane is, as the picture does. */
+    @GameTest(template = "empty", batch = "crane_gun_gone", timeoutTicks = 600)
+    public static void aGunThatTheCraneTakesAwayKeepsItsShell(GameTestHelper helper) {
+        BlockPos at = place(helper);
+        ResourceLocation id = CRANE.withSuffix("_gun");
+        String machine = MACHINE.replace("\"things\":", "\"points\": [{\"name\": \"breech\", \"part\": \"barrel\", \"at\": [0, 5, 0]}, {\"name\": \"muzzle\", \"part\": \"barrel\", \"at\": [0, 5, -3]}], \"shown\": {\"barrel\": [\"portal\", 0, 1]}, \"things\":")
+            .replace("{\"name\": \"house\"", "{\"name\": \"barrel\", \"parent\": \"base\", \"mesh\": \"box\", \"hinge\": [0, 5, 0]}, {\"name\": \"house\"");
+        String moves = MOVES.replace("gametest_gantry", id.getPath()).replace("\"sequences\": {", "\"sequences\": {\"load\": {\"length\": 4, \"steps\": [{\"name\": \"in\", \"start\": 0, \"length\": 4, \"marks\": [{\"name\": \"shell in\", \"at\": 2, \"node\": \"base\", \"server\": true}]}]}, "
+            + "\"fire\": {\"length\": 4, \"steps\": [{\"name\": \"off\", \"start\": 0, \"length\": 4, \"marks\": [{\"name\": \"shot\", \"at\": 2, \"node\": \"base\", \"server\": true}]}]}, ");
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
+            foot[0] = build(helper, at, new CompoundTag());
+            helper.assertTrue(Machines.learn(id, machine, moves, FILE, true), "the file must be good");
+            MachineGuns.learn(id, "{\"only\": {\"make\": 1, \"shell\": 1, \"breech\": \"breech\", \"muzzle\": \"muzzle\", \"loaded\": \"shell in\", \"fired\": \"shot\"}}");
+            CompoundTag tag = new CompoundTag();
+            tag.putString("machine", id.toString());
+            foot[0].loadCustomOnly(tag, helper.getLevel().registryAccess());
+        }).thenExecuteAfter(2, () -> {
+            helper.assertTrue(foot[0].start("load"), "it must load: " + foot[0].hinders("load"));
+            foot[0].lay("iron", 13, 0);
+        }).thenWaitUntil(() -> helper.assertTrue(pose(foot[0]).x() > 6, "the crane rolls away")).thenExecute(() -> {
+            helper.assertTrue(foot[0].order(CraneWork.Order.STOP) && foot[0].loaded().equals(Set.of("only")), "it is loaded: " + foot[0].loaded());
+        }).thenExecuteAfter(3, () -> {
+            Machine of = Machines.get(helper.getLevel(), id);
+            helper.assertFalse(foot[0].shows(of, of.part("barrel")), "the barrel is not there: " + pose(foot[0]));
+            helper.assertTrue(foot[0].start("fire"), "it is told to fire: " + foot[0].hinders("fire"));
+        }).thenExecuteAfter(12, () -> helper.assertTrue(foot[0].clock().idle() && foot[0].loaded().equals(Set.of("only")), "the shell stays in the gun")).thenSucceed();
     }
 
     /** What a look at the whole deck costs, for the log. */
