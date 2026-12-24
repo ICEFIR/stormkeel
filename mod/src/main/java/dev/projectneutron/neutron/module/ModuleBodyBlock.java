@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.module;
 
 import com.mojang.serialization.MapCodec;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
+import dev.projectneutron.neutron.sim.Armour;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -35,7 +36,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 /** The part of modules that lies in one space of the grid: felt and hit, not seen. What happens to it, its owners decide. */
-public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchable {
+public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchable, Armour.Varied {
     /** Quarters of the space that are filled, for engines that take weight and hits from a block's state. 0: only a thin corner lies here. */
     public static final IntegerProperty FILLED = IntegerProperty.create("filled", 0, 4);
 
@@ -62,6 +63,11 @@ public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchabl
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return level.getBlockEntity(pos) instanceof ModuleBodyEntity body ? body.shape() : Shapes.empty();
+    }
+
+    @Override
+    public @Nullable Armour armourAt(BlockGetter level, BlockPos pos) {
+        return level.getBlockEntity(pos) instanceof ModuleBodyEntity body ? body.armour(level) : null;
     }
 
     @Override

@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.module;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.sim.Armour;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -17,6 +18,7 @@ import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -134,6 +136,21 @@ public final class ModuleBodyEntity extends BlockEntity implements BodyOwner {
     public @Nullable BodyOwner struck(Player player, BlockHitResult click) {
         Part part = Plates.hit(player, worldPosition, click);
         return part == null ? null : new LevelSite(level).owner(worldPosition, part);
+    }
+
+    /**
+     * What a shell meets here: the thickest plate, of the material it shows. Null if none is solid here, or if its keeper is not
+     * loaded: then nobody knows what it is made of.
+     */
+    @Nullable Armour armour(BlockGetter around) {
+        Plate thickest = null;
+        for (Map.Entry<Part, Fill> e : fills.parts().entrySet()) {
+            if (e.getValue().solid() != 0 && around.getBlockEntity(e.getKey().owner()) instanceof ModuleBodyEntity keeper
+                && keeper.plates.get(e.getKey().number()) instanceof Plate plate && (thickest == null || plate.step() > thickest.step())) {
+                thickest = plate;
+            }
+        }
+        return thickest == null ? null : new Armour(Armour.of(thickest.look).material(), thickest.step());
     }
 
     /** Whether nothing solid is here and nobody keeps it free. */

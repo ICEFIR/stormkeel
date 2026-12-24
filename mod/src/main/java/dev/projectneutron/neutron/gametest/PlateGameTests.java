@@ -22,6 +22,10 @@ import dev.projectneutron.neutron.module.Plate;
 import dev.projectneutron.neutron.module.PlatePlacement;
 import dev.projectneutron.neutron.module.WingShape.Pose;
 import dev.projectneutron.neutron.module.Plates;
+import dev.projectneutron.neutron.sim.Armour;
+import dev.projectneutron.neutron.sim.Launch;
+import dev.projectneutron.neutron.sim.NativeSimBridge;
+import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
@@ -78,6 +82,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Vector3d;
+import java.util.stream.Collectors;
 
 /** Armor plates between two edges: where they may stand, what holds them, and that they are saved, flown and taken away whole. Each test has its own place, high up. */
 @GameTestHolder(Neutron.MOD_ID)
@@ -312,6 +317,39 @@ public final class PlateGameTests {
     }
 
     /** What stops people are the cells, which stand out over the true side; so those are asked. */
+    /** To a shell a plate is what it is made of, and as thick as it is: massive iron holds a deck gun, thinner iron and massive ceramic do not. */
+    @GameTest(template = "empty", batch = "plate_shot", timeoutTicks = 1200)
+    public static void aPlateHoldsAsItsMaterialAndThickness(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos at = place(helper);
+        record Shot(Block look, int step, int material, boolean holds) {}
+        GameTestSequence steps = ShieldGameTests.ticking(helper, at, 32);
+        for (Shot shot : List.of(
+            new Shot(BuildingBlocks.RIVETED_IRON.get(), 3, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, true),
+            new Shot(BuildingBlocks.RIVETED_IRON.get(), Plate.NORMAL, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, false),
+            new Shot(BuildingBlocks.WHITE_CERAMIC.get(), 3, NativeSimBridge.MATERIAL_ABLATIVE_CRYSTAL_CERAMIC, false)
+        )) {
+            steps.thenExecute(() -> {
+                for (int x = 7; x <= 8; x++) {
+                    stone(level, at.offset(x, 0, 0));
+                    stone(level, at.offset(x, 5, 0));
+                }
+                built(helper, Plates.place(level, at.offset(8, 5, 0), at(at, 8, 1, 0, 8, 1, 4, 8, 5, 4, 8, 5, 0), Plate.STEPS[shot.step], shot.look.defaultBlockState()), "an upright plate, " + shot);
+                Set<Armour> armour = bodies(level, at).stream().map(body -> NeutronBlocks.MODULE_BODY.get().armourAt(level, body.getBlockPos())).collect(Collectors.toSet());
+                helper.assertTrue(armour.equals(Set.of(new Armour(shot.material, shot.step))), shot + ", but a shell finds " + armour);
+                manager.launch(new Launch(level, Vec3.atCenterOf(at.offset(-6, 2, 2)), new Vec3(1.0, 0.0, 0.0), 1, 1, own -> false, null, () -> true, result -> {}));
+            }).thenExecuteAfter(1, () -> helper.assertTrue(manager.roundsInTheAir() == 1, "it must fly")).thenWaitUntil(() -> {
+                helper.assertTrue(manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks(), "it must have hit");
+            }).thenExecuteAfter(FALLS, () -> {
+                int left = all(level, at).size();
+                clear(level, at);
+                helper.assertTrue(left == (shot.holds ? 1 : 0), shot + ", but " + left + " plates stand");
+            });
+        }
+        steps.thenSucceed();
+    }
+
     @GameTest(template = "empty", batch = "plate_people")
     public static void nobodyIsWalledIn(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
