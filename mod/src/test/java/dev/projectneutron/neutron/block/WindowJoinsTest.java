@@ -376,9 +376,9 @@ class WindowJoinsTest {
         return new Found(groups, sides, corners, slanted, guarded);
     }
 
-    /** The Fae Queen's windows: a stepped row of whole blocks one course high, and a steep roof of two courses, both between opaque blocks. */
+    /** Two windows of a ship: a stepped row of whole blocks one course high, and a steep roof of two courses, both between opaque blocks. */
     @Test
-    void theFaeQueensWindowsEndOnlyAtTheirBorders() {
+    void shipsWindowsEndOnlyAtTheirBorders() {
         Scene brow = new Scene();
         for (BlockPos at : List.of(MIDDLE.west(), MIDDLE, MIDDLE.north(), MIDDLE.north().east(), MIDDLE.north().east(2))) {   // seen from above: along, a step in, along again
             brow.blocks.put(at, Piece.WHOLE);

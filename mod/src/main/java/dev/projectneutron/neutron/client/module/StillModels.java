@@ -200,7 +200,7 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
                     at[i + 1] = v.y;
                     at[i + 2] = v.z;
                 }
-                out.add(new Face(f.texture(), f.light(), f.clear(), at, f.uv(), turn.transform(f.normal(), new Vector3f())));
+                out.add(new Face(f.texture(), f.light(), f.clear(), at, f.uv(), turn.transform(f.normal(), new Vector3f()), f.painted()));
             }
         }
         return out;

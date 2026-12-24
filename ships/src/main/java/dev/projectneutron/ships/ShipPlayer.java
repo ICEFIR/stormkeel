@@ -102,6 +102,8 @@ public final class ShipPlayer {
     /** How many ticks old the pose is that this player's client shows, by the newest packet. */
     private int lag;
     @Nullable
+    private MarkPackets.State toldMark;
+    @Nullable
     private Vec3 teleportedTo;
 
     ShipPlayer(ServerPlayer player) {
@@ -125,6 +127,29 @@ public final class ShipPlayer {
 
     static ShipPlayer of(ServerPlayer player) {
         return ServerShips.get().stateOf(player);
+    }
+
+    /** What the player was told last about the target of the ship they are aboard, or null. */
+    @Nullable
+    MarkPackets.State toldMark() {
+        return toldMark;
+    }
+
+    void tellMark(MarkPackets.State now) {
+        if (!now.equals(toldMark)) {
+            toldMark = now;
+            ShipNetwork.send(player, now);
+        }
+    }
+
+    /** Whoever has left a ship hears that they see no target of hers any more. */
+    void forgetMark() {
+        if (toldMark != null && (ridden == null || ridden.id != toldMark.ship())) {
+            if (!player.hasDisconnected()) {
+                ShipNetwork.send(player, MarkPackets.State.nothing(toldMark.ship()));
+            }
+            toldMark = null;
+        }
     }
 
     boolean isGone() {
@@ -197,12 +222,13 @@ public final class ShipPlayer {
         return true;
     }
 
-    private ShipPose shownPose(ServerShip ship) {
+    /** Where this player was shown the ship, for a click that has just come in. */
+    ShipPose shownPose(ServerShip ship) {
         ShipPose shown = ship.poseAt(ship.tick() - lag);
         return shown == null ? ship.pose() : shown;
     }
 
-    private Vec3 hostEye(ServerShip ship) {
+    Vec3 hostEye(ServerShip ship) {
         ShipPose shown = shownPose(ship);
         return ridden == ship
             ? feet.add(shown.directionToHost(new Vec3(0, player.getEyeHeight(), 0)))

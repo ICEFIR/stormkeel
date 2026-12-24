@@ -1,7 +1,7 @@
-"""The pair of round cogs in a bay of a Solaric hull: a large wheel in bright brass and a smaller one in golden brown half a block
-behind it, whose teeth stand in its gaps, each on an iron axle with a bearing on the wall. Behind both glows the light of the hall.
+"""A pair of round cogs: a large wheel in bright brass and a smaller one in golden brown half a block
+behind it, whose teeth stand in its gaps, each on an iron axle with a bearing on the wall.
 
-The teeth are square boxes that are turned, not steps: a wheel stands at any angle. Drawn for the port side, in blocks, with x aft,
+The teeth are square boxes that are turned, not steps: a wheel stands at any angle. Drawn in blocks, with x along the wall,
 z up and y = 0 the face of the wall; the wheels stand before it at negative y. A wheel is drawn about its axle, its back at y = 0.
 The fronts have a drawing of their own, 32 pixels a block, the same from all sides, because the wheels turn.
 """
@@ -17,7 +17,7 @@ import numpy as np
 from ship_parts import forged
 from ship_parts.block_grid import KINDS, LANTERNS
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.koldrun_works import gear_train
+from ship_parts.gears import gear_train
 from ship_parts.motion import Node
 from ship_parts.part_model import Look, PartModel, Sheet, part_model
 from ship_parts.sequence import TICKS
@@ -156,7 +156,7 @@ def stand(x: float, z: float) -> tuple[int, int]:
     """The hidden block of the wall in which the foot of the machine stands, clear of both axles, which end on whole blocks."""
     clear = lambda i, k: all(max(i - x - p["at"][0], x + p["at"][0] - i - 1, k - z - p["at"][1], z + p["at"][1] - k - 1) >= AXLE * PIXEL for p in places())
     if not (free := [c for c in behind(x, z) if clear(*c)]):
-        raise ValueError(f"cog bay: with the large wheel at {(x, z)} its bearing hides no block of the wall beside the axle; stand it nearer the middle of a block")
+        raise ValueError(f"cog pair: with the large wheel at {(x, z)} its bearing hides no block of the wall beside the axle; stand it nearer the middle of a block")
     return free[0]
 
 

@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/dwarven_furniture_border",
+    "border": "neutron:block/dwarven_furniture_border",
+    "sign_mountain_1_2": "neutron:block/dwarven_furniture_sign_mountain_1_2"
+  },
+  "elements": [
+    {"from": [0.0, 0.0, 14.0], "to": [16.0, 16.0, 15.0], "faces": {"north": {"uv": [0.0, 0.0, 16.0, 16.0], "texture": "#sign_mountain_1_2"}, "south": {"uv": [16.0, 0.0, 0.0, 16.0], "texture": "#sign_mountain_1_2"}, "down": {"uv": [0.0, 14.0, 16.0, 15.0], "texture": "#sign_mountain_1_2", "cullface": "down"}}},
+    {"from": [13.0, -1.0, 14.2], "to": [15.5, 0.0, 14.8], "faces": {"north": {"uv": [0.5, 0.0, 3.0, 1.0], "texture": "#border"}, "south": {"uv": [0.5, 0.0, 3.0, 1.0], "texture": "#border"}, "east": {"uv": [14.2, 0.0, 14.8, 1.0], "texture": "#border"}, "west": {"uv": [14.2, 0.0, 14.8, 1.0], "texture": "#border"}, "down": {"uv": [0.5, 14.2, 3.0, 14.8], "texture": "#border"}}},
+    {"from": [9.0, -1.5, 14.2], "to": [11.5, 0.0, 14.8], "faces": {"north": {"uv": [4.5, 0.0, 7.0, 1.5], "texture": "#border"}, "south": {"uv": [4.5, 0.0, 7.0, 1.5], "texture": "#border"}, "east": {"uv": [14.2, 0.0, 14.8, 1.5], "texture": "#border"}, "west": {"uv": [14.2, 0.0, 14.8, 1.5], "texture": "#border"}, "down": {"uv": [4.5, 14.2, 7.0, 14.8], "texture": "#border"}}},
+    {"from": [5.0, -1.0, 14.2], "to": [7.5, 0.0, 14.8], "faces": {"north": {"uv": [8.5, 0.0, 11.0, 1.0], "texture": "#border"}, "south": {"uv": [8.5, 0.0, 11.0, 1.0], "texture": "#border"}, "east": {"uv": [14.2, 0.0, 14.8, 1.0], "texture": "#border"}, "west": {"uv": [14.2, 0.0, 14.8, 1.0], "texture": "#border"}, "down": {"uv": [8.5, 14.2, 11.0, 14.8], "texture": "#border"}}},
+    {"from": [1.0, -1.5, 14.2], "to": [3.5, 0.0, 14.8], "faces": {"north": {"uv": [12.5, 0.0, 15.0, 1.5], "texture": "#border"}, "south": {"uv": [12.5, 0.0, 15.0, 1.5], "texture": "#border"}, "east": {"uv": [14.2, 0.0, 14.8, 1.5], "texture": "#border"}, "west": {"uv": [14.2, 0.0, 14.8, 1.5], "texture": "#border"}, "down": {"uv": [12.5, 14.2, 15.0, 14.8], "texture": "#border"}}}
+  ]
+}

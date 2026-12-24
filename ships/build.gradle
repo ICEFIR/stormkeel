@@ -137,6 +137,11 @@ configurations.matching { it.canBeResolved && it.name.toLowerCase().endsWith('cl
     }
 }
 
+tasks.named('jar', Jar) {
+    from(rootProject.file('../LICENSE'), rootProject.file('../LICENSE-ART.md'))
+    from(rootProject.file('../docs/sound-sources.md')) { into 'docs' } // LICENSE-ART.md links to it there
+}
+
 tasks.withType(JavaCompile).configureEach {
     dependsOn checkNoSable // Every build, test and game run compiles first.
     options.encoding = 'UTF-8'

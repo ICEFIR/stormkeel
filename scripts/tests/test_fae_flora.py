@@ -16,7 +16,7 @@ import fae_flora
 from fae_flora import Box, Plant
 
 AXIS = {"down": 1, "up": 1, "north": 2, "south": 2, "west": 0, "east": 0}
-JAVA = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "java" / "dev" / "projectneutron" / "neutron" / "flora" / "FaeFlora.java"
+JAVA = Path(__file__).resolve().parents[2] / "common" / "src" / "main" / "java" / "dev" / "projectneutron" / "neutron" / "flora" / "FaeFlora.java"
 
 
 def written_models() -> dict[str, dict]:
@@ -94,7 +94,7 @@ class FaeFloraTest(unittest.TestCase):
             self.assertEqual(plant.grows > 0, plant.shape == "crystal", f"{plant.id}: a crop, and only a crop, says how fast it grows")
             shown = {ref for ref in json.dumps(fae_flora.BLOCKSTATES[plant.shape](plant)).split('"') if ref.startswith("neutron:block/")}
             self.assertEqual(shown, {f"neutron:block/{name}" for name in fae_flora.models(plant)}, plant.id)
-        self.assertEqual([p.id for p in fae_flora.PLANTS if p.colour == "crimson"], ["alorrose"], "crimson is the Queen's alone")
+        self.assertEqual([p.id for p in fae_flora.PLANTS if p.colour == "crimson"], ["alorrose"], "only one flower is crimson")
 
     def test_dyeing_gains_nothing(self) -> None:
         """No flower gives more of a dye than went into it."""
@@ -206,7 +206,7 @@ class FaeFloraTest(unittest.TestCase):
                 self.assertGreater(min(apart, 1 - apart), 0.02, f"leaning leaves in classes {a} and {b}")
 
     def test_the_mod_shifts_leaves_as_the_script_expects_and_never_wood(self) -> None:
-        java = (Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron/client/CrownModel.java").read_text()
+        java = (Path(__file__).resolve().parents[2] / "common/src/main/java/dev/projectneutron/neutron/client/CrownModel.java").read_text()
         self.assertIn("UP = {" + ", ".join(map(str, fae_flora.SHIFTS_UP)) + "}", java)
         self.assertIn(f"STEP = {fae_flora.SHIFT}f / 16", java)
         self.assertIn(f"ALL = {fae_flora.SHIFT_ALL}f", java)

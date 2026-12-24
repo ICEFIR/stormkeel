@@ -1,0 +1,244 @@
+{
+  "variants": {
+    "facing=north,kept=jars,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_middle"
+    },
+    "facing=north,kept=jars,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_right"
+    },
+    "facing=north,kept=jars,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_left"
+    },
+    "facing=north,kept=jars,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_alone"
+    },
+    "facing=east,kept=jars,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_middle",
+      "y": 90
+    },
+    "facing=east,kept=jars,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_right",
+      "y": 90
+    },
+    "facing=east,kept=jars,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_left",
+      "y": 90
+    },
+    "facing=east,kept=jars,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_alone",
+      "y": 90
+    },
+    "facing=south,kept=jars,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_middle",
+      "y": 180
+    },
+    "facing=south,kept=jars,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_right",
+      "y": 180
+    },
+    "facing=south,kept=jars,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_left",
+      "y": 180
+    },
+    "facing=south,kept=jars,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_alone",
+      "y": 180
+    },
+    "facing=west,kept=jars,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_middle",
+      "y": 270
+    },
+    "facing=west,kept=jars,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_right",
+      "y": 270
+    },
+    "facing=west,kept=jars,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_left",
+      "y": 270
+    },
+    "facing=west,kept=jars,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_jars_alone",
+      "y": 270
+    },
+    "facing=north,kept=books,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_middle"
+    },
+    "facing=north,kept=books,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_right"
+    },
+    "facing=north,kept=books,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_left"
+    },
+    "facing=north,kept=books,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_alone"
+    },
+    "facing=east,kept=books,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_middle",
+      "y": 90
+    },
+    "facing=east,kept=books,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_right",
+      "y": 90
+    },
+    "facing=east,kept=books,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_left",
+      "y": 90
+    },
+    "facing=east,kept=books,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_alone",
+      "y": 90
+    },
+    "facing=south,kept=books,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_middle",
+      "y": 180
+    },
+    "facing=south,kept=books,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_right",
+      "y": 180
+    },
+    "facing=south,kept=books,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_left",
+      "y": 180
+    },
+    "facing=south,kept=books,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_alone",
+      "y": 180
+    },
+    "facing=west,kept=books,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_middle",
+      "y": 270
+    },
+    "facing=west,kept=books,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_right",
+      "y": 270
+    },
+    "facing=west,kept=books,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_left",
+      "y": 270
+    },
+    "facing=west,kept=books,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_books_alone",
+      "y": 270
+    },
+    "facing=north,kept=tools,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_middle"
+    },
+    "facing=north,kept=tools,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_right"
+    },
+    "facing=north,kept=tools,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_left"
+    },
+    "facing=north,kept=tools,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_alone"
+    },
+    "facing=east,kept=tools,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_middle",
+      "y": 90
+    },
+    "facing=east,kept=tools,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_right",
+      "y": 90
+    },
+    "facing=east,kept=tools,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_left",
+      "y": 90
+    },
+    "facing=east,kept=tools,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_alone",
+      "y": 90
+    },
+    "facing=south,kept=tools,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_middle",
+      "y": 180
+    },
+    "facing=south,kept=tools,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_right",
+      "y": 180
+    },
+    "facing=south,kept=tools,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_left",
+      "y": 180
+    },
+    "facing=south,kept=tools,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_alone",
+      "y": 180
+    },
+    "facing=west,kept=tools,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_middle",
+      "y": 270
+    },
+    "facing=west,kept=tools,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_right",
+      "y": 270
+    },
+    "facing=west,kept=tools,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_left",
+      "y": 270
+    },
+    "facing=west,kept=tools,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_tools_alone",
+      "y": 270
+    },
+    "facing=north,kept=bare,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_middle"
+    },
+    "facing=north,kept=bare,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_right"
+    },
+    "facing=north,kept=bare,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_left"
+    },
+    "facing=north,kept=bare,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_alone"
+    },
+    "facing=east,kept=bare,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_middle",
+      "y": 90
+    },
+    "facing=east,kept=bare,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_right",
+      "y": 90
+    },
+    "facing=east,kept=bare,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_left",
+      "y": 90
+    },
+    "facing=east,kept=bare,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_alone",
+      "y": 90
+    },
+    "facing=south,kept=bare,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_middle",
+      "y": 180
+    },
+    "facing=south,kept=bare,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_right",
+      "y": 180
+    },
+    "facing=south,kept=bare,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_left",
+      "y": 180
+    },
+    "facing=south,kept=bare,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_alone",
+      "y": 180
+    },
+    "facing=west,kept=bare,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_middle",
+      "y": 270
+    },
+    "facing=west,kept=bare,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_right",
+      "y": 270
+    },
+    "facing=west,kept=bare,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_left",
+      "y": 270
+    },
+    "facing=west,kept=bare,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/wall_shelf_bare_alone",
+      "y": 270
+    }
+  }
+}

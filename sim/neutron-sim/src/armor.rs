@@ -1197,7 +1197,7 @@ mod tests {
     }
 
     #[test]
-    fn sloped_runic_steel_ricochets_grazing_ap_but_800mm_leviathan_overmatches_light_hull() {
+    fn sloped_runic_steel_ricochets_grazing_ap_but_800mm_overmatches_light_hull() {
         let cfg = BalanceConfig::embedded_default().unwrap();
         let steel = cfg.find_material("solid_runic_steel").unwrap();
         let light = cfg.find_material("light_timber_brass").unwrap();
@@ -1321,7 +1321,7 @@ mod tests {
         assert_eq!(air_hit.final_outcome, ArmorOutcomeKind::Penetrated);
         assert_eq!(air_hit.remaining_damage, 100.0);
 
-        // 4 Quarter light plates hit by 250-dmg 800mm Leviathan: total_hull + remaining MUST NOT exceed 250!
+        // 4 Quarter light plates hit by 250-dmg 800mm shell: total_hull + remaining MUST NOT exceed 250!
         let mut quarters = VoxelMaterialChunk::new();
         for x in 2..=5 {
             quarters.set_plate(x, 4, 4, 1, PlateThickness::Quarter, 0, false, false);

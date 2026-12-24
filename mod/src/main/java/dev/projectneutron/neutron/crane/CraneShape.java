@@ -17,9 +17,10 @@ package dev.projectneutron.neutron.crane;
  * @param roll     blocks a tick along the rails at full speed, `glide`: along the beam, `lift`: up and down
  * @param ramp     ticks until it has full speed, and until it stands again
  * @param jaws     ticks to open or close them
+ * @param rail     how high the rails stand on which the legs run: nothing else there may reach higher
  */
 public record CraneShape(int grabs, double near, double far, double side, double apart, double high, double low, double beam, double legFrom, double legTo, double legLong,
-    double feet, double longHalf, double wideHalf, double roll, double glide, double lift, double ramp, int jaws) {
+    double feet, double longHalf, double wideHalf, double roll, double glide, double lift, double ramp, int jaws, double rail) {
     public static final int MOST = 6;
     /** Between what hangs and what it passes over. */
     static final double GAP = 1;
@@ -30,6 +31,12 @@ public record CraneShape(int grabs, double near, double far, double side, double
     /** Blocks a tick. Slower, and the ticks of a long way could no longer be counted. */
     static final double SLOWEST = 0.001;
 
+    /** One whose legs run on the bare deck. */
+    public CraneShape(int grabs, double near, double far, double side, double apart, double high, double low, double beam, double legFrom, double legTo, double legLong,
+        double feet, double longHalf, double wideHalf, double roll, double glide, double lift, double ramp, int jaws) {
+        this(grabs, near, far, side, apart, high, low, beam, legFrom, legTo, legLong, feet, longHalf, wideHalf, roll, glide, lift, ramp, jaws, 0);
+    }
+
     public CraneShape {
         check(grabs >= 1 && grabs <= MOST, "a crane has 1 to " + MOST + " grabs, not " + grabs);
         check(near <= far, "the near end of the rails lies behind the far one");
@@ -37,8 +44,9 @@ public record CraneShape(int grabs, double near, double far, double side, double
         check(side >= 0 && 2 * side >= (grabs - 1) * apart, grabs + " grabs do not fit on this beam");
         check(legFrom >= side + wideHalf && legTo >= legFrom && legLong >= 0, "an outer grab would touch a leg");
         check(feet >= 0 && longHalf > 0 && wideHalf > 0 && high - feet >= PEOPLE && low <= high && beam >= high, "the beam is too low");
+        check(rail >= 0 && rail < beam, "rails that are " + rail + " high");
         check(roll >= SLOWEST && glide >= SLOWEST && lift >= SLOWEST && ramp >= 1 && ramp <= 1000 && jaws >= 1 && jaws <= 1000, "a crane needs time and speed, but not for ever");
-        for (double value : new double[] {near, far, side, apart, high, low, beam, legFrom, legTo, legLong, feet, longHalf, wideHalf, roll, glide, lift, ramp}) {
+        for (double value : new double[] {near, far, side, apart, high, low, beam, legFrom, legTo, legLong, feet, longHalf, wideHalf, roll, glide, lift, ramp, rail}) {
             check(Math.abs(value) <= 1000, "out of range: " + value);
         }
     }

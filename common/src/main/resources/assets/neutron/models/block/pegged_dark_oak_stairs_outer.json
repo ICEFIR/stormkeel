@@ -1,0 +1,17 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:picture",
+  "blocks": 8,
+  "textures": {
+    "all": "neutron:block/pegged_dark_oak",
+    "particle": "neutron:block/pegged_dark_oak"
+  },
+  "shape": {
+    "parent": "minecraft:block/outer_stairs",
+    "textures": {
+      "bottom": "neutron:block/pegged_dark_oak",
+      "side": "neutron:block/pegged_dark_oak",
+      "top": "neutron:block/pegged_dark_oak"
+    }
+  }
+}

@@ -4,6 +4,7 @@ import com.google.gson.JsonParseException;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineMoves;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -24,8 +25,19 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
     /** Sides of one mesh at most; `MachineRenderer` numbers what it keeps of a part by them. */
     static final int SIDES = 4095;
 
-    /** Four corners against the clock, in blocks from the hinge of the part; a triangle has its last corner twice, because the game draws quads. */
-    record Face(ResourceLocation texture, int light, boolean clear, float[] at, float[] uv, Vector3f normal) {}
+    /**
+     * Four corners against the clock, in blocks from the hinge of the part; a triangle has its last corner twice, because the game draws quads.
+     * `painted`: red, green and blue of each corner, 0 to 1, by which its texture is darkened or tinted; null where it stays as it is.
+     */
+    record Face(ResourceLocation texture, int light, boolean clear, float[] at, float[] uv, Vector3f normal, float @Nullable [] painted) {
+        Face(ResourceLocation texture, int light, boolean clear, float[] at, float[] uv, Vector3f normal) {
+            this(texture, light, clear, at, uv, normal, null);
+        }
+
+        float paint(int corner, int colour) {
+            return painted == null ? 1 : painted[3 * corner + colour];
+        }
+    }
 
     record Skin(ResourceLocation texture, int light, boolean clear) {}
 
@@ -117,6 +129,10 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
                     for (int i = 0; i < row.length; i++) {
                         row[i] = number(w[i + 1]);
                     }
+                    check(w[0].equals("vt") || row.length == 3 || row.length == 6, "a corner has " + row.length + " numbers: three for its place, and three more if it is painted");
+                    for (int i = 3; i < row.length; i++) {
+                        check(row[i] >= 0 && row[i] <= 1, "a corner is painted with " + row[i] + ", which is not between 0 and 1");
+                    }
                     (w[0].equals("v") ? v : vt).add(row);
                 }
                 case "f" -> face(w, v, vt, skin, mesh);
@@ -139,17 +155,22 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
         for (int i = 1; i + 1 < count; i++) {
             normal.add(new Vector3f(at[i]).sub(a).cross(new Vector3f(at[i + 1]).sub(a)));
         }
+        boolean painted = Arrays.stream(at).anyMatch(corner -> corner.length == 6);
+        check(!painted || Arrays.stream(at).allMatch(corner -> corner.length == 6), "only some corners of a face are painted");
         check(normal.length() > 1e-9f, "a face at " + a.x + " " + a.y + " " + a.z + " has no area");
         normal.normalize();
         for (int first = 1; first + 1 < count; first += 2) {
             int[] four = {0, first, first + 1, Math.min(first + 2, count - 1)};
-            float[] corners = new float[12], tiles = new float[8];
+            float[] corners = new float[12], tiles = new float[8], paint = painted ? new float[12] : null;
             for (int i = 0; i < 4; i++) {
                 System.arraycopy(at[four[i]], 0, corners, 3 * i, 3);
+                if (painted) {
+                    System.arraycopy(at[four[i]], 3, paint, 3 * i, 3);
+                }
                 tiles[2 * i] = Math.clamp(uv[four[i]][0], 0.004f, 0.996f);   // at the very edge specks of the next texture show
                 tiles[2 * i + 1] = Math.clamp(uv[four[i]][1], 0.004f, 0.996f);
             }
-            mesh.add(new Face(skin.texture, skin.light, skin.clear, corners, tiles, normal));
+            mesh.add(new Face(skin.texture, skin.light, skin.clear, corners, tiles, normal, paint));
         }
     }
 

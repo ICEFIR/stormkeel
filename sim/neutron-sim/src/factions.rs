@@ -21,13 +21,10 @@ pub const MOST_RELIEF_LOADS: u32 = 100;
 #[repr(u8)]
 pub enum EmpireId {
     /// Solaric Empire: humans on the surface (`Y = 63..130`). `solaric` in `factions.toml`.
-    #[serde(alias = "solaric")]
     Solaric = 0,
     /// Koldrun Confederation: dwarves in and under the mountains (`Y = -64..140`). `koldrun` in `factions.toml`.
-    #[serde(alias = "koldrun")]
     Koldrun = 1,
     /// Ilora Court: tall fae on floating islands (`Y = 180..320`). `ilora` in `factions.toml`.
-    #[serde(alias = "ilora")]
     Ilora = 2,
     /// Minor branches & independent frontier actors.
     Independent = 3,
@@ -159,7 +156,7 @@ impl Craft {
 pub struct HarmonicStrainConfig {
     pub initial: f32,
     pub drill_pressure_per_hour: f32,
-    pub ilora_stabilize_per_hour: f32,
+    pub elven_stabilize_per_hour: f32,
     pub crisis_threshold: f32,
     pub max_strain: f32,
     /// What one delivery of relief takes off a town.
@@ -349,7 +346,7 @@ impl FactionsConfig {
         check_f32("harmonic_strain.initial", hs.initial, 0.0, hs.max_strain)?;
         check_f32("harmonic_strain.crisis_threshold", hs.crisis_threshold, 0.1, hs.max_strain)?;
         check_f32("harmonic_strain.drill_pressure_per_hour", hs.drill_pressure_per_hour, 0.0, 0.5)?;
-        check_f32("harmonic_strain.ilora_stabilize_per_hour", hs.ilora_stabilize_per_hour, 0.0, 0.5)?;
+        check_f32("harmonic_strain.elven_stabilize_per_hour", hs.elven_stabilize_per_hour, 0.0, 0.5)?;
         check_f32("harmonic_strain.relief_step", hs.relief_step, 0.0, MOST_RELIEF_STEP)?;
         if hs.relief_loads_at_once > MOST_RELIEF_LOADS {
             return Err(format!("factions.toml harmonic_strain.relief_loads_at_once = {} is more than {MOST_RELIEF_LOADS}", hs.relief_loads_at_once));

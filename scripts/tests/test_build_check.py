@@ -17,11 +17,10 @@ import numpy as np
 import joins_table
 from block_meshes import blade_parts
 import chains
-from ship_parts.block_grid import BLADES, FITTED, LINES, ROUNDS, STEP, Blocks, Kind, _outline, reaches
+from ship_parts.block_grid import BLADES, DOORS, FITTED, LINES, ROUNDS, STEP, Blocks, Kind, _outline, reaches
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import CORNERS, FACES, EFFECTS, Body, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, Still, adrift, boxes, check, hovering, family, links, read, role, structure, surface, unheld
 from ship_parts.clearance import Matter, meets
-from ship_parts.koldrun_escort import escort
 from ship_parts.koldrun_parts import Ship
 from ship_parts.motion import Node
 from ship_parts.ship_loader import placed
@@ -71,6 +70,18 @@ class BuildCheck(unittest.TestCase):
             self.one(ship(((0, 0, 1), state)), KNOWN)
         for cell in ((0.75, 0, 1), (0.0, 0, 1), (True, 0, 1)):
             self.one(ship((cell, IRON)), KNOWN, "off the grid")
+
+    def test_a_table_stands_on_its_legs_and_carries_what_is_let_down_on_it(self) -> None:
+        one = "neutron:dwarven_table[axis=x,east=false,north=false,south=false,west=false]"
+        mug = lambda sunk: f"neutron:mugs[facing=north,mugs=1,sunk={sunk}]"
+        r = check(ship(((0, 0, 1), one), ((0, 0, 2), mug(1))))
+        self.assertTrue(r.ok, r.text())
+        for sunk in (0, 2):
+            self.one(ship(((0, 0, 1), one), ((0, 0, 2), mug(sunk))), HELD, "mugs")
+        kettle = "neutron:kettle[facing=north,sunk=1]"        # it stands on the table, but nothing stands on its lid
+        self.one(ship(((0, 0, 1), one), ((0, 0, 2), kettle), ((0, 0, 3), mug(1))), HELD, "mugs")
+        adrift = "neutron:dwarven_table[axis=x,east=true,north=true,south=true,west=true]"      # the middle of a wide one has no leg of its own
+        self.assertFalse(check(ship(((0, 0, 1), adrift))).ok)
 
     def test_two_blocks_in_one_place(self) -> None:
         self.one(ship(((2, 0, 1), IRON)), TWICE, "more and gun")
@@ -524,6 +535,29 @@ class BuildCheck(unittest.TestCase):
                 self.assertEqual(unheld({(0, 0, 0): board(way), tuple(behind): "minecraft:stone_bricks"}), [])
                 self.assertEqual(unheld({(0, 0, 0): board(way)}), [(0, 0, 0)])
 
+    def test_what_only_looks_solid_holds_nothing(self) -> None:
+        """A ring door has no body, and the legs of a table are only drawn: the game lets fall what is fixed to them, though both count as touching the ship."""
+        ring, table = "neutron:fae_ring_door[facing=west]", "neutron:fae_table[facing=south]"
+        line = "neutron:gold_hairline[down=false,up=false,north=false,south=false,east=false,west=true]"
+        for thing in ("minecraft:ladder[facing=east]", line):
+            self.assertEqual(unheld({(0, 0, 0): ring, (1, 0, 0): thing}), [(1, 0, 0)], thing)
+            self.assertEqual(unheld({(0, 0, 0): "minecraft:stone_bricks", (1, 0, 0): thing}), [], thing)
+        self.assertEqual(unheld({(0, 0, 0): table, (1, 0, 0): line}), [(1, 0, 0)])
+        self.assertEqual(adrift(Placed("table", [((0, 0, 0), "minecraft:stone_bricks", "floor"), ((0, 0, 1), table, "table")], [])), [])
+        self.assertEqual(adrift(Placed("ring", [((1, 0, 0), "minecraft:stone_bricks", "wall"), ((0, 0, 0), ring, "ring")], [])), [])
+
+    def test_every_kind_of_door_is_written_whole(self) -> None:
+        for kind in DOORS:
+            for facing, way in enumerate(("south", "east", "north", "west")):
+                g = Blocks()
+                g.put(0, 0, 0, "pearl")
+                for top in (False, True):
+                    g.put(0, 0, 1 + top, kind, "own", facing, top)
+                states = [read(g.states()[0, 0, z])[2] for z in (1, 2)]
+                self.assertEqual([(s["half"], s["facing"]) for s in states], [("lower", way), ("upper", way)], kind)
+                self.assertEqual(unheld(g.states()), [], kind)
+                self.assertTrue(g.mesh(), kind)
+
     def test_what_hangs_falls_without_its_own_holder(self) -> None:
         stone, layer, lamp = "minecraft:stone_bricks", "neutron:pale_ivory_layer[half={}]", "neutron:crystal_reading_lamp[facing=south,wall=true,aside={}]"
         shelf = "neutron:fae_bookshelf[facing=south,left=true,right=false]"
@@ -629,11 +663,6 @@ class BuildCheck(unittest.TestCase):
         self.assertEqual([], adrift(ship(stills=dict.fromkeys([(6, 0, 0), (7, 0, 0)], model))))
         with self.assertRaisesRegex(ValueError, "1 blocks of more"):
             structure(ship(((20, 0, 0), "minecraft:lantern")))
-
-    def test_the_gunboat_passes(self) -> None:
-        r = check(Placed("gunboat", [(tuple(map(int, c)), s, "gunboat") for c, s in escort().states().items()]))
-        self.assertTrue(r.ok, r.text())
-
 
 if __name__ == "__main__":
     unittest.main()

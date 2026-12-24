@@ -3,7 +3,10 @@ package dev.projectneutron.ships;
 import com.mojang.authlib.GameProfile;
 import dev.projectneutron.neutron.gametest.Awake;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -13,6 +16,12 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.gametest.framework.GameTestTicker;
+import net.minecraft.gametest.framework.RetryOptions;
+import net.minecraft.gametest.framework.TestFunction;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action;
@@ -21,6 +30,7 @@ import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -31,8 +41,11 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.util.ObfuscationReflectionHelper;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -354,6 +367,141 @@ public final class ShipIsolationGameTests {
         int firstOfNext = SectionPos.blockToSectionCoord(ServerShips.originOf(8).getX());
         helper.assertTrue(firstOfNext - lastOfOne > 1, "hulls end in chunk column " + lastOfOne + " and begin in " + firstOfNext);
         helper.succeed();
+    }
+
+    /** Each chunk that is held costs memory, also an empty one. A ship holds its hull, where entities tick around it and one more, and gives all back. */
+    @GameTest(template = "empty", timeoutTicks = 1200)
+    public static void smallShipHoldsLittleLand(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        ServerShip ship = ships.create(helper.getLevel().dimension(), helper.absoluteVec(Vec3.ZERO), new Vec3i(5, 5, 5));
+        ship.host.setBlockAndUpdate(ship.at(2, 2, 2), Blocks.STONE.defaultBlockState());
+        Awake.until(helper, ship.host, ship.chunks());
+        helper.assertValueEqual(chunksHeldNear(ship), ShipMixins.hasOwnChunks() ? 9 * 9 : 29 * 29, "chunks held for a ship in one of them");
+        ships.unload(ship);
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertValueEqual(chunksHeldNear(ship), 0, "chunks held for a ship that sleeps"))
+            .thenExecute(() -> {
+                ships.load(ship);
+                Awake.until(helper, ship.host, ship.chunks());
+                helper.assertTrue(ship.host.getBlockState(ship.at(2, 2, 2)).is(Blocks.STONE), "its block must come back from disk");
+                ships.remove(ship);
+            })
+            .thenWaitUntil(() -> helper.assertTrue(ships.byId(ship.id) == null, "it must go"))
+            .thenWaitUntil(() -> helper.assertValueEqual(chunksHeldNear(ship), 0, "chunks held for a ship that is gone"))
+            .thenSucceed();
+    }
+
+    /** A half-made chunk far from every ship, asked for by both ways that other mods have. It comes, whole or not, and goes again. */
+    @GameTest(template = "empty", timeoutTicks = 1200)
+    public static void halfMadeChunkCanBeAskedFor(GameTestHelper helper) {
+        ShipHostLevel host = ServerShips.get().host();
+        ChunkPos one = new ChunkPos(-300, 900);
+        ChunkPos other = new ChunkPos(-300, 960);
+        helper.assertTrue(held(host, one, 20) + held(host, other, 20) == 0, "nothing may be loaded there before");
+        helper.assertTrue(host.getChunkSource().getChunk(one.x, one.z, ChunkStatus.EMPTY, false) == null, "who only looks makes nothing");
+        helper.assertTrue(host.getChunkSource().getChunk(one.x, one.z, ChunkStatus.EMPTY, true) != null, "it must be made");
+        helper.assertTrue(host.getChunkSource().getChunkFuture(other.x, other.z, ChunkStatus.STRUCTURE_STARTS, true).join().isSuccess(), "it must be made that way, too");
+        helper.succeedWhen(() -> helper.assertValueEqual(held(host, one, 20) + held(host, other, 20), 0, "chunks still held"));
+    }
+
+    /** Two holds side by side, the second one chunk beyond what the first needs. They change places in one tick, again and again. */
+    @GameTest(template = "empty", timeoutTicks = 1200)
+    public static void neighbouringHoldsChangePlaces(GameTestHelper helper) {
+        ShipHostLevel host = ServerShips.get().host();
+        ChunkPos left = new ChunkPos(-300, 1020);
+        ChunkPos right = new ChunkPos(left.x + 2, left.z);
+        TicketType<ChunkPos> hold = TicketType.create("neutron_test_hold", (a, b) -> Long.compare(a.toLong(), b.toLong()));
+        int alone = ShipMixins.hasOwnChunks() ? 3 * 3 : 23 * 23;
+        Awake.whenOver(helper, () -> List.of(left, right).forEach(each -> host.getChunkSource().removeRegionTicket(hold, each, 0, each)));
+        host.getChunkSource().addRegionTicket(hold, left, 0, left);
+        GameTestSequence steps = helper.startSequence().thenWaitUntil(() -> helper.assertTrue(host.getChunkSource().getChunkNow(left.x, left.z) != null, "the first must come"));
+        for (int turn = 0; turn < 6; turn++) {
+            ChunkPos from = turn % 2 == 0 ? left : right;
+            ChunkPos to = turn % 2 == 0 ? right : left;
+            steps.thenExecute(() -> {
+                host.getChunkSource().removeRegionTicket(hold, from, 0, from);
+                host.getChunkSource().addRegionTicket(hold, to, 0, to);
+            }).thenWaitUntil(() -> {
+                helper.assertTrue(host.getChunkSource().getChunkNow(to.x, to.z) != null, "the next must come");
+                helper.assertValueEqual(held(host, left, 20), alone, "one chunk with its ring");
+            });
+        }
+        steps.thenExecute(() -> host.getChunkSource().removeRegionTicket(hold, left, 0, left))
+            .thenWaitUntil(() -> helper.assertValueEqual(held(host, left, 20), 0, "chunks still held"))
+            .thenSucceed();
+    }
+
+    /** Somebody stops all tests: one that has made a ship before, and one that makes one before and one after, in the very tick that stops it. */
+    @GameTest(template = "empty", timeoutTicks = 1200)
+    public static void stoppedTestTakesItsShipsAlong(GameTestHelper helper) throws ReflectiveOperationException {
+        ServerShips ships = ServerShips.get();
+        Vec3i size = new Vec3i(5, 5, 5);
+        ServerShip unrelated = ships.create(helper.getLevel().dimension(), helper.absoluteVec(Vec3.ZERO), size);
+        BlockPos far = helper.absolutePos(BlockPos.ZERO).offset(0, 0, 20000);
+        Awake.land(helper, far, 0);
+        Constructor<GameTestTicker> make = GameTestTicker.class.getDeclaredConstructor();
+        make.setAccessible(true);
+        GameTestTicker ticker = make.newInstance();
+        List<ServerShip> made = new ArrayList<>();
+        Consumer<GameTestHelper> builds = test -> made.add(ships.create(test.getLevel().dimension(), test.absoluteVec(Vec3.ZERO), size));
+        GameTestInfo running = inRoomOf(helper, builds);
+        GameTestInfo stopping = inRoomOf(helper, builds.andThen(test -> ticker.clear()).andThen(builds));
+        GameTestRunner runner = ObfuscationReflectionHelper.getPrivateValue(GameTestTicker.class, GameTestTicker.SINGLETON, "runner");
+        ticker.add(running);
+        ticker.add(stopping);
+        running.tick(runner);
+        helper.assertTrue(running.getError() == null, "the inner test failed: " + running.getError());
+        helper.assertTrue(made.size() == 1 && made.getFirst().removal == null, "the ship of a test that runs stays");
+        stopping.tick(runner);
+        helper.assertTrue(made.size() == 3 && made.stream().allMatch(ship -> ship.removal != null), "all three must be on their way out");
+        helper.assertTrue(isHeldByATest(helper.getLevel(), far), "the land of a test that goes on must stay");
+        BlockPos farther = far.offset(0, 0, 2000);
+        GameTestInfo ending = inRoomOf(helper, test -> {
+            Awake.land(test, farther, 0);
+            helper.assertTrue(isHeldByATest(helper.getLevel(), farther), "a test holds its land while it runs");
+            test.succeed();
+        });
+        ending.tick(runner);
+        helper.assertTrue(ending.hasSucceeded() && !isHeldByATest(helper.getLevel(), farther), "and lets go of it when it ends");
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(made.stream().allMatch(ship -> ships.byId(ship.id) == null), "all three must go"))
+            .thenExecute(() -> helper.assertTrue(ships.byId(unrelated.id) == unrelated && unrelated.removal == null, "nobody else's ship may go"))
+            .thenSucceed();
+    }
+
+    private static boolean isHeldByATest(ServerLevel level, BlockPos pos) {
+        var tickets = level.getChunkSource().chunkMap.getDistanceManager().tickets.get(new ChunkPos(pos).toLong());
+        return tickets != null && tickets.stream().anyMatch(ticket -> ticket.getType().toString().equals("neutron_game_test"));
+    }
+
+    /** Another test that runs where this one does. */
+    private static GameTestInfo inRoomOf(GameTestHelper helper, Consumer<GameTestHelper> does) {
+        GameTestInfo test = new GameTestInfo(new TestFunction("inner", "inner", "empty", 100, 0, true, does), Rotation.NONE, helper.getLevel(), RetryOptions.noRetries());
+        ObfuscationReflectionHelper.setPrivateValue(GameTestInfo.class, test, helper.testInfo.getStructureBlockEntity(), "structureBlockEntity");
+        ObfuscationReflectionHelper.setPrivateValue(GameTestInfo.class, test, helper.testInfo.getStructureBlockPos(), "structureBlockPos");
+        ObfuscationReflectionHelper.setPrivateValue(GameTestInfo.class, test, true, "placedStructure");
+        ObfuscationReflectionHelper.setPrivateValue(GameTestInfo.class, test, true, "chunksLoaded");
+        return test.startExecution(0);
+    }
+
+    /** As far as Minecraft's own ring would reach, and further. */
+    private static int chunksHeldNear(ServerShip ship) {
+        return held(ship.host, new ChunkPos(ship.origin), 20);
+    }
+
+    private static int held(ServerLevel level, ChunkPos middle, int reach) {
+        ChunkMap map = level.getChunkSource().chunkMap;
+        try {
+            Method find = ChunkMap.class.getDeclaredMethod("getUpdatingChunkIfPresent", long.class);
+            find.setAccessible(true);
+            int held = 0;
+            for (ChunkPos chunk : ChunkPos.rangeClosed(middle, reach).toList()) {
+                held += find.invoke(map, chunk.toLong()) != null ? 1 : 0;
+            }
+            return held;
+        } catch (ReflectiveOperationException changed) {
+            throw new IllegalStateException(changed);
+        }
     }
 
     /** A ship that rolls on the spot. A joined player on a moving one drags freshly generated chunks through the world. */

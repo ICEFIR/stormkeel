@@ -9,6 +9,7 @@ import dev.projectneutron.neutron.life.Lifetime;
 import dev.projectneutron.neutron.life.LimitedMap;
 import dev.projectneutron.neutron.life.Scope;
 import dev.projectneutron.neutron.net.NetworkBudgetManager;
+import dev.projectneutron.neutron.net.NeutronCloudsPayload;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
@@ -76,7 +77,7 @@ import java.util.zip.ZipException;
 public final class NeutronSimManager {
     public static final int DEFAULT_PLAYER_BYTES_PER_TICK = 4096;
     public static final int BLOCK_INTERACT_COOLDOWN_TICKS = 4;
-    private static final int MOST_PLAYERS = 4096;
+    static final int MOST_PLAYERS = 4096;
     private static final int INPUT_BUFFER_BYTES = 131_072;
     private static final int OUTPUT_BUFFER_BYTES = 262_144; // twice the input: each command about a shield may answer
     private static final int PAYLOAD_HEADER_BYTES = 12;
@@ -94,6 +95,9 @@ public final class NeutronSimManager {
     private final WorldClock worldClock = new WorldClock();
     /** Strictly monotonic 20 Hz server tick counter (never incremented by command batches). */
     private long serverTickCounter = 0L;
+    /** For a question about shields as they stand now. */
+    static final long NOW = Long.MAX_VALUE;
+    private long order;
     /** Total command/physics step sequence counter for diagnostics. */
     private long simStepCounter = 0L;
     private int nextCommandTag = 1;
@@ -336,6 +340,9 @@ public final class NeutronSimManager {
         bridge.begin();
         try {
             long start = System.nanoTime();
+            if (flights.inTheAir() > 0) {
+                shields.noteWhoStands();
+            }
             shields.shapeShips(serverTickCounter);
             shields.queueChanges(bridge);
             shields.queueShots(bridge, serverTickCounter);
@@ -392,18 +399,38 @@ public final class NeutronSimManager {
         flights.replaced(level, pos);
     }
 
-    /** The shields that stand and have this place in the world inside, by number, as after the last step. */
-    void shieldsRound(ServerLevel level, Vec3 at, IntConsumer visitor) {
-        shields.round(level, at, serverTickCounter, visitor);
+    /**
+     * Rust tells what it decided in the order it did, and that is worked off when all of it has been told. A decision that was noted with this number
+     * is still asked about the shields that stood then, though a later hit may have broken one of them meanwhile.
+     */
+    long order() {
+        return order;
+    }
+
+    /** A shield has just broken: whoever asked for a number before this had it standing. */
+    long nextOrder() {
+        return ++order;
     }
 
     /**
-     * Whether a shield that stands keeps a blow at one place of the world from another, as after the last step.
+     * The shields that stood then and had this place in the world inside, by number.
      *
-     * @param cameThrough what {@link #shieldsRound} said of the place of the blow when it came
+     * @param time  of this tick, from 0 to 1: a ship that flies takes her shield with her
+     * @param order see {@link #order}, or {@link #NOW}
      */
-    boolean isSheltered(ServerLevel level, Vec3 blow, Vec3 place, IntSet cameThrough) {
-        return shields.covers(level, blow, place, cameThrough, serverTickCounter);
+    void shieldsRound(ServerLevel level, Vec3 at, double time, long order, IntConsumer visitor) {
+        shields.round(level, at, time, order, serverTickCounter, visitor);
+    }
+
+    /**
+     * Whether a shield that stood then keeps a blow from a place of the world.
+     *
+     * @param time       of this tick, from 0 to 1, at which the blow comes
+     * @param order      see {@link #order}, or {@link #NOW}
+     * @param cameThrough what {@link #shieldsRound} said of the place where the blow is, when it came
+     */
+    boolean isSheltered(ServerLevel level, Vec3 place, double time, long order, IntSet cameThrough) {
+        return shields.covers(level, place, time, order, cameThrough, serverTickCounter);
     }
 
     public void onServerStopping(ServerStoppingEvent event) {
@@ -600,6 +627,9 @@ public final class NeutronSimManager {
             tickAudioStaging.addAll(soundsToPlay.getOrDefault(level.dimension(), List.of()));
             sendCues(level);
         }
+        if (flights.clouds.ifMade() instanceof Clouds hanging) {
+            event.getServer().getPlayerList().getPlayers().forEach(player -> tellOfSmoke(player, hanging));
+        }
         soundsToPlay.clear();
         shields.endSync();
         flights.endSync();
@@ -659,6 +689,22 @@ public final class NeutronSimManager {
         if (!flown.isEmpty()) {
             sync.spend(flown.wireBytes());
             PacketDistributor.sendToPlayer(player, flown);
+            if (flights.clouds.ifMade() instanceof Clouds hanging) {
+                hanging.sent(player.getUUID(), flown.rounds());
+            }
+        }
+    }
+
+    /** Last of all, out of what is left: smoke that hangs there already is only to be looked at. */
+    private void tellOfSmoke(ServerPlayer player, Clouds hanging) {
+        PlayerSyncState sync = syncStateOf(player.getUUID());
+        if (sync == null) {
+            return;
+        }
+        NeutronCloudsPayload old = new NeutronCloudsPayload(hanging.newsFor(player.getUUID(), player.level().dimension(), player.getEyePosition(), NeutronCloudsPayload.fitting(sync.remainingBytes() / 4)));
+        if (!old.clouds().isEmpty()) {
+            sync.spend(old.wireBytes());
+            PacketDistributor.sendToPlayer(player, old);
         }
     }
 
@@ -671,8 +717,8 @@ public final class NeutronSimManager {
         if (sync.needsShields(dimension, eye) || shields.isStale(dimension)) {
             told.see(shields.domes(dimension, sync::knows, eye));
         }
-        shields.eachNews(dimension, eye, told::changed, told::hit, told::pushed);
-        return told.next(sync.remainingBytes() * 3 / 4, shields::dome, shields::pushed);
+        shields.eachNews(dimension, eye, told::changed, told::hit);
+        return told.next(sync.remainingBytes() * 3 / 4, shields::dome);
     }
 
     /** Raised shields in a dimension, on terrain and on the ships that pass the filter, however far off. */
@@ -693,8 +739,18 @@ public final class NeutronSimManager {
 
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() != null) {
+            if (flights.clouds.ifMade() instanceof Clouds hanging) {
+                hanging.forget(event.getEntity().getUUID());
+            }
             playerLastInteractTick.remove(event.getEntity().getUUID());
             playerSync.get().known.remove(event.getEntity().getUUID());
+        }
+    }
+
+    /** Also if they come back in the same tick, their game has made its world anew. */
+    public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (flights.clouds.ifMade() instanceof Clouds hanging) {
+            hanging.forget(event.getEntity().getUUID());
         }
     }
 
@@ -777,10 +833,6 @@ public final class NeutronSimManager {
                 shields.addWork(System.nanoTime() - start);
                 flights.accept(ev);
             }
-        }
-
-        if ((flags & NativeSimBridge.FLAG_COMMANDS_ONLY) == 0) {
-            shields.stepped();
         }
         if (lastSummary.statusCode() == NativeSimBridge.STATUS_EVENT_OVERFLOW) {
             Neutron.LOGGER.warn("The simulation had more to tell than fits into one answer; what shields decided came first and is whole");

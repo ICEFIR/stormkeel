@@ -103,8 +103,6 @@ hashed!(FlightBank { slots } if Self::fits);
 pub trait Shields {
     /// Where this way comes into the shield or the ship with this number, if it is up, and which shield takes the hit.
     fn entry(&mut self, number: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry>;
-    /// A round that is there at the end of this tick, and flies so far in each, is told to the shield it comes near.
-    fn comes(&mut self, number: u32, at: Vec3, way: Vec3, damage: f32);
     /// The shield takes this hit, if it is still up. Whatever hits it ends there.
     fn take(&mut self, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32) -> bool;
     fn facts(&mut self) -> &mut Vec<RawEvent>;
@@ -164,8 +162,6 @@ pub struct FlightBatch {
     /// The part of the way that the next shields are about.
     part: (f32, f32),
     finds: Vec<Find>,
-    /// Shields that the round comes near, if it flies on: which, where it is then, and how far it flies in a tick.
-    comes: Vec<(u32, Vec3, Vec3)>,
     broken: Vec<(u32, [i32; 3])>,
     order: Vec<(bool, std::cmp::Reverse<u32>, u32)>,
     /// Commands with numbers that were not usable.
@@ -179,7 +175,6 @@ impl FlightBatch {
         self.moving.clear();
         self.targets.clear();
         self.finds.clear();
-        self.comes.clear();
         self.broken.clear();
         (self.middle, self.target, self.launch, self.look, self.refused_numbers, self.cut_guarded) = (None, None, None, None, 0, 0);
     }
@@ -257,9 +252,9 @@ impl Flight {
         [self.x, self.y, self.z] = at.to_array();
     }
 
-    /// What pulls it down. A motor carries what it drives.
+    /// What pulls it down. Missiles integrate real gravity inside `homing.rs`; shells fall here.
     fn gravity(&self) -> f32 {
-        if self.homing.as_ref().is_some_and(|h| h.burns) { 0.0 } else { GRAVITY }
+        if self.homing.is_some() { 0.0 } else { GRAVITY }
     }
 
     /// Falling is worked out exactly; within a tick the way is the straight line to where it leads.
@@ -304,7 +299,7 @@ fn shell(what: u32, config: &BalanceConfig) -> Option<(Flight, f32)> {
 fn missile(what: u32, space: u32, target: u32, config: &BalanceConfig, batch: &FlightBatch) -> Option<(Flight, f32)> {
     let gun = what as u8;
     let spec = config.find_missile(gun)?;
-    let homing = Some(Homing::new(target, batch.target(target)?, space, DVec3::ZERO, Vec3::Y, what >> 17));
+    let homing = Some(Homing::new(target, batch.target(target)?, space, DVec3::ZERO, Vec3::Y, what >> 17, spec.fuel_mass_kg));
     let penetration = spec.penetration * config.warhead_of(spec)?.penetration_mult;
     Some((Flight { gun, penetration, damage: spec.damage, muzzle_speed: spec.launch_speed, hull: spec.hull, homing, ..Flight::default() }, 0.0))
 }
@@ -407,8 +402,6 @@ impl FlightBank {
                 } else if let Some(entry) = shields.entry(cmd.tag, from, to) {
                     let share = batch.part.0 + (batch.part.1 - batch.part.0) * entry.share;
                     batch.finds.push(Find { share, what: What::Shield(ShieldEntry { share, ..entry }) });
-                } else if batch.part.1 == 1.0 {
-                    batch.comes.push((cmd.tag, to, (to - from) / (1.0 - batch.part.0)));
                 }
             }
             _ => batch.refuse(),
@@ -430,7 +423,9 @@ impl FlightBank {
         if free.is_none() && self.slots.len() >= MAX_FLIGHTS {
             return shields.facts().push(refused);
         }
-        let mut flight = Flight { vel: bore * round.muzzle_speed + vel, owner: cmd.p5, ..round };
+        let raw_vel = bore * round.muzzle_speed + vel;
+        let launch_vel = if round.homing.is_some() { crate::homing::clamp_speed(raw_vel) } else { raw_vel };
+        let mut flight = Flight { vel: launch_vel, owner: cmd.p5, ..round };
         if let Some(homing) = &mut flight.homing {
             homing.set_launch(at, bore);
         }
@@ -446,6 +441,9 @@ impl FlightBank {
         let slot = &mut self.slots[index];
         (slot.generation, slot.flies) = (slot.generation.wrapping_add(1), true);
         let handle = SlotHandle { index: index as u32, generation: slot.generation };
+        if let Some(homing) = &mut flight.homing {
+            homing.apply_seed(crate::homing::launch_seed(handle.index, handle.generation, from.tag, [cmd.p1, cmd.p2, cmd.p3]));
+        }
         let [x, y, z] = bits(flight.vel);
         slot.flight = flight;
         shields.facts().push(fact(EVT_LAUNCHED, cmd.tag, handle.pack(), [push.to_bits(), x, y, z]));
@@ -454,7 +452,6 @@ impl FlightBank {
     /// All finds of one round are known: it flies as far as somebody looked, and meets them by their time.
     fn fly(&mut self, config: &BalanceConfig, batch: &mut FlightBatch, shields: &mut impl Shields) {
         let Some(Look { handle, seen_to, ends }) = batch.look.take() else {
-            batch.comes.clear();
             if !batch.finds.is_empty() {
                 batch.finds.clear();
                 batch.refuse();
@@ -466,17 +463,11 @@ impl FlightBank {
         finds.sort_unstable_by(|a, b| a.share.total_cmp(&b.share).then_with(|| a.rank().cmp(&b.rank())));
         let slot = self.slots.get_mut(handle.index as usize).filter(|s| s.flies && s.generation == handle.generation && s.flight.told);
         if let Some(slot) = slot {
-            let straight_on = slot.flight.vel_after(1.0);
             slot.flies = meet(&mut slot.flight, handle, &finds, seen_to, ends, config, batch, shields);
-            // What bounced off something flies another way now. It is looked at anew in the next tick.
-            if slot.flies && seen_to == 1.0 && slot.flight.vel == straight_on {
-                batch.comes.iter().for_each(|&(number, at, way)| shields.comes(number, at, way, slot.flight.damage));
-            }
             slot.clear_if_over();
         }
         finds.clear();
         batch.finds = finds;
-        batch.comes.clear();
     }
 
     /// The end of a batch.
@@ -517,17 +508,17 @@ impl FlightBank {
             }
             let pos = flight.pos();
             if let Some(homing) = &mut flight.homing {
-                let ship_vel = if flight.ticks > 1 {
+                if flight.ticks > 1 {
                     let moved = batch.moved(homing.space, homing.origin(), homing.out);
                     homing.move_origin(moved.at, moved.bore);
                     homing.follow(batch.target(homing.target));
-                    moved.vel
-                } else {
-                    batch.speed_at(homing.space, homing.origin(), 0.0)
-                };
+                }
+                // Velocity of the launching ship directly under the missile at the end of this tick (share = 1.0),
+                // matching both freshly launched rounds (already placed by `batch.moved`) and flown rounds after `meet`.
+                let hull_vel = batch.speed_at(homing.space, pos, 1.0);
                 if flight.waited == 0 {
                     homing.update_clear(pos);
-                    flight.vel = homing.steer(pos, flight.vel, ship_vel, config.find_missile(flight.gun));
+                    flight.vel = homing.steer(pos, flight.vel, hull_vel, config.find_missile(flight.gun));
                 }
             }
             batch.order.push((!flight.is_guarded(), std::cmp::Reverse(flight.waited), i as u32));
@@ -535,7 +526,8 @@ impl FlightBank {
         batch.order.sort_unstable();
         for &(_, _, index) in &batch.order {
             let FlightSlot { generation, flight, .. } = &mut self.slots[index as usize];
-            if events.len() + 2 > room {
+            let steers = flight.homing.is_some();
+            if events.len() + if steers { 3 } else { 2 } > room {
                 // Not told is not looked for: it stands still, and is among the first next time.
                 flight.waited = flight.waited.max(1);
                 continue;
@@ -545,12 +537,20 @@ impl FlightBank {
             let offset = bits((flight.pos() - block).as_vec3());
             let [x, y, z] = block.to_array().map(|v| v as i32 as u32);
             let handle = SlotHandle { index, generation: *generation };
-            let (steers, burns) = (flight.homing.is_some(), flight.homing.as_ref().is_some_and(|h| h.burns));
+            let burns = flight.homing.as_ref().is_some_and(|h| h.burns);
             let flags = u32::from(!flight.left_gun) | u32::from(steers) << 1 | u32::from(burns) << 2;
             let what = u32::from(flight.gun) | u32::from(flight.shell) << 8 | flags << 16;
             events.push(fact(EVT_FLIGHT, index, handle.pack(), [x, y, z, what]));
             let [wx, wy, wz] = bits(flight.way);
             events.push(fact(EVT_FLIGHT_WAY, index, u64::from(offset[0]) | u64::from(offset[1]) << 32, [offset[2], wx, wy, wz]));
+            if let Some(homing) = &flight.homing {
+                events.push(fact(
+                    EVT_FLIGHT_ATTITUDE,
+                    index,
+                    handle.pack(),
+                    [pack_normal(homing.nose), pack_normal(homing.jet), homing.thrust_share.to_bits(), 0],
+                ));
+            }
         }
     }
 }
@@ -695,6 +695,13 @@ fn meet_as_missile(
                 continue;
             }
             What::Block { space, block, .. } if batch.broken.contains(&(space, block)) => continue,
+            What::Block { space, .. }
+                if flight.is_guarded() && flight.homing.as_ref().is_some_and(|h| h.space != 0 && h.space == space) =>
+            {
+                // A guarded missile that still meets its own moving/rotating ship ends harmlessly with zero damage.
+                shields.facts().push(over(handle, way, share, OVER_LOST));
+                return false;
+            }
             What::Block { space, block, material, plate, normal, .. } => {
                 let against = flight.vel_after(share) - batch.speed_at(space, flight.pos() + (way * share).as_dvec3(), share);
                 if against.dot(normal) >= 0.0 {

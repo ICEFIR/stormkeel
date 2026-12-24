@@ -1,0 +1,38 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "neutron:shield_projector",
+      "required": false
+    },
+    {
+      "id": "neutron:kinetic_flux_generator",
+      "required": false
+    },
+    {
+      "id": "neutron:viscous_turbine",
+      "required": false
+    },
+    {
+      "id": "neutron:emp_turret_base",
+      "required": false
+    },
+    {
+      "id": "neutron:deck_gun",
+      "required": false
+    },
+    {
+      "id": "neutron:missile_nest",
+      "required": false
+    },
+    {
+      "id": "neutron:accelerator_breech",
+      "required": false
+    },
+    {
+      "id": "neutron:accelerator_coil",
+      "required": false
+    },
+    "neutron:neutron_crystal_block"
+  ]
+}

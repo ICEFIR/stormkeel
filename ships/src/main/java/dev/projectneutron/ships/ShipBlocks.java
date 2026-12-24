@@ -18,6 +18,7 @@ final class ShipBlocks {
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(NeutronShips.MOD_ID);
 
     static final DeferredBlock<HelmBlock> HELM = add("helm", HelmBlock::new, SoundType.WOOD);
+    static final DeferredBlock<SightingRingBlock> SIGHTING_RING = add("sighting_ring", SightingRingBlock::new, SoundType.COPPER);
     static final DeferredBlock<ShipPartBlock.Facing> THRUSTER = add("thruster", of -> new ShipPartBlock.Facing(1, of), SoundType.COPPER);
     static final DeferredBlock<ShipPartBlock> LIFT_CORE = add("lift_core", of -> new ShipPartBlock(2, of), SoundType.COPPER);
     static final DeferredBlock<ShipPartBlock.Facing> STEERING_JET = add("steering_jet", of -> new ShipPartBlock.Facing(3, of), SoundType.COPPER);
@@ -29,7 +30,7 @@ final class ShipBlocks {
 
     private static <B extends Block> DeferredBlock<B> add(String name, Function<BlockBehaviour.Properties, B> make, SoundType sound) {
         BlockBehaviour.Properties properties = BlockBehaviour.Properties.of().strength(3, 6).sound(sound);
-        DeferredBlock<B> block = BLOCKS.registerBlock(name, make, name.equals("helm") ? properties.noOcclusion() : properties);
+        DeferredBlock<B> block = BLOCKS.registerBlock(name, make, name.equals("helm") || name.equals("sighting_ring") ? properties.noOcclusion() : properties);
         ITEMS.registerSimpleBlockItem(block);
         return block;
     }

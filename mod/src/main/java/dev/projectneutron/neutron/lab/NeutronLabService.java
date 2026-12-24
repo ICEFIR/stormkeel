@@ -16,7 +16,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.List;
 
 /**
- * Server-authoritative executor for the in-game Dev/Creative Neutron Test Lab UI and
+ * Server-authoritative executor for the in-game Dev/Creative Test Lab UI and
  * automated `GameTest` scenarios.
  *
  * All client packet requests are strictly authorized (`hasPermissions(2)`) and
@@ -49,7 +49,7 @@ public final class NeutronLabService {
         // Strictly align with `/neutron` permission level 2 so non-op Creative players cannot bypass op gates.
         if (!player.hasPermissions(2)) {
             player.displayClientMessage(
-                Component.literal("[Neutron Lab] Requires Operator permission (level 2)."),
+                Component.literal("[Test Lab] Requires Operator permission (level 2)."),
                 true
             );
             return;
@@ -139,7 +139,7 @@ public final class NeutronLabService {
             }
             default -> {
                 if (!mgr.isRunning()) {
-                    return new LabActionResult(false, "[Neutron Lab] Native Rust SIMD bridge is offline.");
+                    return new LabActionResult(false, "[Test Lab] Native Rust SIMD bridge is offline.");
                 }
                 return executeSimScenario(level, anchor, actionId, style, mgr);
             }
@@ -180,7 +180,7 @@ public final class NeutronLabService {
                 });
                 yield new LabActionResult(
                     true,
-                    String.format("[Neutron Lab] Curving Salvo of 8 Missiles fired (%d sim events emitted).", events.size())
+                    String.format("[Test Lab] Curving Salvo of 8 Missiles fired (%d sim events emitted).", events.size())
                 );
             }
             case NeutronLabActionPayload.ACTION_DEMO_CARRIER_VS_AA -> {
@@ -200,7 +200,7 @@ public final class NeutronLabService {
                 }
                 yield new LabActionResult(
                     true,
-                    String.format("[Neutron Lab] Carrier 6x Torpedo Bombers vs Dual-Purpose Flak -> %d shot down, %d surviving.", destroyed, surviving)
+                    String.format("[Test Lab] Carrier 6x Torpedo Bombers vs Dual-Purpose Flak -> %d shot down, %d surviving.", destroyed, surviving)
                 );
             }
             case NeutronLabActionPayload.ACTION_DEMO_PIPE_BREACH -> {
@@ -217,7 +217,7 @@ public final class NeutronLabService {
                 }
                 yield new LabActionResult(
                     true,
-                    String.format("[Neutron Lab] Localized Honey/Steam Pipe Breach on Ship #0 -> activeLeaks=%d (use Isolation Valve!).", leaks)
+                    String.format("[Test Lab] Localized Honey/Steam Pipe Breach on Ship #0 -> activeLeaks=%d (use Isolation Valve!).", leaks)
                 );
             }
             case NeutronLabActionPayload.ACTION_DEMO_ISOLATION_VALVE -> {
@@ -228,7 +228,7 @@ public final class NeutronLabService {
                 );
                 yield new LabActionResult(
                     true,
-                    String.format("[Neutron Lab] Emergency Isolation Valve CLOSED on Ship #0 (%d events).", events.size())
+                    String.format("[Test Lab] Emergency Isolation Valve CLOSED on Ship #0 (%d events).", events.size())
                 );
             }
             case NeutronLabActionPayload.ACTION_DEMO_DRYDOCK_REPAIR -> {
@@ -248,7 +248,7 @@ public final class NeutronLabService {
                 // Do not leak orphaned air-anchored holos; drydock holos are owned by spawned slipways.
                 yield new LabActionResult(
                     true,
-                    String.format("[Neutron Lab] Drydock Blueprint Weld -> %.0f%% repaired (complete=%s).", pct, complete)
+                    String.format("[Test Lab] Drydock Blueprint Weld -> %.0f%% repaired (complete=%s).", pct, complete)
                 );
             }
             case NeutronLabActionPayload.ACTION_DEMO_TORPEDO_CIWS -> {
@@ -266,7 +266,7 @@ public final class NeutronLabService {
                 }
                 yield new LabActionResult(
                     true,
-                    String.format("[Neutron Lab] 2000mm GREAT Torpedo vs CIWS -> remHp=%.0f payload=%.0f.", remHp, payloadDmg)
+                    String.format("[Test Lab] 2000mm Great Torpedo vs CIWS -> remHp=%.0f payload=%.0f.", remHp, payloadDmg)
                 );
             }
             case NeutronLabActionPayload.ACTION_DEMO_ARMOR_RANGE -> {
@@ -290,7 +290,7 @@ public final class NeutronLabService {
                 }
                 yield new LabActionResult(
                     true,
-                    String.format("[Neutron Lab] 400mm AP @ 55deg vs Dwarven Steel+ERA -> eff=%.0fmm era=%s hullDmg=%.0f.", effMm, era, hullDmg)
+                    String.format("[Test Lab] 400mm AP @ 55deg vs Dwarven Steel+ERA -> eff=%.0fmm era=%s hullDmg=%.0f.", effMm, era, hullDmg)
                 );
             }
             case NeutronLabActionPayload.ACTION_DEMO_LAG_COMP -> {
@@ -311,19 +311,19 @@ public final class NeutronLabService {
                 }
                 yield new LabActionResult(
                     true,
-                    String.format("[Neutron Lab] Server Lag-Comp Raycast (150ms rewind=%dt) -> hit=%s dist=%.1fm.", clamped, hit, dist)
+                    String.format("[Test Lab] Server Lag-Comp Raycast (150ms rewind=%dt) -> hit=%s dist=%.1fm.", clamped, hit, dist)
                 );
             }
-            default -> new LabActionResult(false, "[Neutron Lab] Unknown lab actionId=" + actionId);
+            default -> new LabActionResult(false, "[Test Lab] Unknown lab actionId=" + actionId);
         };
     }
 
     private static String formatSpawn(PremadeShipBlueprints.SpawnResult r) {
         if (!r.succeeded()) {
-            return "[Neutron Lab] Spawn aborted: " + (r.abortedReason() != null ? r.abortedReason() : "no blocks placed");
+            return "[Test Lab] Spawn aborted: " + (r.abortedReason() != null ? r.abortedReason() : "no blocks placed");
         }
         return String.format(
-            "[Neutron Lab] Spawned %s at (%d, %d, %d) — %d blocks, %d shield dome(s), %d drydock(s).",
+            "[Test Lab] Spawned %s at (%d, %d, %d) — %d blocks, %d shield dome(s), %d drydock(s).",
             r.preset().displayName(),
             r.origin().getX(), r.origin().getY(), r.origin().getZ(),
             r.blocksPlaced(), r.shieldsRegistered(), r.drydocksRegistered()

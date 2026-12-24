@@ -22,6 +22,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -33,10 +35,14 @@ import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
@@ -79,11 +85,13 @@ public final class CraneGameTests {
          "feed": {"run": "ram", "emptied": "taken"},
          "closed": [[1, 5, -4, 4, 2]]}""";
 
-    /** The same with longer chains, two cradles and a store under a hatch in the deck. */
+    /** The same with longer chains, two cradles and a store under a hatch, whose lid slides away under the deck. */
     private static final ResourceLocation STORE = CRANE.withSuffix("_store");
-    private static final String DEEP = MACHINE.replace("\"slide\": [-9, 0]", "\"slide\": [-13, 0]");
+    private static final String DEEP = MACHINE.replace("\"slide\": [-9, 0]", "\"slide\": [-13, 0]")
+        .replace("{\"name\": \"house\"", "{\"name\": \"lid\", \"parent\": \"base\", \"mesh\": \"box\", \"hinge\": [0, 0, 9.5], \"axis\": [0, 0, 1], \"slide\": [0, 5]}, {\"name\": \"house\"")
+        .replace("\"things\"", "\"boxes\": [{\"part\": \"lid\", \"from\": [-4.5, -2, 6.5], \"to\": [4.5, -1, 11.5]}], \"things\"");
     private static final String STORE_FILE = FILE.replace("\"low\": 0", "\"low\": -4").replace("\"closed\"",
-        "\"cradles\": [[12, -2, 1], [12, 2, 1]], \"store\": {\"x\": 8, \"at\": -3, \"places\": [-2, 2]}, \"closed\"");
+        "\"cradles\": [[12, -2, 1], [12, 2, 1]], \"store\": {\"x\": 8, \"at\": -3, \"places\": [-2, 2], \"hatch\": {\"ticks\": 20, \"open\": {\"lid\": 5}}}, \"closed\"");
 
     private static void learn() {
         Machines.learn(CRANE, MACHINE, MOVES, FILE, true);
@@ -125,6 +133,17 @@ public final class CraneGameTests {
     public static void theLeverOrdersTheCrane(GameTestHelper helper) {
         BlockPos at = place(helper), one = at.offset(-7, 0, 0), two = at.offset(7, 0, 0);
         MachineFootEntity[] foot = new MachineFootEntity[1];
+        int[] hatch = new int[3];       // ticks at which a grab was below deck, at which the lid was not open then, and at which it was shut
+        helper.onEachTick(() -> {
+            if (foot[0] != null && foot[0].crane() != null) {
+                long now = helper.getLevel().getGameTime();
+                double lid = foot[0].joints().at("lid", now);
+                boolean below = foot[0].crane().inHatch(now) || foot[0].crane().inHatch(now + 1);     // it is open a tick before
+                hatch[0] += below ? 1 : 0;
+                hatch[1] += below && lid < 5 - 1e-6 ? 1 : 0;
+                hatch[2] += lid == 0 ? 1 : 0;
+            }
+        });
         ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
             foot[0] = buildStore(helper, at);
             for (BlockPos lever : List.of(one, two)) {
@@ -142,10 +161,136 @@ public final class CraneGameTests {
             CraneWork crane = foot[0].crane();
             helper.assertTrue(crane.stored().size() + crane.deck().all().size() == 4 && crane.left().isEmpty(), "four are in the store: " + crane.stored() + crane.deck().all());
             helper.assertTrue(shows(helper, MachineLeverBlock.Place.CLEAR, one, two), "both levers show it");
+        }).thenExecuteAfter(30, () -> {
+            helper.assertTrue(hatch[0] > 50 && hatch[1] == 0, "below deck for " + hatch[0] + " ticks, and in " + hatch[1] + " of them the lid was not open");
+            helper.assertTrue(hatch[2] > 40 && foot[0].joints().at("lid", helper.getLevel().getGameTime()) == 0, "it is shut when nobody needs it");
         }).thenSucceed();
     }
 
     /** Each lever orders only a crane of its own ship: one on the ground beside her does not, however near it is. */
+    /** A new file comes while a grab is below deck, first one with a hatch where there was none, then one that opens less far: the lid stands open from the next tick on. */
+    @GameTest(template = "empty", batch = "hatch_reload", timeoutTicks = 4000)
+    public static void aNewFileShutsNoHatchOnAGrab(GameTestHelper helper) {
+        BlockPos at = place(helper);
+        ServerLevel level = helper.getLevel();
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        whenOver(helper, CraneGameTests::learn);
+        Consumer<String> file = crane -> Machines.learn(STORE, DEEP, MOVES.replace("gametest_gantry", STORE.getPath()), crane, true);
+        BiConsumer<Double, String> stands = (open, when) -> {
+            helper.assertTrue(foot[0].crane().inHatch(level.getGameTime()), "a grab is still below deck " + when);
+            helper.assertTrue(Math.abs(foot[0].joints().at("lid", level.getGameTime()) - open) < 1e-6, "the lid is at " + foot[0].joints().at("lid", level.getGameTime()) + " and not at " + open + " " + when);
+        };
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
+            foot[0] = buildStore(helper, at);
+            file.accept(STORE_FILE.replace(", \"hatch\": {\"ticks\": 20, \"open\": {\"lid\": 5}}", ""));
+        }).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().at(level.getGameTime()).grabs().stream().anyMatch(grab -> grab.z() < -2), "a grab goes down")).thenExecute(() -> {
+            stands.accept(0.0, "without a hatch");
+            file.accept(STORE_FILE);
+        }).thenExecuteAfter(2, () -> {
+            stands.accept(5.0, "after the first file");
+            file.accept(STORE_FILE.replace("\"lid\": 5", "\"lid\": 4"));
+        }).thenExecuteAfter(2, () -> stands.accept(4.0, "after the second file"))
+            .thenWaitUntil(() -> helper.assertTrue(rests(foot[0]) && onDeck(foot[0]) == 2 && foot[0].joints().at("lid", level.getGameTime()) == 0, "the crane goes on, and the hatch shuts")).thenSucceed();
+    }
+
+    /** The same, and somebody stands shut in where the lid would come to at once: it goes there as always, waits for them and is never in them. */
+    @GameTest(template = "empty", batch = "hatch_reload_people", timeoutTicks = 4000)
+    public static void aNewFileThrowsNoHatchOntoSomebody(GameTestHelper helper) {
+        BlockPos at = place(helper);
+        ServerLevel level = helper.getLevel();
+        List<BlockPos> cell = List.of(at.offset(0, -3, 11), at.offset(0, -2, 10));
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ArmorStand one = new ArmorStand(EntityType.ARMOR_STAND, level);
+        int[] waited = new int[1];
+        whenOver(helper, () -> {
+            learn();
+            one.discard();
+            cell.forEach(block -> level.setBlockAndUpdate(block, Blocks.AIR.defaultBlockState()));
+        });
+        helper.onEachTick(() -> {
+            if (foot[0] != null && one.isAddedToLevel()) {
+                double open = open(foot[0]);
+                waited[0] += foot[0].waiting() ? 1 : 0;
+                helper.assertFalse(inLid(at, one, open), "the lid is in somebody at " + from(at, one) + ", open to " + open);
+            }
+        });
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> foot[0] = buildStore(helper, at)).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().at(level.getGameTime()).grabs().stream().anyMatch(grab -> grab.z() < -2), "a grab goes down")).thenExecute(() -> {
+            helper.assertTrue(open(foot[0]) > 5 - 1e-3, "it is open");
+            cell.forEach(block -> level.setBlockAndUpdate(block, Blocks.STONE.defaultBlockState()));
+            one.setPos(Vec3.atBottomCenterOf(at).add(0, -2, 11));
+            level.addFreshEntity(one);
+            Machines.learn(STORE, DEEP, MOVES.replace("gametest_gantry", STORE.getPath()), STORE_FILE.replace("\"lid\": 5", "\"lid\": 4"), true);
+        }).thenWaitUntil(() -> helper.assertTrue(from(at, one).y > -1.05, "they are put out of its way, and not left at " + from(at, one))).thenExecute(() -> {
+            helper.assertTrue(waited[0] >= 18, "it waited only " + waited[0] + " ticks for them");
+            cell.forEach(block -> level.setBlockAndUpdate(block, Blocks.AIR.defaultBlockState()));
+        }).thenWaitUntil(() -> helper.assertTrue(rests(foot[0]) && onDeck(foot[0]) == 2 && open(foot[0]) == 0, "the crane goes on, and the hatch shuts")).thenSucceed();
+    }
+
+    /** How far the lid really is open; while the machine waits its joint alone would say that it goes on. */
+    private static double open(MachineFootEntity foot) {
+        Machine of = Machines.get(foot.getLevel(), STORE);
+        return foot.placesAt(of, foot.getLevel().getGameTime())[of.part("lid")].m32() - 10;
+    }
+
+    private static boolean inLid(BlockPos foot, Entity one, double open) {
+        return one.getBoundingBox().move(Vec3.atBottomCenterOf(foot).reverse()).deflate(.05).intersects(new AABB(-4.5, -2, 6.5 + open, 4.5, -1, 11.5 + open));
+    }
+
+    private static Vec3 from(BlockPos foot, Entity one) {
+        return one.position().subtract(Vec3.atBottomCenterOf(foot));
+    }
+
+    /**
+     * People at the hatch. Shut, it carries them. Whoever stands on it when it opens slides off and falls, or is on deck. Who is in its way when it shuts
+     * holds it for a second and is put aside. Nobody is ever inside the lid, and the crane goes on with its work.
+     */
+    @GameTest(template = "empty", batch = "hatch_people", timeoutTicks = 4000)
+    public static void theHatchCarriesPeopleAndNobodySticksInIt(GameTestHelper helper) {
+        BlockPos at = place(helper), pillar = at.offset(0, -3, 7);
+        ServerLevel level = helper.getLevel();
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ArmorStand on = new ArmorStand(EntityType.ARMOR_STAND, level), under = new ArmorStand(EntityType.ARMOR_STAND, level);
+        whenOver(helper, () -> {
+            on.discard();
+            under.discard();
+            level.setBlockAndUpdate(pillar, Blocks.AIR.defaultBlockState());
+        });
+        double[] open = new double[1];
+        int[] waited = new int[1];
+        helper.onEachTick(() -> {
+            if (foot[0] == null || foot[0].crane() == null) {
+                return;
+            }
+            open[0] = open(foot[0]);
+            waited[0] += foot[0].waiting() ? 1 : 0;
+            for (ArmorStand one : List.of(on, under)) {
+                helper.assertFalse(one.isAddedToLevel() && inLid(at, one, open[0]), "somebody is in the lid, at " + from(at, one) + ", and it is open to " + open[0]);
+            }
+        });
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
+            foot[0] = buildStore(helper, at);
+            foot[0].order(CraneWork.Order.STOP);
+            on.setPos(Vec3.atBottomCenterOf(at).add(-3.5, 1, 9));
+            level.addFreshEntity(on);
+        }).thenExecuteAfter(40, () -> {
+            helper.assertTrue(open[0] == 0 && on.onGround() && from(at, on).distanceTo(new Vec3(-3.5, -1, 9)) < .05, "they stand on the shut lid, not at " + from(at, on) + ", and it is open to " + open[0]);
+            foot[0].order(CraneWork.Order.READY);
+        }).thenWaitUntil(() -> helper.assertTrue(open[0] > 5 - 1e-3, "it opens with somebody on it")).thenExecuteAfter(20, () -> {
+            Vec3 is = from(at, on);
+            helper.assertTrue(is.y < -2 || is.y > -.01, "they hang in the open hatch, at " + is);
+            on.discard();
+        }).thenWaitUntil(() -> helper.assertTrue(open[0] > 5 - 1e-3 && !foot[0].crane().opensHatch(level.getGameTime()), "it is about to shut")).thenExecute(() -> {
+            level.setBlockAndUpdate(pillar, Blocks.STONE.defaultBlockState());
+            under.setPos(Vec3.atBottomCenterOf(at).add(0, -2, 7));
+            level.addFreshEntity(under);
+            waited[0] = 0;
+        }).thenWaitUntil(() -> helper.assertTrue(from(at, under).y > -1.05, "they are put out of its way, and not left at " + from(at, under))).thenExecute(() -> {
+            helper.assertTrue(waited[0] >= 18 && waited[0] <= 22, "it waited " + waited[0] + " ticks for them and not a second");
+            helper.assertTrue(under.isAlive() && under.getHealth() == under.getMaxHealth(), "hurt");
+            level.setBlockAndUpdate(pillar, Blocks.AIR.defaultBlockState());
+        }).thenWaitUntil(() -> helper.assertTrue(rests(foot[0]) && onDeck(foot[0]) == 2 && open[0] == 0, "the crane has done its work and the hatch is shut: " + open[0])).thenSucceed();
+    }
+
     @GameTest(template = "empty", batch = "lever_of_crane_aboard", timeoutTicks = 400)
     public static void aLeverOrdersTheCraneOfItsOwnShip(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();

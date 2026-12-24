@@ -538,6 +538,7 @@ public final class ShipGroundGameTests {
         ServerShip large = ships.create(Level.END, new Vec3(3200, 200, 3000), new Vec3i(32, 8, 32));
         fill(large, BlockPos.ZERO, new BlockPos(31, 7, 31), Blocks.STONE);
         Course course = Course.fly(new Vec3(0, 0, 3), new Quaterniond());
+        Awake.land(helper, helper.getLevel().getServer().getLevel(Level.END), new BlockPos(2900, 0, 2900), new BlockPos(3330, 0, 3130)); // both wait for it, and it comes in seconds, not in ticks
         launch(helper, small, course);
         Vec3[] at = new Vec3[1];
         helper.startSequence()

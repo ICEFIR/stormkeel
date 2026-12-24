@@ -59,13 +59,13 @@ fn sanitize_clamp(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
 pub struct PoliticsSim {
     /// Symmetric inter-bloc hostility/affinity matrix in `[-1000, 1000]`.
     pub relations: [[i16; PowerBlocId::COUNT]; PowerBlocId::COUNT],
-    /// Average lift-vein strain of all towns, `[0.0, max_strain]`.
+    /// Average vein strain of all towns, `[0.0, max_strain]`.
     pub harmonic_strain: f32,
     pub max_strain: f32,
     pub crisis_threshold: f32,
     pub drill_pressure_per_hour: f32,
-    pub ilora_stabilize_per_hour: f32,
-    pub strain_crisis_active: bool,
+    pub elven_stabilize_per_hour: f32,
+    pub harmonic_bore_crisis_active: bool,
     /// Which of [`CRISIS_PAIRS`] the drill crisis has driven into a war. Calm drills do not end it.
     pub crisis_wars: [bool; 2],
     pub active_border_skirmishes: u32,
@@ -76,8 +76,8 @@ const CRISIS_PAIRS: [(PowerBlocId, PowerBlocId); 2] = [(PowerBlocId::KoldrunHawk
 
 hashed!(PoliticsSim {
     relations, harmonic_strain in SHARE, max_strain in 0.2..=1.0, crisis_threshold in 0.1..=1.0, drill_pressure_per_hour in 0.0..=0.5,
-    ilora_stabilize_per_hour in 0.0..=0.5,
-    strain_crisis_active, crisis_wars, active_border_skirmishes,
+    elven_stabilize_per_hour in 0.0..=0.5,
+    harmonic_bore_crisis_active, crisis_wars, active_border_skirmishes,
 } if Self::fits);
 
 impl PoliticsSim {
@@ -116,8 +116,8 @@ impl PoliticsSim {
             max_strain,
             crisis_threshold: threshold,
             drill_pressure_per_hour: sanitize_clamp(cfg.harmonic_strain.drill_pressure_per_hour, 0.0, 0.5, 0.004),
-            ilora_stabilize_per_hour: sanitize_clamp(cfg.harmonic_strain.ilora_stabilize_per_hour, 0.0, 0.5, 0.003),
-            strain_crisis_active: initial_strain >= threshold,
+            elven_stabilize_per_hour: sanitize_clamp(cfg.harmonic_strain.elven_stabilize_per_hour, 0.0, 0.5, 0.003),
+            harmonic_bore_crisis_active: initial_strain >= threshold,
             crisis_wars: [false; 2],
             active_border_skirmishes: 0,
         };
@@ -138,7 +138,7 @@ impl PoliticsSim {
         if let Some(i) = CRISIS_PAIRS.iter().position(|&pair| pair == (a, b) || pair == (b, a)) {
             if self.crisis_wars[i] {
                 next = next.min(WAR_AT);
-            } else if self.strain_crisis_active && cur > i32::from(WAR_AT) && next <= WAR_AT {
+            } else if self.harmonic_bore_crisis_active && cur > i32::from(WAR_AT) && next <= WAR_AT {
                 self.crisis_wars[i] = true;
             }
         }
@@ -152,13 +152,13 @@ impl PoliticsSim {
     }
 
     /// The Strain of a town after `hours`. It climbs with the drills, the fae calm it, and it comes to rest at `rest`.
-    pub fn town_strain(&self, strain: f32, rest: f32, hours: f32, drill_activity: f32, ilora_calm: f32) -> f32 {
+    pub fn town_strain(&self, strain: f32, rest: f32, hours: f32, drill_activity: f32, elven_calm: f32) -> f32 {
         let h = sanitize_clamp(hours, 0.0, 24.0, 0.0);
         let d = sanitize_clamp(drill_activity, 0.0, 2.0, 1.0);
-        let e = sanitize_clamp(ilora_calm, 0.0, 2.0, 1.0);
+        let e = sanitize_clamp(elven_calm, 0.0, 2.0, 1.0);
         let upper = sanitize_clamp(self.max_strain, 0.2, 1.0, 1.0);
         let cur = sanitize_clamp(strain, 0.05, upper, 0.25);
-        let net = (self.drill_pressure_per_hour * d - self.ilora_stabilize_per_hour * e) * h;
+        let net = (self.drill_pressure_per_hour * d - self.elven_stabilize_per_hour * e) * h;
         let back = if cur > rest {
             -0.015 * h
         } else if cur < 0.22 {
@@ -178,10 +178,10 @@ impl PoliticsSim {
         let h = hours.clamp(0.0, 24.0);
         self.harmonic_strain = sanitize_clamp(average, 0.0, 1.0, self.harmonic_strain);
         let digging = sanitize_clamp(digging, 0.0, 1.0, self.harmonic_strain);
-        self.strain_crisis_active = digging >= self.crisis_threshold;
+        self.harmonic_bore_crisis_active = digging >= self.crisis_threshold;
 
         let step_units = h.round().max(1.0) as i16;
-        if self.strain_crisis_active {
+        if self.harmonic_bore_crisis_active {
             for ((a, b), worse) in CRISIS_PAIRS.into_iter().zip([-3_i16, -2]) {
                 self.shift_relation(a, b, worse.saturating_mul(step_units));
             }

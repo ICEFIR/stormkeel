@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "neutron:red_bunk_bed",
+    "neutron:ochre_bunk_bed",
+    "neutron:green_bunk_bed",
+    "neutron:violet_bunk_bed"
+  ]
+}

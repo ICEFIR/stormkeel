@@ -2,17 +2,21 @@ package dev.projectneutron.neutron.gametest;
 
 import com.mojang.authlib.GameProfile;
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.DeckGunBlock;
 import dev.projectneutron.neutron.block.DeckGunBlockEntity;
 import dev.projectneutron.neutron.block.GunAim;
 import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.item.CombatItems;
+import dev.projectneutron.neutron.net.NeutronCloudsPayload;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
+import dev.projectneutron.neutron.sim.Armour;
 import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.sim.Launch;
 import dev.projectneutron.neutron.sim.FlightWork;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -21,9 +25,13 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.ServerTickRateManager;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -152,6 +160,31 @@ public final class FlightGameTests {
             helper.assertTrue(hit.size() == 1 && hit.getFirst().getY() > floor.getFirst().getY(), "it must bounce into the glass above the floor, which broke at " + hit);
             clear(level, floor);
             clear(level, behind);
+        }).thenSucceed();
+    }
+
+    /** The glass of a bridge is armour, and what one looks through elsewhere is a light hull. */
+    @GameTest(template = "empty", batch = "flight_veilglass", timeoutTicks = 1200)
+    public static void veilglassHoldsWhereClearglassBreaks(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockState veil = BuildingBlocks.VEILGLASS.get().defaultBlockState(), clear = BuildingBlocks.CLEARGLASS.get().defaultBlockState();
+        helper.assertTrue(new Armour(4, Armour.FULL_PLATE).equals(veil.getBlockHolder().getData(Armour.OF_BLOCK)), "it must be a full plate of the fae's armour, not " + veil.getBlockHolder().getData(Armour.OF_BLOCK));
+        helper.assertTrue(veil.getBlockHolder().getData(Armour.OF_BLOCK).equals(BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState().getBlockHolder().getData(Armour.OF_BLOCK)), "it must hold as much as the white plates beside it");
+        helper.assertTrue(new Armour(1, Armour.FULL_PLATE).equals(clear.getBlockHolder().getData(Armour.OF_BLOCK)), "other glass is a light hull");
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = List.of(muzzle.east(12), muzzle.east(13), muzzle.east(14));
+        ticking(helper, muzzle).thenExecute(() -> {
+            wall.forEach(at -> level.setBlockAndUpdate(at, clear));
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            helper.assertTrue(wall.stream().filter(at -> level.getBlockState(at).isAir()).count() == 2, "two blocks of clearglass must break");
+            wall.forEach(at -> level.setBlockAndUpdate(at, veil));
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            long broken = wall.stream().filter(at -> level.getBlockState(at).isAir()).count();
+            Neutron.LOGGER.info("The shell that breaks two blocks of clearglass breaks {} of veilglass", broken);
+            helper.assertTrue(broken < 2 && level.getBlockState(wall.get(1)).is(veil.getBlock()), "veilglass must hold more, but " + broken + " broke");
+            clear(level, wall);
         }).thenSucceed();
     }
 
@@ -503,6 +536,104 @@ public final class FlightGameTests {
             wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
             clear(level, List.of(motor.above(), motor));
         }).thenSucceed();
+    }
+
+    /** Two great shells in one tick: the first bursts right before the shield, and only then does the second break it. The first hole still ends there. */
+    @GameTest(template = "empty", batch = "flight_shield_breaks", timeoutTicks = 1200)
+    public static void aShieldThatBreaksLaterHasSheltered(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos middle = helper.absolutePos(new BlockPos(24, 60, 0));
+        BlockPos motor = middle.below();
+        BlockPos bedrock = middle.west(8);
+        List<BlockPos> wall = BlockPos.betweenClosedStream(middle.offset(-10, -5, -5), middle.offset(-4, 5, 5)).map(BlockPos::immutable).filter(at -> !at.equals(bedrock)).toList();
+        ticking(helper, middle).thenExecute(() -> {
+            ShieldGameTests.powered(level, motor, 0, 0.8f, 1);
+            wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
+            level.setBlock(bedrock, Blocks.BEDROCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }).thenExecuteAfter(3, () -> {
+            helper.assertTrue(strength(level, motor) > 0.0f, "the shield must stand");
+            fire(level, middle.west(24), new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null); // 15.5 blocks to the bedrock
+            fire(level, middle.above(24), new Vec3(0.0, -1.0, 0.0), GREAT_GUN, null); // 16.5 blocks to the shield, and it flies 9 in a tick
+        }).thenExecuteAfter(1, () -> landed(helper, 2)).thenWaitUntil(() -> helper.assertTrue(inTheAir() < 2, "both still fly")).thenExecute(() -> {
+            helper.assertTrue(inTheAir() == 0, "both must have hit in the same tick, or this proves nothing");
+            helper.assertTrue(strength(level, motor) == 0.0f, "the second must have broken the shield, but it has " + strength(level, motor));
+        }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            List<BlockPos> hit = wall.stream().filter(at -> level.getBlockState(at).isAir()).toList();
+            clear(level, List.of(bedrock, motor.above(), motor));
+            wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+            helper.assertTrue(hit.size() > 30, "outside there must be a ball, not " + hit.size());
+            helper.assertTrue(hit.stream().noneMatch(at -> at.closerThan(middle, 7.5)), "behind the shield went " + hit.stream().filter(at -> at.closerThan(middle, 7.5)).toList());
+        }).thenSucceed();
+    }
+
+    /** A shield without power has a last bit of strength when the shell bursts before it, and loses that in the same tick. The hit came first, so the hole ends there. */
+    @GameTest(template = "empty", batch = "flight_shield_fades", timeoutTicks = 1200)
+    public static void aShieldThatFadesAfterTheHitHasSheltered(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos middle = helper.absolutePos(new BlockPos(24, 60, 0));
+        BlockPos bedrock = middle.west(8);
+        float fades = 0.001f; // of its full strength in a tick, see shields.toml
+        List<BlockPos> wall = BlockPos.betweenClosedStream(middle.offset(-10, -5, -5), middle.offset(-4, 5, 5)).map(BlockPos::immutable).filter(at -> !at.equals(bedrock)).toList();
+        Runnable shot = () -> {
+            wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
+            level.setBlock(bedrock, Blocks.BEDROCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+            fire(level, middle.west(24), new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null);
+        };
+        int[] flies = new int[1];
+        float[] before = new float[1];
+        ticking(helper, middle).thenExecute(shot).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> {
+            flies[0]++; // so many ticks after the shot it is over
+            helper.assertTrue(inTheAir() == 0, "it still flies");
+        }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            helper.assertTrue(wall.stream().anyMatch(at -> level.getBlockState(at).isAir() && at.closerThan(middle, 7.5)), "without a shield it reaches in there, or this proves nothing");
+            CompoundTag charge = new CompoundTag();
+            charge.putInt("shield_type", 0);
+            charge.putFloat("shield_strength", (flies[0] + 9.5f) * fades);
+            ShieldGameTests.projector(level, middle, charge);
+        }).thenWaitUntil(() -> {
+            float left = strength(level, middle.below());
+            helper.assertTrue(left > 0.0f && left < flies[0] * fades, "it has to fade first, and has " + left);
+        }).thenExecute(shot).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> {
+            float left = strength(level, middle.below());
+            if (inTheAir() > 0) {
+                before[0] = left;
+            }
+            helper.assertTrue(inTheAir() == 0, "it still flies");
+            helper.assertTrue(before[0] > 0.0f && left == 0.0f, "it must fade to nothing in the tick of the hit, or this proves nothing: " + before[0] + ", then " + left);
+        }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            List<BlockPos> hit = wall.stream().filter(at -> level.getBlockState(at).isAir()).toList();
+            clear(level, List.of(bedrock, middle));
+            wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+            helper.assertTrue(hit.size() > 30, "outside there must be a ball, not " + hit.size());
+            helper.assertTrue(hit.stream().noneMatch(at -> at.closerThan(middle, 7.5)), "behind the shield went " + hit.stream().filter(at -> at.closerThan(middle, 7.5)).toList());
+        }).thenSucceed();
+    }
+
+    /** The surface of the shield runs through a pane of glass, and the tick ends between its face and that surface. The round has not come in yet, so its wide bore takes nothing in there. */
+    @GameTest(template = "empty", batch = "flight_shield_ahead", timeoutTicks = 1200)
+    public static void aWideBoreEndsAtAShieldThatIsStillAhead(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos middle = helper.absolutePos(new BlockPos(24, 60, 0));
+        BlockPos motor = middle.below();
+        BlockPos hit = middle.offset(-7, 2, 0);
+        List<BlockPos> wall = BlockPos.betweenClosedStream(hit.offset(0, -1, -1), hit.offset(0, 1, 1)).map(BlockPos::immutable).toList();
+        ticking(helper, middle).thenExecute(() -> {
+            ShieldGameTests.powered(level, motor, 0, 0.8f, 1);
+            wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
+        }).thenExecuteAfter(3, () -> {
+            // 9 blocks in a tick: 8.9 to the glass, and 0.27 from there to the shield.
+            Vec3 muzzle = Vec3.atCenterOf(hit).subtract(0.5 + 8.9, 0.0, 0.0);
+            NeutronSimManager.getInstance().launch(new Launch(level, muzzle, new Vec3(1.0, 0.0, 0.0), GREAT_GUN, ARMOUR_PIERCING, at -> false, null, () -> true, result -> {}));
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> helper.assertTrue(level.getBlockState(hit).isAir(), "it must break the glass before the shield")).thenExecute(() -> {
+            List<BlockPos> gone = wall.stream().filter(at -> level.getBlockState(at).isAir()).toList();
+            boolean flies = inTheAir() == 1;
+            float left = strength(level, motor);
+            clear(level, List.of(motor.above(), motor));
+            wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+            helper.assertTrue(flies && left > 0.0f, "it must be between the glass and the shield, or this proves nothing: " + inTheAir() + " fly, the shield has " + left);
+            helper.assertTrue(gone.contains(hit.above()), "outside the bore must be wide: " + gone);
+            helper.assertTrue(gone.stream().noneMatch(at -> !at.equals(hit) && at.closerThan(middle, 7.5)), "behind the shield went " + gone);
+        }).thenWaitUntil(() -> landed(helper)).thenSucceed();
     }
 
     /**
@@ -1039,6 +1170,59 @@ public final class FlightGameTests {
         if (taken == ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION) {
             level.getBlockState(at).useWithoutItem(level, player, hit);
         }
+    }
+
+    /** Whoever is there sees the shot, and whoever comes a second later is told once of the smoke that still hangs there, and how old it is. */
+    @GameTest(template = "empty", batch = "flight_smoke", timeoutTicks = 1200)
+    public static void whoComesLateHearsOfTheSmoke(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        ServerPlayer witness = watching(helper, muzzle);
+        List<Integer> shots = new ArrayList<>();
+        ServerPlayer[] late = new ServerPlayer[1];
+        ticking(helper, muzzle).thenExecuteAfter(2, () -> {
+            told(witness);
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+        }).thenExecuteAfter(20, () -> {
+            for (CustomPacketPayload news : told(witness)) {
+                helper.assertTrue(!(news instanceof NeutronCloudsPayload), "who saw the shot is not told of its smoke");
+                if (news instanceof NeutronFlightsPayload flights) {
+                    flights.rounds().stream().filter(round -> round.reason() == NeutronFlightsPayload.LAUNCHED).forEach(round -> shots.add(round.id()));
+                }
+            }
+            helper.assertTrue(shots.size() == 1, "the shot is seen: " + shots);
+            late[0] = watching(helper, muzzle);
+        }).thenExecuteAfter(10, () -> {
+            List<NeutronCloudsPayload.Cloud> clouds = told(late[0]).stream().filter(NeutronCloudsPayload.class::isInstance)
+                .flatMap(news -> ((NeutronCloudsPayload) news).clouds().stream()).filter(cloud -> cloud.seed() == shots.getFirst()).toList(); // other tests have fired as well
+            helper.assertTrue(clouds.size() == 1, "told once: " + clouds);
+            NeutronCloudsPayload.Cloud cloud = clouds.getFirst();
+            helper.assertTrue(cloud.gun() == DECK_GUN && cloud.age() >= 15 && cloud.age() <= 30 && cloud.at().closerThan(Vec3.atCenterOf(muzzle), 2.0), "the smoke of this shot: " + cloud);
+        }).thenSucceed();
+    }
+
+    /** A player whose messages are kept, until the test is over. */
+    private static ServerPlayer watching(GameTestHelper helper, BlockPos at) {
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(helper.getLevel());
+        ModuleGameTests.whenOver(helper, () -> helper.getLevel().getServer().getPlayerList().remove(player));
+        player.setGameMode(GameType.SPECTATOR);
+        player.teleportTo(at.getX() + 0.5, at.getY() + 3.0, at.getZ() + 0.5);
+        return player;
+    }
+
+    /** Which of our messages have gone to this player since the last look. */
+    private static List<CustomPacketPayload> told(ServerPlayer player) {
+        EmbeddedChannel wire = (EmbeddedChannel) player.connection.getConnection().channel();
+        wire.flushOutbound();
+        List<CustomPacketPayload> all = new ArrayList<>();
+        for (Object sent = wire.readOutbound(); sent != null; sent = wire.readOutbound()) {
+            for (Object packet : sent instanceof ClientboundBundlePacket bundle ? bundle.subPackets() : List.of(sent)) {
+                if (packet instanceof ClientboundCustomPayloadPacket ours) {
+                    all.add(ours.payload());
+                }
+            }
+        }
+        return all;
     }
 
     private static boolean fire(ServerLevel level, BlockPos muzzle, Vec3 bore, int gun, List<Launch.Result> results) {

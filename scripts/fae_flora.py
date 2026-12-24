@@ -43,7 +43,7 @@ class Plant(NamedTuple):
     makes: int = 1
 
 
-# Petals: the ramp they are drawn with, whether their tips have a rim of gold, and the dye they give. Crimson is the Queen's alone.
+# Petals: the ramp they are drawn with, whether their tips have a rim of gold, and the dye they give. Only one flower is crimson.
 COLOURS: dict[str, tuple[str, bool, str]] = {
     "pearl": ("pearl", False, "white"), "rose": ("rose", False, "pink"), "blush": ("blush", False, "pink"), "sky": ("sky", False, "light_blue"),
     "blue": ("blue", False, "light_blue"), "lilac": ("lilac", False, "purple"), "gold": ("pale_gold", False, "yellow"), "dusk": ("dusk", False, "purple"), "crimson": ("crimson", True, "red"),
@@ -76,7 +76,7 @@ PLANTS: tuple[Plant, ...] = (
     Plant("alenbark_bough", "Alenbark Bough", "bough", stands="", made_of=(f"{NS}:alenbark",), makes=3),
     Plant("alenbark_leaves", "Alenbark Leaves", "tier", "rose", 3, "", made_of=("cherry_leaves", "cherry_leaves", "amethyst_shard"), makes=2),
     Plant("fiorlume", "Fiorlume", "crystal", light=9, grows=4, made_of=("amethyst_shard", "glowstone_dust", "moss_block")),
-    Plant("alorrose", "Alorrose", "queen", "crimson", 5, made_of=(f"{NS}:rosalor", "red_dye", "gold_nugget")),
+    Plant("alorrose", "Alorrose", "broad", "crimson", 5, made_of=(f"{NS}:rosalor", "red_dye", "gold_nugget")),
 )
 
 # What plants stand on besides what the tags say in the game: plants of the soil take all earth and moss, lilies all still water of the game.
@@ -164,7 +164,7 @@ class Canvas:
 def fan(ramp: str, rim: bool = False, warm: float = 0) -> list[list[Pixel]]:
     """Five slender petals, 14 wide and 13 high. The middle one is low, so that a small heart shows between the two tall ones."""
     c = Canvas()
-    if rim:   # the Queen's: three broad petals standing straight beside each other, the middle one a little lower
+    if rim:   # three broad petals standing straight beside each other, the middle one a little lower
         for tip, foot, wide, shade in (((3.6, 1), (5, 13), 4.6, 0), ((12.4, 1), (11, 13), 4.6, 0), ((8, 3), (8, 13), 4.6, 1)):
             c.blade(ramp, tip, foot, wide, shade, rim, warm)
         return c.g
@@ -623,7 +623,7 @@ def tall() -> list[Part]:
             *_petals((8, 18, 8), 2.6, 13, lean=22.5), *_petals((8, 18, 8), 3.4, 9, 6, diagonal=True), up((7, 9), (19, 27), (7, 9), "heart")]
 
 
-def queen() -> list[Part]:
+def broad() -> list[Part]:
     """Calmer than the others: broad petals in two even rings, the inner one closer and more upright, and a collar of gold."""
     return [*_skirt(), *_stalk(17), up((6, 10), (15, 16), (6, 10), "gold"), *sheets((8, 16, 8), 1.5, 6, 6, ("leaves", 5, 0), lean=45), up((5, 11), (18, 19), (5, 11), "gold"),
             *_petals((8, 18, 8), 3, 13, 12, lean=22.5), *_petals((8, 18, 8), 3.6, 11, 6, diagonal=True), up((7, 9), (19, 27), (7, 9), "heart")]
@@ -845,7 +845,7 @@ def showpiece() -> list[Part]:
 SHAPES: dict[str, Callable[[], dict[str, tuple[list[Part], float | None]]]] = {
     "low": lambda: {"": (low(), None)},
     "tall": lambda: {"_lower": (tall(), 0), "_upper": (tall(), 16)},
-    "queen": lambda: {"_lower": (queen(), 0), "_upper": (queen(), 16)},
+    "broad": lambda: {"_lower": (broad(), 0), "_upper": (broad(), 16)},
     "lily": lambda: {f"_{form}": (lily(form), None) for form in ("bloom", "bud", "pad")},
     "climber": lambda: {"": (climber(False), None), "_top": (climber(True), None)},
     "lantern": lambda: {"": (lantern(True), None), "_strand": (lantern(False), None)},
@@ -924,7 +924,7 @@ BLOCKSTATES: dict[str, Callable[[Plant], Json]] = {
     "hedge": lambda p: {"variants": {"foot=false": _use(p.id), "foot=true": _use(f"{p.id}_foot")}},
     "low": lambda p: {"variants": {"": _use(p.id)}},
     "tall": _halves,
-    "queen": _halves,
+    "broad": _halves,
     "lily": lambda p: {"variants": {f"form={form}": _use(f"{p.id}_{form}") for form in ("bloom", "bud", "pad")}},
     "climber": lambda p: {"variants": {f"facing={way},top={str(top).lower()}": _use(p.id + "_top" * top, y) for way, y in NORTH.items() for top in (False, True)}},
     "lantern": lambda p: {"variants": {"tip=true": _use(p.id), "tip=false": _use(f"{p.id}_strand")}},
@@ -935,7 +935,7 @@ BLOCKSTATES: dict[str, Callable[[Plant], Json]] = {
 }
 # What the item shows: the parts of a plant, and how large, so that all of it is in the picture.
 ICONS: dict[str, tuple[Callable[[], list[Part]], float]] = {
-    "low": (low, 0.8), "tall": (tall, 0.52), "queen": (queen, 0.52), "lily": (lambda: lily("bloom"), 0.7), "climber": (lambda: climber(False), 0.75), "lantern": (lambda: lantern(True), 0.8),
+    "low": (low, 0.8), "tall": (tall, 0.52), "broad": (broad, 0.52), "lily": (lambda: lily("bloom"), 0.7), "climber": (lambda: climber(False), 0.75), "lantern": (lambda: lantern(True), 0.8),
     "bough": (lambda: [*bough("thick"), *bough("roots")], 0.62), "tier": (lambda: crown("large"), 0.5), "crystal": (lambda: crystal(2), 0.52),
     "bell": (bell, 0.65), "spire": (spire, 0.52), "fan": (fern, 0.75), "mat": (mat, 0.7), "reed": (reed, 0.55), "orb": (orb, 0.68), "night": (lambda: night(2), 0.75), "garland": (lambda: garland(False), 0.95), "showpiece": (showpiece, 0.5),
 }
@@ -954,7 +954,7 @@ def _icon(p: Plant) -> Json:
                               "firstperson_righthand": {"rotation": [0, 45, 0], "translation": [0, 1, 0], "scale": [0.35] * 3}, "firstperson_lefthand": {"rotation": [0, 225, 0], "translation": [0, 1, 0], "scale": [0.35] * 3}}}
 
 
-TWO_HIGH = ("tall", "queen", "spire", "showpiece", "reed")
+TWO_HIGH = ("tall", "broad", "spire", "showpiece", "reed")
 
 
 def _drops(p: Plant) -> Json:
@@ -970,7 +970,7 @@ def _shapeless(made_of: tuple[str, ...], result: str, count: int, category: str)
     return {"type": "minecraft:crafting_shapeless", "category": category, "ingredients": [{"item": full(i)} for i in made_of], "result": {"id": full(result), "count": count}}
 
 
-FLOWERS = {"low": 1, "tall": 2, "queen": 2, "lily": 1, "climber": 1, "bell": 1, "spire": 2, "night": 1}   # shapes whose petals give dye, and how much
+FLOWERS = {"low": 1, "tall": 2, "broad": 2, "lily": 1, "climber": 1, "bell": 1, "spire": 2, "night": 1}   # shapes whose petals give dye, and how much
 DATA = f"data/{NS}/fae_flora.json"
 
 
@@ -995,7 +995,7 @@ def files() -> dict[str, Json]:
 def tags() -> dict[str, list[str]]:
     """Members to add to tags of the game; whatever else is in those files stays."""
     of = lambda *shapes: [f"{NS}:{p.id}" for p in PLANTS if p.shape in shapes]
-    out = {f"{kind}/{tag}": of(*shapes) for kind in ("block", "item") for tag, shapes in (("small_flowers", ("low", "bell", "night")), ("tall_flowers", ("tall", "queen", "spire", "showpiece")))}
+    out = {f"{kind}/{tag}": of(*shapes) for kind in ("block", "item") for tag, shapes in (("small_flowers", ("low", "bell", "night")), ("tall_flowers", ("tall", "broad", "spire", "showpiece")))}
     out |= {"block/mineable/axe": of("bark", "bough"), "block/mineable/hoe": of("tier", "orb", "hedge")}
     return {f"data/minecraft/tags/{k}.json": v for k, v in out.items()}
 
@@ -1006,7 +1006,7 @@ def names() -> dict[str, str]:
 
 # --- Writing -------------------------------------------------------------------------------------------
 
-RESOURCES, RECORD, LANG = Path("mod/src/main/resources"), Path("assets-src/fae_flora.json"), f"assets/{NS}/lang/en_us.json"
+RESOURCES, RECORD, LANG = Path("common/src/main/resources"), Path("assets-src/fae_flora.json"), f"assets/{NS}/lang/en_us.json"
 
 
 def _png(rows: list[list[Pixel]]) -> bytes:

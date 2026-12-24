@@ -51,6 +51,11 @@ final class BlockBits {
         return true;
     }
 
+    /** Whether a half block is solid; outside of the box none is. */
+    boolean solid(int x, int y, int z) {
+        return x >= 0 && y >= 0 && z >= 0 && x < 2 * wide && y < 2 * high && z < 2 * deep && (cells[(x >> 1) + wide * ((y >> 2) + high / 2 * (z >> 2))] >>> (x & 1) + 2 * (y & 3) + 8 * (z & 3) & 1) != 0;
+    }
+
     private boolean any(int x, int y, int z) {
         for (int k = z / 2; k < z / 2 + PIECE / 2; k++) {
             for (int j = y / 2; j < y / 2 + PIECE / 2; j++) {

@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:pegged_spruce"
+  },
+  "result": {
+    "id": "neutron:pegged_spruce_slab",
+    "count": 2
+  }
+}

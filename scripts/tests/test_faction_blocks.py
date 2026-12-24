@@ -1,7 +1,6 @@
 """Building-block tiles: they keep the ships' colors, stay as calm as vanilla and join without a seam."""
 from __future__ import annotations
 
-import ast
 import json
 from pathlib import Path
 import re
@@ -18,12 +17,14 @@ sys.path.insert(0, str(SCRIPTS))
 import building_blocks as bb  # noqa: E402
 import faction_blocks as fb  # noqa: E402
 import generate_assets as gen  # noqa: E402
-from ship_parts import fae_queen_bow_line, fae_queen_tiles, fae_queen_wing_skin, fae_queen_quad_guns as quad_guns  # noqa: E402
+from ship_parts import wing_pictures  # noqa: E402
 from ship_parts.game_textures import GameFiles  # noqa: E402
 from ship_parts.block_grid import written  # noqa: E402
-from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFACES  # noqa: E402
+from ship_parts.surface_blocks import SURFACES  # noqa: E402
 
-TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
+TEXTURES = SCRIPTS.parent / "common/src/main/resources/assets/neutron/textures/block"
+# Tiles that lie on models of their own, where no block file names them.
+ON_MODELS = {"blue_light_band_5", "gold_plain", "wing_white", "gun_crystal", "seam_ceramic", "soft_ceramic"}
 # Tiles made of one material, and the ship color each must average.
 PLAIN = {"umber_bronze": "umber_bronze", "riveted_umber_bronze": "umber_bronze", "blackened_iron": "black_iron", "blackened_iron_slab": "black_iron", "aged_bronze": "bronze_aged", "aged_bronze_slab": "bronze_aged", "riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "warm_iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
          "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "vermilion_lacquer": "vermilion", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "brass_plate": "brass", "red_canvas": "canvas", "crimson_canvas": "crimson", "teal_canvas": "teal", "ochre_canvas": "ochre", "cream_plaster": "cream", "oxblood_panel": "oxblood"}
@@ -33,21 +34,6 @@ def light(p: tuple[int, ...]) -> float:
     """CIE lightness, 0 to 100."""
     y = sum(w * (c / 255) ** 2.2 for w, c in zip((0.2126, 0.7152, 0.0722), p))
     return 116 * y ** (1 / 3) - 16 if y > 0.0089 else 903.3 * y
-
-
-def palette_keys(path: Path) -> set[str]:
-    """Material keys a palette file defines, read from its source because the file itself needs Blender."""
-    named = {"TILES", "LIGHTS", "SHIP_TILES", "SHIP_LIGHTS", "SKYBATTLE_TEXTURE_MAP"}
-    dicts: list[ast.AST] = []
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(node, (ast.Assign, ast.AnnAssign)):
-            target = node.targets[0] if isinstance(node, ast.Assign) else node.target
-            if isinstance(target, ast.Name) and target.id in named and node.value:
-                dicts.append(node.value)
-        elif isinstance(node, ast.FunctionDef) and node.name.startswith("make_") and node.name.endswith("_palette"):
-            dicts += [n.value for n in ast.walk(node) if isinstance(n, ast.Return) and n.value]
-            dicts += [n.value for n in node.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "spec"]
-    return {k.value for d in dicts for n in ast.walk(d) if isinstance(n, ast.Dict) for k in n.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
 
 
 class FactionBlockTiles(unittest.TestCase):
@@ -245,6 +231,25 @@ class FactionBlockTiles(unittest.TestCase):
             steps = [abs(frames[i] - frames[i - 1]).mean() for i in range(water.FRAMES)]
             self.assertLess(steps[0], 1.2 * max(steps[1:]), name)   # from the last picture to the first
 
+    def test_committed_rising_light_climbs_slowly_and_never_blinks(self) -> None:
+        import numpy as np
+        import rising_light as light
+        from PIL import Image
+        with Image.open(TEXTURES / "rising_light.png") as im:
+            self.assertTrue(np.array_equal(light.strip(), np.array(im.convert("RGB"))), "run `just assets-gen`")
+        meta = json.loads((TEXTURES / "rising_light.png.mcmeta").read_text(encoding="utf-8"))["animation"]
+        self.assertEqual((light.WIDE, light.HIGH, True), (meta["width"], meta["height"], meta["interpolate"]))
+        self.assertTrue(6 <= meta["frametime"] * light.FRAMES / 20 <= 8, "one climb takes as long as a calm breath")
+        self.assertEqual((0, 0), (light.WIDE % 16, light.HIGH % 16))   # else the game draws every block coarser from afar
+        frames = light.strip().astype(float).reshape(light.FRAMES, light.HIGH, light.WIDE, 3).mean((2, 3))[:, ::-1]   # brightness from the foot up
+        glow = frames - np.minimum(frames[0], frames[-1])
+        at = [int(g.argmax()) for g in glow if g.max() > 20]
+        self.assertEqual(at, sorted(at))                                  # it only climbs
+        self.assertLess(max(np.diff(at)), light.HIGH / 15)
+        steps = [abs(frames[i] - frames[i - 1]).max() for i in range(light.FRAMES)]
+        self.assertLess(steps[0], 3)                                      # one climb is over before the next begins
+        self.assertLess(max(steps) / light.TICKS, 13)                     # of 255 in a twentieth of a second
+
 
 class CommittedScenes(unittest.TestCase):
     def test_no_scene_holds_images_of_other_games(self) -> None:
@@ -257,7 +262,7 @@ class CommittedScenes(unittest.TestCase):
 
 
 class BuildingBlocks(unittest.TestCase):
-    RESOURCES = SCRIPTS.parent / "mod/src/main/resources"
+    RESOURCES = SCRIPTS.parent / "common/src/main/resources"
 
     def test_ladders_are_closed_towards_the_wall(self) -> None:
         """They may hang on glass, through which one sees their ends."""
@@ -389,7 +394,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_no_two_blocks_have_the_same_recipe(self) -> None:
         seen: dict[object, str] = {}
-        for path in sorted((SCRIPTS.parent / "mod/src/main/resources/data/neutron/recipe").rglob("*.json")):
+        for path in sorted((SCRIPTS.parent / "common/src/main/resources/data/neutron/recipe").rglob("*.json")):
             r = json.loads(path.read_text(encoding="utf-8"))
             if r.get("type") == "minecraft:crafting_shaped":
                 rows = tuple(tuple(json.dumps(r["key"].get(c), sort_keys=True) for c in row) for row in r["pattern"])
@@ -450,11 +455,10 @@ class BuildingBlocks(unittest.TestCase):
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {}), *r.get("children", {}).values()) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
         for renderer in (p for folder in ("mod", "common") for p in (SCRIPTS.parent / folder / "src/main/java").rglob("*Renderer.java")):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
-        for part in (quad_guns, fae_queen_tiles, fae_queen_bow_line):   # and the own models of a ship name their tiles in their looks
-            used |= {look.tile.removeprefix("neutron:block/") for look in part.LOOKS.values()}
+        used |= ON_MODELS
         pond = {name for name, (module, _) in gen.WATER.items() if module == "still_water"}   # a liquid, not a building block: see test_still_water
         pool = {name for name, (sheet, _) in gen.LAVA.items() if sheet.startswith("liquid/")}   # another: see test_deep_lava
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) - pool | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS) | set(gen.FORGE_WINDOWS), used - set(fae_queen_wing_skin.pictures()))   # the wings draw their own, see test_fae_queen_wing_skin
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) - pool | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS) | set(gen.FORGE_WINDOWS), used - set(wing_pictures.pictures()))   # the wings draw their own, see the tests of the wings
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""
@@ -481,14 +485,6 @@ class BuildingBlocks(unittest.TestCase):
         for model in models.values():
             self.assertEqual("create:block/copper/copper_roof_top", model["textures"]["end"])
         self.assertIn("create:block/copper/copper_roof_top", bb.catalogue()["borrowed_textures"])
-
-    def test_every_palette_key_has_a_block(self) -> None:
-        parts = SCRIPTS / "ship_parts"
-        self.assertIn("deck", palette_keys(parts / "common.py"))
-        for path in (parts / "common.py", parts / "skybattle_palette.py", *sorted(parts.glob("*_materials.py"))):
-            table = ILORA if path.name.startswith("fae_") else HOLD if path.name == "koldrun_materials.py" else KOLDRUN
-            missing = {k for k in palette_keys(path) if not k.startswith(SCENERY)} - set(table) - set(NOT_BLOCKS)
-            self.assertEqual(set(), missing, f"{path.name}: add these to surface_blocks.py")
 
     def test_every_surface_names_a_block_that_exists(self) -> None:
         ours = set(bb.ids())
@@ -519,7 +515,7 @@ class AssetGenerator(unittest.TestCase):
         except ImportError:
             self.skipTest("Pillow is not installed")
         with tempfile.TemporaryDirectory() as td:
-            lang = Path(td) / "mod/src/main/resources/assets/neutron/lang/en_us.json"
+            lang = Path(td) / "common/src/main/resources/assets/neutron/lang/en_us.json"
             lang.parent.mkdir(parents=True)
             lang.write_text(json.dumps({"subtitles.neutron.test": "A sound"}), encoding="utf-8")
             subprocess.run([sys.executable, str(SCRIPTS / "generate_assets.py"), "--write", "--root", td], check=True, capture_output=True)

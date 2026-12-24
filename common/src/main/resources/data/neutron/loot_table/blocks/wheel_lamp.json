@@ -1,0 +1,31 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1.0,
+      "bonus_rolls": 0.0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "neutron:wheel_lamp",
+          "conditions": [
+            {
+              "condition": "minecraft:block_state_property",
+              "block": "neutron:wheel_lamp",
+              "properties": {
+                "across": "1",
+                "along": "1"
+              }
+            }
+          ]
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ]
+    }
+  ],
+  "random_sequence": "neutron:blocks/wheel_lamp"
+}

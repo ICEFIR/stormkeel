@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "neutron_ships:block/sighting_ring"
+    },
+    "lit=true": {
+      "model": "neutron_ships:block/sighting_ring_lit"
+    }
+  }
+}

@@ -10,8 +10,6 @@ import org.joml.Vector3d;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,7 +24,7 @@ class MissileHitEffectsTest {
 
     @Test
     void pieceTableCoversAllKindsAndSampleMatchesIntermediateDrawValues() {
-        assertEquals(9, MissileHitEffects.TABLE.size());
+        assertEquals(7, MissileHitEffects.TABLE.size());
         for (MissileHitEffects.PieceSpec spec : MissileHitEffects.SPECS) {
             assertTrue(MissileHitEffects.TABLE.containsKey(spec.kind()));
             assertTrue(spec.count() >= 1, spec.kind());
@@ -55,32 +53,16 @@ class MissileHitEffectsTest {
         MissileHitEffects.Sample midRing = MissileHitEffects.sample(MissileHitEffects.WALL_RING, 6.0f);
         float expectedRingR = 0.55f + (4.90f - 0.55f) * (float) Math.pow(0.5, 0.65);
         assertEquals(expectedRingR, midRing.size(), 1e-4f);
-
-        // Intermediate lingering trail vertex distinguishes spatial position (tail vs head) from age.
-        MissileHitEffects.Sample headAtHalfLife = MissileHitEffects.sampleTrailVertex(1.0f, 6.5f, false);
-        MissileHitEffects.Sample tailAtHalfLife = MissileHitEffects.sampleTrailVertex(0.2f, 6.5f, false);
-        assertTrue(headAtHalfLife.size() > 0.25f && headAtHalfLife.size() < 0.34f);
-        assertTrue(headAtHalfLife.alpha() > 0.0f && headAtHalfLife.alpha() < MissileHitEffects.LINGERING_TRAIL.alphaStart());
-        assertEquals(0.0f, tailAtHalfLife.alpha(), 1e-5f, "tail behind tailCut must already be faded out at half-life");
-        MissileHitEffects.Sample solidHead = MissileHitEffects.sampleTrailVertex(1.0f, 6.5f, true);
-        assertTrue(solidHead.size() < headAtHalfLife.size(), "shader-pack solid trail tapers thinner as it ages");
     }
 
     @Test
     void shellRendererTickOrderPreservesFirstFrameAgeZeroThroughPeakAndExpiry() {
-        Deque<Vec3> trail = new ArrayDeque<>();
-        trail.addLast(new Vec3(10, -50, 0));
-        trail.addLast(new Vec3(30, -52, 0));
-
         // Calls the exact production helper ShellRenderer.stepActiveTick so reversing production order fails this test.
         ShellRenderer.stepActiveTick(() -> {
-            MissileHitEffects.spawnIgnition(new Vec3(1, 2, 3));
             MissileHitEffects.spawnBurstAtGround(new Vec3(54, -55, 0), new Vec3(-1, 0, 0), -59.0);
-            MissileHitEffects.keepTrail(trail, new Vec3(54, -55, 0));
         });
 
         assertEquals(0, MissileHitEffects.newestBurstAge(), "burst must render at age 0 on its first frame");
-        assertEquals(0, MissileHitEffects.newestTrailAge(), "lingering trail must render at age 0 on its first frame");
 
         ShellRenderer.stepActiveTick(() -> {});
         ShellRenderer.stepActiveTick(() -> {});
@@ -88,15 +70,7 @@ class MissileHitEffectsTest {
         assertEquals(MissileHitEffects.STAR_FACETS.alphaStart(),
             MissileHitEffects.sample(MissileHitEffects.STAR_FACETS, MissileHitEffects.newestBurstAge()).alpha(), 1e-4f);
 
-        for (int i = 2; i < MissileHitEffects.LINGERING_TRAIL.lifeTicks() - 1; i++) {
-            ShellRenderer.stepActiveTick(() -> {});
-        }
-        assertEquals(1, MissileHitEffects.activeTrailCount());
-        assertEquals(12, MissileHitEffects.newestTrailAge());
-        ShellRenderer.stepActiveTick(() -> {});
-        assertEquals(0, MissileHitEffects.activeTrailCount());
-
-        for (int i = MissileHitEffects.LINGERING_TRAIL.lifeTicks(); i < MissileHitEffects.CRYSTAL_SPLINTERS_CYAN.lifeTicks() - 1; i++) {
+        for (int i = 2; i < MissileHitEffects.CRYSTAL_SPLINTERS_CYAN.lifeTicks() - 1; i++) {
             ShellRenderer.stepActiveTick(() -> {});
         }
         assertEquals(1, MissileHitEffects.activeBurstCount());
@@ -192,22 +166,14 @@ class MissileHitEffectsTest {
 
     @Test
     void clearEmptiesAllQueuesAndCapsPreventUnboundedGrowth() {
-        Deque<Vec3> trail = new ArrayDeque<>();
-        trail.addLast(new Vec3(0, 0, 0));
         for (int i = 0; i < 200; i++) {
-            MissileHitEffects.spawnIgnition(new Vec3(i, 0, 0));
             MissileHitEffects.spawnBurstAtGround(new Vec3(i, 5, 0), new Vec3(-1, 0, 0), 0.0);
-            MissileHitEffects.keepTrail(trail, new Vec3(i + 1, 0, 0));
         }
-        assertEquals(MissileHitEffects.MAX_ACTIVE_PER_KIND, MissileHitEffects.activeIgnitionCount());
         assertEquals(MissileHitEffects.MAX_ACTIVE_PER_KIND, MissileHitEffects.activeBurstCount());
-        assertEquals(MissileHitEffects.MAX_ACTIVE_PER_KIND, MissileHitEffects.activeTrailCount());
 
         MissileHitEffects.clear();
         assertFalse(MissileHitEffects.hasActive());
-        assertEquals(0, MissileHitEffects.activeIgnitionCount());
         assertEquals(0, MissileHitEffects.activeBurstCount());
-        assertEquals(0, MissileHitEffects.activeTrailCount());
     }
 
     @Test

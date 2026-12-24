@@ -9,7 +9,7 @@ from functools import cache, partial
 from pathlib import Path
 from typing import Any
 
-BLOCKS = Path(__file__).resolve().parents[2] / "mod/src/main/resources/assets/neutron/textures/block"
+BLOCKS = Path(__file__).resolve().parents[2] / "common/src/main/resources/assets/neutron/textures/block"
 # Koldrun tiles that show one of our own blocks, and its texture.
 KOLDRUN = {"wall": "holdstone_bricks", "roof": "holdstone_bricks", "rib": "holdstone", "gilt": "riveted_bronze", "gilt_dk": "riveted_bronze", "trim": "riveted_bronze",
            "hoop": "riveted_bronze", "trim_dk": "bronze_trim", "hoop_dk": "bronze_trim", "iron_plate": "riveted_iron", "iron_worn": "riveted_iron", "cyan": "quenchglass"}

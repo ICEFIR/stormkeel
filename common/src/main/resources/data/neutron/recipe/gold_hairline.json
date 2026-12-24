@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "T"
+  ],
+  "key": {
+    "T": {
+      "item": "neutron:gold_line"
+    }
+  },
+  "result": {
+    "id": "neutron:gold_hairline",
+    "count": 3
+  }
+}

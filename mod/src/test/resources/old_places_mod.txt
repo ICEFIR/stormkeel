@@ -5,15 +5,8 @@ NeutronNetworking.snapshotHandler -> static Consumer
 StillModelEntity.changed -> static Consumer
 
 [stays] A table that is filled while the game starts or when a shape is first asked for. It has as many entries as there are kinds of blocks.
-BuildingBlocks.ALL -> static List
-FaeCherry.TREES -> static Map
-FaeDecor.ALL -> static List
 Fill.SHAPES -> static Cache
-Fitting$Round$Circle.spots -> growing List
-GunCoilBlock.shapes -> growing Map
 ShipChunks.HALVES -> static Reference2ByteOpenHashMap
-SlopeBlock$Pitch.body -> growing Map
-SlopeBlock$Pitch.cover -> growing Map
 
 [3 our own shader] Freed by hand. A failure halfway through can leave a texture or a frame behind (audit, C).
 DrawnPart.growing -> growing Long2ObjectOpenHashMap
@@ -67,7 +60,6 @@ MachineModels.looks -> static Map
 Machines.client -> static Machines$Known
 Machines.server -> static Machines$Known
 NeutronMachinesPayload$Arriving.so -> growing Map
-Rims.KEPT -> static Map
 StillModels$Lie.spotOf -> growing Map
 StillModels.LIES -> static Map
 StillModels.all -> static Map
@@ -94,7 +86,6 @@ CraneWork.held -> growing Map
 CraneWork.left -> growing List
 CraneWork.stored -> growing List
 CraneWork.trays -> growing Map
-DeepLava.LOOKED -> static Map
 Grown.blocks -> growing Map
 Joints.all -> growing Map
 MachineFeet.LOADED -> static Map
@@ -107,7 +98,7 @@ MachineNear.squares -> growing Map
 MachinePeople.LEFT -> static Map
 MachinePeople.RIDERS -> static Map
 MachinePeople.TAKEN -> static Map
-MachinePeople.TURNED -> static Map
+MachinePeople.CARRIED -> static Map
 MachineRiders.KNOWN -> static Map
 MachineRiders.NOW -> static Map
 MachineRiders.SEES -> static Map

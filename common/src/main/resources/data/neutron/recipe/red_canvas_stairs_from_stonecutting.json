@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:red_canvas"
+  },
+  "result": {
+    "id": "neutron:red_canvas_stairs",
+    "count": 1
+  }
+}

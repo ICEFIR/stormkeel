@@ -180,7 +180,7 @@ public final class NeutronCommands {
 
     private static int cmdOpenLab(CommandSourceStack src) {
         if (!(src.getEntity() instanceof ServerPlayer player)) {
-            src.sendFailure(Component.literal("[Neutron Lab] /neutron lab must be run by an in-game player."));
+            src.sendFailure(Component.literal("[Test Lab] /neutron lab must be run by an in-game player."));
             return 0;
         }
         NeutronLabService.sendOpenLabScreen(player);
@@ -191,7 +191,7 @@ public final class NeutronCommands {
         PremadeShipBlueprints.Preset preset = PremadeShipBlueprints.Preset.byId(presetId);
         if (preset == null) {
             src.sendFailure(Component.literal(
-                "[Neutron Spawn] Unknown preset '" + presetId + "'. Valid: skiff, destroyer, cruiser, drydock."
+                "[Stormkeel Spawn] Unknown preset '" + presetId + "'. Valid: skiff, destroyer, cruiser, drydock."
             ));
             return 0;
         }
@@ -211,12 +211,12 @@ public final class NeutronCommands {
             src.getLevel(), anchor, preset, empireStyle, actor
         );
         if (!r.succeeded()) {
-            src.sendFailure(Component.literal("[Neutron Spawn] Aborted: " + r.abortedReason()));
+            src.sendFailure(Component.literal("[Stormkeel Spawn] Aborted: " + r.abortedReason()));
             return 0;
         }
         src.sendSuccess(
             () -> Component.literal(String.format(
-                "[Neutron Spawn] Assembled %s at (%d, %d, %d) — %d blocks, %d shields, %d drydocks.",
+                "[Stormkeel Spawn] Assembled %s at (%d, %d, %d) — %d blocks, %d shields, %d drydocks.",
                 r.preset().displayName(),
                 r.origin().getX(), r.origin().getY(), r.origin().getZ(),
                 r.blocksPlaced(), r.shieldsRegistered(), r.drydocksRegistered()
@@ -233,7 +233,7 @@ public final class NeutronCommands {
     private static int cmdLagCompTest(CommandSourceStack src, int rewindTicks) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron LagComp] Native bridge offline."));
+            src.sendFailure(Component.literal("[Stormkeel LagComp] Native bridge offline."));
             return 0;
         }
         int tag = mgr.nextTag();
@@ -249,7 +249,7 @@ public final class NeutronCommands {
             if (ev.opcode() == NativeSimBridge.EVT_LAG_COMP_HIT_RESULT && ev.tagOrBloc() == tag) {
                 src.sendSuccess(
                     () -> Component.literal(String.format(
-                        "[Neutron LagComp] reqRewind=%dt clamped=%dt | hit=%s dist=%.1fm angle=%.1fdeg local=(%.1f,%.1f,%.1f)",
+                        "[Stormkeel LagComp] reqRewind=%dt clamped=%dt | hit=%s dist=%.1fm angle=%.1fdeg local=(%.1f,%.1f,%.1f)",
                         rewindTicks, ev.lagCompClampedRewindTicks(), ev.lagCompHit(),
                         ev.lagCompHitDistance(), ev.lagCompImpactAngleDeg(),
                         ev.lagCompShipLocalX(), ev.lagCompShipLocalY(), ev.lagCompShipLocalZ()
@@ -259,14 +259,14 @@ public final class NeutronCommands {
                 return 1;
             }
         }
-        src.sendFailure(Component.literal("[Neutron LagComp] No lag-comp hit result returned."));
+        src.sendFailure(Component.literal("[Stormkeel LagComp] No lag-comp hit result returned."));
         return 0;
     }
 
     private static int cmdTrade(CommandSourceStack src, int cityIdx, int commodityIdx, int qty, boolean isSell) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron] Native bridge offline."));
+            src.sendFailure(Component.literal("[Stormkeel] Native bridge offline."));
             return 0;
         }
         int tag = mgr.nextTag();
@@ -279,7 +279,7 @@ public final class NeutronCommands {
             if (ev.opcode() == NativeSimBridge.EVT_MARKET_TRADE_RESULT && ev.tagOrBloc() == tag) {
                 src.sendSuccess(
                     () -> Component.literal(String.format(
-                        "[Neutron Trade] city=%d commodity=%d qty=%d (%s) -> accepted=%s credits=%d stockLeft=%d",
+                        "[Stormkeel Trade] city=%d commodity=%d qty=%d (%s) -> accepted=%s credits=%d stockLeft=%d",
                         cityIdx, commodityIdx, qty, isSell ? "SELL" : "BUY",
                         ev.accepted(), ev.primaryU64(), ev.remainingStock()
                     )),
@@ -288,14 +288,14 @@ public final class NeutronCommands {
                 return ev.accepted() ? 1 : 0;
             }
         }
-        src.sendFailure(Component.literal("[Neutron Trade] No trade event returned (invalid city/commodity index)."));
+        src.sendFailure(Component.literal("[Stormkeel Trade] No trade event returned (invalid city/commodity index)."));
         return 0;
     }
 
     private static int cmdDrydock(CommandSourceStack src, int shipIdx, int maxOps) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron] Native bridge offline."));
+            src.sendFailure(Component.literal("[Stormkeel] Native bridge offline."));
             return 0;
         }
         int tag = mgr.nextTag();
@@ -308,7 +308,7 @@ public final class NeutronCommands {
             if (ev.opcode() == NativeSimBridge.EVT_DRYDOCK_PROGRESS && ev.tagOrBloc() == tag) {
                 src.sendSuccess(
                     () -> Component.literal(String.format(
-                        "[Neutron Drydock] ship=%d repaired=%.1f%% nodesRepaired=%d edgesReconnected=%d complete=%s",
+                        "[Stormkeel Drydock] ship=%d repaired=%.1f%% nodesRepaired=%d edgesReconnected=%d complete=%s",
                         shipIdx, ev.repairProgress() * 100.0f, ev.a(), ev.b(),
                         ev.repairCompleted()
                     )),
@@ -317,7 +317,7 @@ public final class NeutronCommands {
                 return 1;
             }
         }
-        src.sendFailure(Component.literal("[Neutron Drydock] No drydock response for shipIdx=" + shipIdx));
+        src.sendFailure(Component.literal("[Stormkeel Drydock] No drydock response for shipIdx=" + shipIdx));
         return 0;
     }
 
@@ -334,7 +334,7 @@ public final class NeutronCommands {
     ) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron] Native bridge offline."));
+            src.sendFailure(Component.literal("[Stormkeel] Native bridge offline."));
             return 0;
         }
         int tag = mgr.nextTag();
@@ -350,7 +350,7 @@ public final class NeutronCommands {
             if (ev.opcode() == NativeSimBridge.EVT_ARMOR_IMPACT_RESULT && ev.tagOrBloc() == tag) {
                 src.sendSuccess(
                     () -> Component.literal(String.format(
-                        "[Neutron Armor] outcome=%d effMm=%.1f hullDmg=%.1f penDmg=%.1f spall=%.1f eraTriggered=%s durLoss=%d",
+                        "[Stormkeel Armor] outcome=%d effMm=%.1f hullDmg=%.1f penDmg=%.1f spall=%.1f eraTriggered=%s durLoss=%d",
                         ev.armorOutcome(), ev.armorEffectiveThicknessMm(), ev.armorHullDamage(),
                         ev.armorPenetratingDamage(), ev.armorSpallDamage(), ev.armorEraTriggered(),
                         ev.armorDurabilityLoss()
@@ -360,7 +360,7 @@ public final class NeutronCommands {
                 return 1;
             }
         }
-        src.sendFailure(Component.literal("[Neutron Armor] No impact result returned."));
+        src.sendFailure(Component.literal("[Stormkeel Armor] No impact result returned."));
         return 0;
     }
 
@@ -373,7 +373,7 @@ public final class NeutronCommands {
     ) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron] Native bridge offline."));
+            src.sendFailure(Component.literal("[Stormkeel] Native bridge offline."));
             return 0;
         }
         int tag = mgr.nextTag();
@@ -387,12 +387,12 @@ public final class NeutronCommands {
         for (NativeSimBridge.SimEvent ev : events) {
             if (ev.opcode() == NativeSimBridge.EVT_FIRE_CONTROL_SOLUTION && ev.tagOrBloc() == tag) {
                 if (!ev.fireControlSolvable()) {
-                    src.sendFailure(Component.literal("[Neutron FireControl] Target out of ballistic envelope."));
+                    src.sendFailure(Component.literal("[Stormkeel FireControl] Target out of ballistic envelope."));
                     return 0;
                 }
                 src.sendSuccess(
                     () -> Component.literal(String.format(
-                        "[Neutron FireControl] %s yaw=%.2fdeg pitch=%.2fdeg flightTime=%.2fs",
+                        "[Stormkeel FireControl] %s yaw=%.2fdeg pitch=%.2fdeg flightTime=%.2fs",
                         highArc ? "HIGH-ARC" : "DIRECT",
                         Math.toDegrees(ev.fireControlYawRad()),
                         Math.toDegrees(ev.fireControlPitchRad()),
@@ -403,14 +403,14 @@ public final class NeutronCommands {
                 return 1;
             }
         }
-        src.sendFailure(Component.literal("[Neutron FireControl] No ballistic solution returned."));
+        src.sendFailure(Component.literal("[Stormkeel FireControl] No ballistic solution returned."));
         return 0;
     }
 
     private static int cmdTorpedo(CommandSourceStack src, int torpedoId, float ciwsDamage, float ciwsPen) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron] Native bridge offline."));
+            src.sendFailure(Component.literal("[Stormkeel] Native bridge offline."));
             return 0;
         }
         int tag = mgr.nextTag();
@@ -424,7 +424,7 @@ public final class NeutronCommands {
             if (ev.opcode() == NativeSimBridge.EVT_TORPEDO_STATUS && ev.tagOrBloc() == tag) {
                 src.sendSuccess(
                     () -> Component.literal(String.format(
-                        "[Neutron Torpedo] id=%d status=%d remHp=%.1f payload=%.1f shieldDrain=%.1f burrow=%d troops=%d",
+                        "[Stormkeel Torpedo] id=%d status=%d remHp=%.1f payload=%.1f shieldDrain=%.1f burrow=%d troops=%d",
                         ev.torpedoId(), ev.torpedoStatus(), ev.torpedoRemainingHp(), ev.torpedoPayloadDamage(),
                         ev.torpedoShieldDrainAura(), ev.torpedoBurrowBlocks(), ev.torpedoBoardingTroops()
                     )),
@@ -433,14 +433,14 @@ public final class NeutronCommands {
                 return 1;
             }
         }
-        src.sendFailure(Component.literal("[Neutron Torpedo] No torpedo status returned."));
+        src.sendFailure(Component.literal("[Stormkeel Torpedo] No torpedo status returned."));
         return 0;
     }
 
     private static int cmdCarrierLaunch(CommandSourceStack src, int craftKind, int craftCount, float targetDist) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron] Native bridge offline."));
+            src.sendFailure(Component.literal("[Stormkeel] Native bridge offline."));
             return 0;
         }
         int tag = mgr.nextTag();
@@ -455,7 +455,7 @@ public final class NeutronCommands {
                 && ev.strikeWingPhase() == NativeSimBridge.STRIKE_PHASE_OUTBOUND) {
                 src.sendSuccess(
                     () -> Component.literal(String.format(
-                        "[Neutron Carrier] Launched wing slot=%d kind=%d craft=%d -> target=%.0fm (SoA zero-GC)",
+                        "[Stormkeel Carrier] Launched wing slot=%d kind=%d craft=%d -> target=%.0fm (SoA zero-GC)",
                         ev.strikeWingSlot(), ev.strikeWingKind(), ev.strikeWingCraftAlive(), targetDist
                     )),
                     false
@@ -463,7 +463,7 @@ public final class NeutronCommands {
                 return 1;
             }
         }
-        src.sendFailure(Component.literal("[Neutron Carrier] Squadron bank full or invalid craftKind."));
+        src.sendFailure(Component.literal("[Stormkeel Carrier] Squadron bank full or invalid craftKind."));
         return 0;
     }
 
@@ -477,7 +477,7 @@ public final class NeutronCommands {
     ) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron] Native bridge offline."));
+            src.sendFailure(Component.literal("[Stormkeel] Native bridge offline."));
             return 0;
         }
         int tag = mgr.nextTag();
@@ -490,7 +490,7 @@ public final class NeutronCommands {
             if (ev.opcode() == NativeSimBridge.EVT_AA_ENGAGEMENT_RESULT && ev.tagOrBloc() == tag) {
                 src.sendSuccess(
                     () -> Component.literal(String.format(
-                        "[Neutron AA] destroyed=%d/%d surviving=%d payloadFrac=%.0f%% radarLock=%.2f flakBurst=%s",
+                        "[Stormkeel AA] destroyed=%d/%d surviving=%d payloadFrac=%.0f%% radarLock=%.2f flakBurst=%s",
                         ev.aaCraftDestroyed(), craftCount, ev.aaCraftSurviving(),
                         ev.aaPayloadDeliveredFrac() * 100.0f, ev.aaRadarLockQuality(), ev.aaFlakBurstTriggered()
                     )),
@@ -499,14 +499,14 @@ public final class NeutronCommands {
                 return 1;
             }
         }
-        src.sendFailure(Component.literal("[Neutron AA] No AA engagement result returned."));
+        src.sendFailure(Component.literal("[Stormkeel AA] No AA engagement result returned."));
         return 0;
     }
 
     private static int cmdStress(CommandSourceStack src, int hours) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron] Native bridge offline."));
+            src.sendFailure(Component.literal("[Stormkeel] Native bridge offline."));
             return 0;
         }
         int tag = mgr.nextTag();
@@ -514,7 +514,7 @@ public final class NeutronCommands {
         NativeSimBridge.StepSummary s = mgr.lastSummary();
         src.sendSuccess(
             () -> Component.literal(String.format(
-                "[Neutron Stress] Stepped %d macro hour(s) in %dus | hash=0x%016x",
+                "[Stormkeel Stress] Stepped %d macro hour(s) in %dus | hash=0x%016x",
                 hours, s.stepMicros(), s.stateHash()
             )),
             false

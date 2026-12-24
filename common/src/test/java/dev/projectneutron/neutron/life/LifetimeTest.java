@@ -331,6 +331,28 @@ class LifetimeTest {
     }
 
     @Test
+    void aKeeperCountsForItselfWhatItMakes() {
+        Lifetime[] its = new Lifetime[1];
+        Keeper<String> keeper = new Keeper<>(Scope.SERVER, "a card", life -> {
+            its[0] = life;
+            for (int i = 0; i < 20; i++) {
+                try (Lifetime onlyNow = life.within("while it is made", 1)) {
+                    keep(onlyNow, "for a moment");
+                }
+                keep(life, "thing " + i);
+            }
+            return "made";
+        });
+        for (int world = 0; world < 3; world++) {
+            freed.clear();
+            assertEquals("made", keeper.get());
+            assertThrows(IllegalStateException.class, () -> keep(its[0], "later"), "whatever comes later would be a leak");
+            Scope.SERVER.end();
+            assertEquals(20 + 20 + 1, freed.size());
+        }
+    }
+
+    @Test
     void afterAFailureInUseNothingIsLeft() {
         Keeper<String> keeper = new Keeper<>(Scope.SERVER, "a card", 3, life -> (String) keep(life, "a"));
         keeper.use(card -> assertEquals("a", card));

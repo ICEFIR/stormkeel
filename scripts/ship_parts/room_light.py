@@ -23,7 +23,7 @@ Cell = tuple[int, int, int]
 Span = tuple[int, int]
 Room = tuple[Span, Span, Span]   # first and last cell along x, y and z
 STEPS = tuple((axis, way, tuple(way if n == axis else 0 for n in range(3))) for axis in range(3) for way in (1, -1))
-OURS = json.loads((Path(__file__).resolve().parents[2] / "mod/src/main/resources/data/neutron/building_blocks.json").read_text(encoding="utf-8"))["blocks"]
+OURS = json.loads((Path(__file__).resolve().parents[2] / "common/src/main/resources/data/neutron/building_blocks.json").read_text(encoding="utf-8"))["blocks"]
 Shine = tuple[str, tuple[tuple[str, int], ...]]   # state where none is written, and the level for the first condition that holds; an empty one always does
 _always = lambda level: ("", (("", level),))
 _lit = lambda level, by_default="false": (f"lit={by_default}", (("lit=true", level),))
@@ -39,13 +39,15 @@ LAMPS: dict[str, Shine] = {f"minecraft:{name}": shine for name, shine in {
     **dict.fromkeys(("cave_vines", "cave_vines_plant"), ("berries=false", (("berries=true", 14),))),
     "respawn_anchor": ("charges=0", (("charges=1", 3), ("charges=2", 7), ("charges=3", 11), ("charges=4", 15))),
     "sea_pickle": ("pickles=1,waterlogged=true", (("waterlogged=false", 0), ("pickles=1", 6), ("pickles=2", 9), ("pickles=3", 12), ("pickles=4", 15)))}.items()}
+LAMPS |= {"neutron:dark_iron_lantern": _always(15), "neutron:wheel_lamp": _always(15), "neutron:iron_stove": _lit(13, "true"), "neutron:keepsake": ("thing=toy_ship", (("thing=candle", 5), ("thing=cap", 3)))}
 LAMPS["neutron:deep_lava"] = _always(DEEP_LAVA_LIGHT)
+LAMPS |= {"neutron:fae_chandelier": _always(15), "neutron:crystal_reading_lamp": _always(14), "neutron:fae_ring_door": _always(10), "neutron:fae_wall_case": ("top=true", (("top=true", 7),))}
 UNSURE = {"minecraft:trial_spawner", "minecraft:vault"}   # shine by what they are doing
-CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:heat_glass", "neutron:heat_glass_floor", "neutron:kindled_heat_glass", "neutron:lantern_glass", "neutron:faeglass", "neutron:petal_glass", "neutron:petal_glass_vein",
+CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:veilglass", "neutron:heat_glass", "neutron:heat_glass_floor", "neutron:kindled_heat_glass", "neutron:lantern_glass", "neutron:faeglass", "neutron:petal_glass", "neutron:petal_glass_vein",
          *(f"minecraft:{dye}_stained_glass" for dye in "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()),
          *(f"create:{frame}_window" for frame in "oak spruce birch jungle acacia dark_oak mangrove cherry bamboo crimson warped ornate_iron industrial_iron weathered_iron".split()),
          *(f"minecraft:{wax}{age}copper_grate" for wax in ("", "waxed_") for age in ("", "exposed_", "weathered_", "oxidized_"))}   # full blocks that light passes
-CANVAS = re.compile(r"neutron:\w+_canvas(_seam)?(_upright_slab|_slab)?")   # whole to stand on, and no side of it stops light
+CANVAS = re.compile(r"neutron:\w+_canvas(_seam)?(_upright_slab|_slab|_stairs)?")   # whole to stand on, and no side of it stops light
 SHAPED = {"slab", "stairs", "upright", "steep", "shallow", "slope", "wedge"}   # families whose filled sides stop light
 # What the material table does not have is told by its name, if it stands here; all else is named in the report.
 OUR_FULL = {f"neutron:{name}" for name in ("aged_bronze", "riveted_umber_bronze", "umber_bronze", "ember_plate", "rune_plate", "rune_inlay", "ember_line", "pearl", "court_ivory", "pale_ivory", "pearl_tiles", "gilded_ceramic", "vermilion_lacquer",

@@ -1,10 +1,15 @@
 package dev.projectneutron.ships;
 
 import com.mojang.logging.LogUtils;
+import dev.projectneutron.neutron.Building;
+import dev.projectneutron.neutron.client.BuildingClient;
 import dev.projectneutron.neutron.client.ClientLives;
+import dev.projectneutron.neutron.compat.Surroundings;
+import dev.projectneutron.neutron.gametest.Leftovers;
 import dev.projectneutron.neutron.life.ServerLives;
 import dev.projectneutron.ships.client.ClientShips;
 import dev.projectneutron.ships.client.HelmControls;
+import dev.projectneutron.ships.client.MarkControls;
 import java.util.List;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -23,16 +28,23 @@ public final class NeutronShips {
         ServerLives.register();
         ServerShips.register();
         ShipBlocks.register(modBus);
+        Surroundings.use(new ShipSurroundings());
+        Building.register(modBus);
         if (FMLEnvironment.dist.isClient()) {
             ClientLives.register(modBus);
+            BuildingClient.register(modBus);
             ClientShips.register();
             HelmControls.register(modBus);
+            MarkControls.register(modBus);
         }
         modBus.addListener(ShipNetwork::registerPayloads);
         modBus.addListener((RegisterDataMapTypesEvent event) -> event.register(HullMaterial.DATA));
-        modBus.addListener((RegisterGameTestsEvent event) -> List.of(
-            ModuleGameTests.class, CreateShipGameTests.class, ShipCargoGameTests.class, ShipEntityGameTests.class, ShipFlightGameTests.class,
-            ShipInteractionGameTests.class, ShipIsolationGameTests.class, ShipLightGameTests.class, ShipRiderGameTests.class, ShipRulesGameTests.class
-        ).forEach(event::register));
+        modBus.addListener((RegisterGameTestsEvent event) -> {
+            Leftovers.ask(() -> ServerShips.get().all().stream().map(ship -> "ship " + ship.id + " at " + ship.pose().position()).toList());
+            List.of(
+                ModuleGameTests.class, CreateShipGameTests.class, ShipCargoGameTests.class, ShipEntityGameTests.class, ShipFlightGameTests.class,
+                ShipInteractionGameTests.class, ShipIsolationGameTests.class, ShipLightGameTests.class, ShipRiderGameTests.class, ShipRulesGameTests.class
+            ).forEach(event::register);
+        });
     }
 }

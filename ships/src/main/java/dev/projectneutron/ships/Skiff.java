@@ -12,6 +12,8 @@ import net.minecraft.world.phys.Vec3;
 final class Skiff {
     static final Vec3i SIZE = new Vec3i(7, 4, 16);
     static final BlockPos HELM = new BlockPos(3, 2, 8);
+    /** Beside the wheel, to starboard. */
+    static final BlockPos RING = new BlockPos(5, 2, 8);
     static final BlockPos CONTROL = new BlockPos(3, 2, 13);
     /** Behind the wheel. */
     static final Vec3 DECK = new Vec3(3.5, 2, 9.5);
@@ -60,6 +62,9 @@ final class Skiff {
         }
         if (at.equals(HELM)) {
             return ShipBlocks.HELM.get().defaultBlockState().setValue(HelmBlock.FACING, Direction.NORTH);
+        }
+        if (at.equals(RING)) {
+            return ShipBlocks.SIGHTING_RING.get().defaultBlockState();
         }
         if (at.equals(CONTROL)) {
             return ShipBlocks.CONTROL.get().defaultBlockState().setValue(ControlBlock.GENERATION, 2);

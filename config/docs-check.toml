@@ -1,0 +1,18 @@
+# just docs-check (scripts/docs-check.py): caps, frontmatter, links and decision IDs.
+enforce = ["size", "links", "retired", "frontmatter", "plans", "decisions", "generated", "tool-files", "repeats"]
+
+exempt = [
+  "**/target/**",
+  "**/build/**",
+  "**/node_modules/**",
+  "**/CHANGELOG.md",
+]
+
+# Retired names: any doc outside docs/decisions/ naming one fails docs-check. Exact text, so code identifiers do not trip it.
+# `just faction-rename` adds to the list in old-names.toml beside this file, and only without that file to this one.
+retired = [
+]
+
+[[cap]]
+glob = "AGENTS.md"
+fail = 12288

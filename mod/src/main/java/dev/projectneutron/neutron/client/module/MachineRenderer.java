@@ -123,7 +123,7 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         float inside = (float) shellRound, outside = inside + RING_HIGH;
         for (int end = -1; end <= 1; end += 2) {
             float middle = end * RING_AT * (float) shellLong, back = middle - RING_WIDE / 2, front = middle + RING_WIDE / 2;
-            for (int k = 0; k < 8; k++) {
+            for (int k = 0; k < 4; k++) {
                 Vector3f a = corner(k), b = corner(k + 1), way = new Vector3f(a).add(b).normalize();
                 out.add(ring(way, new Vector3f(a).mul(outside), new Vector3f(b).mul(outside), back, back, front, front));
                 for (float z : new float[] {back, front}) {
@@ -138,9 +138,9 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         return out;
     }
 
-    /** One corner of an eight-sided ring whose flat sides are 1 away. */
+    /** One corner of a square ring whose sides are 1 away: shells are square too. */
     private static Vector3f corner(int k) {
-        double turn = (k + 0.5) * Math.PI / 4, far = 1 / Math.cos(Math.PI / 8);
+        double turn = (k + 0.5) * Math.PI / 2, far = Math.sqrt(2);
         return new Vector3f((float) (far * Math.cos(turn)), (float) (far * Math.sin(turn)), 0);
     }
 
@@ -227,7 +227,7 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
             float bright = f.light() > 0 ? 1 : (float) brightness.applyAsDouble(f.normal());
             int lit = LightTexture.pack(Math.max(f.light(), LightTexture.block(light)), LightTexture.sky(light));
             for (int i = 0; i < 4; i++) {
-                out.addVertex(pose, f.at()[3 * i], f.at()[3 * i + 1], f.at()[3 * i + 2]).setColor(bright, bright, bright, 1).setUv(sprite.getU(f.uv()[2 * i]), sprite.getV(f.uv()[2 * i + 1]))
+                out.addVertex(pose, f.at()[3 * i], f.at()[3 * i + 1], f.at()[3 * i + 2]).setColor(bright * f.paint(i, 0), bright * f.paint(i, 1), bright * f.paint(i, 2), 1).setUv(sprite.getU(f.uv()[2 * i]), sprite.getV(f.uv()[2 * i + 1]))
                     .setOverlay(OverlayTexture.NO_OVERLAY).setLight(lit).setNormal(pose, f.normal().x, f.normal().y, f.normal().z);
             }
         }

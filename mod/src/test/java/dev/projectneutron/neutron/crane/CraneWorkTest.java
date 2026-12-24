@@ -40,6 +40,13 @@ class CraneWorkTest {
     /** With twelve cradles and a store, whose hatch is at x 38. */
     static final CraneKind STORE = new CraneKind(CranePlannerTest.SHAPE, 2.5, 1, "iron", 8, 17, 11, List.of(-8.0, 0.0, 8.0), spots(3, 20, 26, 32, 46), new CraneKind.Store(38, -6, List.of(-8.0, 0.0, 8.0)));
 
+    /** The same with a hatch that shuts, and no place to rest at. */
+    static final CraneKind LID = new CraneKind(STORE.shape(), 2.5, 1, "iron", 8, 17, 11, STORE.trays(), STORE.cradles(), new CraneKind.Store(38, -6, List.of(-8.0, 0.0, 8.0), 9));
+
+    /** Its legs run so close by the outer cradles that a timber there can reach into their way. */
+    static final CraneKind NARROW = new CraneKind(new CraneShape(3, 8, 50, 15, 7, 26, -9, 27, 16.25, 20, 3, 2, 3, 1.25, .3, .25, .4, 12, 13), 2.5, 1.25, "iron", 8, 17, 11, List.of(-8.0, 0.0, 8.0),
+        Stream.of(20.0, 26.0, 32.0, 46.0).flatMap(x -> Stream.of(-15.0, 0.0, 15.0).map(y -> new CraneKind.Spot(x, y, 3))).toList(), new CraneKind.Store(38, -6, List.of(-8.0, 0.0, 8.0), 60));
+
     private final CraneField field = new CraneField(0, -28, 60, 28);
     private CraneWork crane = new CraneWork(KIND);
 
@@ -234,6 +241,178 @@ class CraneWorkTest {
     }
 
     /** The hatch at the height of the deck, right beside the shells there. */
+    /** One grab goes down in a cradle, or a little beside it, onto timbers by chance: it may, just when every column under it is low enough or carries the shell of that very cradle. */
+    @Test
+    void theGapInACradleIsForItsOwnGrabAlone() {
+        Random chance = new Random(11);
+        int[] seen = new int[4];
+        for (int i = 0; i < 40_000; i++) {
+            CraneKind kind = chance.nextBoolean() ? STORE : NARROW;
+            CraneKind.Spot spot = kind.cradles().get(chance.nextInt(kind.cradles().size()));
+            CraneField deck = new CraneField(0, -28, 60, 28);
+            double[][] columns = new double[60][56];
+            for (int k = chance.nextInt(5); k > 0; k--) {
+                int x = (int) spot.x() - 4 + chance.nextInt(8), y = (int) spot.y() - 3 + chance.nextInt(6);
+                deck.set(x, y, columns[x][y + 28] = .5 * (1 + chance.nextInt(5)));
+            }
+            double x = spot.x() + (chance.nextInt(4) == 0 ? .5 * (chance.nextInt(5) - 2) : 0), z = chance.nextInt(6) == 0 ? spot.z() + .5 * (chance.nextInt(3) - 1) : spot.z();
+            double y = Math.clamp(spot.y() + (chance.nextInt(2) == 0 ? .25 * (chance.nextInt(17) - 8) : 0), -15, 15);
+            boolean free = true, own = x == spot.x() && y == spot.y() && z == spot.z(), gap = false;
+            for (int cx = 0; cx < 60; cx++) {
+                for (int cy = -28; cy < 28; cy++) {
+                    double top = columns[cx][cy + 28];
+                    if (top > z - 2 && cx + 1 > x - 3 && cx < x + 3 && cy + 1 > y - kind.shape().wideHalf() && cy < y + kind.shape().wideHalf()) {
+                        boolean carries = own && carries(kind, x, y, cx, cy, top);
+                        free &= carries;
+                        gap |= carries;
+                    }
+                }
+            }
+            int grab = y < -4 ? 0 : y > 4 ? 2 : 1;
+            assertEquals(free, new CraneDeck(kind.shape(), deck, new CraneShells(kind.shellLong(), kind.shellRound()), kind.cradles()).hinders(grab, x, y, z, List.of()) == null,
+                "at " + x + " " + y + " " + z + " by " + spot);
+            seen[(free ? 2 : 0) + (gap ? 1 : 0)]++;
+        }
+        assertTrue(Arrays.stream(seen).allMatch(n -> n > 500), "too few of one kind: " + Arrays.toString(seen));
+    }
+
+    /** The crane with the store, which rests at x 50, far from the trays. */
+    private static final CraneKind HOME = home(50);
+
+    private static CraneKind home(double x) {
+        return new CraneKind(STORE.shape(), 2.5, 1, "iron", 8, 17, 11, STORE.trays(), STORE.cradles(), new CraneKind.Store(38, -6, List.of(-8.0, 0.0, 8.0), 27), x);
+    }
+
+    /** With nothing left to do it goes home. Anything else comes first, also when it is on its way; and at the stop it stays where it is. */
+    @Test
+    void itRestsAtHome() {
+        crane = new CraneWork(HOME);
+        hatch(field, new double[60][56]);
+        Pose home = crane.at(0);
+        assertEquals(new Pose(50, STORE.trays().stream().map(y -> new Hang(y, 26, 0)).toList()), home);
+        assertFalse(crane.wants(), "it begins there and wants nothing");
+        for (double y : STORE.trays()) {
+            crane.put("iron", 20, y, 3);
+        }
+        long now = run(0, true);
+        assertEquals(3, crane.trays().size());
+        assertEquals(home, crane.at(now), "it has fed the guns and is home again");
+        assertFalse(crane.wants());
+
+        crane.put("iron", 26, 0, 3);
+        crane.put("iron", 26, 8, 3);
+        crane.feed(1);
+        for (long until = now + 5000; crane.trays().size() < 3 || crane.busy() || crane.at(now).x() < 20; now++) {      // the tray is full, and it is on its way home again
+            assertTrue(now < until, "it never sets out for home: " + crane.at(now));
+            crane.tick(now);
+            crane.next(field, true, now);
+            if (crane.trays().size() == 3 && crane.busy() && crane.at(now).x() > 20) {
+                break;
+            }
+        }
+        crane.feed(2);
+        crane.tick(now);
+        assertFalse(crane.busy(), "a tray is empty, so it stops at once");
+        assertTrue(crane.at(now).x() > 8 && crane.at(now).x() < 50, "on the way: " + crane.at(now));
+        now = run(now, true);
+        assertEquals(3, crane.trays().size());
+        assertEquals(home, crane.at(now));
+
+        crane.put("iron", 32, 0, 3);
+        crane.feed(0);
+        for (int i = 0; i < 60; i++, now++) {
+            crane.tick(now);
+            crane.next(field, true, now);
+        }
+        crane.order(Order.STOP);
+        now = run(now, true);
+        assertTrue(crane.at(now).x() < 50 && !crane.wants(), "at the stop it stays: " + crane.at(now));
+        assertThrows(IllegalArgumentException.class, () -> home(51));
+        assertThrows(IllegalArgumentException.class, () -> home(Double.NaN));
+    }
+
+    /** Right over the hatch and low, with the hatch shut: it waits until that is open. Afterwards the hatch is shut again. */
+    @Test
+    void itWaitsForTheHatch() {
+        hatch(field, new double[60][56]);
+        crane = new CraneWork(home(38));
+        crane.stock("iron");
+        long now = 0, first = -1, low = -1, last = -1, shut = -1;
+        for (; now < 2000 && crane.trays().isEmpty(); now++) {
+            crane.tick(now);
+            crane.next(field, true, now);
+            boolean open = crane.opensHatch(now), below = crane.at(now).grabs().stream().anyMatch(grab -> grab.z() < 2);
+            first = open && first < 0 ? now : first;
+            low = below && low < 0 ? now : low;
+            last = below ? now : last;
+            shut = first >= 0 && !open && shut < 0 ? now : shut;
+        }
+        assertTrue(first >= 0 && low - first >= 28 && low - first <= 29, "it opens at " + first + ", and the first grab is below deck at " + low);
+        assertEquals(last + 1, shut, "it shuts as soon as all are up");
+        assertFalse(new CraneWork(STORE).opensHatch(0), "a hatch that cannot move has nothing to do");
+    }
+
+    /** With the last shell stowed it does not stay in the hatch, or that would never shut. At the stop it stays where it is. */
+    @Test
+    void itLeavesTheHatchWhenAllIsDone() {
+        hatch(field, new double[60][56]);
+        crane = new CraneWork(LID);
+        crane.put("powder", 26, 0, 3);
+        crane.order(Order.CLEAR);
+        long now = run(0, true);
+        assertEquals(1, crane.stored().size() + (int) crane.deck().all().stream().filter(shell -> shell.z() < 0).count(), "it is stowed");
+        assertFalse(crane.opensHatch(now), "it hangs in the hatch: " + crane.at(now));
+        crane.put("powder", 26, 0, 3);
+        for (; !crane.inHatch(now); crane.tick(++now)) {
+            crane.next(field, true, now);
+        }
+        crane.order(Order.STOP);
+        now = run(now + 40, true);
+        assertTrue(crane.opensHatch(now), "it stands still in it, and the hatch stays open");
+    }
+
+    /** Between two ticks as well: at any speed of the grabs the hatch is open before the first of them crosses the deck. */
+    @Test
+    void theHatchIsOpenBetweenTicksToo() {
+        for (double lift : new double[] {.25, .39, .4, 1.7}) {
+            for (int opens : new int[] {1, 2, 27}) {
+                hatch(field, new double[60][56]);
+                crane = new CraneWork(new CraneKind(new CraneShape(3, 8, 50, 15, 7, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, lift, 12, 13), 2.5, 1, "iron", 8, 17, 11, List.of(-8.0, 0.0, 8.0), List.of(),
+                    new CraneKind.Store(38, -6, List.of(-8.0, 0.0, 8.0), opens), 38.0));
+                crane.stock("iron");
+                double hatch = 0;
+                int in = 0;
+                for (long now = 0; now < 2000 && crane.trays().isEmpty(); now++) {
+                    crane.tick(now);
+                    crane.next(field, true, now);
+                    double way = (crane.opensHatch(now) ? 1.0 : -1.0) / opens;
+                    for (double part = 0; part < 1; part += 1.0 / 16) {
+                        in += crane.inHatch(now + part) ? 1 : 0;
+                        assertTrue(!crane.inHatch(now + part) || Math.clamp(hatch + part * way, 0, 1) > 1 - 1e-9, "lift " + lift + ", " + opens + " ticks: a grab is in it at " + (now + part) + " and it is open to " + (hatch + part * way));
+                    }
+                    hatch = Math.clamp(hatch + way, 0, 1);
+                }
+                assertTrue(in > 100 && crane.trays().size() == 1, "it was never below deck");
+            }
+        }
+    }
+
+    /** Something stands in the way home: it stays, and goes when the way is free. */
+    @Test
+    void itGoesHomeOnlyWhereItCan() {
+        crane = new CraneWork(HOME);
+        crane.put("iron", 20, 0, 3);
+        long now = 0;
+        for (; crane.trays().isEmpty(); crane.tick(++now)) {
+            crane.next(field, true, now);
+        }
+        field.set(45, 20, 1);       // on the rail
+        now = run(now, true);
+        assertTrue(crane.at(now).x() < 45 && crane.wants(), "it stays: " + crane.at(now));
+        field.set(45, 20, 0);
+        assertEquals(50, crane.at(run(now, true)).x());
+    }
+
     private static final CraneKind FLAT = new CraneKind(CranePlannerTest.SHAPE, 2.5, 1, "iron", 8, 17, 11, List.of(-8.0, 0.0, 8.0), List.of(), new CraneKind.Store(35, 3, List.of(-8.0, 0.0, 8.0)));
 
     /** A shell comes under the hatch only as the deck is on which the trip is planned: it may cover one that lies close by. */
@@ -663,10 +842,27 @@ class CraneWorkTest {
     @Test
     void livesByChance() {
         int[] did = new int[3];
-        for (int life = 1; life <= 30; life++) {
-            live(new Random(life * 101L), List.of(KIND, STORE, STORE, BESIDE).get(life % 4), 5000, did);
+        for (int life = 1; life <= 48; life++) {
+            live(new Random(life * 101L), List.of(KIND, STORE, HOME, BESIDE, NARROW, LID).get(life % 6), 5000, did);
         }
         assertTrue(did[0] > 60 && did[1] > 10 && did[2] > 5, "to the guns, onto a cradle and into the store came only " + Arrays.toString(did));
+    }
+
+    /** Under some cradles stand timbers that carry the shell, and some of these are too wide. */
+    private static void timbers(Random chance, CraneKind kind, CraneField field, double[][] columns) {
+        for (CraneKind.Spot spot : kind.cradles()) {
+            for (int i = chance.nextInt(2) * chance.nextInt(7); i > 0; i--) {
+                int x = (int) Math.floor(spot.x() - kind.shellLong()) + chance.nextInt((int) Math.ceil(2 * kind.shellLong()) + 1);
+                int y = (int) Math.floor(spot.y() - kind.shellRound()) + chance.nextInt((int) Math.ceil(2 * kind.shellRound()) + chance.nextInt(2));
+                field.set(x, y, columns[x][y + 28] = .5 * (1 + chance.nextInt((int) (2 * (spot.z() - kind.shellRound())))));
+            }
+        }
+    }
+
+    /** Whether this column lies wholly under a shell in the cradle right under this grab, and carries it: the feet reach in beside that. */
+    private static boolean carries(CraneKind kind, double atX, double atY, int x, int y, double top) {
+        return kind.cradles().stream().anyMatch(spot -> spot.x() == atX && spot.y() == atY && top <= spot.z() - kind.shellRound() + 1e-9
+            && x >= spot.x() - kind.shellLong() - 1e-9 && x + 1 <= spot.x() + kind.shellLong() + 1e-9 && y >= spot.y() - kind.shellRound() - 1e-9 && y + 1 <= spot.y() + kind.shellRound() + 1e-9);
     }
 
     static void live(Random chance, CraneKind kind, int ticks, int[] did) {
@@ -677,6 +873,7 @@ class CraneWorkTest {
             int x = 12 + chance.nextInt(38), y = -17 + chance.nextInt(34);
             field.set(x, y, columns[x][y + 28] = 1 + chance.nextInt(8));
         }
+        timbers(chance, kind, field, columns);
         CraneWork crane = new CraneWork(kind);
         Set<Integer> all = new TreeSet<>();
         long now = chance.nextInt(1000);
@@ -686,6 +883,7 @@ class CraneWorkTest {
         }
         CraneWork told = CraneWork.hear(kind, crane.tell());
         boolean free = true;
+        double hatch = 0;       // how far it is open: it only does what the crane says, and takes its time
         int calm = List.of(1, 4, 16).get(chance.nextInt(3));      // where something happens all the time, no long work is ever done
         for (int i = 0; i < ticks; i++, now++) {
             Set<Shell> lay = Set.copyOf(crane.deck().all());
@@ -696,10 +894,11 @@ class CraneWorkTest {
             }
             if (chance.nextInt(60 * calm) == 0 && crane.cut(now)) {                 // something was built, or somebody laid a shell there
                 change = true;
-                double x = 8 + chance.nextInt(43), y = -15 + chance.nextInt(31);
+                CraneKind.Spot by = kind.cradles().isEmpty() || chance.nextBoolean() ? null : kind.cradles().get(chance.nextInt(kind.cradles().size()));     // in a cradle or right beside it
+                double x = by == null ? 8 + chance.nextInt(43) : by.x(), y = by == null ? -15 + chance.nextInt(31) : Math.clamp(by.y() + chance.nextInt(5) - 2, -15, 15);
                 Pose at = crane.at(now);
                 if (at.grabs().stream().noneMatch(grab -> Math.abs(x - at.x()) < 7 && Math.abs(y - grab.y()) < 5)) {
-                    int id = columns[(int) x][(int) y + 28] > 0 ? 0 : crane.put(chance.nextInt(4) == 0 ? "powder" : "iron", x, y, 10);
+                    int id = columns[(int) x][(int) y + 28] > 2 ? 0 : crane.put(chance.nextInt(4) == 0 ? "powder" : "iron", x, y, chance.nextInt(3) == 0 ? 10 : 3);
                     assertTrue(id == 0 || all.add(id), "a number was given twice");
                 }
             }
@@ -745,6 +944,7 @@ class CraneWorkTest {
                 }
                 crane = CraneWork.read(kind, tag);
                 change = true;
+                hatch = crane.inHatch(now) ? 1 : hatch;                     // only now may it be open at once: the damage may have put a grab right into it
                 if (!clear(crane, columns, now)) {                           // it stands parked where now something else is: nobody can help that
                     return;
                 }
@@ -763,6 +963,15 @@ class CraneWorkTest {
             assertEquals(all, all(crane, now));
             assertTrue(kind.shape().holds(crane.at(now)), crane.at(now).toString());
             assertTrue(clear(crane, columns, now), "it touches something at " + crane.at(now));
+            int opens = kind.store() == null ? 0 : kind.store().opens();
+            if (opens > 0) {
+                double way = (crane.opensHatch(now) ? 1.0 : -1.0) / opens;
+                for (double part : new double[] {0, chance.nextDouble(), 1 - 1e-9}) {
+                    double is = Math.clamp(hatch + part * way, 0, 1);
+                    assertTrue(is > 1 - 1e-6 || !crane.inHatch(now + part), "a grab is in a hatch that is open to " + is + ": " + crane.at(now + part));
+                }
+                hatch = Math.clamp(hatch + way, 0, 1);
+            }
         }
     }
 
@@ -838,7 +1047,7 @@ class CraneWorkTest {
 
     /** Whether one grab can bring one shell, or what it holds if that is null, to one place. */
     private static boolean goes(CraneShells shells, CraneField field, CraneKind kind, Pose from, int grab, Shell shell, double x, CranePlanner.Place to) {
-        CraneDeck deck = new CraneDeck(kind.shape(), field, shells);
+        CraneDeck deck = new CraneDeck(kind.shape(), field, shells, kind.cradles());
         Set<Integer> gone = Set.of();
         if (shell != null) {
             CranePlanner.Found take = CranePlanner.take(deck, gone, from, Map.of(grab, shell.id()));
@@ -865,6 +1074,12 @@ class CraneWorkTest {
     }
 
     /** Whether no grab touches what stands or lies there; and a shell hangs only in a grab that is shut. */
+    private static final double[][] NOTHING = new double[60][56];
+
+    static {
+        Arrays.stream(NOTHING).forEach(row -> Arrays.fill(row, -1000));
+    }
+
     private static boolean clear(CraneWork crane, double[][] columns, long now) {
         CraneKind kind = crane.kind();
         List<Seen> seen = crane.seen(now);
@@ -875,8 +1090,23 @@ class CraneWorkTest {
             int mine = g;
             assertTrue(grab.shut() > 0 || seen.stream().noneMatch(one -> one.grab() == mine), "a shell hangs in an open grab");
             List<Shell> others = lying.stream().filter(shell -> shell.x() != at.x() || shell.y() != grab.y()).toList();      // it is right above that one
-            double top = CraneSearchTest.highest(columns, others, kind.shellLong(), kind.shellRound(), at.x() - 3, at.x() + 3, grab.y() - 3, grab.y() + 3);
-            if (top > grab.z() - 2 + 1e-6) {
+            CraneShape shape = kind.shape();
+            double lies = CraneSearchTest.highest(NOTHING, others, kind.shellLong(), kind.shellRound(), at.x() - 3, at.x() + 3, grab.y() - shape.wideHalf(), grab.y() + shape.wideHalf());
+            if (lies > grab.z() - 2 + 1e-6) {
+                return false;
+            }
+            for (int x = 0; x < 60; x++) {
+                for (int y = -28; y < 28; y++) {
+                    if (columns[x][y + 28] > grab.z() - 2 + 1e-6 && x + 1 > at.x() - 3 + 1e-6 && x < at.x() + 3 - 1e-6 && y + 1 > grab.y() - shape.wideHalf() + 1e-6 && y < grab.y() + shape.wideHalf() - 1e-6
+                        && !carries(kind, at.x(), grab.y(), x, y, columns[x][y + 28])) {
+                        return false;
+                    }
+                }
+            }
+        }
+        for (int side = -1; side <= 1; side += 2) {     // the legs
+            double from = side > 0 ? kind.shape().legFrom() : -kind.shape().legTo(), to = side > 0 ? kind.shape().legTo() : -kind.shape().legFrom();
+            if (CraneSearchTest.highest(columns, lying, kind.shellLong(), kind.shellRound(), at.x() - kind.shape().legLong(), at.x() + kind.shape().legLong(), from, to) > kind.shape().rail() + 1e-6) {
                 return false;
             }
         }

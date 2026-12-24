@@ -2,15 +2,12 @@ package dev.projectneutron.neutron.net;
 
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.ShieldPeople;
-import dev.projectneutron.neutron.sim.SheetWay;
 import dev.projectneutron.neutron.sim.ShieldBody;
-import dev.projectneutron.neutron.sim.ShieldSheets;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -25,9 +22,8 @@ import java.util.List;
  * @param placed new ones, and known ones with another crystal
  * @param told   new strength of known ones
  * @param hits   where shields were hit since the last message; only for the eye, so any may be missing
- * @param pushes where sheets of light are to go
  */
-public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome> placed, List<Strength> told, List<Hit> hits, List<Push> pushes) implements CustomPacketPayload {
+public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome> placed, List<Strength> told, List<Hit> hits) implements CustomPacketPayload {
     /** More shields than this a server cannot hold. */
     public static final int MAX_SHIELDS = 4096;
     /** Steps between an empty shield and a full one. */
@@ -40,9 +36,8 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
     /** Without what its body takes. */
     private static final int DOME_BYTES = 27;
     public static final int STRENGTH_BYTES = 5;
-    public static final int HIT_BYTES = 8;
-    public static final int PUSH_BYTES = 9;
-    /** More hits than this in one tick nobody can tell apart; also the most sheets told at once. */
+    public static final int HIT_BYTES = 9;
+    /** More hits than this in one tick nobody can tell apart. */
     public static final int MAX_HITS = 64;
 
     /** No ship is longer than twice this, as in Rust. */
@@ -50,7 +45,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
     private static final float MOST_BALL = 64.0f;
     private static final int OVAL = 0;
     private static final int BALL = 1;
-    private static final int SHEETS = 2;
+    private static final int GEM = 2;
 
     /** From farther away nobody sees a shield. */
     public static final double SEEN_FROM = 256.0;
@@ -73,63 +68,33 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
 
     public record Strength(int id, int step) {}
 
-    /** Where a sheet is to be, from its place, along its width and height, where it is now, and whether it hurries there. */
-    public record Push(int id, int sheet, float right, float up, float nowRight, float nowUp, boolean hurries) {
-        private static final float STEPS = 15.0f; // a byte takes the farthest
-
-        private static final int HURRIES = 0x80;
-
-        public static Push of(int id, int sheet, SheetWay way) {
-            return new Push(id, sheet, rough(way.goal().x), rough(way.goal().y), rough(way.now().x), rough(way.now().y), way.hurries());
-        }
-
-        public SheetWay way() {
-            return new SheetWay(new Vec2(nowRight, nowUp), new Vec2(right, up), hurries);
-        }
-
-        private static float rough(float part) {
-            return Math.round(part * STEPS) / STEPS;
-        }
-    }
-
-    /** The way from the middle of the shield to the hit, along the axes of its ship, about one long. If it has sheets: which, and where on it, see {@link #sheet}. `blow` is how heavy it was, from 0 to 1, and `broke` whether the shield broke of it. */
-    public record Hit(int id, float x, float y, float z, float blow, boolean broke) {
+    /** The way from the middle of the shield to the hit, along the axes of its ship, about one long. `blow` is how heavy it was, from 0 to 1, `share` which part it took of what the shield had just before it, and `broke` whether the shield broke of it. */
+    public record Hit(int id, float x, float y, float z, float blow, float share, boolean broke) {
         private static final float BLOWS = 127.0f; // and one bit for the last
-
-        /** @param fromMiddle of the shield, on its body; @param number of the sheet that was hit, if it has any */
-        public static Hit on(int id, ShieldBody body, int number, Vec3 fromMiddle, float blow) {
-            if (body.sheets() == null) {
-                return of(id, fromMiddle, blow);
-            }
-            ShieldSheets.Sheet sheet = body.sheets().all().get(number);
-            Vec3 from = fromMiddle.subtract(sheet.middle());
-            return new Hit(id, number / 127.0f, rough(Math.clamp(from.dot(sheet.right()) / sheet.width(), -1.0, 1.0)), rough(Math.clamp(from.dot(sheet.up()) / sheet.height(), -1.0, 1.0)), Math.round(blow * BLOWS) / BLOWS, false);
-        }
-
-        /** Which sheet was hit. `y` and `z` are then where on it, in widths and heights from its middle. */
-        public int sheet() {
-            return Math.round(x * 127.0f);
-        }
-
-        /** Where it was on a shield with these sheets, from its middle. */
-        public Vec3 place(ShieldSheets sheets) {
-            ShieldSheets.Sheet at = sheets.all().get(sheet());
-            return at.middle().add(at.right().scale(y * at.width())).add(at.up().scale(z * at.height()));
-        }
+        private static final float SHARES = 255.0f;
 
         /** @param fromMiddle of any length */
         public static Hit of(int id, Vec3 fromMiddle, float blow) {
             Vec3 way = fromMiddle.normalize();
-            return new Hit(id, rough(way.x), rough(way.y), rough(way.z), Math.round(blow * BLOWS) / BLOWS, false);
+            return new Hit(id, rough(way.x), rough(way.y), rough(way.z), Math.round(blow * BLOWS) / BLOWS, 0.0f, false);
         }
 
         public Hit breaking(boolean itBroke) {
-            return new Hit(id, x, y, z, blow, itBroke);
+            return new Hit(id, x, y, z, blow, share, itBroke);
         }
 
-        /** Which of too many are left out first: the lightest, and never the one that broke the shield. */
+        public Hit taking(float part) {
+            return new Hit(id, x, y, z, blow, Math.round(part * SHARES) / SHARES, broke);
+        }
+
+        /** How strongly it is seen and felt: by how heavy it was, and more if it took much of the shield. A small one on a shield that is nearly empty is as fierce as the heaviest. */
+        public float force() {
+            return 1.0f - (1.0f - blow) * (1.0f - share);
+        }
+
+        /** Which of too many are left out first: the weakest, and never the one that broke the shield. */
         public double matters() {
-            return broke ? 2.0 : blow;
+            return broke ? 2.0 : force();
         }
 
         /** As it is after its trip: half a degree is enough. */
@@ -145,7 +110,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         StreamCodec.of(NeutronShieldsPayload::encode, NeutronShieldsPayload::decode);
 
     public int wireBytes() {
-        return HEADER_BYTES + gone.size() * GONE_BYTES + placed.stream().mapToInt(Dome::wireBytes).sum() + told.size() * STRENGTH_BYTES + hits.size() * HIT_BYTES + pushes.size() * PUSH_BYTES;
+        return HEADER_BYTES + gone.size() * GONE_BYTES + placed.stream().mapToInt(Dome::wireBytes).sum() + told.size() * STRENGTH_BYTES + hits.size() * HIT_BYTES;
     }
 
     @Override
@@ -180,14 +145,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
             buf.writeByte(Math.round(hit.y * 127.0f));
             buf.writeByte(Math.round(hit.z * 127.0f));
             buf.writeByte(Math.round(hit.blow * Hit.BLOWS) << 1 | (hit.broke ? 1 : 0));
-        }
-        buf.writeByte(payload.pushes.size());
-        for (Push push : payload.pushes) {
-            buf.writeInt(push.id);
-            buf.writeByte(push.sheet | (push.hurries ? Push.HURRIES : 0));
-            for (float part : new float[] {push.right, push.up, push.nowRight, push.nowUp}) {
-                buf.writeByte(Math.round(part * Push.STEPS));
-            }
+            buf.writeByte(Math.round(hit.share * Hit.SHARES));
         }
     }
 
@@ -219,21 +177,11 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         }
         List<Hit> hits = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            Hit light = new Hit(buf.readInt(), buf.readByte() / 127.0f, buf.readByte() / 127.0f, buf.readByte() / 127.0f, 0.0f, false);
+            Hit light = new Hit(buf.readInt(), buf.readByte() / 127.0f, buf.readByte() / 127.0f, buf.readByte() / 127.0f, 0.0f, 0.0f, false);
             int blow = buf.readUnsignedByte();
-            hits.add(new Hit(light.id, light.x, light.y, light.z, (blow >> 1) / Hit.BLOWS, (blow & 1) == 1));
+            hits.add(new Hit(light.id, light.x, light.y, light.z, (blow >> 1) / Hit.BLOWS, buf.readUnsignedByte() / Hit.SHARES, (blow & 1) == 1));
         }
-        count = buf.readUnsignedByte();
-        if (count > MAX_HITS) {
-            throw new IllegalArgumentException("Push count out of bounds: " + count);
-        }
-        List<Push> pushes = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) {
-            int id = buf.readInt();
-            int sheet = buf.readUnsignedByte();
-            pushes.add(new Push(id, sheet & ~Push.HURRIES, buf.readByte() / Push.STEPS, buf.readByte() / Push.STEPS, buf.readByte() / Push.STEPS, buf.readByte() / Push.STEPS, (sheet & Push.HURRIES) != 0));
-        }
-        return new NeutronShieldsPayload(reset, gone, placed, told, hits, pushes);
+        return new NeutronShieldsPayload(reset, gone, placed, told, hits);
     }
 
     private static void writeBody(FriendlyByteBuf buf, ShieldBody body) {
@@ -242,7 +190,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
             buf.writeFloat((float) body.half().x);
             return;
         }
-        buf.writeByte(body.sheets() == null ? OVAL : SHEETS);
+        buf.writeByte(body.sheets() == null ? OVAL : GEM);
         write(buf, body.middle());
         write(buf, body.half());
     }
@@ -253,7 +201,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
             return ShieldBody.ball(sound(buf.readFloat(), 1.0f, MOST_BALL));
         }
         ShieldBody oval = new ShieldBody(read(buf, -MOST_HALF, MOST_HALF), read(buf, 1.0f, MOST_HALF));
-        return kind != SHEETS ? oval : ShieldBody.ofSheets(oval.middle(), oval.half());
+        return kind != GEM ? oval : ShieldBody.ofSheets(oval.middle(), oval.half());
     }
 
     private static void write(FriendlyByteBuf buf, Vec3 value) {

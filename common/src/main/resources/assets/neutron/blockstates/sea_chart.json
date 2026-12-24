@@ -1,0 +1,184 @@
+{
+  "variants": {
+    "facing=north,left=false,right=false,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_0"
+    },
+    "facing=north,left=false,right=false,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_1"
+    },
+    "facing=north,left=false,right=false,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_2"
+    },
+    "facing=north,left=false,right=true,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_0"
+    },
+    "facing=north,left=false,right=true,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_1"
+    },
+    "facing=north,left=false,right=true,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_2"
+    },
+    "facing=north,left=true,right=false,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_0"
+    },
+    "facing=north,left=true,right=false,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_1"
+    },
+    "facing=north,left=true,right=false,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_2"
+    },
+    "facing=north,left=true,right=true,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_0"
+    },
+    "facing=north,left=true,right=true,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_1"
+    },
+    "facing=north,left=true,right=true,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_2"
+    },
+    "facing=east,left=false,right=false,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_0",
+      "y": 90
+    },
+    "facing=east,left=false,right=false,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_1",
+      "y": 90
+    },
+    "facing=east,left=false,right=false,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_2",
+      "y": 90
+    },
+    "facing=east,left=false,right=true,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_0",
+      "y": 90
+    },
+    "facing=east,left=false,right=true,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_1",
+      "y": 90
+    },
+    "facing=east,left=false,right=true,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_2",
+      "y": 90
+    },
+    "facing=east,left=true,right=false,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_0",
+      "y": 90
+    },
+    "facing=east,left=true,right=false,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_1",
+      "y": 90
+    },
+    "facing=east,left=true,right=false,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_2",
+      "y": 90
+    },
+    "facing=east,left=true,right=true,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_0",
+      "y": 90
+    },
+    "facing=east,left=true,right=true,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_1",
+      "y": 90
+    },
+    "facing=east,left=true,right=true,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_2",
+      "y": 90
+    },
+    "facing=south,left=false,right=false,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_0",
+      "y": 180
+    },
+    "facing=south,left=false,right=false,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_1",
+      "y": 180
+    },
+    "facing=south,left=false,right=false,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_2",
+      "y": 180
+    },
+    "facing=south,left=false,right=true,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_0",
+      "y": 180
+    },
+    "facing=south,left=false,right=true,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_1",
+      "y": 180
+    },
+    "facing=south,left=false,right=true,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_2",
+      "y": 180
+    },
+    "facing=south,left=true,right=false,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_0",
+      "y": 180
+    },
+    "facing=south,left=true,right=false,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_1",
+      "y": 180
+    },
+    "facing=south,left=true,right=false,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_2",
+      "y": 180
+    },
+    "facing=south,left=true,right=true,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_0",
+      "y": 180
+    },
+    "facing=south,left=true,right=true,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_1",
+      "y": 180
+    },
+    "facing=south,left=true,right=true,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_2",
+      "y": 180
+    },
+    "facing=west,left=false,right=false,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_0",
+      "y": 270
+    },
+    "facing=west,left=false,right=false,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_1",
+      "y": 270
+    },
+    "facing=west,left=false,right=false,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_2",
+      "y": 270
+    },
+    "facing=west,left=false,right=true,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_0",
+      "y": 270
+    },
+    "facing=west,left=false,right=true,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_1",
+      "y": 270
+    },
+    "facing=west,left=false,right=true,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_right_2",
+      "y": 270
+    },
+    "facing=west,left=true,right=false,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_0",
+      "y": 270
+    },
+    "facing=west,left=true,right=false,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_1",
+      "y": 270
+    },
+    "facing=west,left=true,right=false,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_left_2",
+      "y": 270
+    },
+    "facing=west,left=true,right=true,sunk=0": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_0",
+      "y": 270
+    },
+    "facing=west,left=true,right=true,sunk=1": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_1",
+      "y": 270
+    },
+    "facing=west,left=true,right=true,sunk=2": {
+      "model": "neutron:block/dwarven_furniture/sea_chart_alone_2",
+      "y": 270
+    }
+  }
+}

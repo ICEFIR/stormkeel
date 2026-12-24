@@ -16,7 +16,7 @@ import numpy as np
 
 from block_meshes import BLADE, FITTINGS, PIECES
 import chains
-from ship_parts.furniture import FURNITURE, fills
+from ship_parts.furniture import FURNITURE, SHUNNED, fills
 from ship_parts import forge_windows
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
@@ -108,9 +108,9 @@ KINDS: dict[str, Kind] = {
     "old_bronze": Kind("umber_riv", "neutron:old_bronze", slope="neutron:old_bronze_slope"),
     "umber": Kind("umber", "neutron:umber_bronze", "neutron:umber_bronze_slab", "neutron:umber_bronze_stairs", half="neutron:umber_bronze_upright_slab"),   # dark bronze, so that window and fire are brighter than any metal
     "copper": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),  # pipes: the game's copper turns pink in evening light
-    "birch": Kind("plank", "minecraft:birch_planks"),   # bright, behind amber glass
     "plank": Kind("plank", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
     "timber": Kind("timber", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
+    "window_back": Kind("ivory_hi", "minecraft:smooth_quartz"),   # the pale wall behind the amber glass of a window; a kind of its own, so that a room knows it from other quartz
     "glow": Kind("window", "minecraft:shroomlight"),
     "core": Kind("core", "minecraft:shroomlight"),
     "lava": Kind("lava", "minecraft:magma_block"),
@@ -170,6 +170,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "pearl": Kind("ivory_hi", _PEARL, f"{_PEARL}_slab", f"{_PEARL}_stairs", half=f"{_PEARL}_upright_slab"),
     "court ivory": Kind("ivory", "neutron:court_ivory", "neutron:court_ivory_slab", "neutron:court_ivory_stairs", half="neutron:court_ivory_upright_slab"),   # veined, for the libraries
     "pale ivory": Kind("ivory", "neutron:pale_ivory"),   # for ceilings
+    "fae door": Kind("ivory", other="neutron:fae_door"),
     "pearl tiles": Kind("ivory_hi", "neutron:pearl_tiles", "neutron:pearl_tiles_slab", "neutron:pearl_tiles_stairs"),   # grey, for floors
     "quartz": Kind("ivory_hi", "minecraft:smooth_quartz", "minecraft:smooth_quartz_slab", "minecraft:smooth_quartz_stairs"),
     "dusk": Kind("slate_rib", "neutron:dusk_rib", "neutron:dusk_rib_slab", "neutron:dusk_rib_stairs", half="neutron:dusk_rib_upright_slab", steep="neutron:dusk_rib_steep_slope"),
@@ -181,6 +182,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "window": _PANE, "window_lamp": _LAMP,
     **{f"pane_{c}": Kind(tile, f"neutron:gallery_window[lights={c}]", steep=f"neutron:gallery_window_steep_slope[lights={c}]")  # dark, with two small lights
        for c, tile in (("white", "lamp"), ("blue", "sapphire"), ("amber", "gilt"))},
+    "veil": Kind("window", "neutron:veilglass[east=?,north=?,south=?,west=?]"),   # its outer side is its facing, and with `top` also the next one round: blue from there, and nothing at all from within
     "faeglass": Kind("lamp", _CLEAR, other=f"{_CLEAR}_pane", steep=f"{_CLEAR}_steep_slope", shallow=f"{_CLEAR}_shallow_slope", diagonal=f"{_CLEAR}_diagonal"),   # clear; one edge runs round a whole window
     "channel": _PANE,  # carries energy; never a window
     "focus": _PANE,  # glows softly at rest, dimmer than the conduit that leads to it
@@ -198,7 +200,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
 
 
 LANTERNS = ("lantern", "brass_lantern")   # stand on a block or hang from one
-LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line", "neutron:light_band", "neutron:light_band_half", "neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:bare_blue_light_band", "neutron:wide_blue_light_band")  # thin lines on a surface, see `lines`
+LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line", "neutron:gold_hairline", "neutron:light_band", "neutron:light_band_half", "neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:bare_blue_light_band", "neutron:wide_blue_light_band")  # thin lines on a surface, see `lines`
 # Small models with a form of their own, by the block and the part `block_meshes` draws. They stand, or hang when `top`; a hinge lies along its facing.
 FITTED = {"cut_crystal": ("cut_crystal", ""), **{f"spire_{part}": ("crystal_spire", part) for part in ("base", "shaft", "tip")}, **{f"hinge_{part}": ("petal_hinge", part) for part in ("axle", "drum")}}
 BLADES = {f"blade_{key}": key for key in FITTINGS["crystal_blade"]}   # by the piece that is drawn
@@ -254,7 +256,7 @@ def _whole(b: Block) -> bool:
 
 
 HOLLOW = {k for k in KINDS if k.startswith(("heat_glass_lid", "heat_glass_riser", "heat_glass_pipe"))}   # thin glass on running lava: drawn as cubes, but they fill no cell and nothing holds to them
-CLEAR = HOLLOW | {"amberglass", "clearglass", "faeglass", "heat_glass", "heat_glass_floor"}   # whole blocks one sees through: what stands behind them is drawn
+CLEAR = HOLLOW | {"amberglass", "clearglass", "faeglass", "veil", "heat_glass", "heat_glass_floor"}   # whole blocks one sees through: what stands behind them is drawn
 AIR = Block("air", "none")   # a cell that was emptied on purpose: no cube, so nothing takes it for a block to stand on
 
 
@@ -362,7 +364,7 @@ class Blocks:
         for (x, y, z), b in self.cells.items():
             if b is not AIR:
                 if (new := seen.get(b)) is None:
-                    new = seen[b] = b._replace(facing=other.get(b.shape, flip)[b.facing], flipped=b.flipped != _handed(b.id))
+                    new = seen[b] = b._replace(facing=(corner if b.kind == "veil" and b.top else other.get(b.shape, flip))[b.facing], flipped=b.flipped != _handed(b.id))
                 b = new
             g.cells[x, -y - 1, z] = b
         return g
@@ -541,7 +543,7 @@ class Blocks:
     def _sturdy(self, cell: Cell, f: int) -> bool:
         """Whether side f of a block is a full face."""
         b = self._at(cell)
-        if b is AIR or b.shape in ("slab", "wall"):
+        if b is AIR or b.shape in ("slab", "wall") or b.id in SHUNNED:
             return False
         back = (b.facing + 2 - f) % 4
         if b.shape in ("stairs", "corner"):
@@ -551,7 +553,7 @@ class Blocks:
             return back == 0
         if b.shape in ("wedge", "half_wedge"):   # both of its walls, if they have their full height
             return b.shape == "wedge" and f % 4 in (b.facing, (b.facing - 1) % 4)
-        return _whole(b) or b.kind in PIPES or b.kind in ("door", "door_dk", "shutter") and back == 0
+        return _whole(b) or b.kind in PIPES or b.kind in (*DOORS, "shutter") and back == 0
 
     def firm(self, cell: Cell, f: int) -> bool:
         """Whether something can be fixed to side f of a block: it fills part of that side, joined to its neighbours as it is. Lava holds nothing."""
@@ -584,6 +586,7 @@ class Blocks:
         return f is None and ((b.kind == "chain" or b.kind in chains.WIDTH) or b.kind in LANTERNS and not b.top)
 
 
+DOORS = tuple(k for k, v in KINDS.items() if v.other.endswith("_door"))   # two halves of one leaf
 PANES = ("heat_glass", "kindled_glass")
 LYING = tuple(k for k in KINDS if k.startswith(("heat_glass_floor", "heat_glass_lid")))
 PIPES = ("heat_glass_pipe", "heat_glass_pipe_ring")
@@ -596,6 +599,7 @@ COMPASS = ("south", "east", "north", "west")  # game names of SOUTH, EAST, NORTH
 _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facing in (EAST, WEST) else "z", "half": lambda b: "top" if b.top else "bottom",
          "orientation": lambda b: COMPASS[b.facing] + "_up", "riser": lambda b: COMPASS[(b.facing + 2) % 4], "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing]),
          "along": lambda b: "z" if b.facing in (EAST, WEST) else "x"}
+_OPEN |= {side: lambda b, n=n: str(n == b.facing or b.top and n == (b.facing + 1) % 4).lower() for n, side in enumerate(COMPASS)}   # the outer sides of a pane
 
 
 _HANDED = re.compile(r"=((?:inner_|outer_)?)(left|right)\b")   # a hinge, a half of a double chest, a corner of stairs
@@ -642,7 +646,7 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s |= {"facing": COMPASS[(b.facing + 2) % 4]} | ({"half": "upper" if b.top else "lower"} if b.shape != "diagonal" else {})
     elif b.kind in FITTED and "axis" not in s:
         s["facing"] = "down" if b.top else "up"
-    elif b.kind in ("door", "door_dk"):
+    elif b.kind in DOORS:
         s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"}
     elif b.kind == "shutter":
         s |= {"facing": COMPASS[b.facing], "open": "true"}
@@ -790,7 +794,7 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         return arms + [(((0.25, 0.75), (0.25, 0.75), full), tile)] * (links["up"] == "true")
     elif _thin(b):
         return [(tuple(map(tuple, box.T)), tile) for box in pieces(links).values()]
-    elif b.kind == "bars":
+    elif b.kind in ("bars", "brass_bars"):
         arms = [f for f, k in enumerate(COMPASS) if k in links]
         parts = [(((7 * p, 9 * p), (7 * p, 9 * p), full), tile)] if len(arms) != 2 or arms[1] - arms[0] != 2 else []
         for f in arms:
@@ -804,7 +808,7 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
     elif b.kind == "grate":  # closed iron trapdoor, level with the deck
         z = (13 * p, 1)
         parts = [((full, (y * p, (y + 3) * p), z), tile) for y in (0, 13)] + [((((x * p), (x + 2) * p), full, z), tile) for x in (0, 4, 7, 10, 14)]
-    elif b.kind in ("door", "door_dk"):
+    elif b.kind in DOORS:
         parts = [((full, (13 * p, 1), full), tile)] + [(((p, 1 - p), (12.4 * p, 13 * p), (z * p, (z + 1.5) * p)), "iron_dk") for z in (3, 11)]
     elif b.kind == "shutter":  # an open trapdoor folded flat against the wall behind it
         parts = [((full, (13 * p, 1), full), tile), (((3 * p, 13 * p), (12.4 * p, 13 * p), (7 * p, 9 * p)), "iron_dk")]

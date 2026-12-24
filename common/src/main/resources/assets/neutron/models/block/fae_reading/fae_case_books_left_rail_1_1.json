@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/fae_reading_gold",
+    "books": "neutron:block/fae_reading_books"
+  },
+  "elements": [
+    {"from": [7.503, 9.0, 10.8], "to": [9.85, 14.0, 15.0], "faces": {"north": {"uv": [0.0, 0.0, 2.347, 5.0], "texture": "#books"}, "east": {"uv": [0.0, 0.0, 4.2, 5.0], "texture": "#books"}, "west": {"uv": [0.0, 0.0, 4.2, 5.0], "texture": "#books"}, "up": {"uv": [2.347, 6.5, 0.0, 2.5], "texture": "#books"}}},
+    {"from": [5.3, 9.0, 10.8], "to": [7.353, 14.0, 15.0], "faces": {"north": {"uv": [5.0, 0.0, 7.053, 5.0], "texture": "#books"}, "east": {"uv": [5.0, 0.0, 9.2, 5.0], "texture": "#books"}, "west": {"uv": [5.0, 0.0, 9.2, 5.0], "texture": "#books"}, "up": {"uv": [7.053, 6.5, 5.0, 2.5], "texture": "#books"}}}
+  ]
+}

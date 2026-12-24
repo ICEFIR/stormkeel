@@ -26,7 +26,7 @@ from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
 from ship_parts.contact import CLEARANCE, Lumps, lumps, places, through, touch as meet
-from ship_parts.furniture import FURNITURE, SIDES as FROM_SOUTH, fills, holder, whole as fills_its_cell
+from ship_parts.furniture import FURNITURE, SHUNNED, SIDES as FROM_SOUTH, fills, holder, top, whole as fills_its_cell
 from ship_parts.game_blocks import listed
 from ship_parts.lines import strands as line_strands
 from ship_parts.solaric_blocks import SOLARIC
@@ -79,6 +79,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
 CUBES = {   # one a line and sorted, so that two patches with new blocks do not clash
     "create:sticker": {"facing": ("north", "south", "west", "east", "up", "down"), "extended": _OFF, "powered": _OFF},
     "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF},
+    "minecraft:hay_block": {"axis": ("x", "y", "z")},
     "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")},
     "neutron:brass_hoop": {"axis": ("y", "x", "z")},
     "neutron:brass_strake": {"plank": ("run", "butt", "up_run", "up_butt")},
@@ -104,6 +105,7 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "neutron:red_canvas_seam": {"axis": ("y", "x", "z")},
     "neutron:steel_hoop": {"axis": ("y", "x", "z")},
     "neutron:steel_strake": {"plank": ("run", "butt", "up_run", "up_butt")},
+    "neutron:veilglass": dict.fromkeys(SIDES, _OFF),
 }
 LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:bare_blue_light_band", "neutron:wide_blue_light_band"), {"color": ("blue", "gold"), "glow": tuple("501234")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
@@ -269,14 +271,25 @@ def boxes(state: str) -> list[np.ndarray]:
 
 
 @lru_cache(maxsize=None)
-def patch(state: str, axis: int, side: int) -> np.ndarray:
-    """Which of the 16 x 16 pixels on one side of its cell a block fills; nothing for what cannot carry. A chain holds on with its half pixels too, but half a pixel shuts no gap."""
+def patch(state: str, axis: int, side: int, carrying: bool = False) -> np.ndarray:
+    """Which of the 16 x 16 pixels on one side of its cell a block fills, or only those that the game lets hold something; nothing for what cannot carry. A chain holds on with its half pixels too, but half a pixel shuts no gap."""
     out, (less, more) = np.zeros((16, 16), bool), (floor, ceil) if read(state)[1] == "chain" else (ceil, floor)
-    for box in boxes(state):
+    for box in carriers(state) if carrying else boxes(state):
         if box[axis][side] == 16 * side:
             (a, b), (c, d) = np.delete(box, axis, 0)
             out[less(a):more(b), less(c):more(d)] = True
     return out
+
+
+@lru_cache(maxsize=None)
+def carriers(state: str) -> list[np.ndarray]:
+    """What of a block can hold a line, a ladder or a lamp. A thing without a body holds nothing, and the legs of a table are only drawn."""
+    plain, kin, s = read(state)
+    if kin != "thing":
+        return boxes(state)
+    if not FURNITURE[plain].body:
+        return []
+    return boxes(state)[:len(FURNITURE[plain].boxes)] if plain == "neutron:fae_table" else boxes(state)
 
 
 @lru_cache(maxsize=None)
@@ -425,6 +438,13 @@ def stops(state: str) -> bool:
 
 
 @lru_cache(maxsize=None)
+def let_down(by: int, under: str) -> bool:
+    """Whether a thing that is let down by so many quarters stands on half a block, or on furniture that reaches just so high. What needs a hold itself carries nothing."""
+    plain, kin, s = read(under)
+    return by > 0 and (kin == "slab" or kin == "thing" and not FURNITURE[plain].held and top(plain, s) == 16 - 4 * by)
+
+
+@lru_cache(maxsize=None)
 def sturdy(state: str, side: str) -> bool:
     """Whether one side of a block is a full face, to which a wall, fence, bar or pane reaches out."""
     _, kin, s = read(state)
@@ -476,7 +496,7 @@ def links(cells: dict[Cell, str], cell: Cell) -> dict[str, str]:
             return {"part": "tip" if goes_on(-1) else "bud"}
         return {"part": "foot" if not goes_on(-1) else "shaft" if goes_on(2) else "shoulder"}
     friends = {"fence": ("fence",), "wall": ("wall", "bars", "pane")}.get(kin, ("bars", "pane", "wall"))
-    arms = {side: at[side] is not None and (read(at[side])[1] in friends or sturdy(at[side], back[side])) for side in SIDES}
+    arms = {side: at[side] is not None and (read(at[side])[1] in friends or read(at[side])[0] not in SHUNNED and sturdy(at[side], back[side])) for side in SIDES}
     if kin != "wall":
         return {side: str(arm).lower() for side, arm in arms.items()}
     above = cells.get(beside(cell, 2, 1))
@@ -514,7 +534,62 @@ def surface(state: str, face: str) -> bool:
     if kin in ("fence", "wall") and face == "down":  # to a body they stand half a block higher than they look, so the space above has no floor
         return False
     across = [a for a in range(3) if a != WAYS[face][0]]
-    return any(all(box[a][0] < 8 <= box[a][1] if a == 1 else box[a][0] <= 8 < box[a][1] for a in across) for box in boxes(state))
+    return any(all(box[a][0] < 8 <= box[a][1] if a == 1 else box[a][0] <= 8 < box[a][1] for a in across) for box in carriers(state))
+
+
+ROUND = ("north", "east", "south", "west")   # with the clock
+_side = lambda way, by: ROUND[(ROUND.index(way) + by) % 4]
+
+
+@lru_cache(maxsize=None)
+def _rest(state: str) -> tuple[tuple[str, tuple[tuple[str, str], ...]], ...]:
+    """What a part of one thing needs beside it: which way, and the state that differs or has to be said there. Beds, charts, and what is three blocks wide."""
+    plain, kin, s = read(state)
+    if plain.endswith("_bed"):
+        foot = s["part"] == "foot"
+        return ((_side(s["facing"], 0 if foot else 2), (("part", "head" if foot else "foot"),)),)
+    if plain == "neutron:sea_chart":   # its left is to the clock's side of its front
+        return tuple((_side(s["facing"], by), ((other, "false"),)) for end, other, by in (("left", "right", 1), ("right", "left", -1)) if s[end] == "false")
+    if kin == "thing" and "across" in s:
+        ways = ("east", "south") if plain == "neutron:wheel_lamp" else (_side(s["facing"], -1), "down")
+        back = {"down": "up"}
+        out = []
+        for key, way in zip(("across", "along"), ways):
+            at = int(s[key])
+            out += [(way, ((key, str(at + 1)),))] * (at < 2) + [(back.get(way) or _side(way, 2), ((key, str(at - 1)),))] * (at > 0)
+        return tuple(out)
+    return ()
+
+
+def torn(cells: dict[Cell, str]) -> list[Cell]:
+    """Parts of a bed, a chart, a wheel lamp or a banner that lack another one: the game would take away what is left."""
+    out = []
+    for cell, state in cells.items():
+        plain, _, s = read(state)
+        for way, told in _rest(state):
+            other = cells.get(beside(cell, *WAYS[way]))
+            name, _, there = read(other) if other else ("", "", {})
+            same = {k: v for k, v in s.items() if k not in ("across", "along", "left", "right", "part", "occupied", "waterlogged")} | {k: s[k] for k in ("across", "along") if k in s} | dict(told)
+            if name != plain or any(there[k] != v for k, v in same.items()):
+                out.append(cell)
+                break
+        else:
+            if plain == "neutron:sea_chart" and s["left"] == s["right"] == "false":
+                out.append(cell)   # a chart has two halves, no middle
+    return sorted(out)
+
+
+TALL = {"neutron:shell_trophy": (((3, 13), (3, 13), (0, 4)), ((5, 11), (5, 11), (4, 13)))}   # what of a thing stands in the block above it
+
+
+def pierced(cells: dict[Cell, str]) -> list[tuple[Cell, Cell]]:
+    """Things that reach into a block above them, and that block."""
+    out = []
+    for cell, state in cells.items():
+        above = beside(cell, 2, 1)
+        if (heads := TALL.get(read(state)[0])) and above in cells and any(all(max(a[0], b[0]) < min(a[1], b[1]) for a, b in zip(head, box)) for head in heads for box in boxes(cells[above])):
+            out.append((cell, above))
+    return sorted(out)
 
 
 def unheld(cells: dict[Cell, str]) -> list[Cell]:
@@ -526,7 +601,7 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
         if n in held:  # only a chain carries another thing, along itself
             s = read(cells[n])
             return not whole and s[1] == "chain" and "xzy"[axis] == s[2]["axis"]
-        face = patch(cells[n], axis, int(way < 0)) if n in cells and role(cells[n]) != HELD and not melt(cells[n]) else np.zeros((16, 16), bool)
+        face = patch(cells[n], axis, int(way < 0), True) if n in cells and role(cells[n]) != HELD and not melt(cells[n]) else np.zeros((16, 16), bool)
         return bool(face.all() if whole else face[7:9, 7:9].all())
 
     def holds(cell: Cell) -> bool:
@@ -537,7 +612,7 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
                 back, _, at = read(cells[n]) if (n := beside(cell, axis, way)) in cells else ("", "", {})
                 return back == "neutron:fae_bookshelf" and at["facing"] == s["facing"] and at[s["aside"]] == "true"
             under = cells.get(beside(cell, 2, -1), "")
-            return carries(cell, axis, way) or s.get("sunk", "0") != "0" and bool(under) and read(under)[1] == "slab"   # let down onto half a block
+            return carries(cell, axis, way) or bool(under) and let_down(int(s.get("sunk", "0")), under)
         if kin in ("line", "half_line"):  # each of its strands for itself: one that falls off leaves another block behind
             faces = [strand.face for strand in line_strands({cell: cells[cell]}, cell)] if kin == "half_line" else [way for way in WAYS if s[way] == "true"]
             return bool(faces) and all((n := beside(cell, *WAYS[face])) in cells and surface(cells[n], face) for face in faces)
@@ -662,6 +737,8 @@ def check(ship: Placed) -> Report:
         groups = pieces(cells)
         apart += [f"{len(g):,} blocks of {owner[min(g)]} touch nothing else of {name}, {spot(min(g))}" for g in groups[1:]] + ([] if groups else [f"{name} has no block that holds"])
         hang += [f"{everything[c]} of {owner[c]} has nothing to hold it, {spot(c)}" for c in unheld(cells)]
+        apart += [f"{everything[c]} of {owner[c]} lacks another part of it, {spot(c)}" for c in torn(cells)]
+    twice += [f"{everything[c]} of {owner[c]} reaches into {everything[a]} of {owner[a]}, {spot(a)}" for c, a in pierced(everything)]
     air: dict[str, list[Cell]] = {}
     for c in hovering(everything):
         air.setdefault(owner[c], []).append(c)

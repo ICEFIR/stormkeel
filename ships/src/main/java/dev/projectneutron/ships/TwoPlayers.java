@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
@@ -29,8 +30,8 @@ import org.joml.Quaterniond;
 /**
  * The server's part of the test with two real clients, see {@code scripts/two_players.py}: both board, Alice writes on signs
  * of two ships at once, one of them is taken out of the game but cannot be emptied, the other flies
- * while Bob walks on it, Alice leaves, Bob loses his connection and comes back. Then the server stops with both aboard and
- * starts again. Judged only by what the server knows.
+ * while Bob walks on it, Alice leaves, Bob loses his connection and comes back. On a skiff Alice then steers while Bob marks
+ * another one that flies as well, both with ordinary keys. Then the server stops with both aboard the first ship and starts again. Judged only by what the server knows.
  */
 public final class TwoPlayers {
     /** The line that tells Bob's client to drop its connection and join again. */
@@ -39,6 +40,10 @@ public final class TwoPlayers {
     public static final List<String> NAMES = List.of("Alice", "Bob");
     /** What Alice writes on the sign of the first ship, and on that of the second. */
     public static final List<String> LINES = List.of("first ship", "second ship");
+    /** Where a skiff has the wheel and the ring, for the clients. */
+    public static final BlockPos HELM = Skiff.HELM;
+    public static final BlockPos RING = Skiff.RING;
+    private static final Quaterniond WEST = new Quaterniond().rotateY(Math.PI / 2);
     private static final int PATIENCE = 20 * 60;
     private static final double SPEED = 8;
     private static final BlockPos SIGN = new BlockPos(1, 2, 8);
@@ -56,6 +61,9 @@ public final class TwoPlayers {
     private double walked;
     private int bobPlacement;
     private ServerPlayer bobGone;
+    private ServerShip skiff;
+    private ServerShip prey;
+    private Vec3 skiffStart;
     private boolean over;
     private boolean failed;
 
@@ -170,7 +178,76 @@ public final class TwoPlayers {
             expect(state("Bob").placement() == bobPlacement, "Bob must not have been corrected after his return");
             ServerShips.get().board(player("Alice"), ship, Vec3.atLowerCornerOf(ship.origin).add(aliceSpot));
         });
-        after(60, "Alice is aboard again", () -> expect(aboard("Alice"), "Alice must be aboard"));
+        after(60, "Alice is aboard again", () -> {
+            expect(aboard("Alice"), "Alice must be aboard");
+            buildSkiffs();
+        });
+        step("a skiff has turned to the west, and both change over to her", () -> {
+            if (skiff.pose().directionToWorld(new Vec3(0, 0, -1)).x > -0.999) {
+                return false;
+            }
+            changeToSkiff();
+            return true;
+        });
+        step("Alice has clicked the wheel and Bob the ring", () -> skiff.helm.helmsman() == player("Alice") && skiff.mark.holder() == player("Bob"));
+        step("Bob marks the other skiff while both fly", () -> {
+            expect(skiff.helm.helmsman() == player("Alice") && skiff.mark.holder() == player("Bob"), "both must keep their places");
+            ShipMark.Place place = skiff.mark.place();
+            if (place == null) {
+                return false;
+            }
+            expect(place.ship() == prey.id, "the other skiff is " + prey.id + ", marked is " + place);
+            double flown = skiff.pose().position().distanceTo(skiffStart);
+            expect(flown > 4, "Alice must have flown her on, came " + flown + " blocks far");
+            return true;
+        });
+        step("each client was told of it and let go", () -> skiff.helm.helmsman() == null && skiff.mark.holder() == null);
+        after(20, "the target stays, and both go back to the first ship", () -> {
+            for (String name : NAMES) {
+                expect(state(name).ridden() == skiff, name + " must have stayed aboard the skiff");
+            }
+            expect(skiff.mark.place() != null && skiff.mark.place().ship() == prey.id, "the target must stay when the places are empty");
+            expect(skiff.host.getBlockState(skiff.origin.offset(HELM)).getValue(MarkLamp.LIT), "the stone at the wheel must be lit");
+            expect(skiff.host.getBlockState(skiff.origin.offset(RING).offset(0, 1, -1)).is(Blocks.GLASS), "the glass must be whole, although Bob held the button down");
+            Vec3 corner = Vec3.atLowerCornerOf(ship.origin);
+            ServerShips.get().board(player("Alice"), ship, corner.add(aliceSpot));
+            ServerShips.get().board(player("Bob"), ship, corner.add(Gunboat.DECK));
+        });
+        after(60, "neither client shows the mark of a ship it has left", () -> {
+            ServerShips.get().remove(skiff);
+            ServerShips.get().remove(prey);
+        });
+        after(60, "both are back, and the skiffs are gone", () -> {
+            expect(aboard("Alice") && aboard("Bob"), "both must be aboard the first ship");
+            expect(ServerShips.get().byId(skiff.id) == null && ServerShips.get().byId(prey.id) == null, "the skiffs must be gone");
+        });
+    }
+
+    /** Far enough beside the first ship, which stands still from now on. The skiff points elsewhere than the world does. */
+    private void buildSkiffs() {
+        expect(ServerShips.get().steer(ship, Course.hover(ship.pose().rotation())), "the first ship must stop");
+        ServerPlayer alice = player("Alice");
+        skiffStart = ship.pose().position().add(40, 20, 0);
+        skiff = Skiff.build(alice.serverLevel(), skiffStart);
+        skiff.host.setBlockAndUpdate(skiff.origin.offset(RING).offset(0, 1, -1), Blocks.GLASS.defaultBlockState()); // Bob marks through it.
+        prey = Skiff.build(alice.serverLevel(), skiffStart.add(-50, 8, 0));
+        String refused = ServerShips.get().launch(skiff, Course.fly(Vec3.ZERO, WEST));
+        expect(refused == null, "the engine refused the skiff: " + refused);
+        refused = ServerShips.get().launch(prey, Course.fly(new Vec3(-2, 0, 0), new Quaterniond()));
+        expect(refused == null, "the engine refused the other skiff: " + refused);
+    }
+
+    private void changeToSkiff() {
+        ServerPlayer alice = player("Alice");
+        skiffStart = skiff.pose().position();
+        Vec3 corner = Vec3.atLowerCornerOf(skiff.origin);
+        ServerShips.get().board(alice, skiff, corner.add(Skiff.DECK));
+        ServerShips.get().board(player("Bob"), skiff, corner.add(RING.getX() + 0.5, RING.getY(), RING.getZ() + 1.5));
+    }
+
+    /** Whether this is a skiff's ring, for the clients. */
+    public static boolean isRing(BlockState state) {
+        return state.getBlock() instanceof SightingRingBlock;
     }
 
     private boolean bothAreHere() {

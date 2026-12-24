@@ -27,13 +27,16 @@ import org.joml.Vector3f;
  * x is the crane's y, its y the crane's z and its z the crane's x. `zero` is the place of the crane's zero in the machine.
  *
  * @param hangs  by grab, from the origin of the part that goes up and down to the middle of the shell that hangs there
+ * @param off    how far the middle of a shell lies from where a grab holds it, away from the guns: the crane counts from the grab, and only what is drawn is asked for this
  * @param thing  the index of the thing that a shell looks like
  * @param tray   the index of the part on which the trays ride
  * @param needs  where other joints must stand before a grab may go down into a tray, and until it is up again
  * @param run    the sequence that brings the shells from the trays into the guns, `mark`: its server mark from which on they are in the trays no more
+ * @param niche  where the legs run in under something of the ship; null if there is no such place
+ * @param hatch  the joints of the leaves over the store, and where each stands when it is open; shut they stand at 0
  * @param closed what stands in the field and is no block: parts of the machine itself
  */
-public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm> grabs, List<Vector3f> hangs, int thing, int tray, Map<String, Double> needs, String run, String mark, List<Closed> closed) {
+public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm> grabs, List<Vector3f> hangs, float off, int thing, int tray, Map<String, Double> needs, String run, String mark, List<Closed> closed, @Nullable Niche niche, Map<String, Double> hatch) {
     /** A joint that stands at `at` where the crane counts 0, and moves so much for each of the crane's steps. */
     public record Line(String joint, double at, double times) {
         double of(double way) {
@@ -44,12 +47,16 @@ public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm>
     /** The joints of one grab. The jaws count 0 open and 1 shut. */
     public record Arm(Line glide, Line lift, Line jaws) {}
 
+    /** From and to along the rails, on both of them: what stands higher than `free` there is over the feet of the legs, and in nobody's way. */
+    record Niche(double from, double to, double free) {}
+
     record Closed(double x0, double x1, double y0, double y1, double top) {}
 
     /** The joints of the crane: nothing else may move them. */
     Set<String> joints() {
         Set<String> out = new HashSet<>(Set.of(portal.joint));
         grabs.forEach(arm -> out.addAll(List.of(arm.glide.joint, arm.lift.joint, arm.jaws.joint)));
+        out.addAll(hatch.keySet());
         return out;
     }
 
@@ -69,6 +76,18 @@ public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm>
     /** A place of the crane, counted from the machine's origin. */
     Vector3f inMachine(double x, double y, double z) {
         return new Vector3f(zero).add((float) y, (float) z, (float) x);
+    }
+
+    /** The middle of a shell that the crane has at this place, counted from the machine's origin. */
+    Vector3f shellInMachine(double x, double y, double z) {
+        return inMachine(x + off, y, z);
+    }
+
+    /** From which height down a column is looked at. */
+    double from(int x, int y) {
+        CraneShape shape = kind.shape();
+        boolean leg = y >= shape.legFrom() && y + 1 <= shape.legTo() || y >= -shape.legTo() && y + 1 <= -shape.legFrom();
+        return niche != null && leg && x >= niche.from && x + 1 <= niche.to ? niche.free : shape.beam() + 2;
     }
 
     /** A field with nothing in it but the parts of the machine that stand there. @param empty how high it is elsewhere */
@@ -108,10 +127,10 @@ public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm>
             double[] portal = numbers(rails, "portal", 2), legs = numbers(rails, "legs", 2);
             CraneShape shape = new CraneShape(arms.size(), portal[0], portal[1], number(beam, "side"), number(beam, "apart"), number(grab, "high"), number(grab, "low"), number(beam, "under"),
                 legs[0], legs[1], number(rails, "leg"), number(grab, "feet"), number(grab, "long"), number(grab, "wide"), number(speed, "roll"), number(speed, "glide"), number(speed, "lift"),
-                number(speed, "ramp"), (int) number(speed, "jaws"));
+                number(speed, "ramp"), (int) number(speed, "jaws"), rails.has("high") ? number(rails, "high") : 0);
             List<Double> places = new ArrayList<>();
             need(trays, "places").getAsJsonArray().forEach(y -> places.add(finite(y)));
-            CraneKind kind = new CraneKind(shape, number(shell, "long"), number(shell, "round"), need(shell, "kind").getAsString(), number(trays, "x"), number(trays, "above"), number(trays, "at"), places, cradles(), store());
+            CraneKind kind = new CraneKind(shape, number(shell, "long"), number(shell, "round"), need(shell, "kind").getAsString(), number(trays, "x"), number(trays, "above"), number(trays, "at"), places, cradles(), store(), rails.has("home") ? number(rails, "home") : null);
             Set<String> own = new HashSet<>();
             Line roll = line(need(rails, "joint").getAsJsonArray(), own, shape.near(), shape.far());
             List<Arm> all = new ArrayList<>();
@@ -129,6 +148,19 @@ public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm>
                 check(leads(e.getKey()) && !own.contains(e.getKey()), "the trays need " + e.getKey() + ", which is no joint that leads, or one of the crane's own");
                 needs.put(e.getKey(), finite(e.getValue()));
             });
+            Map<String, Double> hatch = new HashMap<>();
+            if (kind.store() != null && kind.store().opens() > 0) {
+                need(need(json.getAsJsonObject("store"), "hatch").getAsJsonObject(), "open").getAsJsonObject().entrySet().forEach(e -> {
+                    double open = finite(e.getValue());
+                    check(leads(e.getKey()) && own.add(e.getKey()) && !needs.containsKey(e.getKey()), "the hatch has the joint " + e.getKey() + ", which does not lead, or is the crane's own or one that the trays need");
+                    Machine.Part leaf = machine.parts().get(machine.part(e.getKey()));
+                    check(open != 0 && (leaf.endless() || Math.min(open, 0) >= leaf.least() - 1e-3 && Math.max(open, 0) <= leaf.most() + 1e-3), e.getKey() + " goes from " + leaf.least() + " to " + leaf.most() + ", and the hatch wants 0 to " + open);
+                    check(!machine.boxes().get(machine.part(e.getKey())).isEmpty(), e.getKey() + " has no box, and whoever walks over the shut hatch would fall into the store");
+                    hatch.put(e.getKey(), open);
+                });
+                check(!hatch.isEmpty(), "a hatch without a joint");
+            }
+            List<Closed> closed = new ArrayList<>();
             String run = need(feed, "run").getAsString(), mark = need(feed, "emptied").getAsString();
             check(moves != null && moves.sequences().containsKey(run) && moves.sequences().get(run).tells(mark), "no sequence " + run + " has a server mark called " + mark);
             for (MachineMoves.Sequence s : moves.sequences().values()) {
@@ -136,20 +168,20 @@ public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm>
                 check(s.moves().keySet().stream().noneMatch(own::contains), s.name() + " moves a joint of the crane");
             }
             check(moves.needs().stream().noneMatch(need -> own.contains(need.move()) || own.contains(need.joint())), "a need names a joint of the crane, which stands anywhere");
-            List<Closed> closed = new ArrayList<>();
             for (JsonElement e : need(json, "closed").getAsJsonArray()) {
                 double[] c = numbers(e.getAsJsonArray(), 5);
                 check(c[0] < c[1] && c[2] < c[3] && c[1] - c[0] <= 256 && c[3] - c[2] <= 256, "a closed place without room in it, or too large: " + e);
                 closed.add(new Closed(c[0], c[1], c[2], c[3], c[4]));
             }
-            double[] zero = numbers(json, "zero", 3);
-            MachineCrane out = new MachineCrane(kind, new Vector3f((float) zero[0], (float) zero[1], (float) zero[2]), roll, List.copyOf(all), List.of(), thing, tray, Map.copyOf(needs), run, mark, List.copyOf(closed));
+            double[] zero = numbers(json, "zero", 3), under = rails.has("niche") ? numbers(rails, "niche", 3) : null;
+            check(under == null || under[0] < under[1] && under[2] > shape.rail(), "a niche without room for the legs");
+            MachineCrane out = new MachineCrane(kind, new Vector3f((float) zero[0], (float) zero[1], (float) zero[2]), roll, List.copyOf(all), List.of(), shell.has("off") ? (float) number(shell, "off") : 0, thing, tray, Map.copyOf(needs), run, mark, List.copyOf(closed), under == null ? null : new Niche(under[0], under[1], under[2]), Map.copyOf(hatch));
             out.field(0);       // refuses one that is too large
             List<Vector3f> hangs = new ArrayList<>();
             for (int g = 0; g < all.size(); g++) {
-                hangs.add(hang(out, g));
+                hangs.add(hang(out, g).add(0, 0, out.off));
             }
-            return new MachineCrane(kind, out.zero, roll, out.grabs, List.copyOf(hangs), thing, tray, out.needs, run, mark, out.closed);
+            return new MachineCrane(kind, out.zero, roll, out.grabs, List.copyOf(hangs), out.off, thing, tray, out.needs, run, mark, out.closed, out.niche, out.hatch);
         }
 
         /** Where it lays shells on deck by itself. Not every crane does. */
@@ -169,7 +201,7 @@ public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm>
             JsonObject store = json.getAsJsonObject("store");
             List<Double> places = new ArrayList<>();
             need(store, "places").getAsJsonArray().forEach(y -> places.add(finite(y)));
-            return new CraneKind.Store(number(store, "x"), number(store, "at"), places);
+            return new CraneKind.Store(number(store, "x"), number(store, "at"), places, store.has("hatch") ? ticks(store.getAsJsonObject("hatch")) : 0);
         }
 
         /** The joints must carry a grab just as the crane counts: looked at in both corners of its reach, and it may not turn on the way. */
@@ -211,6 +243,13 @@ public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm>
         private static JsonElement need(JsonObject from, String name) {
             check(from.has(name), "lacks \"" + name + "\"");
             return from.get(name);
+        }
+
+        /** How long a hatch needs; 0 is for a store that has none. */
+        private static int ticks(JsonObject hatch) {
+            double ticks = number(hatch, "ticks");
+            check(ticks >= 1 && ticks <= 1000 && ticks == Math.rint(ticks), "a hatch opens in 1 to 1000 whole ticks, not in " + ticks);
+            return (int) ticks;
         }
 
         private static double number(JsonObject from, String name) {

@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -196,6 +197,29 @@ class MachineRidersTest {
         now.remove(1);
         now.put(0, new Place(BlockPos.ZERO, 1, 0, SPOT));
         assertEquals(List.of(new One(1, null)), MachineRiders.news(sees, now::get, i -> i, 9, 10));
+    }
+
+    /** A roof turns and its ship flies: whoever stands on it does not move a leg, and whoever walks there makes just their own steps. */
+    @Test
+    void legsGoOnlyAsFarAsTheirOwnWay() {
+        List<AABB> roof = List.of(new AABB(-8, 0, -8, 8, 1, 8));
+        for (Vec3 step : List.of(Vec3.ZERO, new Vec3(0.2, 0, 0), new Vec3(-0.1, 0, 0.15))) {
+            Vec3 feet = new Vec3(5, 1, 0.5);
+            double carried = 0;
+            for (int tick = 0; tick < 40; tick++) {
+                List<Moved.Moving> parts = List.of(new Moved.Moving(roof, turning(tick), turning(tick + 1)));
+                Vec3 along = Moved.carry((person, way) -> way, parts, new AABB(feet.x - 0.3, feet.y, feet.z - 0.3, feet.x + 0.3, feet.y + 1.8, feet.z + 0.3), parts.getFirst());
+                Vec3 now = feet.add(along).add(step);
+                carried += along.horizontalDistance();
+                assertEquals(step.horizontalDistance(), MachineRiders.stride(now.subtract(feet), along), 1e-6);
+                feet = turning(tick + 1).out(new Vec3(5, 1, 0.5));
+            }
+            assertTrue(carried > 5, "in the world they do get on, by " + carried);
+        }
+    }
+
+    private static Pose turning(int tick) {
+        return new Pose(new Vector3d(0.3 * tick, 0, 0.1 * tick), new Quaterniond().rotateY(0.05 * tick));
     }
 
     @Test

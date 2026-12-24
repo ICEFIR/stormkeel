@@ -1,0 +1,7 @@
+{
+  "weight": 0.1,
+  "pieces": [
+    {"name": "core", "colour": "crystal", "count": 16, "along": [0.1, 0.4], "aside": 0.004, "born": 0.32, "grown": [0.08, 0.14], "life": [5, 15]},
+    {"name": "steam", "colour": "steam", "count": 18, "along": [0.2, 0.8], "aside": 0.05, "brake": 0.8, "rise": 0.006, "drift": 0.035, "born": 0.08, "grown": [0.5, 1.0], "life": [14, 72], "heart": 9, "shine": 1.0}
+  ]
+}

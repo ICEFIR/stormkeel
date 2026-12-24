@@ -59,6 +59,9 @@ public final class ServerLives {
             if (FMLEnvironment.dist.isDedicatedServer()) {
                 ends(Scope.GAME::end);
             }
+            if (Lifetime.IS_TEST) {
+                Leftovers.look(event.getServer());
+            }
         });
     }
 
@@ -132,6 +135,7 @@ public final class ServerLives {
         try {
             end.run();
         } catch (RuntimeException | Error e) {
+            Leftovers.failed(e);
             Neutron.LOGGER.error("Something could not be freed", e);
         }
     }

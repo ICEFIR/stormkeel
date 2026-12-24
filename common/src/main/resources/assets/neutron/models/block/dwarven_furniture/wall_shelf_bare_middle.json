@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/dwarven_furniture_oak",
+    "bronze": "neutron:block/dwarven_furniture_bronze",
+    "oak": "neutron:block/dwarven_furniture_oak",
+    "worn": "neutron:block/dwarven_furniture_worn"
+  },
+  "elements": [
+    {"from": [0.0, 5.0, 7.0], "to": [16.0, 6.5, 16.0], "faces": {"north": {"uv": [0.0, 9.5, 16.0, 11.0], "texture": "#oak"}, "south": {"uv": [0.0, 9.5, 16.0, 11.0], "texture": "#oak", "cullface": "south"}, "up": {"uv": [16.0, 16.0, 0.0, 7.0], "texture": "#oak"}, "down": {"uv": [0.0, 7.0, 16.0, 16.0], "texture": "#oak"}}},
+    {"from": [0.0, 6.5, 15.0], "to": [16.0, 7.5, 16.0], "faces": {"north": {"uv": [0.0, 8.5, 16.0, 9.5], "texture": "#worn"}, "south": {"uv": [0.0, 8.5, 16.0, 9.5], "texture": "#worn", "cullface": "south"}, "up": {"uv": [16.0, 16.0, 0.0, 15.0], "texture": "#worn"}, "down": {"uv": [0.0, 15.0, 16.0, 16.0], "texture": "#worn"}}},
+    {"from": [0.0, 5.4, 6.8], "to": [16.0, 6.0, 7.0], "faces": {"north": {"uv": [0.0, 10.0, 16.0, 10.6], "texture": "#bronze"}, "up": {"uv": [16.0, 7.0, 0.0, 6.8], "texture": "#bronze"}, "down": {"uv": [0.0, 6.8, 16.0, 7.0], "texture": "#bronze"}}}
+  ]
+}

@@ -40,7 +40,7 @@ public final class NeutronBlueprintItem extends Item {
         player.getCooldowns().addCooldown(this, COOLDOWN_TICKS);
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            player.displayClientMessage(Component.literal("[Neutron Blueprint] Drydock offline"), true);
+            player.displayClientMessage(Component.literal("[Stormkeel Blueprint] Drydock offline"), true);
             return InteractionResultHolder.consume(stack);
         }
 
@@ -55,7 +55,7 @@ public final class NeutronBlueprintItem extends Item {
             if (ev.opcode() == NativeSimBridge.EVT_DRYDOCK_PROGRESS && ev.tagOrBloc() == tag) {
                 player.displayClientMessage(
                     Component.literal(String.format(
-                        "[Neutron Blueprint] Drydock Progress: %.0f%% (complete=%s)",
+                        "[Stormkeel Blueprint] Drydock Progress: %.0f%% (complete=%s)",
                         ev.repairProgress() * 100.0f,
                         ev.repairCompleted()
                     )),

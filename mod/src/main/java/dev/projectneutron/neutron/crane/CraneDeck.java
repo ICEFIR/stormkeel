@@ -1,13 +1,22 @@
 package dev.projectneutron.neutron.crane;
 
+import dev.projectneutron.neutron.crane.CraneKind.Spot;
 import java.util.Collection;
 import java.util.List;
 
 /**
  * What a crane has under it: all that stands there and every shell that lies there. This alone says what is in the way, for each part of each
- * trip. Nothing is left out but what hangs in a grab already, and for the last straight way down the shell it goes down to.
+ * trip. Nothing is left out but what hangs in a grab already, and for the last straight way down the shell it goes down to, or the timbers of the
+ * cradle that carry it.
+ *
+ * @param cradles the crane's own, by the middle of the shell that lies there
  */
-public record CraneDeck(CraneShape shape, CraneField field, CraneShells shells) {
+public record CraneDeck(CraneShape shape, CraneField field, CraneShells shells, List<Spot> cradles) {
+    /** Without any cradles. */
+    public CraneDeck(CraneShape shape, CraneField field, CraneShells shells) {
+        this(shape, field, shells, List.of());
+    }
+
     /**
      * The highest thing under a grab on its way from one corner to another, with all that lies between them: portal and grab need not keep step.
      *
@@ -30,7 +39,7 @@ public record CraneDeck(CraneShape shape, CraneField field, CraneShells shells) 
             return false;
         }
         double x0 = Math.min(from, to) - shape.legLong(), x1 = Math.max(from, to) + shape.legLong();
-        return from == to || highest(x0, x1, -shape.legTo(), -shape.legFrom()) <= 0 && highest(x0, x1, shape.legFrom(), shape.legTo()) <= 0
+        return from == to || highest(x0, x1, -shape.legTo(), -shape.legFrom()) <= shape.rail() && highest(x0, x1, shape.legFrom(), shape.legTo()) <= shape.rail()
             && highest(x0, x1, -shape.legTo(), shape.legTo()) <= shape.beam();
     }
 
@@ -43,7 +52,21 @@ public record CraneDeck(CraneShape shape, CraneField field, CraneShells shells) 
         if (grab < 0 || grab >= shape.grabs() || !(on(x, shape.near(), shape.far()) && on(y, shape.from(grab), shape.to(grab)) && on(z, shape.low(), shape.high()))) {
             return CranePlanner.OUT_OF_REACH;
         }
-        return under(x, x, y, y, gone) > z - shape.feet() ? CranePlanner.COVERED : null;
+        double feet = z - shape.feet();
+        return under(x, x, y, y, gone) > feet && !(cradle(x, y, z) && besideTimbers(x, y, z, gone) <= feet) ? CranePlanner.COVERED : null;
+    }
+
+    private boolean cradle(double x, double y, double z) {
+        return cradles.stream().anyMatch(at -> Math.abs(at.x() - x) < CraneShape.TOUCH && Math.abs(at.y() - y) < CraneShape.TOUCH && Math.abs(at.z() - z) < CraneShape.TOUCH);
+    }
+
+    /**
+     * The highest thing under a grab that stands right over one of its cradles, but for what carries the shell there: the feet reach in beside that. This
+     * is for that one grab on its straight way down and up again. A leg, a grab that passes and one that goes down beside it see the timbers as they are.
+     */
+    private double besideTimbers(double x, double y, double z, Collection<Integer> gone) {
+        double left = x - shape.longHalf(), right = x + shape.longHalf(), low = y - shape.wideHalf(), up = y + shape.wideHalf();
+        return Math.max(field.topBeside(left, right, low, up, shells.under(x, y), z - shells.roundHalf()), shells.top(left, right, low, up, gone));
     }
 
     private static boolean on(double value, double least, double most) {

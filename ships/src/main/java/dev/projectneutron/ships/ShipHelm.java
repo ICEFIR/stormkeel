@@ -28,8 +28,6 @@ final class ShipHelm implements Course {
     private static final double LEVER_STEP = 0.02;
     /** Ticks without a word from the client after which no key counts as down. */
     private static final int SILENCE = 4 * HelmPackets.REPEAT;
-    /** How far the player may drift from where they took the wheel, in blocks. */
-    private static final double SWAY = 1;
     private static final double TICK_SECONDS = 0.05;
 
     /** From -1 to 1. It stops amidships, and goes on beyond that only when the key is pressed again. */
@@ -57,10 +55,7 @@ final class ShipHelm implements Course {
     }
 
     private final ServerShip ship;
-    @Nullable
-    private ServerPlayer helmsman;
-    private BlockPos wheel = BlockPos.ZERO;
-    private Vec3 stand = Vec3.ZERO;
+    private final Seat seat;
     private Direction bow = Direction.NORTH;
     private int down;
     private int silent;
@@ -76,11 +71,17 @@ final class ShipHelm implements Course {
 
     ShipHelm(ServerShip ship) {
         this.ship = ship;
+        seat = new Seat(ship, HelmBlock.class, "helm");
     }
 
     @Nullable
     ServerPlayer helmsman() {
-        return helmsman;
+        return seat.player();
+    }
+
+    /** Whether this player steers at this very moment; {@link #helmsman} may have left since the last tick. */
+    boolean has(ServerPlayer player) {
+        return seat.player() == player && holds();
     }
 
     /** Some block came or went that may be a control. */
@@ -116,17 +117,15 @@ final class ShipHelm implements Course {
     /** The reason if the player cannot have the wheel. A ship that lies still is launched. */
     @Nullable
     Component take(ServerPlayer player, BlockPos pos) {
-        if (helmsman != null && !holds()) {
+        if (seat.player() != null && !holds()) {
             release();
         }
-        if (helmsman == player) {
+        if (seat.player() == player) {
             return null;
         }
-        if (helmsman != null) {
-            return Component.translatable("message.neutron_ships.helm_taken", helmsman.getDisplayName());
-        }
-        if (ShipPlayer.of(player).ridden() != ship) {
-            return Component.translatable("message.neutron_ships.helm_from_deck");
+        Component taken = seat.refuses(player);
+        if (taken != null) {
+            return taken;
         }
         followShip();
         ahead.set(0);
@@ -140,9 +139,8 @@ final class ShipHelm implements Course {
                 return Component.translatable("message.neutron_ships.helm_refused", refused);
             }
         }
-        helmsman = player;
-        wheel = pos.immutable();
-        stand = ShipPlayer.of(player).feet();
+        ship.mark.leave(player); // Nobody works at two places.
+        seat.take(player, pos);
         down = 0;
         silent = 0;
         tell(true);
@@ -151,11 +149,11 @@ final class ShipHelm implements Course {
 
     /** The ship comes to rest and stays where it is. */
     void release() {
-        if (helmsman == null) {
+        if (seat.player() == null) {
             return;
         }
         tell(false);
-        helmsman = null;
+        seat.free();
         down = 0;
         ahead.set(0);
         turn.set(0);
@@ -165,14 +163,21 @@ final class ShipHelm implements Course {
 
     /** The ship could not be launched after all. */
     void refused(String why) {
-        if (helmsman != null) {
-            helmsman.displayClientMessage(Component.translatable("message.neutron_ships.helm_refused", why), true);
+        if (seat.player() != null) {
+            seat.player().displayClientMessage(Component.translatable("message.neutron_ships.helm_refused", why), true);
+            release();
+        }
+    }
+
+    /** If this player has the wheel, they let go of it. */
+    void leave(ServerPlayer player) {
+        if (seat.player() == player) {
             release();
         }
     }
 
     void keys(ServerPlayer from, int down) {
-        if (from != helmsman) {
+        if (from != seat.player()) {
             return;
         }
         if (!holds()) {
@@ -192,17 +197,12 @@ final class ShipHelm implements Course {
      */
     private boolean holds() {
         ShipFleet fleet = ServerShips.get().fleet(ship.world);
-        if (fleet == null || !fleet.follows(ship, this)) {
-            return false;
-        }
-        ShipPlayer state = ShipPlayer.of(helmsman);
-        return state.ridden() == ship && state.mayTouch(ship, wheel) && state.feet().distanceTo(stand) < SWAY
-            && ship.host.getBlockState(wheel).getBlock() instanceof HelmBlock;
+        return fleet != null && fleet.follows(ship, this) && seat.mayStay();
     }
 
     /** Once per tick, before the ships move. */
     void tick() {
-        if (helmsman == null) {
+        if (seat.player() == null) {
             return;
         }
         if (!holds()) {
@@ -306,9 +306,9 @@ final class ShipHelm implements Course {
     }
 
     private void tell(boolean yours) {
-        if (!helmsman.hasDisconnected()) {
-            ShipNetwork.send(helmsman, new HelmPackets.State(ship.id, yours, isByHand(), (byte) generation(), (float) ahead.at, (float) turn.at,
-                (float) climb.at, (float) (ship.velocityAt(stand).length() * 20), HelmPackets.Drive.of(drive())));
+        if (!seat.player().hasDisconnected()) {
+            ShipNetwork.send(seat.player(), new HelmPackets.State(ship.id, yours, isByHand(), (byte) generation(), (float) ahead.at, (float) turn.at,
+                (float) climb.at, (float) (ship.velocityAt(seat.stand()).length() * 20), HelmPackets.Drive.of(drive())));
         }
     }
 }

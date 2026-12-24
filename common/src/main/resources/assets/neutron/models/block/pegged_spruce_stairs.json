@@ -1,0 +1,17 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:picture",
+  "blocks": 8,
+  "textures": {
+    "all": "neutron:block/pegged_spruce",
+    "particle": "neutron:block/pegged_spruce"
+  },
+  "shape": {
+    "parent": "minecraft:block/stairs",
+    "textures": {
+      "bottom": "neutron:block/pegged_spruce",
+      "side": "neutron:block/pegged_spruce",
+      "top": "neutron:block/pegged_spruce"
+    }
+  }
+}

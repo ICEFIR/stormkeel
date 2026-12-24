@@ -103,6 +103,29 @@ class MachineFacesTest {
         assertEquals(6, faces.shape(faces.machine().part("wheel")).sides().size());
     }
 
+    private static final String PAINTED = "o box\nusemtl iron\nv 0 0 0 1 0.5 0\nv 1 0 0 0 0 1\nv 1 1 0 0.25 1 1\nvt 0 0\nvt 1 0\nvt 1 1\nf 1/1 2/2 3/3\n";
+
+    /** Soft shadow and glow lie in the corners of a still model; a triangle repeats its last corner, and that one's paint too. */
+    @Test
+    void cornersKeepTheirPaint() {
+        var skins = MachineFaces.skins(IRON, List.of());
+        MachineFaces.Face plain = MachineFaces.meshes(CUBE, skins).get("box").getFirst(), painted = MachineFaces.meshes(PAINTED, skins).get("box").getFirst();
+        assertTrue(plain.painted() == null && plain.paint(3, 2) == 1);
+        float[] all = {1, 0.5f, 0, 0, 0, 1, 0.25f, 1, 1, 0.25f, 1, 1};
+        for (int i = 0; i < 12; i++) {
+            assertEquals(all[i], painted.paint(i / 3, i % 3));
+        }
+    }
+
+    @Test
+    void paintIsWholeAndBetweenNoneAndFull() {
+        var skins = MachineFaces.skins(IRON, List.of());
+        for (String wrong : List.of(PAINTED.replace("1 0.5 0\nv 1", "1 0.5 1.5\nv 1"), PAINTED.replace("1 0.5 0\nv 1", "1 -0.5 0\nv 1"), PAINTED.replace(" 0 0 1\nv 1 1", "\nv 1 1"), PAINTED.replace("0 0 0 1 0.5 0", "0 0 0 1"))) {
+            assertTrue(!wrong.equals(PAINTED));
+            assertThrows(IllegalArgumentException.class, () -> MachineFaces.meshes(wrong, skins));
+        }
+    }
+
     private static final String CUBE = "o box\nusemtl iron\nv 0 0 0\nv 1 0 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nf 1/1 2/2 3/3\n", IRON = "newmtl iron\nmap_Kd made:block/iron\n";
 
     private static void everythingStaysInTheBox(MachineFaces faces, List<Map<Integer, Double>> poses) {

@@ -50,6 +50,9 @@ PORTS = range(25800, 25900)  # used when nobody gave a port
 MARK = ".minecraft-copy"  # inside each folder this script made; only such a folder is ever deleted
 NO_MEMORY = "Terminating due to java.lang.OutOfMemoryError"  # Java itself says so with ExitOnOutOfMemoryError
 PASSED = re.compile(r"\[minecraft/GameTestServer\]: All (\d+) required tests passed")
+# Said by the mod when the server has stopped: whether anything of ours still leads to its worlds (D-119).
+NOTHING_LEFT = re.compile(r"/INFO\] \[[^]]*\]: Nothing is left of the server$")
+STILL_THERE = re.compile(r"/ERROR\] \[[^]]*\]: STILL THERE of (.*)")
 # Game tests must compile and run this checkout's mod, so nothing that could skip or replace that is accepted.
 SAFE_GRADLE = re.compile(r"-P\w[\w.-]*=.*")
 SAFE_JVM = re.compile(r"-Xm[sx]\w+|-XX:(?!Flags=|VMOptionsFile=).+|-Dneutron\.(?!native\.)[\w.]+=.*")
@@ -279,13 +282,18 @@ def run_tests(command: list[str], locks: list[int], expected: int) -> int:
         for number in ENDS:
             signal.signal(number, lambda n, _: game.send_signal(n))
         signal.pthread_sigmask(signal.SIG_UNBLOCK, ENDS)
-        passed, no_memory = 0, ""
+        servers, no_memory, looked, unseen, still_there = [], "", False, False, []  # how many tests passed on each
         for line in game.stdout:
             print(line, end="", flush=True)
             if NO_MEMORY in line:
                 no_memory = line.partition(NO_MEMORY)[2].strip(" :\n") or "out of memory"
             if found := PASSED.search(line):
-                passed = int(found[1])
+                unseen |= bool(servers) and not looked  # each server is looked at after its own tests
+                servers.append(int(found[1]))
+                looked = False
+            looked |= bool(NOTHING_LEFT.search(line.rstrip()))
+            if found := STILL_THERE.search(line):
+                still_there.append(found[1].strip())
         code = game.wait()
     finally:
         game.kill()  # does nothing if it has ended
@@ -296,8 +304,13 @@ def run_tests(command: list[str], locks: list[int], expected: int) -> int:
         return code or 1
     if code:
         return 128 - code if code < 0 else code
+    passed = min(servers, default=0)
     if passed < max(1, expected):
         print(f"minecraft-copy: FAILED: {passed} required tests passed, but the source has {expected}", file=sys.stderr)
+        return 1
+    if still_there or unseen or not looked:
+        print(f"minecraft-copy: FAILED: all tests passed, but " + (f"something was left of {'; '.join(still_there)}" if still_there
+              else "nobody looked at the end whether anything of the server was left"), file=sys.stderr)
         return 1
     return 0
 

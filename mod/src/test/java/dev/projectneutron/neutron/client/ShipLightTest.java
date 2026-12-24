@@ -28,7 +28,7 @@ class ShipLightTest {
         }
     }
 
-    /** The muzzles of the Fae Queen were black: her turrets had broken off as small ships of their own, and the barrels reached beyond their chunks. */
+    /** The muzzles of a ship were black: her turrets had broken off as small ships of their own, and the barrels reached beyond their chunks. */
     @Test
     void aPartBesideTheChunksOfItsShipIsNotBlack() {
         assertEquals(DAY, ShipLight.brightest(new Ship(Map.of()), true, List.of(BESIDE, BESIDE.north(), BESIDE.west(3))));

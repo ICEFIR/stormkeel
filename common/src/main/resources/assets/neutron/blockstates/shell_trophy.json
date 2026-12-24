@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "neutron:block/dwarven_furniture/shell_trophy"
+    },
+    "facing=east": {
+      "model": "neutron:block/dwarven_furniture/shell_trophy",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "neutron:block/dwarven_furniture/shell_trophy",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "neutron:block/dwarven_furniture/shell_trophy",
+      "y": 270
+    }
+  }
+}

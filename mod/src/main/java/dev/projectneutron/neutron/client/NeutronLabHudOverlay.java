@@ -39,7 +39,7 @@ public final class NeutronLabHudOverlay {
         }
 
         GuiGraphics g = event.getGuiGraphics();
-        String line1 = "NEUTRON LAB [ABI v" + NativeSimBridge.ABI_VERSION + "]";
+        String line1 = "TEST LAB [ABI v" + NativeSimBridge.ABI_VERSION + "]";
         String line2 = String.format("Shields: %d | Drydocks: %d | Actors: %d", shields, drydocks, actors);
         int w = Math.max(mc.font.width(line1), mc.font.width(line2)) + 12;
         int x = 8;

@@ -202,7 +202,7 @@ pub(crate) mod tests {
             w.step_macro_hour();
             assert!(w.cities.iter().all(|c| c.strain == old), "hour {hour}");
             assert!((w.politics.harmonic_strain - old).abs() < 1e-5, "hour {hour}");
-            assert_eq!(w.politics.strain_crisis_active, old >= 0.55, "hour {hour}");
+            assert_eq!(w.politics.harmonic_bore_crisis_active, old >= 0.55, "hour {hour}");
         }
     }
 
@@ -247,7 +247,7 @@ pub(crate) mod tests {
         for hour in 0..2_000 {
             crowd(&mut w, town);
             w.step_macro_hour();
-            calm += u32::from(!w.politics.strain_crisis_active);
+            calm += u32::from(!w.politics.harmonic_bore_crisis_active);
             for (a, b) in pairs {
                 assert!(w.politics.relation(a, b) <= WAR_AT, "hour {hour}: {a:?} and {b:?}");
             }

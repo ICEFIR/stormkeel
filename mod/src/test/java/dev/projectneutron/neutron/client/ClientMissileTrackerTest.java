@@ -131,4 +131,25 @@ class ClientMissileTrackerTest {
             assertTrue(tracker.contains(closeId));
         }
     }
+
+    @Test
+    void slerpUnitAndLocalJetTiltPreserveExactOrientation() {
+        Vec3 mid = MissileRenderer.slerpUnit(new Vec3(0.0, 1.0, 0.0), new Vec3(1.0, 0.0, 0.0), 0.5f);
+        assertEquals(Math.sqrt(0.5), mid.x, 1e-4);
+        assertEquals(Math.sqrt(0.5), mid.y, 1e-4);
+        assertEquals(0.0, mid.z, 1e-4);
+
+        // Nose pointing +X (yaw=90, up=0), exhaust straight aft (-X) -> local (0, 0, -1)
+        org.joml.Vector3f straight = MissileRenderer.localJet(new Vec3(-1.0, 0.0, 0.0), 90.0f, 0.0f);
+        assertEquals(0.0f, straight.x, 1e-4f);
+        assertEquals(0.0f, straight.y, 1e-4f);
+        assertEquals(-1.0f, straight.z, 1e-4f);
+
+        // Nose pointing +Y (yaw=90, up=90), TVC exhaust kicked toward +X -> local (0, -sin, -cos)
+        Vec3 tilted = new Vec3(0.34, -1.0, 0.0).normalize();
+        org.joml.Vector3f local = MissileRenderer.localJet(tilted, 90.0f, 90.0f);
+        assertEquals(0.0f, local.x, 1e-4f);
+        assertTrue(local.y < -0.3f, "expected TVC jet tilt in local -Y, got " + local);
+        assertTrue(local.z < -0.9f, "expected primary exhaust aft in local -Z, got " + local);
+    }
 }

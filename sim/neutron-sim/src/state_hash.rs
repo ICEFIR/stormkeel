@@ -367,7 +367,6 @@ pub(crate) mod tests {
     use crate::fluid::{FluidKind, FluidVessel};
     use crate::politics::{EmpireId, PowerBlocId};
     use crate::shield::{ShieldFieldType, ShieldState, ShieldVolume};
-    use crate::shield_sheets::{Push, Sheets};
     use crate::shield_bank::ShieldHelper;
     use crate::ship_graph::{LinkKind, ShipSubsystemGraph, SubsystemKind};
     use crate::world_graph::{ContractKind, SettlementTier};
@@ -387,9 +386,6 @@ pub(crate) mod tests {
         crate::great_works::tests::start_building(&mut w.macro_world);
         crate::relief::tests::send_relief(&mut w.macro_world);
         w.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
-        let push = Push { sheet: 3, now: [1.0, -0.5], goal: [2.0, -1.0], waits: 9, told: [2.0, -1.0], told_hurries: false };
-        w.shields.placed[0].sheets = Some(Sheets::new(Vec3::new(112.0, 35.25, 43.5)));
-        w.shields.placed[0].sheets.as_mut().unwrap().pushes.push(push);
         w.shields.helpers.push(ShieldHelper { id: 1, space: 1, block: [0; 3], bonus: 0.5 });
         w.fluid_vessels
             .push(FluidVessel::new(1, FluidKind::Honey, 6.0, 0.75));
@@ -420,14 +416,7 @@ pub(crate) mod tests {
             w.shields.placed[0].aboard ^= true;
             w.shields.placed[0].block[1] -= 1;
             w.shields.tell(1, &mut vec![]);
-            w.shields.placed[0].sheets = None;
-            w.shields.placed[0].sheets.as_mut().unwrap().size.y += 1.0;
-            w.shields.placed[0].sheets.as_mut().unwrap().pushes.clear();
-            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].sheet += 1;
-            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].now[1] += 0.5;
-            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].goal[0] += 0.5;
-            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].waits += 1;
-            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].told[0] += 0.5;
+            w.shields.placed[0].gem ^= true;
             w.shields.helpers.clear();
             w.shields.helpers[0].id += 1;
             w.shields.helpers[0].space += 1;
@@ -528,6 +517,15 @@ pub(crate) mod tests {
             w.flights.slots[1].flight.homing.as_mut().unwrap().flown += 1.0;
             w.flights.slots[1].flight.homing.as_mut().unwrap().steered += 1;
             w.flights.slots[1].flight.homing.as_mut().unwrap().burns ^= true;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().nose.x -= 0.5;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().omega.y += 1.0;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().jet.z += 0.5;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().fuel_kg += 1.0;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().thrust_share += 0.25;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().burn_elapsed += 0.5;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().thrust_scale += 0.03;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().turn_scale -= 0.04;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().aim_offset.x += 0.2;
             w.macro_world.hour += 1;
             w.macro_world.rng.next_u64();
             w.macro_world.next_id += 1;
@@ -540,8 +538,8 @@ pub(crate) mod tests {
             w.macro_world.politics.max_strain += 1.0;
             w.macro_world.politics.crisis_threshold += 1.0;
             w.macro_world.politics.drill_pressure_per_hour += 1.0;
-            w.macro_world.politics.ilora_stabilize_per_hour += 1.0;
-            w.macro_world.politics.strain_crisis_active ^= true;
+            w.macro_world.politics.elven_stabilize_per_hour += 1.0;
+            w.macro_world.politics.harmonic_bore_crisis_active ^= true;
             w.macro_world.politics.active_border_skirmishes += 1;
             w.macro_world.cities.pop();
             w.macro_world.cities[0].id += 100;

@@ -359,6 +359,7 @@ public final class ShipTargetGameTests {
         BlockPos at = new BlockPos(3, 1, 3);
         fill(ship, BlockPos.ZERO, new BlockPos(7, 0, 7), Blocks.STONE);
         fill(ship, at, at, Blocks.SHULKER_BOX);
+        Awake.until(helper, ship.host, ship.chunks()); // A box whose land does not run yet never opens.
         ((Container) ship.host.getBlockEntity(ship.origin.offset(at))).setItem(3, new ItemStack(Items.EMERALD, 3));
         launch(helper, ship, HOVER);
         helper.startSequence()

@@ -148,8 +148,8 @@ class Models:
 
     def _faces(self, state: str, pick: int = 0) -> list[Face]:
         plain, _, rest = state.partition("[")
-        name = _split(plain)[1]
-        boxes = next((k for k in BOXES if name.endswith("_" + k) or name == k), "")
+        space, name = _split(plain)
+        boxes = next((k for k in BOXES if name.endswith("_" + k) or name == k), "") if space == "minecraft" else ""   # our own beds and chests have models
         if name.endswith("_wall_hanging_sign") or boxes:
             return self._boxed(name, boxes, dict(p.split("=") for p in rest.rstrip("]").split(",")) if rest else {})
         if name in ("water", "lava", "deep_lava"):

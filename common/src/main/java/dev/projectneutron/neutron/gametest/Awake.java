@@ -39,11 +39,15 @@ public final class Awake {
 
     /** Holds every chunk between two corners until the test ends, and returns when all of them run. No two tests share a hold. */
     public static void land(GameTestHelper helper, BlockPos from, BlockPos to) {
-        until(helper, helper.getLevel(), held(helper.testInfo, from, to));
+        land(helper, helper.getLevel(), from, to);
     }
 
-    private static List<ChunkPos> held(GameTestInfo test, BlockPos from, BlockPos to) {
-        ServerLevel level = test.getLevel();
+    /** The same in another dimension. */
+    public static void land(GameTestHelper helper, ServerLevel level, BlockPos from, BlockPos to) {
+        until(helper, level, held(helper.testInfo, level, from, to));
+    }
+
+    private static List<ChunkPos> held(GameTestInfo test, ServerLevel level, BlockPos from, BlockPos to) {
         List<ChunkPos> chunks = ChunkPos.rangeClosed(new ChunkPos(from), new ChunkPos(to)).toList();
         long ticket = tickets++;
         chunks.forEach(chunk -> level.getChunkSource().addRegionTicket(TICKET, chunk, TICKS, ticket, true));
@@ -65,7 +69,7 @@ public final class Awake {
     /** For every test as its room is made. @return whether all land around it runs by now */
     public static BooleanSupplier around(GameTestInfo test) {
         AABB land = landOf(test);
-        List<ChunkPos> chunks = held(test, BlockPos.containing(land.getMinPosition()), BlockPos.containing(land.getMaxPosition()));
+        List<ChunkPos> chunks = held(test, test.getLevel(), BlockPos.containing(land.getMinPosition()), BlockPos.containing(land.getMaxPosition()));
         return () -> chunks.stream().allMatch(chunk -> runs(test.getLevel(), chunk));
     }
 

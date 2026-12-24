@@ -162,6 +162,7 @@ public final class MachineRiders {
         private Place on;
         private Vec3 at;
         private int steps;
+        private double stride;   // on the part, in this tick
         private final Glide glide = new Glide();
     }
 
@@ -365,13 +366,33 @@ public final class MachineRiders {
     }
 
     private static void show(LivingEntity one, Shown shown) {
+        Vec3 before = shown.at;
         if (shown.goal != null && shown.steps > 0) {
             shown.at = shown.at.closerThan(shown.goal.at, FAR) ? shown.at.lerp(shown.goal.at, 1.0 / shown.steps--) : shown.goal.at;
         }
+        shown.stride = shown.at.subtract(before).horizontalDistance();
         shown.glide.next(shown.goal != null && part(one.level(), shown.on) instanceof Moving part ? part.to().out(shown.at) : null, one.position());
         if (shown.goal == null && shown.glide.over()) {
             SHOWN.remove(one);
         }
+    }
+
+    /**
+     * On a client: how far somebody has gone with their own legs in this tick, if they went so far in the world. Who rides goes only as far as
+     * they get on the part.
+     */
+    public static float stride(LivingEntity one, float world) {
+        if (!one.level().isClientSide) {
+            return world;
+        }
+        if (SHOWN.get(one) instanceof Shown shown && shown.glide.rode) {
+            return (float) shown.stride;
+        }
+        return MachinePeople.along(one) instanceof Vec3 along ? stride(new Vec3(one.getX() - one.xo, 0, one.getZ() - one.zo), along) : world;
+    }
+
+    static float stride(Vec3 way, Vec3 along) {
+        return (float) way.subtract(along).horizontalDistance();
     }
 
     /** On a client: how far from where the game has somebody they are to be seen, between the last tick and this one. */

@@ -13,7 +13,6 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ship_parts import skybattle_palette as sky  # noqa: E402
 from ship_parts.block_models import Models  # noqa: E402
 from ship_parts.crag import Crag, demo_plan  # noqa: E402
 from ship_parts.game_textures import GameFiles, main_face  # noqa: E402
@@ -79,26 +78,6 @@ class Palettes(unittest.TestCase):
         self.assertNotIn("gold", mats)
         with self.assertRaises(KeyError):
             mats["gold"]
-
-
-class Blend(Refusals):
-    """`read` stands in for Blender opening the file."""
-
-    def test_the_file_or_a_picture_in_it_is_missing(self) -> None:
-        file = self.dir / "sky.blend"
-        call = lambda read=None: sky.get_skybattle_image("alpine_stream", file) if read is None else sky.load_skybattle_images(["alpine_stream"], file, read)
-        self.refuses(FileNotFoundError, call, "alpine_stream", file)
-        file.write_text(POINTER)
-        self.refuses(ValueError, call, "alpine_stream", file, "git lfs pull")
-        file.write_bytes(b"\x28\xb5\x2f\xfd")
-
-        def broken(path: Path, names: list[str]) -> dict:
-            raise OSError("not a library file")
-
-        self.refuses(OSError, lambda: call(broken), "alpine_stream", file, "not a library file")
-        turf = {"alpine_turf": (1, 1, "sRGB", np.ones(4, np.float32))}
-        self.refuses(KeyError, lambda: call(lambda path, names: turf), "alpine_stream", file)
-        self.refuses(ValueError, lambda: call(lambda path, names: turf | {"alpine_stream": None}), "alpine_stream", file)
 
 
 class GameModels(Refusals):

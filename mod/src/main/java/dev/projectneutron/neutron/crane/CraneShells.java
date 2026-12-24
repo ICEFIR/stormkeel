@@ -41,6 +41,15 @@ public final class CraneShells {
         this.roundHalf = roundHalf;
     }
 
+    double roundHalf() {
+        return roundHalf;
+    }
+
+    /** What a shell with its middle there covers: from and to along the rails, and across. */
+    double[] under(double x, double y) {
+        return new double[] {x - longHalf, x + longHalf, y - roundHalf, y + roundHalf};
+    }
+
     /** The same deck once more, to try something on it. */
     CraneShells copy() {
         CraneShells out = new CraneShells(longHalf, roundHalf);

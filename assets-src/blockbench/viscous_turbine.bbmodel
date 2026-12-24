@@ -571,19 +571,19 @@
     {
       "name": "brass_casing.png",
       "id": "0",
-      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/brass_casing.png",
+      "relative_path": "../../common/src/main/resources/assets/neutron/textures/block/brass_casing.png",
       "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABAklEQVR4nKWTMY7CMBREX9BWHCAHQCmjlYtULnwMxAFcWZyAc6xS5TQuqFJYyKVPkBrRssXKlm1YQDCN9WXN/Pnz7eaw3Vz5AF8ARsu3yON0/BMAUPsT9ucb7wK96PAu3CX1okPtT+zEGYBVvNiJM+N0BEjkXnQ3At4FRr0uRwBQQ1t0iWLPsMqL2NG7kARrF3WdBOy84F3Azgu96LDzUowT69rZzQj5GUn5loyWRcCFg3jGLmpoUUNbEOrtJIHY0WhZBFrj3wzyAO28FI4eIQnk1tTQprmjszzU3EUK8RHy4GpHyYGZLhgt764rd2e0xEyXVDeH7eZqtHz55dVoPv3Ov8nQf1uLEk5nAAAAAElFTkSuQmCC"
     },
     {
       "name": "viscous_turbine_side.png",
       "id": "1",
-      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/viscous_turbine_side.png",
+      "relative_path": "../../common/src/main/resources/assets/neutron/textures/block/viscous_turbine_side.png",
       "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAz0lEQVR4nGOsClP6z0ABYGFgYGDISrEiS/O0OccgBjAwMDDskuqoJEWz1LaQdgYGBgYmsqxGAnAXOO0zyWRgYGDYc+QbK0zMxYbrt4yNAVzxkyMXGOBqTLQYMFyArhmbjchqMAxAB9hsRwdwA5BNTqiw4ifGdpwueHLkwhtibMdqADF+R1aD1QXYbMflLRZkDl7bjxz7iE0NhguQbWdgYBAh5EK4Adhsf3LkwhtCaQPuhRs/FOQYGBgYbuz5gCStwCBjguDd+AGlkdQwUpqdAffEUQAKd37BAAAAAElFTkSuQmCC"
     },
     {
       "name": "andesite_hull.png",
       "id": "2",
-      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/andesite_hull.png",
+      "relative_path": "../../common/src/main/resources/assets/neutron/textures/block/andesite_hull.png",
       "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAA7ElEQVR4nKWTsQqDMBCGf4uj+AAiUkoHcerQKYODU4fShxUHJwcHHyE4iAQJvkY7lAsXmzjUW3Ix+f/7Ti7B7S7eOBAhAIiy+ks89N3XAADapsbj+QIAqHnyis6XK9qmRhxHAIATHeRFATVPGPrOusxXqpoXhdkbA4okzUy+R0IR+g5WvSBJM6x6+fnGwyLgqHSRCyjnppYB9c+NXGReAlFWWPXi7J1MkzSzqCwDNU/emeCm3hZ4tb02vAS82tB3TpNVL/sEap6M0PUvRFm5CUYpLeF2BjjNKKXJzSDFcWSNMUfervQOACA4+pw/bzpkp78kSNsAAAAASUVORK5CYII="
     }
   ]

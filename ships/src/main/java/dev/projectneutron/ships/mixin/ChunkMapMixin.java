@@ -34,7 +34,7 @@ abstract class ChunkMapMixin {
         }
     }
 
-    /** Around each hull lie hundreds of chunks that nothing can ever be written to. They are not worth a place on disk. */
+    /** Around each hull lie chunks that nothing can ever be written to. They are not worth a place on disk. */
     @Inject(method = "save(Lnet/minecraft/world/level/chunk/ChunkAccess;)Z", at = @At("HEAD"), cancellable = true)
     private void neutron$saveHullsOnly(ChunkAccess chunk, CallbackInfoReturnable<Boolean> cir) {
         if (level instanceof ShipHostLevel && !ServerShips.get().isHull(chunk.getPos())) {

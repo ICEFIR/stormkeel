@@ -32,6 +32,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** The shields this client knows, and where they are drawn. Only the client's main thread uses this. */
 final class ShieldDomes {
@@ -77,7 +78,7 @@ final class ShieldDomes {
         float now = now();
         if (payload.reset()) {
             SHOWN.clear();
-            ShieldBlows.forget();
+            ShieldBlows.HERE.get().toldAnew();
         }
         payload.gone().forEach(SHOWN::remove);
         for (Dome dome : payload.placed()) {
@@ -85,8 +86,10 @@ final class ShieldDomes {
             if (shown == null) {
                 SHOWN.put(dome.id(), new Shown(dome, new ShieldLook(dome.step(), !payload.reset(), now)));
             } else {
+                if (!Objects.equals(shown.dome.body().sheets(), dome.body().sheets())) {
+                    shown.look.sheets.forget(); // they lie elsewhere now
+                }
                 shown.dome = dome;
-                shown.look.sheets.rest(); // where they are now is told as well
             }
         }
         for (NeutronShieldsPayload.Hit hit : payload.hits()) {
@@ -95,23 +98,16 @@ final class ShieldDomes {
                 continue;
             }
             ShieldBody body = shown.dome.body();
+            shown.look.shaken(hit.share(), now);
+            Vec3 place = body.towards(new Vec3(hit.x(), hit.y(), hit.z()));
             if (body.sheets() != null) {
-                if (hit.sheet() < 0 || hit.sheet() >= ShieldSheets.COUNT) {
-                    continue; // of a body that it does not have any more
-                }
-                shown.look.sheets.hit(hit, body.sheets(), now);
-                ShieldBlows.felt(shown.dome, hit.place(body.sheets()), hit.blow(), now);
+                shown.look.sheets.hit(hit, body.sheets().nearest(place), place, now);
             } else {
-                shown.look.hit(new Vector3f(hit.x(), hit.y(), hit.z()), hit.blow(), hit.broke(), now);
-                ShieldBlows.felt(shown.dome, body.towards(new Vec3(hit.x(), hit.y(), hit.z())), hit.blow(), now);
+                shown.look.hit(new Vector3f(hit.x(), hit.y(), hit.z()), hit.blow(), hit.force(), hit.broke(), now);
             }
+            ShieldBlows.HERE.get().felt(shown.dome, place, hit, now);
         }
-        for (NeutronShieldsPayload.Push push : payload.pushes()) {
-            Shown shown = SHOWN.get(push.id());
-            if (shown != null) {
-                shown.look.sheets.push(push, now);
-            }
-        }
+        ShieldBlows.HERE.get().told(now);
         for (Dome dome : payload.placed()) { // after the hits, as it fails from the last one on
             SHOWN.get(dome.id()).look.strength(dome.step(), now);
         }
@@ -126,7 +122,6 @@ final class ShieldDomes {
 
     static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         SHOWN.clear();
-        ShieldBlows.forget();
     }
 
     static void onRenderLevelStage(RenderLevelStageEvent event) {
@@ -276,7 +271,6 @@ final class ShieldDomes {
         /** @param share of its light */
         void addSheets(List<SheetLight.Seen> all, float share, float now) {
             ShieldSheets sheets = body.sheets();
-            look.sheets.glide(now);
             for (int i = 0; i < sheets.all().size(); i++) {
                 ShieldSheets.Sheet sheet = sheets.all().get(i);
                 float lit = look.sheets.lit(i, now);

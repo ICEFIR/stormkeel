@@ -1,0 +1,139 @@
+{
+  "variants": {
+    "across=0,along=0,facing=north": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_0"
+    },
+    "across=0,along=1,facing=north": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_1"
+    },
+    "across=0,along=2,facing=north": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_2"
+    },
+    "across=1,along=0,facing=north": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_0"
+    },
+    "across=1,along=1,facing=north": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_1"
+    },
+    "across=1,along=2,facing=north": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_2"
+    },
+    "across=2,along=0,facing=north": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_0"
+    },
+    "across=2,along=1,facing=north": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_1"
+    },
+    "across=2,along=2,facing=north": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_2"
+    },
+    "across=0,along=0,facing=east": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_0",
+      "y": 90
+    },
+    "across=0,along=1,facing=east": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_1",
+      "y": 90
+    },
+    "across=0,along=2,facing=east": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_2",
+      "y": 90
+    },
+    "across=1,along=0,facing=east": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_0",
+      "y": 90
+    },
+    "across=1,along=1,facing=east": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_1",
+      "y": 90
+    },
+    "across=1,along=2,facing=east": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_2",
+      "y": 90
+    },
+    "across=2,along=0,facing=east": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_0",
+      "y": 90
+    },
+    "across=2,along=1,facing=east": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_1",
+      "y": 90
+    },
+    "across=2,along=2,facing=east": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_2",
+      "y": 90
+    },
+    "across=0,along=0,facing=south": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_0",
+      "y": 180
+    },
+    "across=0,along=1,facing=south": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_1",
+      "y": 180
+    },
+    "across=0,along=2,facing=south": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_2",
+      "y": 180
+    },
+    "across=1,along=0,facing=south": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_0",
+      "y": 180
+    },
+    "across=1,along=1,facing=south": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_1",
+      "y": 180
+    },
+    "across=1,along=2,facing=south": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_2",
+      "y": 180
+    },
+    "across=2,along=0,facing=south": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_0",
+      "y": 180
+    },
+    "across=2,along=1,facing=south": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_1",
+      "y": 180
+    },
+    "across=2,along=2,facing=south": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_2",
+      "y": 180
+    },
+    "across=0,along=0,facing=west": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_0",
+      "y": 270
+    },
+    "across=0,along=1,facing=west": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_1",
+      "y": 270
+    },
+    "across=0,along=2,facing=west": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_0_2",
+      "y": 270
+    },
+    "across=1,along=0,facing=west": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_0",
+      "y": 270
+    },
+    "across=1,along=1,facing=west": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_1",
+      "y": 270
+    },
+    "across=1,along=2,facing=west": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_1_2",
+      "y": 270
+    },
+    "across=2,along=0,facing=west": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_0",
+      "y": 270
+    },
+    "across=2,along=1,facing=west": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_1",
+      "y": 270
+    },
+    "across=2,along=2,facing=west": {
+      "model": "neutron:block/dwarven_furniture/mountain_banner_2_2",
+      "y": 270
+    }
+  }
+}

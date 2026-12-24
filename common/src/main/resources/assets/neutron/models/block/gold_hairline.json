@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:line",
+  "layers": [
+    {
+      "width": 2,
+      "height": 1,
+      "texture": "paint"
+    }
+  ],
+  "textures": {
+    "paint": "neutron:block/gold_plain",
+    "particle": "neutron:block/gold_plain"
+  }
+}

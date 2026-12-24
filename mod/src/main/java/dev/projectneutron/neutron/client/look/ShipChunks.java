@@ -57,7 +57,7 @@ final class ShipChunks {
     }
 
     /** Which of its eight half blocks a block fills and keeps the light from: bit x + 2y + 4z. Glass, bars and plants fill none. */
-    private static byte halves(BlockState state) {
+    static byte halves(BlockState state) {
         if (HALVES.containsKey(state)) {
             return HALVES.getByte(state);
         }

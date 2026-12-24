@@ -15,7 +15,7 @@ from ship_parts.build_check import FAMILIES, FLUID, role
 from ship_parts.forge_lava import LIQUID, PLACES, POOL, PX, SHADES, picture
 from ship_parts.room_light import shines
 
-JAVA = Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron"
+JAVA = Path(__file__).resolve().parents[2] / "common/src/main/java/dev/projectneutron/neutron"
 
 
 def top_first(name: str, t: float = 0.0) -> np.ndarray:

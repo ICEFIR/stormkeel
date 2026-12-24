@@ -1,0 +1,544 @@
+{
+  "variants": {
+    "facing=north,sunk=0,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_0"
+    },
+    "facing=north,sunk=0,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_0"
+    },
+    "facing=north,sunk=0,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_0"
+    },
+    "facing=north,sunk=0,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_0"
+    },
+    "facing=north,sunk=0,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_0"
+    },
+    "facing=north,sunk=0,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_0"
+    },
+    "facing=north,sunk=0,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_0"
+    },
+    "facing=north,sunk=0,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_0"
+    },
+    "facing=north,sunk=0,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_0"
+    },
+    "facing=north,sunk=0,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_0"
+    },
+    "facing=north,sunk=0,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_0"
+    },
+    "facing=north,sunk=0,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_0"
+    },
+    "facing=north,sunk=1,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_1"
+    },
+    "facing=north,sunk=1,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_1"
+    },
+    "facing=north,sunk=1,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_1"
+    },
+    "facing=north,sunk=1,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_1"
+    },
+    "facing=north,sunk=1,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_1"
+    },
+    "facing=north,sunk=1,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_1"
+    },
+    "facing=north,sunk=1,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_1"
+    },
+    "facing=north,sunk=1,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_1"
+    },
+    "facing=north,sunk=1,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_1"
+    },
+    "facing=north,sunk=1,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_1"
+    },
+    "facing=north,sunk=1,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_1"
+    },
+    "facing=north,sunk=1,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_1"
+    },
+    "facing=north,sunk=2,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_2"
+    },
+    "facing=north,sunk=2,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_2"
+    },
+    "facing=north,sunk=2,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_2"
+    },
+    "facing=north,sunk=2,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_2"
+    },
+    "facing=north,sunk=2,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_2"
+    },
+    "facing=north,sunk=2,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_2"
+    },
+    "facing=north,sunk=2,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_2"
+    },
+    "facing=north,sunk=2,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_2"
+    },
+    "facing=north,sunk=2,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_2"
+    },
+    "facing=north,sunk=2,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_2"
+    },
+    "facing=north,sunk=2,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_2"
+    },
+    "facing=north,sunk=2,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_2"
+    },
+    "facing=east,sunk=0,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_0",
+      "y": 90
+    },
+    "facing=east,sunk=0,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_0",
+      "y": 90
+    },
+    "facing=east,sunk=0,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_0",
+      "y": 90
+    },
+    "facing=east,sunk=0,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_0",
+      "y": 90
+    },
+    "facing=east,sunk=0,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_0",
+      "y": 90
+    },
+    "facing=east,sunk=0,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_0",
+      "y": 90
+    },
+    "facing=east,sunk=0,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_0",
+      "y": 90
+    },
+    "facing=east,sunk=0,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_0",
+      "y": 90
+    },
+    "facing=east,sunk=0,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_0",
+      "y": 90
+    },
+    "facing=east,sunk=0,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_0",
+      "y": 90
+    },
+    "facing=east,sunk=0,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_0",
+      "y": 90
+    },
+    "facing=east,sunk=0,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_0",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_1",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_1",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_1",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_1",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_1",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_1",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_1",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_1",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_1",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_1",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_1",
+      "y": 90
+    },
+    "facing=east,sunk=1,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_1",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_2",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_2",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_2",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_2",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_2",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_2",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_2",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_2",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_2",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_2",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_2",
+      "y": 90
+    },
+    "facing=east,sunk=2,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_2",
+      "y": 90
+    },
+    "facing=south,sunk=0,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_0",
+      "y": 180
+    },
+    "facing=south,sunk=0,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_0",
+      "y": 180
+    },
+    "facing=south,sunk=0,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_0",
+      "y": 180
+    },
+    "facing=south,sunk=0,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_0",
+      "y": 180
+    },
+    "facing=south,sunk=0,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_0",
+      "y": 180
+    },
+    "facing=south,sunk=0,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_0",
+      "y": 180
+    },
+    "facing=south,sunk=0,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_0",
+      "y": 180
+    },
+    "facing=south,sunk=0,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_0",
+      "y": 180
+    },
+    "facing=south,sunk=0,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_0",
+      "y": 180
+    },
+    "facing=south,sunk=0,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_0",
+      "y": 180
+    },
+    "facing=south,sunk=0,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_0",
+      "y": 180
+    },
+    "facing=south,sunk=0,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_0",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_1",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_1",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_1",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_1",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_1",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_1",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_1",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_1",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_1",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_1",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_1",
+      "y": 180
+    },
+    "facing=south,sunk=1,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_1",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_2",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_2",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_2",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_2",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_2",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_2",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_2",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_2",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_2",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_2",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_2",
+      "y": 180
+    },
+    "facing=south,sunk=2,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_2",
+      "y": 180
+    },
+    "facing=west,sunk=0,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_0",
+      "y": 270
+    },
+    "facing=west,sunk=0,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_0",
+      "y": 270
+    },
+    "facing=west,sunk=0,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_0",
+      "y": 270
+    },
+    "facing=west,sunk=0,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_0",
+      "y": 270
+    },
+    "facing=west,sunk=0,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_0",
+      "y": 270
+    },
+    "facing=west,sunk=0,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_0",
+      "y": 270
+    },
+    "facing=west,sunk=0,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_0",
+      "y": 270
+    },
+    "facing=west,sunk=0,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_0",
+      "y": 270
+    },
+    "facing=west,sunk=0,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_0",
+      "y": 270
+    },
+    "facing=west,sunk=0,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_0",
+      "y": 270
+    },
+    "facing=west,sunk=0,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_0",
+      "y": 270
+    },
+    "facing=west,sunk=0,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_0",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_1",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_1",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_1",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_1",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_1",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_1",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_1",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_1",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_1",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_1",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_1",
+      "y": 270
+    },
+    "facing=west,sunk=1,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_1",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=toy_ship": {
+      "model": "neutron:block/dwarven_furniture/keepsake_toy_ship_2",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=cap": {
+      "model": "neutron:block/dwarven_furniture/keepsake_cap_2",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=pipe": {
+      "model": "neutron:block/dwarven_furniture/keepsake_pipe_2",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=book": {
+      "model": "neutron:block/dwarven_furniture/keepsake_book_2",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=candle": {
+      "model": "neutron:block/dwarven_furniture/keepsake_candle_2",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=boots": {
+      "model": "neutron:block/dwarven_furniture/keepsake_boots_2",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=mug": {
+      "model": "neutron:block/dwarven_furniture/keepsake_mug_2",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=gear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_gear_2",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=bear": {
+      "model": "neutron:block/dwarven_furniture/keepsake_bear_2",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=horn": {
+      "model": "neutron:block/dwarven_furniture/keepsake_horn_2",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=stone": {
+      "model": "neutron:block/dwarven_furniture/keepsake_stone_2",
+      "y": 270
+    },
+    "facing=west,sunk=2,thing=comb": {
+      "model": "neutron:block/dwarven_furniture/keepsake_comb_2",
+      "y": 270
+    }
+  }
+}

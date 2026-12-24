@@ -134,12 +134,12 @@ def other_games(root: Path, words: list[str]) -> list[Finding]:
     if not words:
         return []
     listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", *READABLE], capture_output=True, text=True, check=True)
-    # Captions are in capitals. Other spellings stay free: some are command words.
+    # Captions are in capitals. Other spellings stay free, because they may be command words or parts.
     spellings = [re.escape(s) for w in words for s in (w, w.upper())]
     word = re.compile(rf"(?<!\w)(?:{'|'.join(spellings)})(?!\w)")
     return [Finding("retired", "fail", path, f"line {n} says `{hit[0]}`, a name from another game")
             for path in listed.stdout.split("\0") if path and (root / path).is_file()
-            and not path.startswith("docs/decisions/") and path != "config/docs-check.toml"
+            and not path.startswith("docs/decisions/") and path not in ("config/docs-check.toml", "config/old-names.toml")
             for n, line in enumerate((root / path).read_text(errors="replace").split("\n"), 1) if (hit := word.search(line))]
 
 
@@ -323,6 +323,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cfg = tomllib.loads(args.config.read_text())
+    more = args.config.with_name("old-names.toml")
+    for key, names in tomllib.loads(more.read_text()).items() if more.is_file() else ():
+        cfg[key] = [*cfg.get(key, []), *names]
     enforce = set(GROUPS) if args.strict else set(cfg.get("enforce", []))
     unknown = enforce - set(GROUPS)
     if unknown:

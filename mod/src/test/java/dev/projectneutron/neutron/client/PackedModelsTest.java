@@ -22,7 +22,7 @@ public class PackedModelsTest {
             for (Path mesh : meshes) {
                 assertTrue(
                     Files.readAllLines(mesh).stream().anyMatch(line -> line.startsWith("f ")),
-                    mesh + " has no faces; run `git lfs pull --include \"mod/src/main/resources/**\"`"
+                    mesh + " has no faces; run `git lfs pull --include \"common/src/main/resources/**\"`"
                 );
             }
         }

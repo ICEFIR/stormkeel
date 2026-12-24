@@ -1,11 +1,13 @@
 package dev.projectneutron.ships.client;
 
+import dev.projectneutron.ships.MarkPackets;
 import dev.projectneutron.ships.NeutronShips;
 import dev.projectneutron.ships.TwoPlayers;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
@@ -34,6 +36,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
  * The two clients of {@link TwoPlayers}. Alice hosts the world and stands still; Bob joins her and walks up and down the deck.
+ * On a skiff she steers and he marks the other one; each lets go when their own client knows the target.
  * Nobody has to log in to this world, so it listens on this computer alone, announces itself to nobody, takes only these
  * two and knows no commands. That is why it does not use Minecraft's own way of opening a world, which does the opposite.
  */
@@ -59,11 +62,20 @@ final class TwoPlayersClient {
     private AbstractSignEditScreen sign;
     private int signs;
     private int signOpen;
+    private int crewTicks;
+    private int ashoreTicks;
+    private int looks;
+    /** Seen, hidden with its key, and seen again: only then does the player let go. */
+    private int signChanges;
+    private Vec3 boardedAt = Vec3.ZERO;
 
     static void registerIfRequested() {
         TwoPlayersClient client = new TwoPlayersClient();
         if (ROLE.equals("Alice")) {
-            NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre event) -> client.host());
+            NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre event) -> {
+                client.host();
+                client.workSkiff();
+            });
             NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> client.writeSigns());
             NeoForge.EVENT_BUS.addListener((ClientPauseChangeEvent.Pre event) -> event.setCanceled(event.isPaused())); // Bob is there too.
             NeoForge.EVENT_BUS.addListener((PlayerNegotiationEvent event) -> {
@@ -164,7 +176,9 @@ final class TwoPlayersClient {
         if (minecraft.player != null) {
             joinedOnce = true;
             waited = 0;
-            walk();
+            if (!workSkiff()) {
+                walk();
+            }
         } else if (atMenu() && (minecraft.screen instanceof TitleScreen || minecraft.screen instanceof DisconnectedScreen || !joinedOnce && !(minecraft.screen instanceof ConnectScreen))
             && ++waited > RETRY_TICKS) {
             waited = 0;
@@ -173,6 +187,65 @@ final class TwoPlayersClient {
                 new TitleScreen(), minecraft, ServerAddress.parseString(address), new ServerData("Alice", address, ServerData.Type.OTHER), false, null
             );
         }
+    }
+
+    /** Aboard a skiff: takes the own place with a click on it, works there with the ordinary keys and leaves it. False on any other ship. */
+    private boolean workSkiff() {
+        ClientShip ship = minecraft.player == null ? null : ShipRiding.ship();
+        if (ship == null || !hasRing(ship)) {
+            crewTicks = 0;
+            if (signChanges > 0 && ship != null && ++ashoreTicks == 30 && (MarkControls.isDrawn() || MarkControls.state() != null && MarkControls.state().target() != MarkPackets.NOTHING)) {
+                NeutronShips.LOGGER.error("TWO PLAYERS FAILED: {} still has the mark of a ship they left", ROLE);
+                minecraft.stop();
+            }
+            return false;
+        }
+        if (crewTicks++ == 0) {
+            boardedAt = ship.pose().position();
+            minecraft.options.keyUp.setDown(false);
+        }
+        boolean steers = ROLE.equals("Alice");
+        MarkPackets.State mark = MarkControls.state();
+        boolean known = mark != null && mark.ship() == ship.id && mark.target() != MarkPackets.NOTHING;
+        boolean atPlace = steers ? HelmControls.hasWheel() : mark != null && mark.ship() == ship.id && mark.atRing();
+        minecraft.options.keyUp.setDown(steers && atPlace && !known);
+        if (known && signChanges < 3 && crewTicks % 10 == 0 && MarkControls.isDrawn() == (signChanges != 1)) {
+            if (++signChanges < 3) {
+                KeyMapping.click(MarkControls.SHOW.getKey());
+            }
+        }
+        minecraft.options.keyShift.setDown(atPlace && known && signChanges == 3);
+        minecraft.options.keyAttack.setDown(!steers && atPlace && !known); // Held all the time, and pressed anew in between.
+        if (known || crewTicks % 10 != 0) {
+            return true;
+        }
+        if (!atPlace) {
+            lookAt(ship.pose().toWorld(Vec3.atCenterOf(ship.origin.offset(steers ? TwoPlayers.HELM : TwoPlayers.RING))));
+            KeyMapping.click(minecraft.options.keyUse.getKey());
+        } else if (!steers && ship.pose().position().distanceTo(boardedAt) > 5) {
+            if (looks++ == 0) {
+                lookAt(minecraft.player.getEyePosition().add(0, 100, 10)); // Nothing there. The next click must count although the button was never seen up.
+                KeyMapping.click(minecraft.options.keyAttack.getKey());
+                return true;
+            }
+            for (ClientShip other : ClientShips.all()) {
+                if (other != ship && hasRing(other)) {
+                    lookAt(other.pose().toWorld(Vec3.atLowerCornerOf(other.origin).add(3.5, 1.5, 8)));
+                    KeyMapping.click(minecraft.options.keyAttack.getKey());
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasRing(ClientShip ship) {
+        return TwoPlayers.isRing(ship.level.getBlockState(ship.origin.offset(TwoPlayers.RING)));
+    }
+
+    private void lookAt(Vec3 place) {
+        Vec3 way = place.subtract(minecraft.player.getEyePosition());
+        minecraft.player.setYRot((float) Math.toDegrees(Mth.atan2(-way.x, way.z)));
+        minecraft.player.setXRot((float) -Math.toDegrees(Mth.atan2(way.y, way.horizontalDistance())));
     }
 
     /** With the ordinary keys, between the gun and the stern. */

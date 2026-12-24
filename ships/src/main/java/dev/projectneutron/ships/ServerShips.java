@@ -192,6 +192,11 @@ public final class ServerShips {
         return ship;
     }
 
+    /** For tests: the number of the next new ship. Those from there on are newer than this call. */
+    public int nextId() {
+        return registry.nextId;
+    }
+
     static BlockPos originOf(int id) {
         return new BlockPos(id * PLOT_BLOCKS + PLOT_MARGIN, DECK_Y, PLOT_MARGIN);
     }
@@ -283,6 +288,7 @@ public final class ServerShips {
             return;
         }
         ship.helm.release();
+        ship.mark.release();
         ship.removal = new ShipRemoval(ship, false);
         land(ship);
         registry.setDirty();
@@ -440,6 +446,8 @@ public final class ServerShips {
         long loose = System.nanoTime();
         readingBudget.nextTick();
         ships.values().forEach(ship -> ship.helm.tick());
+        players.values().forEach(ShipPlayer::forgetMark);
+        ships.values().forEach(ship -> ship.mark.tick());
         for (ShipFleet fleet : fleets.values()) {
             String failure = fleet.step(ships.values(), tick());
             if (failure != null) {

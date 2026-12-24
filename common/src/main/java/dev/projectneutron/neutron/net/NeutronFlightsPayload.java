@@ -30,10 +30,15 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     public static final int MISSILE_REFRESH_TICKS = 10;
     public static final int HEADER_BYTES = 16;
     public static final int ROUND_BYTES = 42;
+    /** Extra wire bytes carried by missile rounds: packed nose (4) + packed exhaust jet (4) + thrust share (1). */
+    public static final int MISSILE_ATTITUDE_BYTES = 9;
     public static final int END_BYTES = 29;
     public static final int HIT_BYTES = 43;
     /** More for one aboard a ship. */
     public static final int ABOARD_BYTES = 21;
+
+    /** From where a shell starts to the end of the barrel, in blocks. */
+    public static final double BARREL = 1.6;
 
     /** Why a round is told of (low nibble of {@link Round#why}). */
     public static final int LAUNCHED = 0;
@@ -52,12 +57,33 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     public static final int BURST = 5;
 
     /**
-     * @param at  where it is when the next tick begins, with its speed then
-     * @param gun which make of gun it came from, by its number in {@code munitions.toml}; 0 for a missile
+     * @param at     where it is when the next tick begins, with its speed then
+     * @param gun    which make of gun it came from, by its number in {@code munitions.toml}; 0 for a missile
+     * @param nose   packed 10-10-10 unit body nose axis (matches Rust {@code pack_normal}); 0 for shells
+     * @param jet    packed 10-10-10 unit exhaust jet axis (matches Rust {@code pack_normal}); 0 for shells
+     * @param thrust quantized motor throttle 0..255 (0.0..1.0); 0 for shells or unpowered flight
      */
-    public record Round(int id, int why, Vec3 at, Vec3 speed, int gun) {
+    public record Round(int id, int why, Vec3 at, Vec3 speed, int gun, int nose, int jet, int thrust) {
+        public Round {
+            if ((why & MISSILE) == 0) {
+                nose = 0;
+                jet = 0;
+                thrust = 0;
+            } else {
+                thrust = Math.clamp(thrust, 0, 255);
+            }
+        }
+
+        public Round(int id, int why, Vec3 at, Vec3 speed, int gun) {
+            this(id, why, at, speed, gun, 0, 0, 0);
+        }
         public int reason() {
             return why & WHY_MASK;
+        }
+
+        /** The end of the barrel it comes from. */
+        public Vec3 muzzle() {
+            return at.add(speed.normalize().scale(BARREL));
         }
 
         public boolean isMissile() {
@@ -72,6 +98,60 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
         public boolean concerns(Vec3 eye) {
             return at.closerThan(eye, reason() == LAUNCHED && !isMissile() ? Math.max(SEEN_FROM, GunTuning.bore(gun).heard()) : SEEN_FROM);
         }
+
+        public int wireBytes() {
+            return isMissile() ? ROUND_BYTES + MISSILE_ATTITUDE_BYTES : ROUND_BYTES;
+        }
+
+        public Vec3 noseDir() {
+            Vec3 n = unpackNormal(nose);
+            if (n.lengthSqr() > 1e-6) {
+                return n;
+            }
+            return speed.lengthSqr() > 1e-6 ? speed.normalize() : new Vec3(0.0, 1.0, 0.0);
+        }
+
+        public Vec3 jetDir() {
+            Vec3 j = unpackNormal(jet);
+            return j.lengthSqr() > 1e-6 ? j : noseDir().scale(-1.0);
+        }
+
+        public float thrustShare() {
+            return thrust / 255.0f;
+        }
+    }
+
+    /** Matches Rust {@code flights::pack_normal}: three signed 10-bit components in [-511, 511]. */
+    public static int packNormal(Vec3 dir) {
+        double len2 = dir.lengthSqr();
+        if (!(len2 > 1e-12) || !Double.isFinite(len2)) {
+            return 0;
+        }
+        double inv = 1.0 / Math.sqrt(len2);
+        int x = (int) Math.round(Math.clamp(dir.x * inv, -1.0, 1.0) * 511.0) & 0x3FF;
+        int y = (int) Math.round(Math.clamp(dir.y * inv, -1.0, 1.0) * 511.0) & 0x3FF;
+        int z = (int) Math.round(Math.clamp(dir.z * inv, -1.0, 1.0) * 511.0) & 0x3FF;
+        return x | (y << 10) | (z << 20);
+    }
+
+    /** Matches Rust {@code flights::unpack_normal}. Returns {@link Vec3#ZERO} if the packed vector is zero. */
+    public static Vec3 unpackNormal(int packed) {
+        double x = (((packed) << 22) >> 22) / 511.0;
+        double y = (((packed >>> 10) << 22) >> 22) / 511.0;
+        double z = (((packed >>> 20) << 22) >> 22) / 511.0;
+        double len2 = x * x + y * y + z * z;
+        if (len2 <= 1e-12) {
+            return Vec3.ZERO;
+        }
+        double inv = 1.0 / Math.sqrt(len2);
+        return new Vec3(x * inv, y * inv, z * inv);
+    }
+
+    public static int packThrust(float share) {
+        if (!Float.isFinite(share)) {
+            return 0;
+        }
+        return Math.clamp(Math.round(share * 255.0f), 0, 255);
     }
 
     public record End(int id, int why, Vec3 at) {}
@@ -121,15 +201,23 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
         left -= someEnds.size() * END_BYTES;
         List<Round> nearest = new ArrayList<>(rounds);
         nearest.sort((a, b) -> Double.compare(a.at.distanceToSqr(eye), b.at.distanceToSqr(eye)));
-        List<Round> someRounds = nearest.stream().limit(left / ROUND_BYTES).toList();
-        left -= someRounds.size() * ROUND_BYTES;
+        List<Round> someRounds = new ArrayList<>(nearest.size());
+        for (Round round : nearest) {
+            int cost = round.wireBytes();
+            if (cost > left) {
+                break;
+            }
+            someRounds.add(round);
+            left -= cost;
+        }
         List<Hit> near = new ArrayList<>();
         for (Hit hit : hits.stream().sorted(Comparator.comparingDouble(hit -> hit.at.distanceToSqr(eye))).limit(MOST).toList()) {
-            left -= hit.wireBytes();
-            if (left < 0) {
+            int cost = hit.wireBytes();
+            if (cost > left) {
                 break;
             }
             near.add(hit);
+            left -= cost;
         }
         return new NeutronFlightsPayload(someRounds, someEnds, near);
     }
@@ -139,7 +227,15 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     }
 
     public int wireBytes() {
-        return HEADER_BYTES + rounds.size() * ROUND_BYTES + ends.size() * END_BYTES + hits.stream().mapToInt(Hit::wireBytes).sum();
+        int roundBytes = 0;
+        for (Round round : rounds) {
+            roundBytes += round.wireBytes();
+        }
+        int hitBytes = 0;
+        for (Hit hit : hits) {
+            hitBytes += hit.wireBytes();
+        }
+        return HEADER_BYTES + roundBytes + ends.size() * END_BYTES + hitBytes;
     }
 
     @Override
@@ -155,6 +251,11 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
             writePlace(buf, round.at);
             writeVector(buf, round.speed);
             buf.writeByte(round.gun);
+            if (round.isMissile()) {
+                buf.writeInt(round.nose);
+                buf.writeInt(round.jet);
+                buf.writeByte(round.thrust);
+            }
         }
         buf.writeVarInt(payload.ends.size());
         for (End end : payload.ends) {
@@ -175,13 +276,13 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
         }
     }
 
-    private static void writeVector(FriendlyByteBuf buf, Vec3 vector) {
+    static void writeVector(FriendlyByteBuf buf, Vec3 vector) {
         buf.writeFloat((float) vector.x);
         buf.writeFloat((float) vector.y);
         buf.writeFloat((float) vector.z);
     }
 
-    private static Vec3 readVector(FriendlyByteBuf buf) {
+    static Vec3 readVector(FriendlyByteBuf buf) {
         return sound(buf.readFloat(), buf.readFloat(), buf.readFloat(), 1.0e5);
     }
 
@@ -189,7 +290,16 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
         int count = count(buf);
         List<Round> rounds = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            rounds.add(new Round(buf.readInt(), buf.readUnsignedByte(), readPlace(buf), readVector(buf), buf.readUnsignedByte()));
+            int id = buf.readInt();
+            int why = buf.readUnsignedByte();
+            Vec3 at = readPlace(buf);
+            Vec3 speed = readVector(buf);
+            int gun = buf.readUnsignedByte();
+            if ((why & MISSILE) != 0) {
+                rounds.add(new Round(id, why, at, speed, gun, buf.readInt(), buf.readInt(), buf.readUnsignedByte()));
+            } else {
+                rounds.add(new Round(id, why, at, speed, gun));
+            }
         }
         count = count(buf);
         List<End> ends = new ArrayList<>(count);
@@ -206,13 +316,13 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
         return new NeutronFlightsPayload(rounds, ends, hits);
     }
 
-    private static void writePlace(FriendlyByteBuf buf, Vec3 at) {
+    static void writePlace(FriendlyByteBuf buf, Vec3 at) {
         buf.writeDouble(at.x);
         buf.writeDouble(at.y);
         buf.writeDouble(at.z);
     }
 
-    private static Vec3 readPlace(FriendlyByteBuf buf) {
+    static Vec3 readPlace(FriendlyByteBuf buf) {
         return sound(buf.readDouble(), buf.readDouble(), buf.readDouble(), 1.0e8);
     }
 

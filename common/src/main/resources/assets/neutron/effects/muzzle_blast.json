@@ -1,0 +1,13 @@
+{
+  "pieces": [
+    {"name": "heart of the tongue", "colour": "core", "count": 64, "ahead": [0, 17], "along": [0.3, 0.8], "aside": 0.12, "born": 1.7, "grown": [2.2, 3.0], "life": [4, 8]},
+    {"name": "tongue", "colour": "fire", "count": 192, "ahead": [0, 21.0], "along": [0.3, 0.8], "aside": 0.34, "born": 1.8, "grown": [2.8, 4.6], "life": [6, 14]},
+    {"name": "heart of the ball", "colour": "core", "count": 32, "along": [0.3, 0.6], "aside": 0.5, "born": 3.2, "grown": [5.0, 6.6], "life": [3, 7]},
+    {"name": "ball", "colour": "fire", "count": 128, "along": [0.1, 1.7], "aside": 0.8, "born": 2.8, "grown": [4.4, 6.6], "life": [5, 13]},
+    {"name": "jets", "colour": "fire", "count": 64, "along": [0.1, 1.2], "ring": [1.0, 2.2], "born": 1.4, "grown": [1.8, 3.2], "life": [5, 13]},
+    {"name": "torn rim", "colour": "fire", "count": 96, "ahead": [0, 14], "along": [0.1, 1.4], "ring": [1.9, 3.6], "rise": -0.5, "born": 1.0, "grown": [1.6, 3.0], "life": [10, 22]},
+    {"name": "smoke ahead", "colour": "smoke", "count": 320, "along": [0.2, 4.6], "aside": 0.5, "rise": 0.042, "drift": 0.02, "born": 1.6, "grown": [3.4, 6.8], "life": [95, 285], "cools": [4, 16], "heart": 10},
+    {"name": "smoke around", "colour": "smoke", "count": 224, "along": [0.1, 2.4], "aside": 0.85, "rise": 0.042, "drift": 0.02, "born": 1.6, "grown": [3.4, 6.2], "life": [80, 250], "cools": [4, 16], "heart": 10}
+  ],
+  "glow": {"ahead": 8, "reach": 22, "ticks": 5}
+}

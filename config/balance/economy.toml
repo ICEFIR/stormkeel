@@ -31,7 +31,7 @@ repair_cost_fraction = 0.14
 ammo_burn_credits_per_sortie = 520
 war_attrition_rate_per_hour = 0.08
 
-# Care for a Leviathan, in Credits per hour on top of the crew's wages: coal, food and parts. 0 switches it off.
+# Care for a great dreadnought, in Credits per hour on top of the crew's wages: coal, food and parts. 0 switches it off.
 # What a player notices: docs/design/war-and-upkeep.md.
 [upkeep]
 leviathan_fighting = 3500

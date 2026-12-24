@@ -8,10 +8,10 @@ import dev.projectneutron.neutron.block.ShieldPeople;
  * @param colour of its light, `pale` where it is strongest, `cold` as it breaks
  * @param rest   how dense it is inside while nothing happens; `rim` its edge by day and `rimAtNight` by night
  * @param wakes  seconds until it stands, and `breaks` until it is gone
- * @param trail  how much light the wave of a hit leaves behind it, from 0 to 1. How far and how fast it runs is the same for all, see {@link ShieldWave}
+ * @param trail  how much light the wave of a hit leaves behind it, from 0 to 1; below 0 it is a haze with a breath of so many petals instead. How far and how fast it runs is the same for all, see {@link ShieldWave}
  */
 record ShieldStyle(float[] colour, float[] pale, float[] cold, float rest, float rim, float rimAtNight, float wakes, float breaks, float trail) {
-    private static final ShieldStyle FAE = new ShieldStyle(rgb(0.62f, 0.95f, 1.0f), rgb(1.0f, 1.0f, 1.0f), rgb(0.62f, 0.95f, 1.0f), 0.022f, 0.63f, 0.32f, 1.2f, 1.1f, 0.0f);
+    private static final ShieldStyle FAE = new ShieldStyle(rgb(0.62f, 0.95f, 1.0f), rgb(1.0f, 1.0f, 1.0f), rgb(0.62f, 0.95f, 1.0f), 0.022f, 0.63f, 0.32f, 1.2f, 1.1f, -5.0f);
     private static final ShieldStyle HUMAN = new ShieldStyle(rgb(1.0f, 0.70f, 0.17f), rgb(1.0f, 0.90f, 0.50f), rgb(0.95f, 0.20f, 0.07f), 0.010f, 0.34f, 0.20f, 1.2f, 1.1f, 1.0f);
     private static final ShieldStyle DWARF = new ShieldStyle(rgb(1.0f, 0.31f, 0.0f), rgb(1.0f, 0.78f, 0.36f), rgb(0.55f, 0.08f, 0.03f), 0.016f, 0.46f, 0.36f, 1.8f, 1.6f, 0.0f);
     private static final ShieldStyle[] PLAIN = {plain(0.22f, 0.88f, 1.0f), plain(1.0f, 0.80f, 0.22f), plain(0.76f, 0.32f, 1.0f), plain(1.0f, 0.54f, 0.16f), plain(0.20f, 0.92f, 0.52f)};
@@ -24,6 +24,11 @@ record ShieldStyle(float[] colour, float[] pale, float[] cold, float rest, float
             case DWARF -> DWARF;
             case PLAIN -> PLAIN[Math.clamp(crystal, 0, PLAIN.length - 1)];
         };
+    }
+
+    /** The trail as this player wants to see it: whoever chose rings gets one without a trail in place of the haze. */
+    float front() {
+        return trail < 0.0f && ShieldOptions.chosen.faeHits().get() == FaeHits.RING ? 0.0f : trail;
     }
 
     private static ShieldStyle plain(float red, float green, float blue) {

@@ -46,8 +46,10 @@ public final class MachinePeople {
     /** In which of their ticks a part last took somebody along together with its ship. */
     private static final Map<Entity, Integer> TAKEN = new MapMaker().weakKeys().makeMap();
 
-    /** By how much a machine has turned the player of this client in this tick. */
-    private static final Map<Entity, Float> TURNED = new MapMaker().weakKeys().makeMap();
+    /** What a machine did in this tick with the player of this client: by how much it turned them, and how far it took them along. */
+    private record Carried(float turn, Vec3 way) {}
+
+    private static final Map<Entity, Carried> CARRIED = new MapMaker().weakKeys().makeMap();
 
     private MachinePeople() {}
 
@@ -56,7 +58,12 @@ public final class MachinePeople {
      * is, for the mouse sets it; so to somebody who rides on a machine all that turns with them would shiver.
      */
     public static float yetToTurn(Entity player, float partial) {
-        return TURNED.getOrDefault(player, 0f) * (1 - partial);
+        return (CARRIED.get(player) instanceof Carried carried ? carried.turn * (1 - partial) : 0);
+    }
+
+    /** How far they were taken along in this tick, which is not their own way; null if nothing carried them. */
+    static @Nullable Vec3 along(Entity player) {
+        return CARRIED.get(player) instanceof Carried carried ? carried.way : null;
     }
 
     /** The machine is gone. */
@@ -118,7 +125,7 @@ public final class MachinePeople {
 
     /** In somebody's own tick, so that what is drawn between two ticks glides. */
     public static void onEntityTick(EntityTickEvent.Pre event) {
-        TURNED.remove(event.getEntity());   // also if no machine may move them now
+        CARRIED.remove(event.getEntity());   // also if no machine may move them now
         if (!(event.getEntity() instanceof LivingEntity one) || !counts(one)) {
             return;
         }
@@ -234,7 +241,7 @@ public final class MachinePeople {
             one.setYRot(one.getYRot() + turn);
             one.setYHeadRot(one.getYHeadRot() + turn);
             if (one.level().isClientSide) {
-                TURNED.put(one, turn);
+                CARRIED.put(one, new Carried(turn, moved));
             }
         }
     }

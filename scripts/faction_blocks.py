@@ -24,7 +24,7 @@ RGBA = tuple[int, int, int, int]
 N = 16   # pixels along a side, where a tile does not say otherwise
 SIZES = (16, 32, 64, 128, 256, 512)   # pixels a block that a texture may have
 LARGE: dict[str, str] = {   # a texture of 128 or more by folder and name, such as "block/throne", and in one line why it needs them
-    "block/grace_light": "plain colours beside each other, each wide enough to stay itself at the last mip level",
+    "block/wing_light": "plain colours beside each other, each wide enough to stay itself at the last mip level",
 }
 STEPS = "abcde"
 
@@ -455,6 +455,11 @@ def faeglass(tile: int) -> Tile:
             row += inks.setdefault(color, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"[len(inks)])
         rows.append(row)
     return Tile(rows, {k: v for v, k in inks.items()})
+
+
+def veilglass() -> Tile:
+    """The outside of glass that is clear from within: one deep night blue without any line, so that a whole band of it shows no block."""
+    return Tile(Grid("a", 32).rows(), {"a": (24, 48, 81, 255)})
 
 
 def amberglass_edge() -> Tile:
@@ -994,7 +999,7 @@ GUN_CRYSTAL = {"back": ((0, 42), (0, 42)), "side": ((42, 64), (0, 42)), "top": (
 
 
 def gun_crystal() -> Tile:
-    """The crystal on a small gun of the Fae Queen, cut like `crystal_panel` but each face as one stone: a light edge, wide bevels, and a table in two facets
+    """The crystal on a small gun, cut like `crystal_panel` but each face as one stone: a light edge, wide bevels, and a table in two facets
     with a glint."""
     g = Grid("c", 64)
     for (x0, x1), (y0, y1) in GUN_CRYSTAL.values():
@@ -1508,6 +1513,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "ember_seam_end": ember_seam_end,
         "faeglass": lambda: faeglass(0),
         "faeglass_edge": faeglass_edge,
+        "veilglass": veilglass,
         "forged_iron": lambda: forged_iron(True),
         "hearth_window": hearth_window,
         "holdstone": holdstone,
@@ -1555,6 +1561,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "conduit_bed": conduit_bed,
         "coarse_ceramic": coarse_ceramic,
         "soft_ceramic": soft_ceramic,
+        "seam_ceramic": lambda: Tile(Grid("u").rows(), {"u": rgba((0.467, 0.459, 0.448))}),   # the dark ground of the joints between large white plates
         "crystal_blade_bud": lambda: crystal_blade("bud"),
         "crystal_blade_foot": lambda: crystal_blade("foot"),
         "crystal_blade_shaft": lambda: crystal_blade("shaft"),

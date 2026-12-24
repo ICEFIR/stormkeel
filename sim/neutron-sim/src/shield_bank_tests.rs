@@ -372,7 +372,7 @@ fn a_round_of_our_own_fares_as_a_shot_does() {
     };
     let by_round = |w: &mut WorldSim, kind: DamageKind, damage: f32| {
         let mut facts = vec![];
-        let mut batch = ShieldBatch::new(&w.balance.shields, &mut facts, None, Vec::new());
+        let mut batch = ShieldBatch::new(&w.balance.shields, &mut facts, None);
         let hit = w.shields.entry(1, from, to, &mut Ships::default()).and_then(|entry| w.shields.take(&entry, kind, damage, 4, &mut batch));
         assert_eq!(hit.is_some_and(|h| h.absorbed), !facts.is_empty(), "each hit is told");
         facts.first().copied()
@@ -492,34 +492,28 @@ fn soak_a_thousand_shields() {
     assert_quick("1000 blasts at four shields each", fastest[2]);
 }
 
-/// `just sim-soak`: a thousand heavy shots that each come at two dwarven ships, some stopped and most calling sheets, stay a small part of a tick.
+/// `just sim-soak`: a thousand heavy shots that each come at two dwarven ships stay a small part of a tick.
 #[test]
 #[ignore = "run via `just sim-soak`"]
-fn soak_a_thousand_shots_at_sheets() {
+fn soak_a_thousand_shots_at_gems() {
     const SHIPS: u32 = 100;
     let mut w = WorldSim::new();
-    let sheets = (1..=SHIPS).flat_map(|id| {
-        let oval = RawCommand::shield_oval(id, M, SHEETS);
-        placed(id, 1, [id as i32 * 400, 0, 0], 0).into_iter().chain([oval, RawCommand::shield_sheets(id, SHEETS)])
-    });
-    run(&mut w, 0.0, &sheets.collect::<Vec<_>>());
+    let ships = (1..=SHIPS).flat_map(|id| placed(id, 1, [id as i32 * 400, 0, 0], 0).into_iter().chain([RawCommand::shield_oval(id, M, GEM), RawCommand::shield_gem(id, true)]));
+    run(&mut w, 0.0, &ships.collect::<Vec<_>>());
     let way = Vec3::new(0.0, 0.0, -7.0);
-    // Along her side, near and far, so that some come through a sheet in this tick and others would pass through a gap in some of the next.
     let from = |i: u32| M + Vec3::new((i % 37) as f32 * 5.0 - 90.0, (i % 11) as f32 * 4.0 - 20.0, 49.0 + (i % 9) as f32 * 7.0);
     let fire: Vec<_> = (0..1000).flat_map(|i| shot(i, AP, 60.0, &[0, 1].map(|n| (1 + (i + n) % SHIPS, from(i + n), from(i + n) + way)))).collect();
-    let mut fastest = f64::INFINITY;
-    let (mut stopped, mut moved) = (0, 0);
+    let (mut fastest, mut stopped) = (f64::INFINITY, 0);
     for _ in 0..200 {
         w.shield_batch((1..=SHIPS).map(|id| RawCommand::shield_restore(id, 1.0, 0.0, 0.0, false)));
         let start = std::time::Instant::now();
         let events = run(&mut w, 0.05, &fire);
         fastest = fastest.min(start.elapsed().as_secs_f64() * 1e6);
         stopped = hits(&events).len();
-        moved = w.shields.placed.iter().map(|s| s.sheets.as_ref().unwrap().pushes.len()).sum();
     }
-    println!("1000 heavy shots, each at two of {SHIPS} dwarven ships: {fastest:.0} us a tick, {stopped} stopped, {moved} sheets on their way");
-    assert!(stopped > 50 && moved > 50, "{stopped} stopped and {moved} moved prove little");
-    assert_quick("a tick with 1000 heavy shots at sheets", fastest);
+    println!("1000 heavy shots, each at two of {SHIPS} dwarven ships: {fastest:.0} us a tick, {stopped} stopped");
+    assert!(stopped > 50, "{stopped} stopped prove little");
+    assert_quick("a tick with 1000 heavy shots at gems", fastest);
 }
 
 /// A long oval round a ship: shots, blasts and another crystal all meet the same one.
@@ -580,128 +574,69 @@ fn a_ship_is_asked_for_and_her_first_standing_projector_pays() {
     assert_eq!(payers(&run(&mut w, 0.0, &[vec![RawCommand::shield_remove(20)], ship(7, 1.0)].concat())), [], "one is gone and one broken");
 }
 
-/// Half the lengths of the body that the sheets of the Mountainmover make.
-const SHEETS: Vec3 = Vec3::new(112.0, 35.25, 43.5);
+/// Half the lengths of the body round a great ship.
+const GEM: Vec3 = Vec3::new(112.0, 35.25, 43.5);
 
-/// The Mountainmover with her sheets.
-fn dwarven_ship() -> WorldSim {
+/// Her shield as a dwarven one, or with the oval of the others in the same size.
+fn great_ship(gem: bool) -> WorldSim {
     let mut w = WorldSim::new();
-    let mut commands = placed(1, SHIP, HOME, 0);
-    commands.push(RawCommand::shield_oval(1, M, SHEETS));
-    commands.push(RawCommand::shield_sheets(1, SHEETS));
-    run(&mut w, 0.0, &commands);
+    run(&mut w, 0.0, &[placed(1, SHIP, HOME, 0), vec![RawCommand::shield_oval(1, M, GEM), RawCommand::shield_gem(1, gem)]].concat());
     w
 }
 
-/// A shot flies at the ship, 7 blocks in each tick, until it is stopped. Says where every sheet was told to go, and whether it was.
-fn fly_at(w: &mut WorldSim, damage: f32, from: Vec3, ticks: usize) -> (Vec<(u32, [f32; 2])>, bool) {
-    let (mut at, way, mut told) = (from, Vec3::new(0.0, 0.0, -7.0), vec![]);
-    for _ in 0..ticks {
-        let events = run(w, 0.05, &shot(4, AP, damage, &[(SHIP, at, at + way)]));
-        told.extend(events.iter().filter(|e| e.opcode == EVT_SHIELD_SHEET).map(|e| (e.primary_u64 as u32 & 0xFF, [e.a, e.b].map(f32::from_bits))));
-        if !hits(&events).is_empty() {
-            return (told, true);
-        }
-        at += way;
-    }
-    (told, false)
-}
-
-/// Before the gap between the sheet along her side and the next one towards the bow.
-const GAP_FAR: Vec3 = Vec3::new(50.5, 0.5, 115.0);
-
+/// It is closed. A shot is stopped wherever it comes, on the face one sees, also where that shows a gap between two sheets, and however weak it is.
 #[test]
-fn only_a_heavy_shot_makes_a_sheet_come() {
-    let mut w = dwarven_ship();
-    assert_eq!(fly_at(&mut w, 28.0, GAP_FAR, 20), (vec![], false), "an arrow goes through the gap");
-    assert_eq!(share(&w, 1), 1.0);
-    let (told, stopped) = fly_at(&mut w, 60.0, GAP_FAR, 20);
-    assert!(stopped && told.len() == 1 && told[0].1[0].abs() > 2.0, "{told:?}");
-    assert!((share(&w, 1) - 540.0 / 600.0).abs() < 1e-4, "it pays from the one pool of strength");
-    // Then it goes home, and the caller hears of it.
-    let events = run(&mut w, 5.0, &[]);
-    let home: Vec<_> = events.iter().filter(|e| e.opcode == EVT_SHIELD_SHEET).map(|e| (e.primary_u64 as u32, e.a, e.b)).collect();
-    assert_eq!(home, [(told[0].0, 0, 0)]);
-    assert!(w.shields.placed[0].sheets.as_ref().unwrap().pushes.is_empty());
-}
-
-/// The caller moves its own copy after the events of each step of time. Batches that only bring commands come in between and move nothing.
-#[test]
-fn the_caller_knows_where_the_sheets_are_whatever_batches_come() {
-    let mut w = dwarven_ship();
-    let mut heard = std::collections::BTreeMap::new();
-    let (mut most, mut at) = (0.0_f32, GAP_FAR);
-    for n in 0..300 {
-        let commands = if n % 60 < 15 { shot(4, AP, 60.0, &[(SHIP, at, at - Vec3::Z * 7.0)]) } else { vec![] };
-        at = if n % 60 < 15 { at - Vec3::Z * 7.0 } else { GAP_FAR };
-        let time = n % 3 != 1; // the others bring only commands
-        for e in run(&mut w, if time { 0.05 } else { 0.0 }, &commands).iter().filter(|e| e.opcode == EVT_SHIELD_SHEET) {
-            heard.insert(e.primary_u64 as u8, ([e.c, e.d].map(f32::from_bits), [e.a, e.b].map(f32::from_bits), e.primary_u64 & 256 != 0));
-        }
-        if time {
-            heard.values_mut().for_each(|(now, goal, hurries)| *now = crate::shield_sheets::moved(*now, *goal, *hurries));
-        }
-        let sheets = w.shields.placed[0].sheets.as_ref().unwrap();
-        for (sheet, (now, ..)) in &heard {
-            let is = sheets.pushes.iter().find(|p| p.sheet == *sheet).map_or([0.0; 2], |p| p.now);
-            assert_eq!(*now, is, "sheet {sheet} after batch {n}");
-            most = most.max(is[0].abs());
+fn nothing_gets_through_a_dwarven_shield() {
+    for x in -80..=80 {
+        for (damage, from) in [(1.0, 45.0), (60.0, 45.0), (60.0, 400.0)] {
+            let mut w = great_ship(true);
+            let start = at(0.0) + Vec3::new(x as f32, 0.0, from);
+            let events = run(&mut w, 0.0, &shot(4, AP, damage, &[(SHIP, start, start - Vec3::Z * from)]));
+            assert_eq!(hits(&events).len(), 1, "at {x} from {from} away with {damage}");
         }
     }
-    assert!(most > 2.0, "one had to come");
 }
 
 #[test]
-fn an_arrow_is_stopped_by_a_sheet_in_its_way() {
-    let mut w = dwarven_ship();
-    assert_eq!(fly_at(&mut w, 28.0, GAP_FAR - Vec3::X * 30.0, 20), (vec![], true));
+fn a_ship_changes_between_the_gem_and_the_oval() {
+    let mut w = great_ship(true);
+    let share_of = |w: &mut WorldSim| run(w, 0.0, &shot(9, AP, 1.0, &[(SHIP, at(0.0) + GEM * 2.0, at(0.0))])).iter().find(|f| f.opcode == EVT_SHIELD_HIT).map(|f| f32::from_bits(f.d)).unwrap();
+    let gem = share_of(&mut w);
+    run(&mut w, 0.0, &[RawCommand::shield_gem(1, false), RawCommand::shield_gem(99, true)]);
+    let oval = share_of(&mut w);
+    assert!((oval - (1.0 - 0.5 / 3.0_f32.sqrt())).abs() < 1e-5 && (gem - oval).abs() > 0.005, "{gem} and {oval}");
+    run(&mut w, 0.0, &[RawCommand::shield_gem(1, true)]);
+    assert_eq!(share_of(&mut w), gem);
+    let mut again = WorldSim::from_snapshot(&w.to_snapshot().unwrap()).unwrap();
+    assert_eq!((share_of(&mut again), again.state_hash()), (gem, { share_of(&mut w); w.state_hash() }));
 }
 
-/// The one who holds the shield is broken by the shot before: the next projector has sheets of its own, all in their places.
+/// Its faces are slanted: what flies or bursts takes less of it than of an oval, beams, magic and EMP take the same.
 #[test]
-fn the_sheets_belong_to_the_projector_that_holds() {
-    let mut w = dwarven_ship();
-    let mut second = placed(2, SHIP, [3, 0, 0], 0);
-    second.push(RawCommand::shield_oval(2, M, SHEETS));
-    second.push(RawCommand::shield_sheets(2, SHEETS));
-    run(&mut w, 0.0, &second);
-    assert!(fly_at(&mut w, 900.0, GAP_FAR, 20).1);
-    let (told, stopped) = fly_at(&mut w, 100.0, GAP_FAR, 20);
-    assert!(stopped && !told.is_empty());
-    assert_eq!((share(&w, 1), share(&w, 2)), (0.0, 500.0 / 600.0));
-}
-
-/// A second ship lies behind the first, and the way of the shot goes on through her gap.
-#[test]
-fn a_shot_that_is_stopped_calls_no_sheet_behind() {
-    let behind = SHIP + 1;
-    for first_stops in [true, false] {
-        let mut w = dwarven_ship();
-        let mut second = placed(2, SHIP, HOME, 0);
-        second[0] = RawCommand::shield_place(2, behind, true, HOME, 0);
-        second.push(RawCommand::shield_oval(2, M, SHEETS));
-        second.push(RawCommand::shield_sheets(2, SHEETS));
-        run(&mut w, 0.0, &second);
-        let way = Vec3::new(0.0, 0.0, -7.0);
-        // Seen from the first it goes through the sheet along her side, or far over her.
-        let seen = if first_stops { Vec3::new(20.5, 0.5, 46.0) } else { Vec3::new(20.5, 300.0, 46.0) };
-        let events = run(&mut w, 0.0, &shot(4, AP, 60.0, &[(behind, GAP_FAR - Vec3::Z * 14.0, GAP_FAR - Vec3::Z * 14.0 + way), (SHIP, seen, seen + way)]));
-        assert_eq!(hits(&events).len(), usize::from(first_stops));
-        assert_eq!(w.shields.placed[1].sheets.as_ref().unwrap().pushes.is_empty(), first_stops);
+fn a_gem_stands_better_against_what_is_solid() {
+    let cost = |gem: bool, commands: &[RawCommand]| {
+        let mut w = great_ship(gem);
+        assert_eq!(hits(&run(&mut w, 0.0, commands)).len(), 1);
+        1.0 - share(&w, 1)
+    };
+    let share = WorldSim::new().balance.shields.rules.gem_solid_share;
+    assert!(share < 1.0);
+    for (kind, solid) in [(DamageKind::KineticAp, true), (DamageKind::KineticRailgun, true), (DamageKind::ExplosiveHe, true), (DamageKind::EnergyBeam, false), (DamageKind::ArcaneEnergy, false), (DamageKind::EmpPulse, false)] {
+        let fire = shot(4, kind as u32, 100.0, &[(SHIP, at(0.0) + Vec3::Z * 60.0, at(0.0))]);
+        let (oval, gem) = (cost(false, &fire), cost(true, &fire));
+        assert!((gem - if solid { oval * share } else { oval }).abs() < 1e-5 && oval > 0.0, "{kind:?}: {gem} and {oval}");
     }
+    let blast = [RawCommand::blast(5, 8.0, 100.0, 0), RawCommand::blast_at(SHIP, at(0.0) + Vec3::Z * 47.5)];
+    assert!((cost(true, &blast) - cost(false, &blast) * share).abs() < 1e-5, "both are 4 blocks away");
 }
 
-/// The caller lights the sheet and turns the arrow away from it, so it must not guess which one it was.
 #[test]
-fn a_hit_says_which_sheet_even_if_that_was_pushed_away() {
-    let mut w = dwarven_ship();
-    let (told, stopped) = fly_at(&mut w, 60.0, GAP_FAR, 20);
-    assert!(stopped);
-    let sheet_of = |events: &[RawEvent]| events.iter().find(|e| e.opcode == EVT_SHIELD_HIT).map(|e| (e.primary_u64 >> 40) as u32 & 255);
-    // A weak one flies through what is an open gap when all are at rest.
-    let (from, to) = (GAP_FAR - Vec3::Z * 60.0, GAP_FAR - Vec3::Z * 80.0);
-    assert_eq!(sheet_of(&run(&mut w, 0.0, &shot(4, AP, 1.0, &[(SHIP, from, to)]))), Some(told[0].0));
-    assert_eq!(sheet_of(&run(&mut dwarven_ship(), 0.0, &shot(4, AP, 1.0, &[(SHIP, from, to)]))), None);
+fn a_blast_reaches_a_gem_from_outside_only() {
+    let blast = |place: Vec3| hits(&run(&mut great_ship(true), 0.0, &[RawCommand::blast(5, 8.0, 100.0, 0), RawCommand::blast_at(SHIP, at(0.0) + place)])).len();
+    for x in -45..=45 { // the face along her side, the gaps one sees round it, and the next ones
+        assert_eq!(blast(Vec3::new(x as f32, 0.0, 44.0)), 1, "right before it, at {x}");
+    }
+    assert_eq!((blast(Vec3::Z * 53.0), blast(Vec3::Z * 40.0)), (0, 0), "too far off, and inside");
 }
 
 /// For the eye: it grows with the damage, and neither the shield nor what is left of it matters.
@@ -719,46 +654,18 @@ fn a_hit_says_how_heavy_it_was() {
     assert!((40..60).contains(&all[1]) && (80..95).contains(&all[2]) && all[4] > 230, "an arrow, a gun of 100 mm and one of 800: {all:?}");
 }
 
+/// It says as well which part of what was left the hit took: the same shot takes more and more, and all when the shield breaks.
 #[test]
-fn a_ship_changes_between_sheets_and_the_oval() {
-    let mut w = dwarven_ship();
-    run(&mut w, 0.0, &[RawCommand::shield_sheets(1, Vec3::ZERO)]);
-    assert_eq!(fly_at(&mut w, 28.0, GAP_FAR, 20), (vec![], true), "the oval has no gaps");
-    for bad in [Vec3::new(1.0, 0.0, 1.0), Vec3::new(f32::NAN, 1.0, 1.0), Vec3::splat(5000.0), Vec3::splat(-2.0)] {
-        run(&mut w, 0.0, &[RawCommand::shield_sheets(1, bad)]);
-        assert_eq!(w.shields.placed[0].sheets, None, "{bad}");
+fn a_hit_says_how_much_of_the_shield_it_took() {
+    let mut w = one_shield();
+    let mut parts = vec![];
+    while share(&w, 1) > 0.0 {
+        let before = share(&w, 1);
+        let events = run(&mut w, 0.0, &shot(4, AP, 90.0, &[(1, at(20.0), at(0.0))]));
+        let told = events.iter().find(|e| e.opcode == EVT_SHIELD_HIT).map(|e| (e.primary_u64 >> 56) as f32 / 255.0).unwrap();
+        assert!((told - (before - share(&w, 1)) / before).abs() < 0.005, "{told} of {before}");
+        parts.push(told);
+        assert!(parts.len() < 100);
     }
-}
-
-/// Without room for news it waits, and a world that was saved in between goes on alike.
-#[test]
-fn a_moving_sheet_is_saved_and_told_later() {
-    let mut w = dwarven_ship();
-    let (mut at, way) = (GAP_FAR, Vec3::new(0.0, 0.0, -7.0));
-    w.set_event_room(0);
-    for _ in 0..4 {
-        let events = run(&mut w, 0.05, &shot(4, AP, 60.0, &[(SHIP, at, at + way)]));
-        assert!(events.iter().all(|e| e.opcode != EVT_SHIELD_SHEET));
-        at += way;
-    }
-    assert_eq!(w.shields.placed[0].sheets.as_ref().unwrap().pushes.len(), 1);
-    let mut again = WorldSim::from_snapshot(&w.to_snapshot().unwrap()).unwrap();
-    for w in [&mut w, &mut again] {
-        w.set_event_room(1000);
-        let (told, stopped) = fly_at(w, 60.0, at, 12);
-        assert!(stopped && told.len() == 1, "{told:?}");
-    }
-    assert_eq!(w.state_hash(), again.state_hash());
-}
-
-#[test]
-fn an_explosion_beside_all_sheets_is_not_held() {
-    let mut w = dwarven_ship();
-    let blast = |w: &mut WorldSim, at: Vec3| {
-        let events = run(w, 0.0, &[RawCommand::blast(5, 8.0, 100.0, 0), RawCommand::blast_at(SHIP, at)]);
-        hits(&events).len()
-    };
-    assert_eq!(blast(&mut w, Vec3::new(50.5, 0.5, 47.0)), 0, "before a gap");
-    assert_eq!(blast(&mut w, Vec3::new(24.5, 2.5, 47.0)), 1, "before a sheet");
-    assert_eq!(blast(&mut w, Vec3::new(24.5, 2.5, 60.0)), 0, "too far off");
+    assert!(parts.len() > 2 && parts.is_sorted_by(|a, b| a < b) && parts.last() == Some(&1.0), "{parts:?}");
 }

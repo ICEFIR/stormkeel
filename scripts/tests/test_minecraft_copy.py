@@ -44,6 +44,7 @@ os.rename("said.tmp", "said.json")
 while not (os.path.exists("stop") or "TESTS" in os.environ): time.sleep(0.02)
 if "SAYS" in os.environ: print(os.environ["SAYS"])
 if n := os.environ.get("TESTS"): print(f"[02:14:26] [Server thread/INFO] [minecraft/GameTestServer]: All {n} required tests passed :)")
+if n and "UNSEEN" not in os.environ: print("[02:14:27] [Server thread/INFO] [Stormkeel/]: Nothing is left of the server")
 sys.exit(int(os.environ.get("CODE", 4)))
 """
 
@@ -469,6 +470,28 @@ class MinecraftCopyTest(unittest.TestCase):
                 self.assertEqual(run.wait(30), result)
         (self.mod / "src/Tests.java").unlink()  # nothing in the source: still not a success without a test
         self.assertEqual(self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="0", CODE="0").wait(30), 1)
+
+    def test_game_tests_need_a_look_at_what_is_left(self) -> None:
+        run = self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="2", CODE="0", UNSEEN="1")
+        self.assertEqual(run.wait(30), 1)
+        self.assertIn("nobody looked at the end", run.stderr.read())
+        run = self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="2", CODE="0", SAYS="[02:14:25] [Server thread/ERROR] [Stormkeel/]: STILL THERE of the server: [Shots.ALL[] -> ServerLevel]")
+        self.assertEqual(run.wait(30), 1)
+        self.assertIn("something was left of the server: [Shots.ALL[] -> ServerLevel]", run.stderr.read())
+
+    def test_each_server_is_looked_at_after_its_own_tests(self) -> None:
+        first = "[02:14:20] [Server thread/INFO] [Stormkeel/]: Nothing is left of the server"
+        for says in first, "[02:14:20] [Server thread/INFO] [chat/]: somebody said: Nothing is left of the server":
+            run = self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="2", CODE="0", UNSEEN="1", SAYS="[02:14:19] [Server thread/INFO] [minecraft/GameTestServer]: All 2 required tests passed :)\n" + says)
+            self.assertEqual(run.wait(30), 1, says)
+            self.assertIn("nobody looked at the end", run.stderr.read())
+        tests = "[02:14:19] [Server thread/INFO] [minecraft/GameTestServer]: All 2 required tests passed :)"
+        run = self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="2", CODE="0", SAYS=tests)  # only the second one was looked at
+        self.assertEqual(run.wait(30), 1)
+        for says in tests.replace("2 required", "0 required"), tests.replace("2 required", "0 required") + "\n" + first:  # one without a test, looked at or not
+            self.assertEqual(self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="2", CODE="0", SAYS=says).wait(30), 1)
+        run = self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="2", CODE="0", SAYS=tests + "\n" + first)
+        self.assertEqual(run.wait(30), 0)
 
     def test_game_tests_without_memory_end_at_once_and_say_so(self) -> None:
         for code, ends in ("3", 3), ("0", 1):

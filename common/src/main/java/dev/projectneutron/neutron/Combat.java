@@ -24,7 +24,6 @@ public final class Combat {
         CombatBlocks.register(modEventBus);
         CombatItems.register(modEventBus);
         NeutronSounds.register(modEventBus);
-        NeutronParticles.register(modEventBus);
         modEventBus.addListener(Armour::register);
         modEventBus.addListener(CombatNetworking::registerPayloads);
         modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(CombatBlocks::registerStress));
@@ -46,6 +45,7 @@ public final class Combat {
         NeoForge.EVENT_BUS.addListener(simManager::onServerStopping);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedOut);
+        NeoForge.EVENT_BUS.addListener(simManager::onPlayerChangedDimension);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStopped);
         NeoForge.EVENT_BUS.addListener(CombatCommands::onRegisterCommands);
         ServerLives.register();

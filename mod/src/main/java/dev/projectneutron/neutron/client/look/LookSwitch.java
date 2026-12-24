@@ -64,6 +64,13 @@ final class LookSwitch<C> {
         }
     }
 
+    /** For news about the world, if there is anybody to hear them. */
+    void holds(Consumer<C> news) {
+        if (card != null && !rests) {
+            news.accept(card);
+        }
+    }
+
     void rest() {
         if (card != null && !rests) {
             rests = true;

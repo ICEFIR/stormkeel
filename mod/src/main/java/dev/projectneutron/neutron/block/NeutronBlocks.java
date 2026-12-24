@@ -19,19 +19,16 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
-import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredBlock;
-import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.registries.DeferredRegister;
-import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 import java.util.function.Supplier;
 
 /**
- * Playable NeoForge 1.21.1 block registry matching `assets/neutron/blockstates/*.json` 1:1.
+ * The machines and modules of this mod. Its building blocks are in {@link BuildingBlocks}, gun and shield in {@link CombatBlocks}.
  */
 public final class NeutronBlocks {
     public static final DeferredRegister.Blocks BLOCKS =
@@ -60,16 +57,6 @@ public final class NeutronBlocks {
     public static final DeferredBlock<Block> ACCELERATOR_COIL = BLOCKS.register(
         "accelerator_coil",
         () -> new Block(CombatBlocks.metalProps(MapColor.COLOR_ORANGE, 7.0f, 16.0f).lightLevel(s -> 5))
-    );
-
-    public static final DeferredBlock<Block> NEUTRON_CRYSTAL_BLOCK = BLOCKS.register(
-        "neutron_crystal_block",
-        () -> new Block(BlockBehaviour.Properties.of()
-            .mapColor(MapColor.COLOR_LIGHT_BLUE)
-            .strength(4.5f, 8.0f)
-            .requiresCorrectToolForDrops()
-            .sound(SoundType.AMETHYST)
-            .lightLevel(s -> 12))
     );
 
     // Modules that players build: a foot, what grows on it, and the invisible body of both.
@@ -111,26 +98,6 @@ public final class NeutronBlocks {
     public static final DeferredBlock<StillModelBlock> STILL_MODEL = BLOCKS.register(
         "still_model",
         () -> new StillModelBlock(BlockBehaviour.Properties.of().noCollission().noOcclusion().noLootTable().strength(-1, 3600000).pushReaction(PushReaction.BLOCK))
-    );
-
-    private static final DeferredRegister<FluidType> FLUID_TYPES = DeferredRegister.create(NeoForgeRegistries.Keys.FLUID_TYPES, Neutron.MOD_ID);
-    private static final DeferredRegister<Fluid> FLUIDS = DeferredRegister.create(Registries.FLUID, Neutron.MOD_ID);
-
-    // A pond that never flows: the liquid, its kind, and the block that holds it. A bucket carries it, so there is no block item.
-    public static final Supplier<FluidType> STILL_WATER_TYPE = FLUID_TYPES.register("still_water", StillWater::type);
-    public static final Supplier<StillWater> STILL_WATER_FLUID = FLUIDS.register("still_water", StillWater::new);
-    public static final DeferredBlock<StillWaterBlock> STILL_WATER = BLOCKS.register(
-        "still_water",
-        () -> new StillWaterBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WATER).replaceable().noCollission().strength(100).pushReaction(PushReaction.DESTROY).noLootTable().liquid().sound(SoundType.EMPTY))
-    );
-
-    // Lava for gutters and pipes, which flows. It is tagged as lava, so what takes lava by its tag takes it too.
-    public static final Supplier<FluidType> DEEP_LAVA_TYPE = FLUID_TYPES.register("deep_lava", DeepLava::type);
-    public static final Supplier<DeepLava.Source> DEEP_LAVA_FLUID = FLUIDS.register("deep_lava", DeepLava.Source::new);
-    public static final Supplier<DeepLava.Running> RUNNING_DEEP_LAVA_FLUID = FLUIDS.register("running_deep_lava", DeepLava.Running::new);
-    public static final DeferredBlock<DeepLavaBlock> DEEP_LAVA = BLOCKS.register(
-        "deep_lava",
-        () -> new DeepLavaBlock(BlockBehaviour.Properties.of().mapColor(MapColor.FIRE).replaceable().noCollission().strength(100).lightLevel(state -> DeepLava.LIGHT).pushReaction(PushReaction.DESTROY).noLootTable().liquid().sound(SoundType.EMPTY))
     );
 
     private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
@@ -181,9 +148,6 @@ public final class NeutronBlocks {
     private NeutronBlocks() {}
 
     public static void register(IEventBus modEventBus) {
-        BuildingBlocks.load();
-        FLUID_TYPES.register(modEventBus);
-        FLUIDS.register(modEventBus);
         BLOCKS.register(modEventBus);
         BLOCK_ENTITIES.register(modEventBus);
     }

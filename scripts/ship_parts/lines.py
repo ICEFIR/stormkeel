@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import NamedTuple
 
 Cell = tuple[int, int, int]
-CASES = Path(__file__).resolve().parents[2] / "mod/src/main/resources/data/neutron/line_joints.json"
+CASES = Path(__file__).resolve().parents[2] / "common/src/main/resources/data/neutron/line_joints.json"
 WAYS: dict[str, Cell] = {"down": (0, -1, 0), "up": (0, 1, 0), "north": (0, 0, -1), "south": (0, 0, 1), "west": (-1, 0, 0), "east": (1, 0, 0)}   # in the game's order
 BACK = {"down": "up", "up": "down", "north": "south", "south": "north", "west": "east", "east": "west"}
 AXIS = {"down": 1, "up": 1, "north": 2, "south": 2, "west": 0, "east": 0}

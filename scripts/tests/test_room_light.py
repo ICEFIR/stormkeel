@@ -1,5 +1,6 @@
 """Light in rooms so small that one can count the steps."""
 from pathlib import Path
+import re
 import sys
 import unittest
 
@@ -83,6 +84,16 @@ class RoomLight(unittest.TestCase):
         self.assertEqual((0, 15), (shines("minecraft:redstone_lamp"), shines("minecraft:campfire")))
         self.assertEqual((14, 14), (shines("neutron:light_band[down=true]"), shines("neutron:light_band_half")))
 
+    def test_the_furniture_of_the_reading_places_shines_as_its_blocks_say(self) -> None:
+        java = Path(__file__).resolve().parents[2] / "common/src/main/java/dev/projectneutron/neutron/reading"
+        level = lambda name: int(re.search(r"int LIGHT = (\d+);", (java / f"{name}.java").read_text(encoding="utf-8"))[1])
+        self.assertEqual((level("ReadingLampBlock"), level("FaeRingDoorBlock")), (shines("neutron:crystal_reading_lamp"), shines("neutron:fae_ring_door[facing=east]")))
+        self.assertIn('add("fae_chandelier", FaeChandelierBlock::new, SoundType.AMETHYST, 0.5f, %d)' % shines("neutron:fae_chandelier"), (java / "FaeReading.java").read_text(encoding="utf-8"))
+        case = level("FaeWallCaseBlock")
+        self.assertEqual((case, case, 0), tuple(shines("neutron:fae_wall_case" + state) for state in ("", "[top=true]", "[top=false]")))
+        lit = measure({(0, 0, 0): "minecraft:stone", (1, 0, 0): "minecraft:stone", (0, 0, 1): "neutron:fae_wall_case[top=true]"}.items(), ((0, 1), (0, 0), (1, 2)))
+        self.assertEqual((case - 1, {"neutron:fae_wall_case": 1}, []), (lit.level[1, 0, 1], lit.lamps, lit.unknown))
+
     def test_the_games_own_lamps_shine_as_in_the_game(self) -> None:
         """Levels as the game itself gives them for each state."""
         for state, level in {"furnace[facing=north,lit=true]": 13, "smoker[facing=north,lit=true]": 13, "blast_furnace[facing=north,lit=true]": 13, "furnace": 0, "smoker[facing=north]": 0, "blast_furnace[lit=false]": 0,
@@ -103,7 +114,7 @@ class RoomLight(unittest.TestCase):
     def test_light_passes_canvas_and_one_can_stand_on_it(self) -> None:
         beside = lambda s: spread(corridor(high=1) | {(3, 0, 0): s}, self.ROOM).get((4, 0, 0), 0)
         for name in ("red_canvas", "red_canvas_seam", "crimson_canvas", "teal_canvas", "ochre_canvas"):
-            for state in (name, f"{name}_slab[type=double]", f"{name}_slab[type=top]", f"{name}_upright_slab[side=east]"):
+            for state in (name, *(["red_canvas_stairs[facing=east]"] if name == "red_canvas" else []), f"{name}_slab[type=double]", f"{name}_slab[type=top]", f"{name}_upright_slab[side=east]"):
                 self.assertEqual(11, beside(f"neutron:{state}"), state)
             over = corridor() | {(5, 0, -1): f"neutron:{name}"}
             self.assertIn((5, 0, 0), floors(over, self.ROOM))
@@ -143,6 +154,7 @@ class RoomLight(unittest.TestCase):
             "tank",
             "temper",
             "tone",
+            "veil",
             "vein",
         }
         for m in BLOCKS:

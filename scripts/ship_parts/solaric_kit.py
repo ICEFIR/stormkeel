@@ -7,6 +7,8 @@ Roofs climb 45 degrees, in slate of three close tones with dark boards along the
 """
 from __future__ import annotations
 
+import re
+
 from ship_parts.block_grid import AIR, EAST, KINDS, NORTH, SOUTH, STEP, WEST, Blocks, Cell, Kind
 from ship_parts.dwarven_kit import noise
 
@@ -27,7 +29,7 @@ HUMAN = {
     "tile_worn": _family("granite", "granite", tile="red_roof"),
     "copper_cap": Kind("copper", CR + "waxed_weathered_copper_shingles", CR + "waxed_weathered_copper_shingle_slab", CR + "waxed_weathered_copper_shingle_stairs", half=OURS + "weathered_copper_shingle_upright_slab"),
     "brasswork": Kind("trim", OURS + "brass_plate", OURS + "brass_plate_slab", OURS + "brass_plate_stairs", OURS + "brass_plate_wall", half=OURS + "brass_plate_upright_slab"),
-    "awning": Kind("canvas_red", OURS + "red_canvas", OURS + "red_canvas_slab", half=OURS + "red_canvas_upright_slab"),
+    "awning": Kind("canvas_red", OURS + "red_canvas", OURS + "red_canvas_slab", OURS + "red_canvas_stairs", half=OURS + "red_canvas_upright_slab"),
     "post": Kind("oak_dk", MC + "stripped_dark_oak_log[axis=y]"),
     "beam": Kind("oak_dk", MC + "stripped_dark_oak_log[axis=?]"),   # runs along its facing
     "oak": _family("dark_oak", "dark_oak_planks", tile="oak_dk"),
@@ -41,13 +43,14 @@ HUMAN = {
 KINDS.update(HUMAN)
 # Everything else that stands, hangs, grows or lies about.
 THINGS = frozenset("""
-    red_concrete moss_block farmland azalea_leaves create:red_seat create:white_seat neutron:fishing_net neutron:great_clock_face neutron:rune_plate neutron:tool_board neutron:kettle neutron:mugs neutron:chalk_marks neutron:wood_carving neutron:crew_cloth
+    red_concrete moss_block farmland azalea_leaves create:red_seat create:white_seat neutron:fishing_net neutron:great_clock_face neutron:rune_plate neutron:tool_board neutron:kettle neutron:mugs neutron:chalk_marks neutron:wood_carving neutron:crew_cloth neutron:red_bunk_bed neutron:ochre_bunk_bed neutron:green_bunk_bed neutron:violet_bunk_bed neutron:iron_stove neutron:stove_pipe neutron:dwarven_table neutron:dwarven_bench neutron:sea_chest
+    neutron:dark_iron_lantern neutron:coat_hooks neutron:keepsake neutron:wall_shelf neutron:dark_oak_bookshelf
     rail powered_rail redstone_block black_carpet create:copper_valve_handle andesite barrel blast_furnace bookshelf brewing_stand cake campfire carrots cartography_table chain cherry_leaves chest chiseled_bookshelf
     cobblestone crafting_table create:fluid_pipe create:large_cogwheel create:cogwheel create:shaft neutron:clock_face create:red_sail create:white_sail create:yellow_sail dark_oak_door
     dark_oak_fence dark_oak_stairs dark_oak_trapdoor dirt flower_pot grass_block gravel hay_block ladder lantern lectern lever lightning_rod loom
     mangrove_door mossy_cobblestone oak_leaves oak_log oak_trapdoor oxeye_daisy polished_blackstone_button poppy potted_azalea_bush
     potted_blue_orchid potted_fern potted_flowering_azalea_bush potted_oxeye_daisy potted_poppy potted_red_tulip potted_white_tulip red_bed red_carpet
-    red_wool sand short_grass smithing_table smoker smooth_quartz_slab spruce_door spruce_fence spruce_pressure_plate spruce_stairs
+    white_bed red_wool sand short_grass smithing_table smoker smooth_quartz_slab spruce_door spruce_fence spruce_pressure_plate spruce_stairs
     stone stone_bricks stonecutter stripped_spruce_log vine wall_torch water water_cauldron wheat white_carpet white_wool
 """.split())
 
@@ -59,9 +62,14 @@ WHOLE = frozenset("""
 """.split())
 
 
+_FIXED = re.compile(r"axis=[xz]|(facing|riser)=(north|east|south|west)")
+
+
 def thing(block: str) -> str:
-    """Name of a kind for one of the `THINGS`; `=?` leaves a property to the placement."""
+    """Name of a kind for one of the `THINGS`; `=?` leaves a property to the placement. A direction has to be left to it: written here it would not turn with its room."""
     plain = block.partition("[")[0]
+    if len(_FIXED.findall(block)) == 1:   # a direction said twice is refused where the state is read
+        raise ValueError(f"{block}: leave the direction open and say it where the block is placed")
     if plain not in THINGS:
         raise KeyError(f"{plain} is not among the things of a Solaric house")
     name = block if ":" in plain else MC + block

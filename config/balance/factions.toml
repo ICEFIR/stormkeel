@@ -1,6 +1,6 @@
 # Single source for the empires with the crafts and limits of their ships, and for the names, towns and
 # starting relations of all 17 factions.
-# Loaded by `neutron-sim` (`politics.rs`, `world_graph.rs`, `ship_csp.rs`). Who they are: docs/design/world-bible.md.
+# Loaded by `neutron-sim` (`politics.rs`, `world_graph.rs`).
 
 # Strain of every town, from 0 to 1. The world's Strain is the average of all towns, and the drill crisis follows the
 # town that drives the mega-drills. What a player notices: docs/design/war-and-upkeep.md.
@@ -8,7 +8,7 @@
 initial = 0.28
 # These two decide how fast it climbs while nobody helps.
 drill_pressure_per_hour = 0.0045
-ilora_stabilize_per_hour = 0.0032
+elven_stabilize_per_hour = 0.0032
 crisis_threshold = 0.55
 max_strain = 1.0
 # What one delivery of relief takes off, and the Strain above which a town asks for it. A step of 0 switches
@@ -33,7 +33,6 @@ nomads = 120
 others = 0
 
 # What a power source delivers, as a share of what it is built for: in the ship's own craft, and in a borrowed one.
-# The rule behind it is in docs/design/ship-architecture-and-verifier.md, section 8.
 [craft_factor]
 own = 1.30
 borrowed = 0.60
@@ -58,7 +57,6 @@ pump_reach_b = 24
 [[empire]]
 id = "koldrun"
 name = "Koldrun Confederation"
-ruler = "Mountain King"
 flagship = "Kraganvil"
 first_craft = "runes_and_forge"
 max_rpm = 128

@@ -31,7 +31,7 @@ pub struct TorpedoInterceptReport {
 }
 
 /// Evaluate Point-Defense / Flak / Beam interception damage against an armored Sky-Torpedo's nose.
-/// Light low-pen CIWS struggles against GREAT 2000mm steel noses (`armor_ac = 58`, `480 HP`),
+/// Light low-pen CIWS struggles against great 2000mm steel noses (`armor_ac = 58`, `480 HP`),
 /// requiring focused heavy flak, PD beams, or fighter interception to destroy before impact!
 pub fn evaluate_torpedo_intercept(
     spec: &TorpedoSpec,
@@ -299,7 +299,7 @@ mod tests {
         assert!(r_gig.remaining_hp > 450.0);
         assert_eq!(r_gig.burrow_blocks, 0, "Flying torpedo must not report burrow_blocks before impact");
 
-        // DetonatedOnTarget on non-boarding GREAT impact reports burrow_blocks = 2.
+        // DetonatedOnTarget on non-boarding great impact reports burrow_blocks = 2.
         let r_gig_hit = evaluate_torpedo_intercept(great, great.armor_hp, 10.0, 20.0, 3.0);
         assert_eq!(r_gig_hit.status, TorpedoStatus::DetonatedOnTarget);
         assert_eq!(r_gig_hit.burrow_blocks, 2);

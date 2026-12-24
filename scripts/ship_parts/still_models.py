@@ -6,7 +6,7 @@ an unseen block, names those that lie round it: one for each cube of `CUBE` bloc
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import replace
 from functools import lru_cache
 import json
@@ -100,10 +100,57 @@ def _has_area(p: list[list[np.float32]]) -> bool:
     return bool(np.sqrt(n[0] * n[0] + (n[1] * n[1] + n[2] * n[2])) > np.float32(1e-9))
 
 
+def _read(words: list[str], what: str) -> list[float]:
+    """The numbers of a line, whatever way they are spelled. The files are never copied: `_plain` writes each number anew, so that the game reads the same."""
+    out = []
+    for word in words:
+        try:
+            out.append(float(word))
+        except ValueError:
+            out.append(np.nan)
+        with np.errstate(over="ignore"):
+            if not np.isfinite(np.float32(out[-1])):
+                raise ValueError(f"{what} has a number that is none: {word}")
+    return out
+
+
+def _plain(numbers: Iterable[float]) -> str:
+    """Numbers as a mesh file has them: digits, a point and a minus, one space between two."""
+    return " ".join(np.format_float_positional(x + 0.0, trim="-") for x in numbers)
+
+
+def _corner(words: list[str], what: str) -> list[float]:
+    """Place of a corner, and red, green and blue if it is painted. Refused is what `MachineFaces.meshes` would refuse, and it would leave out the
+    whole file for it, all good models with it."""
+    if len(words) not in (3, 6):
+        raise ValueError(f"{what} has {len(words)} numbers: three for its place, and three more if it is painted")
+    numbers = _read(words, what)
+    if wrong := [word for word, x in zip(words[3:], numbers[3:]) if not 0 <= x <= 1]:
+        raise ValueError(f"{what} is painted with {wrong[0]}, which is not between 0 and 1")
+    return numbers
+
+
+def _material(shape: str, own: str, text: str, clear: bool) -> str:
+    """What the game reads of a material, written anew."""
+    out = ["d 0"] if clear else []     # what one sees through; a still model has no list of its own for that
+    for word, *rest in filter(None, (line.split() for line in text.split("\n"))):
+        if word in ("Ka", "Kd", "d"):
+            numbers = _read(rest, f"still model {shape}, material {own}")
+            if word == "Ka" and not all(0 <= x <= 1 for x in numbers):
+                raise ValueError(f"still model {shape}, material {own} shines with {' '.join(rest)}, which is not between 0 and 1")
+            out.append(f"{word} {_plain(numbers)}")
+        elif word == "map_Kd":
+            if len(rest) != 1 or not re.fullmatch(r"[a-z0-9_.-]+:[a-z0-9_./-]+", rest[0]):
+                raise ValueError(f"still model {shape}, material {own} has a texture that the game cannot name so: {' '.join(rest)}")
+            out.append(f"map_Kd {rest[0]}")
+    return "\n".join(out) + "\n"
+
+
 def _joined(name: str, models: Mapping[str, tuple[dict[str, str], np.ndarray]]) -> dict[str, str]:
     """The files of many models as one: the numbers of corners go on, the names of materials are told apart by what they show. Each model
-    comes with the place in its own file that is its origin from now on. A sliver of a face that has no area for the game, as it is
-    written, is left out: the game would refuse the whole file for it."""
+    comes with the place in its own file that is its origin from now on. Nothing is copied from the files: all is read and written anew. A sliver
+    of a face that has no area for the game, as it is written, is left out: the game would refuse the whole file for it. For the same reason a corner
+    or a face that it would refuse stops the export."""
     lines, looks, v, vt = [f"mtllib {name}.mtl"], {}, 0, 0
     for shape, (files, middle) in models.items():
         obj, mtl = (next(t for f, t in files.items() if f.endswith(end)) for end in (".obj", ".mtl"))
@@ -111,24 +158,40 @@ def _joined(name: str, models: Mapping[str, tuple[dict[str, str], np.ndarray]]) 
         mine = {}
         for block in mtl.split("newmtl ")[1:]:
             own, _, rest = block.partition("\n")
-            rest = ("d 0\n" if own in clear else "") + rest     # what one sees through; a still model has no list of its own for that
-            looks.setdefault(rest, f"look_{len(looks)}")
-            mine[own] = looks[rest]
+            mine[own.strip()] = looks.setdefault(_material(shape, own.strip(), rest, own.strip() in clear), f"look_{len(looks)}")
+        rows = [line.split() for line in obj.split("\n")]
+        words, tiles = ([rest for word, *rest in filter(None, rows) if word == kind] for kind in ("v", "vt"))
+        corners: dict[int, list[float]] = {}
+        faces = [[tuple(int(n) for n in c.split("/")[:2]) for c in rest] for word, *rest in filter(None, rows) if word == "f"]
+        for number, face in enumerate(faces, 1):
+            for c, tile in face:
+                if not (1 <= c <= len(words) and 1 <= tile <= len(tiles)):
+                    raise ValueError(f"still model {shape}, face {number} names corner {c}/{tile}, and there are {len(words)} corners and {len(tiles)} places on a texture")
+                if c not in corners:
+                    corners[c] = _corner(words[c - 1], f"still model {shape}, face {number}, corner {c}")
+            if len({len(corners[c]) for c, _ in face}) > 1:
+                bare = next(c for c, _ in face if len(corners[c]) == 3)
+                raise ValueError(f"still model {shape}, face {number}: corner {bare} is not painted and others are; it is all corners of a face or none")
+        for c in range(1, len(words) + 1):
+            if c not in corners:
+                corners[c] = _corner(words[c - 1], f"still model {shape}, corner {c}, which no face has,")
         lines.append(f"o {shape}")
-        has, known = [0, 0], []
-        for line in obj.split("\n"):
-            word, _, rest = line.partition(" ")
-            if word in ("v", "vt"):
-                has[word == "vt"] += 1
-                if word == "v":
-                    line = "v " + " ".join(digits(x, 5) for x in rounded(np.array(rest.split(), float) - middle, 5))
-                    known.append([np.float32(x) for x in line.split()[1:]])
-                lines.append(line)
+        places = {c: [float(digits(x, 5)) for x in rounded(np.array(q[:3]) - middle, 5)] for c, q in corners.items()}
+        count_v, count_vt, face_at = 0, 0, iter(faces)
+        for word, *rest in filter(None, rows):
+            if word == "v":
+                count_v += 1
+                lines.append(f"v {_plain(places[count_v] + corners[count_v][3:])}")
+            elif word == "vt":
+                count_vt += 1
+                lines.append(f"vt {_plain(_read(rest, f'still model {shape}, place {count_vt} on a texture'))}")
             elif word == "usemtl":
-                lines.append(f"usemtl {mine[rest]}")
-            elif word == "f" and _has_area([known[int(c.split("/")[0]) - 1] for c in rest.split()]):
-                lines.append("f " + " ".join(f"{int(a) + v}/{int(b) + vt}" for a, b in (c.split("/") for c in rest.split())))
-        v, vt = v + has[0], vt + has[1]
+                lines.append(f"usemtl {mine[rest[0]]}")
+            elif word == "f":
+                face = next(face_at)
+                if _has_area([[np.float32(x) for x in places[c]] for c, _ in face]):
+                    lines.append("f " + " ".join(f"{a + v}/{b + vt}" for a, b in face))
+        v, vt = v + len(words), vt + len(tiles)
     return {f"{name}.obj": "\n".join(lines) + "\n", f"{name}.mtl": "".join(f"newmtl {own}\n{rest}" for rest, own in looks.items())}
 
 

@@ -68,7 +68,7 @@ class CranePlannerTest {
                     }
                 }
                 boolean leg = y + 1 > shape.legFrom() + 1e-6 && y < shape.legTo() - 1e-6 || y < -shape.legFrom() - 1e-6 && y + 1 > -shape.legTo() + 1e-6;
-                if (over(x, pose.x(), shape.legLong()) && (leg && top > 1e-6 || Math.abs(y) < shape.legTo() && top > shape.beam() + 1e-6)) {
+                if (over(x, pose.x(), shape.legLong()) && (leg && top > shape.rail() + 1e-6 || Math.abs(y) < shape.legTo() && top > shape.beam() + 1e-6)) {
                     return "the portal at " + pose.x() + " touches the column " + x + " " + y;
                 }
             }

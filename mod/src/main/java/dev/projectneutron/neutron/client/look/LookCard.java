@@ -3,9 +3,11 @@ package dev.projectneutron.neutron.client.look;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.projectneutron.neutron.life.Scope;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL33C;
@@ -25,10 +27,14 @@ import java.util.Map;
  */
 final class LookCard implements AutoCloseable {
     /** What the last step is told about this frame. {@code gone}: in blocks, 0 where there is no sky. */
-    record Frame(float wide, float high, float depthA, float depthB, Vector3f sunWay, Vector3f upWay, float low, float night, float open, float gone, float glow, boolean full, Level level, Vec3 eye, Matrix4f view) {}
+    record Frame(float wide, float high, float depthA, float depthB, Vector3f sunWay, Vector3f upWay, Vector3f eastWay, float low, float night, float open, float gone, float glow, float daylight, boolean full, SkyNow sky, Level level, Vec3 eye, Matrix4f view) {}
 
     /** The unit of the first of the two maps of a ship. */
     private static final int CELLS = 5;
+    /** That of the light of lamps, in the last step. */
+    private static final int LAMPS = 5;
+    /** So long, in nanoseconds, until the eye has got used to most of a new place. */
+    private static final double SETTLES = 4e8;
     private static final Faults FAULTS = new Faults(GL33C::glGetError);
 
     private static final class Program {
@@ -37,9 +43,15 @@ final class LookCard implements AutoCloseable {
         private final Map<String, Integer> places = new HashMap<>();
 
         Program(String... pieces) {
+            this(List.of(), pieces);
+        }
+
+        /** @param fixed lines before the pieces: what never changes for this program, so that the driver can leave out the rest */
+        Program(List<String> fixed, String... pieces) {
             try {
                 attach(GL33C.GL_VERTEX_SHADER, text("screen.vsh"));
                 StringBuilder all = new StringBuilder();
+                fixed.forEach(line -> all.append(line).append('\n'));
                 for (String piece : pieces) {
                     all.append(text(piece)).append('\n');
                 }
@@ -128,11 +140,25 @@ final class LookCard implements AutoCloseable {
     }
 
     private @Nullable Program lights;
+    /** The blur, and that between pictures of two sizes. */
     private @Nullable Program soft;
+    private @Nullable Program smaller;
     private @Nullable Program shadow;
-    private @Nullable Program last;
+    private @Nullable Program edges;
+    /**
+     * The last step for "light" and for "full", each made when it is first needed. As one program for both it is so large that small chips
+     * work out only eight points at a time, for "light" too.
+     */
+    private final Program[] lasts = new Program[2];
+    private @Nullable Program sky;
+    /** The game's own sky stays where ours cannot be drawn. */
+    private final Fuse skies = new Fuse("Our own sky");
+    /** Whether it stands behind the land of this frame. */
+    private boolean painted;
     /** Whatever goes wrong with the shadows, the rest of the light stays. */
     private final Fuse shadows = new Fuse("The shadows of ships");
+    /** Without it lamps shine as the game has them. */
+    private final Fuse lampLight = new Fuse("The maps of the light of lamps");
     private @Nullable GlMapCard mapCard;
     /** All that belongs to the world that is drawn. */
     private final LookStore store = new LookStore(new GlPictureCard());
@@ -140,13 +166,23 @@ final class LookCard implements AutoCloseable {
     private final int nothing = GL33C.glGenVertexArrays();
     /** The game's picture without its depths: these are read while it is written, and may not hang on the same frame. */
     private final int out = GL33C.glGenFramebuffers();
+    /** Whether the watcher stands in a room of a ship: a doorway is no switch. */
+    private float indoors;
+    private long lastCast;
+    private float lampsThere;
+    private float lampsReach;
+    private boolean onLand;
+    private final Matrix4f toLamps = new Matrix4f();
+    /** Where the light arrives in this frame: with soft edges, unless there is no ship. */
+    private @Nullable LookStore.Picture arrives;
 
     /** @throws IllegalStateException if this card or its driver cannot do it; then nothing of it is left behind */
     LookCard() {
         try {
             lights = new Program("common.glsl", "lights.fsh");
-            soft = new Program("soft.fsh");
-            last = new Program("common.glsl", "sun.glsl", "last.fsh");
+            soft = new Program(List.of("const bool even = true;"), "soft.fsh");
+            smaller = new Program(List.of("const bool even = false;"), "soft.fsh");
+            last(LookOption.chosen() == LookOption.FULL);
         } catch (RuntimeException e) {
             close();
             throw e;
@@ -161,9 +197,113 @@ final class LookCard implements AutoCloseable {
         }
         boolean fresh = !store.fits(game.width, game.height);
         boolean casts = frame.full && frame.open > 0.0f && !shadows.isBlown();
+        if (!casts) {
+            indoors = 0.0f; // nobody looks after it
+        }
         store.begin(frame.full ? frame.level : null, casts);
         boolean maps = casts && (store.ships == null || store.ships.asks()), asks = fresh || maps;   // settled here for the whole frame
-        FAULTS.frame(asks, () -> prepare(game, fresh), () -> cast(game, frame, casts, asks), () -> finish(game, frame, fresh));
+        FAULTS.frame(asks, () -> prepare(game, fresh), () -> {
+            cast(game, frame, casts, asks);
+            lamps(frame);
+        }, () -> finish(game, frame, fresh));
+    }
+
+    /** Whether the watcher stands in a room of a ship, from 0 to 1. */
+    float indoors() {
+        return indoors;
+    }
+
+    /**
+     * Paints the sky into the picture that is being drawn. To be called while the game draws its own.
+     *
+     * @param below only over what lies below the horizon, else over all
+     */
+    void sky(SkyNow now, Matrix4f projection, Matrix4f view, boolean below) {
+        if (skies.isBlown() || below && !painted) {
+            return;
+        }
+        boolean first = sky == null;
+        if (first) {
+            FAULTS.clear();
+        }
+        painted = FAULTS.apart(skies, () -> {
+            if (first) {
+                sky = new Program("dome.glsl", "sky.fsh");
+            }
+            GlStateManager._glUseProgram(sky.id);
+            tell(sky, now);
+            Lens lens = Lens.of(projection);
+            GL33C.glUniform4f(sky.at("lens"), lens.wide(), lens.high(), 0.0f, 0.0f);
+            GL33C.glUniformMatrix3fv(sky.at("toWorld"), false, lens.sways().mul(view, new Matrix4f()).get3x3(new Matrix3f()).invert().get(new float[9]));
+            GL33C.glUniform1i(sky.at("below"), below ? 1 : 0);
+            GlStateManager._glBindVertexArray(nothing);
+            if (below) {
+                GL33C.glEnablei(GL33C.GL_BLEND, 0);
+                GL33C.glColorMaski(0, true, true, true, false);
+            }
+            try {
+                GL33C.glDrawArrays(GL33C.GL_TRIANGLES, 0, 3);
+            } finally {
+                GL33C.glDisablei(GL33C.GL_BLEND, 0);
+            }
+            if (first) {
+                FAULTS.check("the sky");
+            }
+        }, () -> {
+            if (sky != null) {
+                GL33C.glDeleteProgram(sky.id);
+                sky = null;
+            }
+        });
+    }
+
+    private static void tell(Program program, SkyNow now) {
+        GL33C.glUniform3f(program.at("sun"), now.sun().x, now.sun().y, now.sun().z);
+        SkyTable clear = now.clear();
+        GL33C.glUniform3f(program.at("skyHigh"), clear.high().x, clear.high().y, clear.high().z);
+        GL33C.glUniform3f(program.at("skyTowards"), clear.towards().x, clear.towards().y, clear.towards().z);
+        GL33C.glUniform3f(program.at("skyOpposite"), clear.opposite().x, clear.opposite().y, clear.opposite().z);
+        GL33C.glUniform1f(program.at("skyReaches"), clear.reaches());
+        GL33C.glUniform1f(program.at("skyBelt"), clear.belt());
+        GL33C.glUniform1f(program.at("rain"), now.rain());
+        GL33C.glUniform3f(program.at("above"), now.above().x, now.above().y, now.above().z);
+        GL33C.glUniform3f(program.at("around"), now.around().x, now.around().y, now.around().z);
+    }
+
+    /** Whether the maps of the light of lamps have failed. */
+    boolean plainLamps() {
+        return lampLight.isBlown();
+    }
+
+    /** The light round the watcher, and the way from the camera's space into it. */
+    private void lamps(Frame frame) {
+        lampsThere = 0.0f;
+        if (lampLight.isBlown()) {
+            return;
+        }
+        FAULTS.apart(lampLight, () -> {
+            if (store.lamps == null) {
+                store.lamps = new LampMap(new GlLampCard(FAULTS), Scope.CLIENT_WORLD, System::nanoTime);
+            }
+            LampBlocks.Home home = store.lampBlocks.home(frame.level, frame.eye, System.nanoTime());
+            Vec3 eye = home.eye();
+            RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + LAMPS);
+            store.lamps.look(home.self(), store.lampBlocks, eye.x, eye.y, eye.z);
+            // The map repeats, so whole maps are left out before the place becomes a float: ships are stored millions of blocks away.
+            double wide = LampMap.WIDE * LampMap.PART, high = LampMap.HIGH * LampMap.PART;
+            toLamps.translation((float) (eye.x - wide * Math.floor(eye.x / wide)), (float) (eye.y - high * Math.floor(eye.y / high)), (float) (eye.z - wide * Math.floor(eye.z / wide)))
+                .mul(home.turned()).mul(new Matrix4f(frame.view).invert());
+            lampsThere = store.lamps.there();
+            lampsReach = store.lamps.reach();
+            onLand = home.self() == frame.level;
+        }, store::endLamps);
+    }
+
+    /** The light in this part of the level is another one now. */
+    void lightChanged(int partX, int partY, int partZ) {
+        if (store.lamps != null) {
+            store.lamps.changed(partX, partY, partZ);
+        }
     }
 
     /** The copy of the game's picture, and the glow from it. */
@@ -181,32 +321,53 @@ final class LookCard implements AutoCloseable {
         GlStateManager._glUseProgram(lights.id);
         GL33C.glUniform2f(lights.at("pixel"), 1.0f / near.wide, 1.0f / near.high);
         pass(near.frame, near.wide, near.high, whole.texture, game.getDepthTextureId());
-        GlStateManager._glUseProgram(soft.id);
         blur(near, pictures.nearToo, near);
         blur(near, pictures.wideToo, wide);
         blur(wide, pictures.wideToo, wide);
     }
 
+    private Program last(boolean full) {
+        int which = full ? 1 : 0;
+        if (lasts[which] == null) {
+            lasts[which] = new Program(List.of("const bool full = " + full + ";"), "common.glsl", "sun.glsl", "dome.glsl", "lamps.glsl", "last.fsh");
+            GL33C.glUniform1i(lasts[which].at("lamps"), LAMPS);
+        }
+        return lasts[which];
+    }
+
     private void finish(RenderTarget game, Frame frame, boolean fresh) {
         LookStore.Pictures pictures = store.pictures;
+        Program last = last(frame.full);
         GlStateManager._glUseProgram(last.id);
         GL33C.glUniform2f(last.at("pixel"), 1.0f / game.width, 1.0f / game.height);
         GL33C.glUniform4f(last.at("lens"), frame.wide, frame.high, frame.depthA, frame.depthB);
         GL33C.glUniform3f(last.at("sunWay"), frame.sunWay.x, frame.sunWay.y, frame.sunWay.z);
         GL33C.glUniform3f(last.at("upWay"), frame.upWay.x, frame.upWay.y, frame.upWay.z);
+        GL33C.glUniform3f(last.at("eastWay"), frame.eastWay.x, frame.eastWay.y, frame.eastWay.z);
         GL33C.glUniform1f(last.at("low"), frame.low);
         GL33C.glUniform1f(last.at("night"), frame.night);
         GL33C.glUniform1f(last.at("open"), frame.open);
         GL33C.glUniform1f(last.at("gone"), frame.gone);
         GL33C.glUniform1f(last.at("glow"), frame.glow);
-        GL33C.glUniform1i(last.at("full"), frame.full ? 1 : 0);
+        GL33C.glUniform1i(last.at("ownSky"), painted ? 1 : 0);
+        tell(last, frame.sky);
+        painted = false;
+        GL33C.glUniform1f(last.at("lampsThere"), lampsThere);
+        GL33C.glUniform1f(last.at("lampsReach"), lampsReach);
+        GL33C.glUniform1f(last.at("daylight"), frame.daylight);
+        GL33C.glUniform1i(last.at("onLand"), onLand ? 1 : 0);
+        GL33C.glUniformMatrix4fv(last.at("toLamps"), false, toLamps.get(new float[16]));
+        if (store.lamps != null && lampsThere > 0.0f) {
+            RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + LAMPS);
+            GL33C.glBindTexture(GL33C.GL_TEXTURE_3D, store.lamps.texture());
+        }
         // The game may make its picture anew at any time, so it hangs on our frame only for this one draw.
         attach(out, game.getColorTextureId());
         try {
             if (fresh) {
                 FAULTS.check("the first picture of this size"); // asked once a size, as asking makes the processor wait
             }
-            pass(out, game.width, game.height, pictures.whole.texture, game.getDepthTextureId(), pictures.near.texture, pictures.wide.texture, pictures.reached.texture);
+            pass(out, game.width, game.height, pictures.whole.texture, game.getDepthTextureId(), pictures.near.texture, pictures.wide.texture, arrives.texture);
         } finally {
             GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, out);
             GlStateManager._glFramebufferTexture2D(GL33C.GL_FRAMEBUFFER, GL33C.GL_COLOR_ATTACHMENT0, GL33C.GL_TEXTURE_2D, 0, 0);
@@ -216,17 +377,20 @@ final class LookCard implements AutoCloseable {
     /** The shadows of the ships: first light everywhere, then each ship takes hers away. */
     private void cast(RenderTarget game, Frame frame, boolean casts, boolean asks) {
         LookStore.Picture reached = store.pictures.reached;
+        arrives = reached;
         GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, reached.frame);
         GL33C.glClearBufferfv(GL33C.GL_COLOR, 0, new float[] {1.0f, 1.0f, 1.0f, 1.0f});
         if (casts && !FAULTS.apart(shadows, () -> castEach(game, frame, reached, asks), this::endShadows)) {
             GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, reached.frame);
             GL33C.glClearBufferfv(GL33C.GL_COLOR, 0, new float[] {1.0f, 1.0f, 1.0f, 1.0f}); // half a shadow is worse than none
+            arrives = reached;
         }
     }
 
     private void castEach(RenderTarget game, Frame frame, LookStore.Picture reached, boolean asks) {
         if (store.ships == null) {
             shadow = new Program("shadow.fsh");
+            edges = new Program("edges.fsh");
             mapCard = new GlMapCard(FAULTS);
             store.ships = new ShipMaps(mapCard, GlMapCard.widest(), System::nanoTime);
             store.ships.at(frame.level);
@@ -238,12 +402,23 @@ final class LookCard implements AutoCloseable {
         GL33C.glUniform2f(shadow.at("pixel"), 1.0f / game.width, 1.0f / game.height);
         GL33C.glUniform4f(shadow.at("lens"), frame.wide, frame.high, frame.depthA, frame.depthB);
         GL33C.glUniform3f(shadow.at("sunWay"), frame.sunWay.x, frame.sunWay.y, frame.sunWay.z);
+        GL33C.glUniform3f(shadow.at("upWay"), frame.upWay.x, frame.upWay.y, frame.upWay.z);
         GL33C.glEnablei(GL33C.GL_BLEND, 0);
         GlScope.blendEquation(GL33C.GL_MIN, GL33C.GL_MIN); // the darkest shadow wins, whichever ship comes first
         try {
+            float now = (float) seen.stream().mapToDouble(ShipMaps.Seen::indoors).max().orElse(0.0);
+            indoors += (now - indoors) * (float) (1.0 - Math.exp((lastCast - System.nanoTime()) / SETTLES));
+            lastCast = System.nanoTime();
             seen.forEach(ship -> castOne(game, reached, ship));
         } finally {
             GL33C.glDisablei(GL33C.GL_BLEND, 0);
+        }
+        if (!seen.isEmpty()) {
+            GlStateManager._glUseProgram(edges.id);
+            GL33C.glUniform2f(edges.at("pixel"), 1.0f / reached.wide, 1.0f / reached.high);
+            GL33C.glUniform4f(edges.at("lens"), frame.wide, frame.high, frame.depthA, frame.depthB);
+            pass(store.pictures.reachedSoft.frame, reached.wide, reached.high, reached.texture, game.getDepthTextureId());
+            arrives = store.pictures.reachedSoft;
         }
         if (asks) {
             mapCard.check("the shadows of ships");
@@ -256,6 +431,7 @@ final class LookCard implements AutoCloseable {
         RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + CELLS + 1);
         GL33C.glBindTexture(GL33C.GL_TEXTURE_3D, ship.coarse());
         GL33C.glUniform3f(shadow.at("size"), ship.size().x, ship.size().y, ship.size().z);
+        GL33C.glUniform1f(shadow.at("indoors"), indoors);
         GL33C.glUniformMatrix4fv(shadow.at("toCells"), false, ship.toCells().get(new float[16]));
         pass(reached.frame, reached.wide, reached.high, store.pictures.whole.texture, game.getDepthTextureId());
     }
@@ -270,12 +446,19 @@ final class LookCard implements AutoCloseable {
             GL33C.glDeleteProgram(shadow.id);
             shadow = null;
         }
+        if (edges != null) {
+            GL33C.glDeleteProgram(edges.id);
+            edges = null;
+        }
     }
 
     /** First across, then upwards; {@code to} may be the same as {@code from}. */
     private void blur(LookStore.Picture from, LookStore.Picture between, LookStore.Picture to) {
-        GL33C.glUniform2f(soft.at("way"), 1.0f / between.wide, 0.0f);
+        Program across = from.wide == between.wide ? soft : smaller;
+        GlStateManager._glUseProgram(across.id);
+        GL33C.glUniform2f(across.at("way"), 1.0f / between.wide, 0.0f);
         pass(between.frame, between.wide, between.high, from.texture);
+        GlStateManager._glUseProgram(soft.id);
         GL33C.glUniform2f(soft.at("way"), 0.0f, 1.0f / to.high);
         pass(to.frame, to.wide, to.high, between.texture);
     }
@@ -293,12 +476,13 @@ final class LookCard implements AutoCloseable {
     /** Gives back all it holds for the world while nobody needs it. The next draw makes it anew. */
     void release() {
         store.release();
+        arrives = null;
     }
 
     @Override
     public void close() {
         release();
-        for (Program program : new Program[] {lights, soft, last}) {
+        for (Program program : new Program[] {lights, soft, smaller, lasts[0], lasts[1], sky}) {
             if (program != null) {
                 GL33C.glDeleteProgram(program.id);
             }

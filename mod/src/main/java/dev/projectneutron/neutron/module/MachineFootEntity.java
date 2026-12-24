@@ -177,9 +177,9 @@ public final class MachineFootEntity extends BlockEntity {
                 place = new Matrix4f(places[of.part(file.grabs().get(one.grab()).lift().joint())]).translate(file.hangs().get(one.grab()));
             } else if (one.tray() >= 0) {
                 CraneKind kind = file.kind();
-                place = new Matrix4f(places[file.tray()]).translate(file.inMachine(kind.x(), kind.trays().get(one.tray()), kind.tray()).sub(of.parts().get(file.tray()).hinge()));
+                place = new Matrix4f(places[file.tray()]).translate(file.shellInMachine(kind.x(), kind.trays().get(one.tray()), kind.tray()).sub(of.parts().get(file.tray()).hinge()));
             } else {
-                place = new Matrix4f(frame).translate(file.inMachine(one.shell().x(), one.shell().y(), one.shell().z()));
+                place = new Matrix4f(frame).translate(file.shellInMachine(one.shell().x(), one.shell().y(), one.shell().z()));
             }
             return new Shown(one.shell().id(), file.thing(), place, next.contains(one.shell().id()));
         }).toList();
@@ -193,8 +193,7 @@ public final class MachineFootEntity extends BlockEntity {
             return 0;
         }
         CraneKind is = craneFile().kind();
-        double under = new CraneSeat.Sight(this, of, craneFile()).field().top(x - is.shellLong(), x + is.shellLong(), y - is.shellRound(), y + is.shellRound());
-        int id = crane.put(kind, x, y, under + is.lies());
+        int id = crane.put(kind, x, y, is.lies(new CraneSeat.Sight(this, of, craneFile()).field(), x, y));
         seat.stirred();
         tell(true);
         return id;
@@ -388,6 +387,8 @@ public final class MachineFootEntity extends BlockEntity {
         Machine of = Machines.get(level, machine);
         if (file != null && of != null && !run.waiting()) {
             tell(seat.tick(this, of, file, run.time(now), run.rests(moves(), file.needs(), now)));
+            boolean open = crane().opensHatch(run.time(now)), in = crane().inHatch(run.time(now));
+            file.hatch().forEach((leaf, at) -> hatch(leaf, at, open ? at : 0, in, Math.abs(at) / file.kind().store().opens(), now));
         }
         MachineRun.Ticked ticked = run.tick(moves(), now);
         tell(ticked.told());
@@ -396,6 +397,17 @@ public final class MachineFootEntity extends BlockEntity {
             ticked.fires().forEach(this::passed);
         }
         return ticked.fires();
+    }
+
+    /**
+     * A leaf of the hatch opens or shuts. Where a grab is in it already, because a new file has come, it stands open at once, unless that would hit somebody:
+     * then it goes there as it always does, and waits for them.
+     */
+    private void hatch(String leaf, double open, double goal, boolean grabbed, double pace, long now) {
+        if (grabbed && !run.stands(leaf, open, now) && mayKick(leaf, open)) {
+            tell(run.stand(moves(), leaf, open, now));
+        }
+        tell(run.to(moves(), leaf, goal, pace, now));
     }
 
     private void passed(MachineClock.Fired fired) {

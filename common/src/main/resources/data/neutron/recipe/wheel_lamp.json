@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "LIL",
+    "ICI",
+    "LIL"
+  ],
+  "key": {
+    "L": {
+      "item": "neutron:dark_iron_lantern"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "C": {
+      "item": "minecraft:chain"
+    }
+  },
+  "result": {
+    "id": "neutron:wheel_lamp",
+    "count": 1
+  }
+}

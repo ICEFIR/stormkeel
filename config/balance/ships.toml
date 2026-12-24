@@ -103,7 +103,7 @@ emp_capture_doctrine = true
 weapons = ["corsair_emp_pod"]
 
 [[doctrine]]
-id = "minor_forest_wing"
+id = "fernelis_canopy_wing"
 name = "Forest Fae Stealth Interceptor Wing (2x Frigate)"
 empire = "independent"
 armor_material = "light_timber_brass"
@@ -190,7 +190,7 @@ weapons = ["aa_flak_hevt", "aa_sam_pod"]
 # Class-Tiered TTK Hierarchy Benchmarks (v0.7)
 # Enforces clear survivability scaling:
 #   Strike Craft (4-14s) < Destroyer (20-42s) < Cruiser (45-78s)
-#   <= Sky-Carrier unescorted (50-90s) < Battleship (95-155s) < Leviathan (160-260s)
+#   <= Sky-Carrier unescorted (50-90s) < Battleship (95-155s) < Flagship (160-260s)
 # ---------------------------------------------------------------------------
 
 [[class_benchmark]]
@@ -235,7 +235,7 @@ attacker_archetype = "solaric_cruiser"
 
 [[class_benchmark]]
 ship_class = "leviathan"
-name = "Leviathan Flagship (LEV vs Battleship Taskforce)"
+name = "Great Dreadnought (LEV vs Battleship Taskforce)"
 min_ttk_seconds = 160.0
 max_ttk_seconds = 260.0
 target_archetype = "leviathan_flagship"
@@ -331,7 +331,7 @@ weapons = ["dwarf_naval_380", "human_railgun", "human_physical_swarm"]
 
 [[class_archetype]]
 id = "leviathan_flagship"
-name = "Koldrun Leviathan Flagship (LEV)"
+name = "Koldrun Great Dreadnought"
 ship_class = "leviathan"
 empire = "koldrun"
 armor_material = "solid_runic_steel"

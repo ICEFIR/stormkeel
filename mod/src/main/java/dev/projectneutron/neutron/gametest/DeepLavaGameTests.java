@@ -6,14 +6,13 @@ import com.mojang.authlib.GameProfile;
 import com.simibubi.create.AllBlocks;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
+import dev.projectneutron.neutron.block.BuildingParts;
 import dev.projectneutron.neutron.block.DeepLava;
 import dev.projectneutron.neutron.block.ForgeLavaBlock;
 import dev.projectneutron.neutron.block.HeatGlassLidBlock;
 import dev.projectneutron.neutron.block.HeatGlassPipeBlock;
 import dev.projectneutron.neutron.block.LavaFields;
-import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
-import dev.projectneutron.neutron.item.NeutronItems;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
@@ -85,7 +84,7 @@ public final class DeepLavaGameTests {
     }
 
     private static BlockState source() {
-        return NeutronBlocks.DEEP_LAVA.get().defaultBlockState();
+        return BuildingParts.DEEP_LAVA.get().defaultBlockState();
     }
 
     /** Cells that follow each other, each one step from the last: `e`, `w`, `n`, `s` along a gutter and `d` down. */
@@ -279,7 +278,7 @@ public final class DeepLavaGameTests {
             helper.assertTrue(!changes.isEmpty() && tick - last > REST, when + " it should be calm after " + changes.size() + " changes, but the last was " + (tick - last) + " ticks ago");
             for (BlockPos cell : cells) {
                 BlockPos at = helper.absolutePos(cell);
-                helper.assertFalse(helper.getLevel().getFluidTicks().hasScheduledTick(at, NeutronBlocks.RUNNING_DEEP_LAVA_FLUID.get()), when + " the lava at " + cell + " should rest");
+                helper.assertFalse(helper.getLevel().getFluidTicks().hasScheduledTick(at, BuildingParts.RUNNING_DEEP_LAVA_FLUID.get()), when + " the lava at " + cell + " should rest");
             }
             changes.clear();
         }
@@ -341,9 +340,9 @@ public final class DeepLavaGameTests {
         }).thenExecuteAfter(400, () -> watch[0].empty("without its spring the ring")).thenSucceed();
     }
 
-    /** A hall as it is built: two springs over two pipes, their gutters meet, go down eight steps and along an aisle. One spring closed changes nothing to see, both closed drain it. */
-    @GameTest(template = "empty", batch = "deep_lava_throne", timeoutTicks = 3600)
-    public static void aThroneHallRunsAndDrains(GameTestHelper helper) {
+    /** Two springs over two pipes, their gutters meet, go down eight steps and along an aisle. One spring closed changes nothing to see, both closed drain it. */
+    @GameTest(template = "empty", batch = "deep_lava_steps", timeoutTicks = 3600)
+    public static void aLongWayRunsAndDrains(GameTestHelper helper) {
         BlockPos one = new BlockPos(1, 45, 1), other = one.east(6);
         List<BlockPos> left = way(one, "dddddd" + "eee"), right = way(other, "dddddd" + "ww"), on = way(left.getLast(), "s" + "ds".repeat(8) + "s".repeat(19));
         Set<BlockPos> all = new LinkedHashSet<>(left);
@@ -558,7 +557,7 @@ public final class DeepLavaGameTests {
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(run(helper, at) == 20 && run(helper, dry) == 4, "each counts from the spring that is nearer")).thenExecuteAfter(4 * REST, () -> {
             rests(helper, cells);
             Awake.hold(level, x + 3, z, false);
-        }).thenWaitUntil(gone).thenExecute(() -> level.scheduleTick(helper.absolutePos(at), NeutronBlocks.RUNNING_DEEP_LAVA_FLUID.get(), 1)).thenExecuteAfter(REST, () -> {
+        }).thenWaitUntil(gone).thenExecute(() -> level.scheduleTick(helper.absolutePos(at), BuildingParts.RUNNING_DEEP_LAVA_FLUID.get(), 1)).thenExecuteAfter(REST, () -> {
             gone.run();
             helper.assertTrue(run(helper, at) == 22, "it should count from the far spring, not " + helper.getBlockState(at));
             helper.assertTrue(SubLevelAdapter.getLoadedNeighborState(level, helper.absolutePos(near.west(3)), helper.absolutePos(near)) == null, "ground that is not loaded has nothing to show");
@@ -731,7 +730,7 @@ public final class DeepLavaGameTests {
         CraftingRecipe recipe = helper.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, helper.getLevel()).orElseThrow().value();
         ItemStack made = recipe.assemble(input, helper.getLevel().registryAccess());
         long back = recipe.getRemainingItems(input).stream().filter(left -> left.is(Items.BUCKET)).count();
-        helper.assertTrue(made.is(NeutronItems.DEEP_LAVA_BUCKET.get()) && made.getCount() + back == 2, "of two buckets come " + made + " and " + back);
+        helper.assertTrue(made.is(BuildingParts.DEEP_LAVA_BUCKET.get()) && made.getCount() + back == 2, "of two buckets come " + made + " and " + back);
         CraftingInput without = CraftingInput.of(2, 1, List.of(new ItemStack(Items.LAVA_BUCKET), new ItemStack(Items.MAGMA_BLOCK)));
         helper.assertTrue(helper.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, without, helper.getLevel()).isEmpty(), "it should ask for a bucket");
         helper.succeed();
@@ -747,20 +746,20 @@ public final class DeepLavaGameTests {
         Player player = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "[lava]"));
         Vec3 feet = helper.absoluteVec(Vec3.atBottomCenterOf(at.above()));
         player.moveTo(feet.x, feet.y, feet.z, 0, 90);
-        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(NeutronItems.DEEP_LAVA_BUCKET.get()));
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(BuildingParts.DEEP_LAVA_BUCKET.get()));
         ItemStack left = player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND).getObject();
         helper.assertTrue(left.is(Items.BUCKET) && helper.getBlockState(at) == source(), "the bucket is " + left + " and there stands " + helper.getBlockState(at));
-        helper.assertTrue(helper.getBlockState(at).getFluidState().is(FluidTags.LAVA) && NeutronBlocks.RUNNING_DEEP_LAVA_FLUID.get().is(FluidTags.LAVA), "it should count as lava");
+        helper.assertTrue(helper.getBlockState(at).getFluidState().is(FluidTags.LAVA) && BuildingParts.RUNNING_DEEP_LAVA_FLUID.get().is(FluidTags.LAVA), "it should count as lava");
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BUCKET));
         ItemStack full = player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND).getObject();
-        helper.assertTrue(full.is(NeutronItems.DEEP_LAVA_BUCKET.get()) && helper.getBlockState(at).isAir(), "the bucket should hold it, not " + full);
+        helper.assertTrue(full.is(BuildingParts.DEEP_LAVA_BUCKET.get()) && helper.getBlockState(at).isAir(), "the bucket should hold it, not " + full);
         helper.setBlock(tank, AllBlocks.FLUID_TANK.get());
         helper.setBlock(at, source());
         helper.setBlock(at.east(), Blocks.WATER);
         helper.startSequence().thenExecuteAfter(5, () -> {
             helper.assertTrue(helper.getBlockState(at).is(Blocks.OBSIDIAN), "water should turn it to obsidian, not " + helper.getBlockState(at));
             IFluidHandler holds = level.getCapability(Capabilities.FluidHandler.BLOCK, helper.absolutePos(tank), null);
-            helper.assertTrue(holds != null && holds.fill(new FluidStack(NeutronBlocks.DEEP_LAVA_FLUID.get(), 1000), IFluidHandler.FluidAction.EXECUTE) == 1000, "a tank should take a bucket of it");
+            helper.assertTrue(holds != null && holds.fill(new FluidStack(BuildingParts.DEEP_LAVA_FLUID.get(), 1000), IFluidHandler.FluidAction.EXECUTE) == 1000, "a tank should take a bucket of it");
         }).thenSucceed();
     }
 
@@ -868,14 +867,14 @@ public final class DeepLavaGameTests {
             helper.setBlock(from.east(2), AllBlocks.MECHANICAL_PUMP.get().defaultBlockState().setValue(BlockStateProperties.FACING, way));
             helper.setBlock(from.offset(2, 0, 1), AllBlocks.COGWHEEL.get().defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.X));
             helper.setBlock(from.offset(1, 0, 1), AllBlocks.CREATIVE_MOTOR.get().defaultBlockState().setValue(BlockStateProperties.FACING, Direction.EAST));
-            tank(helper, from).fill(new FluidStack(NeutronBlocks.DEEP_LAVA_FLUID.get(), 4000), IFluidHandler.FluidAction.EXECUTE);
+            tank(helper, from).fill(new FluidStack(BuildingParts.DEEP_LAVA_FLUID.get(), 4000), IFluidHandler.FluidAction.EXECUTE);
         }
         helper.succeedWhen(() -> {
             int moved = 0;
             for (BlockPos from : rows) {
                 FluidStack left = tank(helper, from).getFluidInTank(0), there = tank(helper, from.east(4)).getFluidInTank(0);
                 helper.assertTrue(left.getAmount() + there.getAmount() == 4000, "of 4000 there are " + left.getAmount() + " and " + there.getAmount());
-                moved += there.is(NeutronBlocks.DEEP_LAVA_FLUID.get()) && left.isEmpty() ? 1 : 0;
+                moved += there.is(BuildingParts.DEEP_LAVA_FLUID.get()) && left.isEmpty() ? 1 : 0;
             }
             helper.assertTrue(moved == 1, moved + " of the two pumps moved it all");
         });

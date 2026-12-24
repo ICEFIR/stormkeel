@@ -22,7 +22,7 @@ from ship_parts.block_models import Models  # noqa: E402
 from ship_parts.game_textures import GameFiles  # noqa: E402
 
 JAVA = [Path(__file__).resolve().parents[2] / folder / "src/main/java" for folder in ("mod", "common")]
-TEXTURES = Path(__file__).resolve().parents[2] / "mod/src/main/resources/assets/neutron/textures"
+TEXTURES = Path(__file__).resolve().parents[2] / "common/src/main/resources/assets/neutron/textures"
 
 
 class TextureSizes(unittest.TestCase):

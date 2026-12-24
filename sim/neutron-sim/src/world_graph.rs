@@ -543,9 +543,9 @@ impl MacroWorldSim {
 
         // 1. Politics and the Strain of every town (mega-drills against the fae hawks).
         let drill_activity = 0.85 + 0.35 * self.rng.next_f32();
-        let ilora_calm = 0.75 + 0.35 * self.rng.next_f32();
+        let elven_calm = 0.75 + 0.35 * self.rng.next_f32();
         for city in &mut self.cities {
-            city.strain = self.politics.town_strain(city.strain, city.resting_strain, 1.0, drill_activity, ilora_calm);
+            city.strain = self.politics.town_strain(city.strain, city.resting_strain, 1.0, drill_activity, elven_calm);
         }
         let average = self.average_strain();
         let digging = self.drill_towns().next().map_or(average, |i| self.cities[i].strain);
@@ -554,7 +554,7 @@ impl MacroWorldSim {
         // 2. Living-city production & war-sink consumption.
         let war_mult = 1.0
             + self.war_attrition_rate * (self.politics.active_border_skirmishes.min(8) as f64)
-            + if self.politics.strain_crisis_active {
+            + if self.politics.harmonic_bore_crisis_active {
                 0.22
             } else {
                 0.0
@@ -570,7 +570,7 @@ impl MacroWorldSim {
         }
 
         // 3. Advance off-screen convoys along 3D vertical trade corridors.
-        let crisis_raid_boost = if self.politics.strain_crisis_active {
+        let crisis_raid_boost = if self.politics.harmonic_bore_crisis_active {
             0.05
         } else {
             0.0
@@ -865,7 +865,7 @@ pub fn run_economy_soak_with(cfg: &BalanceConfig, hours: u64, seed: u64, helpers
 
     for h in 1..=hours {
         world.step_macro_hour();
-        if crisis_hour.is_none() && world.politics.strain_crisis_active {
+        if crisis_hour.is_none() && world.politics.harmonic_bore_crisis_active {
             crisis_hour = Some(h);
         }
         for (captain, load) in world.relief.loads.iter().filter(|l| l.captain > 0).map(|l| (l.captain, l.id)).collect::<Vec<_>>() {

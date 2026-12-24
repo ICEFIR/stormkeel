@@ -7,10 +7,15 @@ import org.joml.Matrix4f;
 
 import java.util.List;
 
-/** A plainer picture of a shield, worked out by the processor: for shader packs and cards that cannot use our own shaders. */
+/** A plainer picture of a shield, worked out by the processor: for shader packs and cards that cannot use our own shaders.
+ * On a fae shield this net is the look itself (D-105), so do not make it finer: a hit is told only to the corners of 32 by 16 fields over the whole oval (10 to 37 blocks wide on a great ship),
+ * is never smaller than {@link #BLOSSOM}, flows on with 60 to 81 blocks a second and shines at most three quarters strong; between the corners it melts into a haze. {@code shield.vsh} lights the same net.
+ */
 final class ShieldByHand {
-    private static final int ROUND = 32;
-    private static final int ALONG = 16;
+    static final int ROUND = 32;
+    static final int ALONG = 16;
+    /** So large a blossom begins, as a part of the shield: a hit in the middle between four places lights at least one of them, also where its petals reach less far. */
+    static final double BLOSSOM = 0.22;
 
     private ShieldByHand() {}
 
@@ -27,25 +32,34 @@ final class ShieldByHand {
         for (int hit = 0; hit < hits.length; hit++) {
             hits[hit] = look.told(hit, now) < 0.0f ? null : shield.hit(hit);
         }
+        float petals = -shield.style().front();
+        double glows = hitLight * look.glows(now);
         for (int i = 0; i < ALONG; i++) {
             for (int k = 0; k < ROUND; k++) {
                 for (int corner = 0; corner < 4; corner++) {
-                    double tilt = Math.PI * (i + corner / 2) / ALONG;
-                    double turn = 2.0 * Math.PI * (k + (corner == 1 || corner == 2 ? 1 : 0)) / ROUND;
-                    Vec3 on = new Vec3(Math.sin(tilt) * Math.sin(turn), Math.cos(tilt), Math.sin(tilt) * Math.cos(turn));
+                    Vec3 on = on(i, k, corner);
                     Vec3 place = on.multiply(half);
                     Vec3 outward = on.multiply(1.0 / half.x, 1.0 / half.y, 1.0 / half.z).normalize();
                     double slant = Math.abs(outward.dot(place.subtract(shield.eye()).normalize()));
-                    double dense = light * (shield.style().rest() + shield.style().rim() * ShieldWave.hill(slant / 0.30));
+                    double dense = light * (shield.style().rest() + shield.style().rim() * ShieldWave.hill(slant / 0.30)) + glows;
                     for (int hit = 0; hit < hits.length; hit++) {
                         if (hits[hit] != null) { // wider than on the graphics card, as there are fewer places here
-                            dense += (hit == 0 ? firstLight : hitLight) * look.light(hit, place.distanceTo(hits[hit]), 0.07 * shield.body().reach(), now);
+                            double away = place.distanceTo(hits[hit]);
+                            dense += (hit == 0 ? firstLight : hitLight) * (petals > 0.0f ? look.blossom(hit, away / ShieldWave.petal(half, hits[hit], place, petals, look.heavy(hit)), BLOSSOM * shield.body().reach(), now) + look.runsOn(hit, away, 0.07 * shield.body().reach(), now)
+                                : look.light(hit, away, 0.07 * shield.body().reach(), now));
                         }
                     }
                     put(out, toCamera, place, shield.style().colour(), dense * 0.5); // both sides are seen
                 }
             }
         }
+    }
+
+    /** One of the four corners of a field, on a ball of 1. */
+    static Vec3 on(int along, int round, int corner) {
+        double tilt = Math.PI * (along + corner / 2) / ALONG;
+        double turn = 2.0 * Math.PI * (round + (corner == 1 || corner == 2 ? 1 : 0)) / ROUND;
+        return new Vec3(Math.sin(tilt) * Math.sin(turn), Math.cos(tilt), Math.sin(tilt) * Math.cos(turn));
     }
 
     /** As the shader draws them: a line at the edge that melts inwards, and a rune in the middle of one that is hit. */

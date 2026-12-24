@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X  ",
+    "XX ",
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:red_canvas"
+    }
+  },
+  "result": {
+    "id": "neutron:red_canvas_stairs",
+    "count": 4
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/dwarven_furniture_border",
+    "border": "neutron:block/dwarven_furniture_border",
+    "rug": "neutron:block/dwarven_furniture_rug"
+  },
+  "elements": [
+    {"from": [0.0, 0.0, 0.0], "to": [16.0, 0.7, 16.0], "faces": {"north": {"uv": [0.0, 15.3, 16.0, 16.0], "texture": "#rug", "cullface": "north"}, "east": {"uv": [0.0, 15.3, 16.0, 16.0], "texture": "#rug", "cullface": "east"}, "west": {"uv": [0.0, 15.3, 16.0, 16.0], "texture": "#rug", "cullface": "west"}, "up": {"uv": [16.0, 16.0, 0.0, 0.0], "texture": "#rug"}, "down": {"uv": [0.0, 0.0, 16.0, 16.0], "texture": "#rug", "cullface": "down"}}},
+    {"from": [0.75, 0.7, 0.75], "to": [15.25, 0.85, 2.5], "faces": {"north": {"uv": [0.75, 15.15, 15.25, 15.3], "texture": "#border"}, "south": {"uv": [0.75, 15.15, 15.25, 15.3], "texture": "#border"}, "east": {"uv": [0.75, 15.15, 2.5, 15.3], "texture": "#border"}, "west": {"uv": [0.75, 15.15, 2.5, 15.3], "texture": "#border"}, "up": {"uv": [15.25, 2.5, 0.75, 0.75], "texture": "#border"}}},
+    {"from": [13.5, 0.7, 2.5], "to": [15.25, 0.85, 16.0], "faces": {"north": {"uv": [0.75, 15.15, 2.5, 15.3], "texture": "#border"}, "south": {"uv": [0.75, 15.15, 2.5, 15.3], "texture": "#border", "cullface": "south"}, "east": {"uv": [2.5, 15.15, 16.0, 15.3], "texture": "#border"}, "west": {"uv": [2.5, 15.15, 16.0, 15.3], "texture": "#border"}, "up": {"uv": [2.5, 16.0, 0.75, 2.5], "texture": "#border"}}},
+    {"from": [0.75, 0.7, 2.5], "to": [2.5, 0.85, 16.0], "faces": {"north": {"uv": [13.5, 15.15, 15.25, 15.3], "texture": "#border"}, "south": {"uv": [13.5, 15.15, 15.25, 15.3], "texture": "#border", "cullface": "south"}, "east": {"uv": [2.5, 15.15, 16.0, 15.3], "texture": "#border"}, "west": {"uv": [2.5, 15.15, 16.0, 15.3], "texture": "#border"}, "up": {"uv": [15.25, 16.0, 13.5, 2.5], "texture": "#border"}}}
+  ]
+}

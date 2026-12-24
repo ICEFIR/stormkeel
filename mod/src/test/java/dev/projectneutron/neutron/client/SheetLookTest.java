@@ -3,16 +3,15 @@ package dev.projectneutron.neutron.client;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
-import dev.projectneutron.neutron.net.NeutronShieldsPayload.Push;
-import dev.projectneutron.neutron.sim.SheetWay;
 import dev.projectneutron.neutron.sim.ShieldBody;
 import dev.projectneutron.neutron.sim.ShieldSheets;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Random;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -20,75 +19,40 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SheetLookTest {
     private static final ShieldSheets SHEETS = new ShieldSheets(new Vec3(112, 35.25, 43.5));
+    private static final ShieldBody BODY = ShieldBody.ofSheets(Vec3.ZERO, SHEETS.size());
     private static final int ONE = 1;
 
+    /** As it is told and found again: the sheet nearest to where it was. */
+    private static void hit(SheetLook look, Vec3 at, float blow, boolean broke, float now) {
+        Hit hit = Hit.of(7, at, blow).breaking(broke);
+        Vec3 place = BODY.towards(new Vec3(hit.x(), hit.y(), hit.z()));
+        look.hit(hit, SHEETS.nearest(place), place, now);
+    }
+
     private static double away(SheetLook look, int sheet, float time) {
-        look.glide(time);
         return look.middle(SHEETS, sheet, time).distanceTo(SHEETS.all().get(sheet).middle());
-    }
-
-    /** Whatever the picture rate: out at a block in a tick, softly back, and the others stay where they are. */
-    @Test
-    void aSheetGoesQuicklyOutAndSoftlyBack() {
-        for (float frame : new float[] {0.004f, 0.016f, 0.05f, 0.13f}) {
-            SheetLook look = new SheetLook(10.0f);
-            look.push(new Push(7, ONE, 3.0f, 0.0f, 1.0f, 0.0f, true), 10.0f);
-            assertEquals(2.0, away(look, ONE, 10.1f), 1.0e-3);
-            assertEquals(3.0, away(look, ONE, 10.2f), 1.0e-3);
-            assertEquals(3.0, away(look, ONE, 11.0f), 1.0e-3);
-            look.push(new Push(7, ONE, 0.0f, 0.0f, 3.0f, 0.0f, false), 11.0f);
-            double before = 3.0;
-            int frames = 0;
-            for (float time = 11.0f + frame; time < 14.0f; time += frame, frames++) {
-                double now = away(look, ONE, time);
-                assertTrue(now <= before && before - now <= 0.25 * 20.0 * frame + 1.0e-3, "it must go back softly: " + before + ", then " + now);
-                assertEquals(0.0, away(look, ONE + 1, time));
-                before = now;
-            }
-            assertTrue(frames > 10 && before == 0.0, "it must be back after three seconds, not " + before);
-        }
-    }
-
-    /** Who comes while it is out sees it there and not at its place, and one that is needed at its place again hurries home. */
-    @Test
-    void aSheetIsSeenWhereItIsAlsoByWhoComesLater() {
-        SheetLook look = new SheetLook(10.0f);
-        look.push(new Push(7, ONE, 0.0f, 0.0f, 4.0f, 0.0f, false), 10.0f);
-        assertEquals(4.0, away(look, ONE, 10.0f), 1.0e-6);
-        assertTrue(away(look, ONE, 10.2f) > 2.9, "it glides");
-        SheetWay way = new SheetWay(new Vec2(4.0f, 0.0f), Vec2.ZERO, false).after(4.0f);
-        assertEquals(way.now().x, away(look, ONE, 10.2f), 1.0e-3, "whether in one step or in several");
-        look.push(new Push(7, ONE, 0.0f, 0.0f, way.now().x, 0.0f, true), 10.2f);
-        assertEquals(0.0, away(look, ONE, 10.4f), "now it hurries");
-        look.rest();
-        look.push(new Push(7, ONE, 0.0f, 0.0f, 1.2f, 0.0f, false), 15.0f);
-        assertEquals(1.2, away(look, ONE, 15.0f), 1.0e-3, "also the last bit of its way home");
-        assertTrue(away(look, ONE, 15.3f) > 0.3);
-        look.push(new Push(7, ONE, 5.0f, 0.0f, 1.0f, 0.0f, true), 20.0f);
-        assertEquals(0.0, away(look, ONE, 20.0f), "what is only a little late does not jump");
     }
 
     /** Also here many small hits never hide a heavy one, and its wave comes as far as on a smooth shield, with a second front behind it. */
     @Test
     void theWaveOfAHeavyHitComesToTheFarEndTwice() {
-        ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, SHEETS.size());
         ShieldSheets.Sheet sheet = SHEETS.all().get(ONE);
         int far = IntStream.range(0, ShieldSheets.COUNT).boxed().max(Comparator.comparingDouble(i -> SHEETS.all().get(i).middle().distanceTo(sheet.middle()))).orElseThrow();
         float away = (float) SHEETS.all().get(far).middle().distanceTo(sheet.middle());
         assertTrue(away > 110.0f);
-        SheetLook look = new SheetLook(0.0f);
-        look.hit(Hit.on(7, body, ONE, sheet.middle(), 1.0f), SHEETS, 1.0f);
+        SheetLook look = new SheetLook();
+        hit(look, sheet.middle(), 1.0f, false, 1.0f);
         for (int i = 0; i < 20; i++) {
-            look.hit(Hit.on(7, body, 20, SHEETS.all().get(20).middle(), 0.3f), SHEETS, 1.1f + 0.05f * i);
+            hit(look, SHEETS.all().get(20).middle(), 0.3f, false, 1.1f + 0.05f * i);
         }
         float comes = 1.0f + away / ShieldWave.speed(1.0f);
-        SheetLook weak = new SheetLook(0.0f);
+        SheetLook weak = new SheetLook();
         for (int i = 0; i < 9; i++) {
-            weak.hit(Hit.on(7, body, i, SHEETS.all().get(i).middle(), i == 2 ? 0.1f : 0.9f).breaking(i == 2), SHEETS, 1.0f);
+            hit(weak, SHEETS.all().get(i).middle(), i == 2 ? 0.1f : 0.9f, i == 2, 1.0f);
         }
         assertTrue(weak.lit(2, 1.2f) > 0.0f && weak.stillRuns(1.2f) && !weak.stillRuns(1.01f + ShieldWave.lasts(0.1f)), "the one that broke it stays, however light");
         ShieldLook broken = new ShieldLook(32, false, 0.0f);
-        broken.sheets.hit(Hit.on(7, body, ONE, sheet.middle(), 1.0f).breaking(true), SHEETS, 1.0f);
+        hit(broken.sheets, sheet.middle(), 1.0f, true, 1.0f);
         broken.strength(NeutronShieldsPayload.STEP_BROKEN, 1.0f);
         ShieldStyle dwarven = ShieldStyle.of(ShieldPeople.DWARF, 0);
         float late = comes + ShieldWave.behind(1.0f) / ShieldWave.speed(1.0f) + 0.1f;
@@ -102,9 +66,9 @@ class SheetLookTest {
     /** One after the other, the nearest first, and weaker the farther away. */
     @Test
     void aHeavyHitRunsOnOverTheSheetsRoundIt() {
-        SheetLook look = new SheetLook(0.0f);
+        SheetLook look = new SheetLook();
         ShieldSheets.Sheet sheet = SHEETS.all().get(ONE);
-        look.hit(Hit.on(7, ShieldBody.ofSheets(Vec3.ZERO, SHEETS.size()), ONE, sheet.middle(), 1.0f), SHEETS, 1.0f);
+        hit(look, sheet.middle(), 1.0f, false, 1.0f);
         List<Integer> others = IntStream.range(0, ShieldSheets.COUNT).filter(i -> i != ONE).boxed().sorted(Comparator.comparingDouble(i -> SHEETS.all().get(i).middle().distanceTo(sheet.middle()))).toList();
         float before = 1.0f;
         float brighter = look.lit(ONE, 1.2f);
@@ -126,19 +90,50 @@ class SheetLookTest {
         }
     }
 
+    /** Also what comes right at a gap or a corner lights one sheet, and none is nearer. Here each is measured by many places on it. */
+    @Test
+    void aHitLightsTheNearestSheet() {
+        List<List<Vec3>> places = SHEETS.all().stream().map(sheet -> {
+            List<Vec3> all = new ArrayList<>();
+            double[][] corners = sheet.corners(0.0);
+            for (int i = 0; i < corners.length; i++) {
+                double[] a = corners[i];
+                double[] b = corners[(i + 1) % corners.length];
+                for (double in = 0.0; in <= 1.0; in += 0.05) {
+                    for (double along = 0.0; along <= 1.0; along += 0.05) {
+                        all.add(sheet.middle().add(sheet.right().scale(in * (a[0] + along * (b[0] - a[0])))).add(sheet.up().scale(in * (a[1] + along * (b[1] - a[1])))));
+                    }
+                }
+            }
+            return all;
+        }).toList();
+        Random random = new Random(8);
+        int elsewhere = 0;
+        for (int i = 0; i < 400; i++) {
+            Vec3 at = BODY.towards(i == 0 ? new Vec3(117, 25, 44) : new Vec3(random.nextGaussian(), random.nextGaussian(), random.nextGaussian()).multiply(SHEETS.size()));
+            SheetLook look = new SheetLook();
+            hit(look, at, 0.3f, false, 1.0f);
+            int[] lit = IntStream.range(0, ShieldSheets.COUNT).filter(sheet -> look.lit(sheet, 1.2f) > 0.0f).toArray();
+            assertEquals(1, lit.length);
+            double[] away = places.stream().mapToDouble(all -> all.stream().mapToDouble(at::distanceTo).min().orElseThrow()).toArray();
+            // It is told as a direction, in steps of half a degree, and the places are up to a block apart.
+            assertTrue(away[lit[0]] < java.util.Arrays.stream(away).min().orElseThrow() + 2.5, at + " lit one that is " + away[lit[0]] + " away");
+            elsewhere += lit[0] != SHEETS.facing(at) ? 1 : 0;
+            if (i == 0) {
+                assertEquals(18, lit[0]);
+            }
+        }
+        assertTrue(elsewhere > 0, "beside a corner it is not the one on the face below");
+    }
+
     /** The one that is hit glows, a light blow spares those beside it, and it swings back to its place. */
     @Test
     void aHitLightsTheSheetItWasOn() {
-        SheetLook look = new SheetLook(0.0f);
-        ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, SHEETS.size());
+        SheetLook look = new SheetLook();
         ShieldSheets.Sheet sheet = SHEETS.all().get(ONE);
-        Hit hit = Hit.on(7, body, ONE, sheet.middle().add(sheet.right().scale(0.25 * sheet.width())).add(sheet.up().scale(-0.25 * sheet.height())), 0.3f);
-        assertEquals(ONE, hit.sheet());
-        assertEquals(0.0, hit.place(SHEETS).distanceTo(sheet.middle().add(sheet.right().scale(0.25 * sheet.width())).add(sheet.up().scale(-0.25 * sheet.height()))), 1.0);
-        assertEquals(0.25, hit.y(), 0.01);
-        assertEquals(-0.25, hit.z(), 0.01);
+        Vec3 at = sheet.middle().add(sheet.right().scale(0.25 * sheet.width())).add(sheet.up().scale(-0.25 * sheet.height()));
         assertEquals(0.0f, look.lit(ONE, 1.0f));
-        look.hit(hit, SHEETS, 1.0f);
+        hit(look, at, 0.3f, false, 1.0f);
         assertTrue(look.lit(ONE, 1.2f) > 0.5f && look.lit(ONE - 1, 1.2f) == 0.0f);
         assertTrue(look.near(SHEETS, ONE - 1, 1.2f) == 0.0f && away(look, ONE, 1.2f) > 1.0);
         assertEquals(0.0f, look.lit(ONE, 3.0f));

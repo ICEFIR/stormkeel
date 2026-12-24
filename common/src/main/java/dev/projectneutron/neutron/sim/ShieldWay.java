@@ -2,8 +2,6 @@ package dev.projectneutron.neutron.sim;
 
 import net.minecraft.world.phys.Vec3;
 
-import java.util.function.ToDoubleBiFunction;
-
 /**
  * The way a shot takes in one tick as seen from a shield. A ball looks the same however it is turned, so only its place counts,
  * and the way is seen along the axes of the world. Every other body turns with its ship, so there it is seen along hers. What
@@ -25,6 +23,11 @@ final class ShieldWay {
         return seen;
     }
 
+    /** Whether a place of the world is inside at this time of the tick. */
+    static boolean holds(ShipMotion motion, ShieldBody body, Vec3 center, Vec3 place, double time) {
+        return body.holds(motion.onShipAt(place, time).subtract(center));
+    }
+
     /** Where in the world a place is that was seen like this at that time. */
     static Vec3 inWorld(ShipMotion motion, ShieldBody body, Vec3 center, Vec3 seen, double time) {
         return body.isBall() ? motion.worldAt(center, time).add(seen) : motion.worldAt(center.add(seen), time);
@@ -40,13 +43,9 @@ final class ShieldWay {
      * that something else is going to stop first, or not.
      */
     static double entry(Vec3[] seen, ShieldBody body) {
-        return entry(seen, body::entry);
-    }
-
-    static double entry(Vec3[] seen, ToDoubleBiFunction<Vec3, Vec3> body) {
         int pieces = seen.length - 1;
         for (int i = 0; i < pieces; i++) {
-            double t = body.applyAsDouble(seen[i], seen[i + 1]);
+            double t = body.entry(seen[i], seen[i + 1]);
             if (t <= 1.0) {
                 return (i + t) / pieces;
             }

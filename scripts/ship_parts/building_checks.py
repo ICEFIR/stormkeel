@@ -8,7 +8,7 @@ from collections import deque
 from collections.abc import Iterator
 from math import floor
 
-from ship_parts.block_grid import AIR, COMPASS, LANTERNS, STEP, Block, Blocks, Cell, reaches
+from ship_parts.block_grid import AIR, COMPASS, DOORS, LANTERNS, STEP, Block, Blocks, Cell, reaches
 
 SOFT = ("carpet", "_door", "_sign", "potted_", "pressure_plate", "chain", "_rod", "torch", "candle", "flower_pot", "sail", "rail", "button", "ladder", "vine", "short_grass", "poppy", "daisy", "wheat", "carrots", "water")
 Spot = tuple[int, int, float]    # column and height of the feet
@@ -154,7 +154,7 @@ def falling(g: Blocks) -> Iterator[tuple[Cell, str]]:
         elif name.endswith("pressure_plate") and not _firm(g, below, False, False):
             yield c, "a plate without a firm middle under it"
         elif name.endswith("_door"):
-            upper = "half=upper" in state or b.kind == "door" and b.top
+            upper = "half=upper" in state or b.kind in DOORS and b.top
             mate = g.cells.get(below if upper else above, AIR)
             swap = (lambda i: i.replace("half=upper", "half=lower")) if upper else (lambda i: i.replace("half=lower", "half=upper"))
             if mate is AIR or mate.id != swap(state) or mate.facing != b.facing:

@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/dwarven_furniture_post",
+    "bronze": "neutron:block/dwarven_furniture_bronze",
+    "post": "neutron:block/dwarven_furniture_post",
+    "sign_mountain_2_0": "neutron:block/dwarven_furniture_sign_mountain_2_0"
+  },
+  "elements": [
+    {"from": [0.0, 0.0, 14.0], "to": [16.0, 15.0, 15.0], "faces": {"north": {"uv": [0.0, 1.0, 16.0, 16.0], "texture": "#sign_mountain_2_0"}, "south": {"uv": [16.0, 1.0, 0.0, 16.0], "texture": "#sign_mountain_2_0"}, "west": {"uv": [14.0, 1.0, 15.0, 16.0], "texture": "#sign_mountain_2_0", "cullface": "west"}, "up": {"uv": [16.0, 15.0, 0.0, 14.0], "texture": "#sign_mountain_2_0"}}},
+    {"from": [1.5, 13.5, 13.0], "to": [16.0, 15.5, 15.5], "faces": {"north": {"uv": [0.0, 0.5, 14.5, 2.5], "texture": "#post"}, "south": {"uv": [0.0, 0.5, 14.5, 2.5], "texture": "#post"}, "up": {"uv": [14.5, 15.5, 0.0, 13.0], "texture": "#post"}, "down": {"uv": [0.0, 13.0, 14.5, 15.5], "texture": "#post"}}},
+    {"from": [-0.2, 13.0, 12.5], "to": [1.5, 16.0, 16.0], "faces": {"north": {"uv": [14.3, 0.0, 16.0, 3.0], "texture": "#bronze"}, "south": {"uv": [14.3, 0.0, 16.0, 3.0], "texture": "#bronze", "cullface": "south"}, "east": {"uv": [12.5, 0.0, 16.0, 3.0], "texture": "#bronze"}, "west": {"uv": [12.5, 0.0, 16.0, 3.0], "texture": "#bronze"}, "up": {"uv": [16.0, 16.0, 14.3, 12.5], "texture": "#bronze", "cullface": "up"}, "down": {"uv": [14.3, 12.5, 16.0, 16.0], "texture": "#bronze"}}}
+  ]
+}

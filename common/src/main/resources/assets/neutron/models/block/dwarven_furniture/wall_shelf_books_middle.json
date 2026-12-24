@@ -1,0 +1,30 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/dwarven_furniture_oak",
+    "bronze": "neutron:block/dwarven_furniture_bronze",
+    "coat_green": "neutron:block/dwarven_furniture_coat_green",
+    "coat_ochre": "neutron:block/dwarven_furniture_coat_ochre",
+    "coat_red": "neutron:block/dwarven_furniture_coat_red",
+    "coat_violet": "neutron:block/dwarven_furniture_coat_violet",
+    "leather": "neutron:block/dwarven_furniture_leather",
+    "oak": "neutron:block/dwarven_furniture_oak",
+    "worn": "neutron:block/dwarven_furniture_worn"
+  },
+  "elements": [
+    {"from": [0.0, 5.0, 7.0], "to": [16.0, 6.5, 16.0], "faces": {"north": {"uv": [0.0, 9.5, 16.0, 11.0], "texture": "#oak"}, "south": {"uv": [0.0, 9.5, 16.0, 11.0], "texture": "#oak", "cullface": "south"}, "up": {"uv": [16.0, 16.0, 0.0, 7.0], "texture": "#oak"}, "down": {"uv": [0.0, 7.0, 16.0, 16.0], "texture": "#oak"}}},
+    {"from": [0.0, 6.5, 15.0], "to": [16.0, 7.5, 16.0], "faces": {"north": {"uv": [0.0, 8.5, 16.0, 9.5], "texture": "#worn"}, "south": {"uv": [0.0, 8.5, 16.0, 9.5], "texture": "#worn", "cullface": "south"}, "up": {"uv": [16.0, 16.0, 0.0, 15.0], "texture": "#worn"}, "down": {"uv": [0.0, 15.0, 16.0, 16.0], "texture": "#worn"}}},
+    {"from": [0.0, 5.4, 6.8], "to": [16.0, 6.0, 7.0], "faces": {"north": {"uv": [0.0, 10.0, 16.0, 10.6], "texture": "#bronze"}, "up": {"uv": [16.0, 7.0, 0.0, 6.8], "texture": "#bronze"}, "down": {"uv": [0.0, 6.8, 16.0, 7.0], "texture": "#bronze"}}},
+    {"from": [12.5, 6.5, 9.0], "to": [14.5, 13.0, 14.0], "faces": {"north": {"uv": [1.5, 3.0, 3.5, 9.5], "texture": "#coat_red"}, "east": {"uv": [9.0, 3.0, 14.0, 9.5], "texture": "#coat_red"}, "west": {"uv": [9.0, 3.0, 14.0, 9.5], "texture": "#coat_red"}, "up": {"uv": [3.5, 14.0, 1.5, 9.0], "texture": "#coat_red"}}},
+    {"from": [12.475, 7.5, 8.9], "to": [14.525, 8.0, 14.0], "faces": {"north": {"uv": [1.475, 8.0, 3.525, 8.5], "texture": "#bronze"}, "east": {"uv": [8.9, 8.0, 14.0, 8.5], "texture": "#bronze"}, "west": {"uv": [8.9, 8.0, 14.0, 8.5], "texture": "#bronze"}}},
+    {"from": [10.9, 6.5, 9.0], "to": [12.4, 12.0, 14.0], "faces": {"north": {"uv": [3.6, 4.0, 5.1, 9.5], "texture": "#coat_green"}, "east": {"uv": [9.0, 4.0, 14.0, 9.5], "texture": "#coat_green"}, "west": {"uv": [9.0, 4.0, 14.0, 9.5], "texture": "#coat_green"}, "up": {"uv": [5.1, 14.0, 3.6, 9.0], "texture": "#coat_green"}}},
+    {"from": [10.875, 7.5, 8.9], "to": [12.425, 8.0, 14.0], "faces": {"north": {"uv": [3.575, 8.0, 5.125, 8.5], "texture": "#bronze"}, "east": {"uv": [8.9, 8.0, 14.0, 8.5], "texture": "#bronze"}, "west": {"uv": [8.9, 8.0, 14.0, 8.5], "texture": "#bronze"}}},
+    {"from": [8.55, 6.5, 9.0], "to": [10.8, 13.5, 14.0], "faces": {"north": {"uv": [5.2, 2.5, 7.45, 9.5], "texture": "#leather"}, "east": {"uv": [9.0, 2.5, 14.0, 9.5], "texture": "#leather"}, "west": {"uv": [9.0, 2.5, 14.0, 9.5], "texture": "#leather"}, "up": {"uv": [7.45, 14.0, 5.2, 9.0], "texture": "#leather"}}},
+    {"from": [8.525, 7.5, 8.9], "to": [10.825, 8.0, 14.0], "faces": {"north": {"uv": [5.175, 8.0, 7.475, 8.5], "texture": "#bronze"}, "east": {"uv": [8.9, 8.0, 14.0, 8.5], "texture": "#bronze"}, "west": {"uv": [8.9, 8.0, 14.0, 8.5], "texture": "#bronze"}}},
+    {"from": [6.95, 6.5, 9.0], "to": [8.45, 12.5, 14.0], "faces": {"north": {"uv": [7.55, 3.5, 9.05, 9.5], "texture": "#coat_violet"}, "east": {"uv": [9.0, 3.5, 14.0, 9.5], "texture": "#coat_violet"}, "west": {"uv": [9.0, 3.5, 14.0, 9.5], "texture": "#coat_violet"}, "up": {"uv": [9.05, 14.0, 7.55, 9.0], "texture": "#coat_violet"}}},
+    {"from": [6.925, 7.5, 8.9], "to": [8.475, 8.0, 14.0], "faces": {"north": {"uv": [7.525, 8.0, 9.075, 8.5], "texture": "#bronze"}, "east": {"uv": [8.9, 8.0, 14.0, 8.5], "texture": "#bronze"}, "west": {"uv": [8.9, 8.0, 14.0, 8.5], "texture": "#bronze"}}},
+    {"from": [1.5, 6.5, 8.5], "to": [6.0, 7.75, 14.0], "faces": {"north": {"uv": [10.0, 8.25, 14.5, 9.5], "texture": "#leather"}, "south": {"uv": [10.0, 8.25, 14.5, 9.5], "texture": "#leather"}, "east": {"uv": [8.5, 8.25, 14.0, 9.5], "texture": "#leather"}, "west": {"uv": [8.5, 8.25, 14.0, 9.5], "texture": "#leather"}, "up": {"uv": [14.5, 14.0, 10.0, 8.5], "texture": "#leather"}}},
+    {"from": [2.0, 7.75, 9.0], "to": [5.7, 9.0, 13.7], "faces": {"north": {"uv": [10.3, 7.0, 14.0, 8.25], "texture": "#coat_ochre"}, "south": {"uv": [10.3, 7.0, 14.0, 8.25], "texture": "#coat_ochre"}, "east": {"uv": [9.0, 7.0, 13.7, 8.25], "texture": "#coat_ochre"}, "west": {"uv": [9.0, 7.0, 13.7, 8.25], "texture": "#coat_ochre"}, "up": {"uv": [14.0, 13.7, 10.3, 9.0], "texture": "#coat_ochre"}}},
+    {"from": [3.0, 9.0, 10.5], "to": [4.5, 10.5, 12.0], "faces": {"north": {"uv": [11.5, 5.5, 13.0, 7.0], "texture": "#bronze"}, "south": {"uv": [11.5, 5.5, 13.0, 7.0], "texture": "#bronze"}, "east": {"uv": [10.5, 5.5, 12.0, 7.0], "texture": "#bronze"}, "west": {"uv": [10.5, 5.5, 12.0, 7.0], "texture": "#bronze"}, "up": {"uv": [13.0, 12.0, 11.5, 10.5], "texture": "#bronze"}}}
+  ]
+}

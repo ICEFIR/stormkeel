@@ -413,19 +413,19 @@
     {
       "name": "andesite_hull.png",
       "id": "0",
-      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/andesite_hull.png",
+      "relative_path": "../../common/src/main/resources/assets/neutron/textures/block/andesite_hull.png",
       "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAA7ElEQVR4nKWTsQqDMBCGf4uj+AAiUkoHcerQKYODU4fShxUHJwcHHyE4iAQJvkY7lAsXmzjUW3Ix+f/7Ti7B7S7eOBAhAIiy+ks89N3XAADapsbj+QIAqHnyis6XK9qmRhxHAIATHeRFATVPGPrOusxXqpoXhdkbA4okzUy+R0IR+g5WvSBJM6x6+fnGwyLgqHSRCyjnppYB9c+NXGReAlFWWPXi7J1MkzSzqCwDNU/emeCm3hZ4tb02vAS82tB3TpNVL/sEap6M0PUvRFm5CUYpLeF2BjjNKKXJzSDFcWSNMUfervQOACA4+pw/bzpkp78kSNsAAAAASUVORK5CYII="
     },
     {
       "name": "brass_casing.png",
       "id": "1",
-      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/brass_casing.png",
+      "relative_path": "../../common/src/main/resources/assets/neutron/textures/block/brass_casing.png",
       "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABAklEQVR4nKWTMY7CMBREX9BWHCAHQCmjlYtULnwMxAFcWZyAc6xS5TQuqFJYyKVPkBrRssXKlm1YQDCN9WXN/Pnz7eaw3Vz5AF8ARsu3yON0/BMAUPsT9ucb7wK96PAu3CX1okPtT+zEGYBVvNiJM+N0BEjkXnQ3At4FRr0uRwBQQ1t0iWLPsMqL2NG7kARrF3WdBOy84F3Azgu96LDzUowT69rZzQj5GUn5loyWRcCFg3jGLmpoUUNbEOrtJIHY0WhZBFrj3wzyAO28FI4eIQnk1tTQprmjszzU3EUK8RHy4GpHyYGZLhgt764rd2e0xEyXVDeH7eZqtHz55dVoPv3Ov8nQf1uLEk5nAAAAAElFTkSuQmCC"
     },
     {
       "name": "emp_coil.png",
       "id": "2",
-      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/emp_coil.png",
+      "relative_path": "../../common/src/main/resources/assets/neutron/textures/block/emp_coil.png",
       "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABL0lEQVR4nJWTr04DQRDGf5AKgkDSU2SzqbisbBCoihMEQUhFgyCI6j5CH4BHqEYgTyJQFVUVBLlZQS4XFOUBSFMDouze7t6fhDE7N7P3zTffzB7Mb+XP6PwU3o9JlcDoEoBUCbrM7DSr1y96NrDUn+GFPyA/n6mk8m9OACqA2eTC/dhU3Y+lSmB2OgR4eX4AYDTp891BfZVvABCX4xDg6nq+d7bNLGxLQoaADmCRr10wUwmLfO16hkojPxYAWA18syyMLmv5Tg0AzoY4LXw/1uCwVvaf5hgIeQfAx1v9kr8DQu6/BdEetKkez9+eNQ2s6n61OB6wGUQtyKMlZQHT+37AZDoMT1lsKAsQg3EIUGwzMpXw+NQ8b2utixTPue1lxo+sFyf8Xi0To8uaNtZ+AXY2hRGQAd8+AAAAAElFTkSuQmCC"
     }
   ]

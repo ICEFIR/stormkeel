@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.gametest;
 
+import dev.projectneutron.neutron.block.BuildingParts;
 import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.NeutronConfig;
 import dev.projectneutron.neutron.Neutron;
@@ -60,6 +61,7 @@ public final class NeutronGameTests {
         event.register(PlateGameTests.class);
         event.register(MachineGameTests.class);
         event.register(ShipSaveGameTests.class);
+        event.register(ShipWatchGameTests.class);
     }
 
     /** The game would put all tests anywhere within 15 million blocks. Far out, ships may fall through the ground, by chance from run to run. */
@@ -88,7 +90,7 @@ public final class NeutronGameTests {
         helper.setBlock(new BlockPos(3, 1, 0), NeutronBlocks.EMP_TURRET_BASE.get());
         helper.setBlock(new BlockPos(0, 1, 2), NeutronBlocks.ACCELERATOR_BREECH.get());
         helper.setBlock(new BlockPos(1, 1, 2), NeutronBlocks.ACCELERATOR_COIL.get());
-        helper.setBlock(new BlockPos(2, 1, 2), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get());
+        helper.setBlock(new BlockPos(2, 1, 2), BuildingParts.NEUTRON_CRYSTAL_BLOCK.get());
 
         helper.assertBlockPresent(CombatBlocks.SHIELD_PROJECTOR.get(), new BlockPos(0, 1, 0));
         helper.assertBlockPresent(NeutronBlocks.KINETIC_FLUX_GENERATOR.get(), new BlockPos(1, 1, 0));
@@ -96,7 +98,7 @@ public final class NeutronGameTests {
         helper.assertBlockPresent(NeutronBlocks.EMP_TURRET_BASE.get(), new BlockPos(3, 1, 0));
         helper.assertBlockPresent(NeutronBlocks.ACCELERATOR_BREECH.get(), new BlockPos(0, 1, 2));
         helper.assertBlockPresent(NeutronBlocks.ACCELERATOR_COIL.get(), new BlockPos(1, 1, 2));
-        helper.assertBlockPresent(NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get(), new BlockPos(2, 1, 2));
+        helper.assertBlockPresent(BuildingParts.NEUTRON_CRYSTAL_BLOCK.get(), new BlockPos(2, 1, 2));
 
         // Guard against X-ray neighbor face culling on all 6 non-full-cube machinery models.
         helper.assertTrue(!CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState().canOcclude(), "shield_projector must set noOcclusion()");
@@ -105,7 +107,7 @@ public final class NeutronGameTests {
         helper.assertTrue(!NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState().canOcclude(), "emp_turret_base must set noOcclusion()");
         helper.assertTrue(!NeutronBlocks.ACCELERATOR_BREECH.get().defaultBlockState().canOcclude(), "accelerator_breech must set noOcclusion()");
         helper.assertTrue(!NeutronBlocks.ACCELERATOR_COIL.get().defaultBlockState().canOcclude(), "accelerator_coil must set noOcclusion()");
-        helper.assertTrue(NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState().canOcclude(), "neutron_crystal_block is a full cube");
+        helper.assertTrue(BuildingParts.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState().canOcclude(), "neutron_crystal_block is a full cube");
         helper.succeed();
     }
 

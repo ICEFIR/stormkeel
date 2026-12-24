@@ -10,8 +10,8 @@ import java.util.List;
 
 /** Draws all ovals of a frame on the graphics card: one draw for all. */
 final class ShieldLight {
-    private static final int ROUND = 64;
-    private static final int ALONG = 32;
+    static final int ROUND = 64;
+    static final int ALONG = 32;
 
     private final InstancedLight light = new InstancedLight("shield", oval(), 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4);
 
@@ -30,7 +30,7 @@ final class ShieldLight {
         put(data, shield.body().half());
         put(data, shield.eye());
         data.put(style.colour()).put(style.pale()).put(style.cold());
-        data.put(style.rest()).put(style.rim()).put(style.rimAtNight()).put(style.trail());
+        data.put(style.rest()).put(style.rim()).put(style.rimAtNight()).put(style.front());
         data.put(look.woken(style, now)).put(look.strength()).put(look.light(now)).put(look.broken(style, now));
         for (int i = 0; i < ShieldLook.HITS; i++) {
             put(data, shield.hit(i));

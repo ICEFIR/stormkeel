@@ -20,6 +20,7 @@ import zipfile
 
 import building_blocks
 import faction_blocks
+from ship_parts.furniture import DWARVEN
 from ship_parts.game_blocks import parse
 from ship_parts.game_mesh import MeshFace, faces
 from ship_parts.pictures import refuse_pointer
@@ -30,7 +31,7 @@ THIN = "neutron:thin_window"  # thin panes that join; `panes` draws them
 PICTURE, RIMMED = "neutron:picture", "neutron:rimmed"
 HEAT_GLASS = "neutron:heat_glass"  # panes with their bars; `heat_glass.elements` has their faces
 POND = "neutron:still_water"  # `block_models` draws its surface
-RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "resources"
+RESOURCES = Path(__file__).resolve().parents[2] / "common" / "src" / "main" / "resources"
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
 TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
 # How strongly a block's own light shows. Ours go by material, with the inks of its tile that shine, and only in states that give light.
@@ -79,11 +80,13 @@ DEFAULTS = {"axis": "y", "facing": "north", "half": ("bottom", "lower"), "type":
             "powered": "false", "lit": "false", "snowy": "false", "waterlogged": "false", "up": ("true", "false"), "part": "foot", "level": "0", "age": "0", "face": "wall"}
 DEFAULTS |= dict.fromkeys(("north", "east", "south", "west"), ("none", "false"))
 UNUSUAL: dict[str, dict[str, str]] = {f"minecraft:{k}": {"lit": "true"} for k in ("campfire", "soul_campfire", "redstone_torch", "redstone_wall_torch")} | {
-    "minecraft:light": {"level": "15"}, "create:smart_chute": {"powered": "true"}}
+    "minecraft:light": {"level": "15"}, "create:smart_chute": {"powered": "true"}} | {name: {key: values[0] for key, values in piece.states.items()} for name, piece in DWARVEN.items()}
 # States the game has but its files do not name, because they do not change a model or because code draws the block.
 _SIDEWAYS = {"north", "east", "south", "west"}
-UNNAMED = {"_leaves": {"distance": set("1234567"), "persistent": {"true", "false"}}, ":chest": {"facing": _SIDEWAYS}, "_bed": {"facing": _SIDEWAYS, "part": {"head", "foot"}},
-           ":fae_bookshelf": {place: {"empty", "book", "crystal", "kept_book", "kept_crystal", "kept_other"} for place in ("first", "second")},
+SHELF = {place: {"empty", "book", "crystal", "kept_book", "kept_crystal", "kept_other"} for place in ("first", "second")}
+UNNAMED = {"_leaves": {"distance": set("1234567"), "persistent": {"true", "false"}}, ":chest": {"facing": _SIDEWAYS}, "_bed": {"facing": _SIDEWAYS, "part": {"head", "foot"}}, "_bunk_bed": {"occupied": {"true", "false"}},
+           **dict.fromkeys((":dwarven_bench", ":keepsake", ":fae_bench", ":sea_chart", ":dwarven_stool"), {"waterlogged": {"true", "false"}}),
+           ":fae_bookshelf": SHELF, ":fae_wall_case": SHELF | {"closed": {"true", "false"}},
            "_oak_hanging_sign": {"rotation": {str(k) for k in range(16)}},
            **dict.fromkeys(("_conduit_half", "_band_half"), {way: {"down", "up", "north", "south", "west", "east"} for way in ("face", "side")} | {"corner": {"true", "false"}})}   # the client draws it
 MODELED = ("minecraft:lantern", "neutron:brass_lantern", "minecraft:chain")   # no flat texture fits their outline; they keep the painted colors
@@ -310,7 +313,8 @@ class GameFiles:
         skin, _ = self._model((entry[0] if isinstance(entry, list) else entry)["model"])
 
         def pick(keys: tuple[str, ...]) -> str:
-            ref = _texture(skin, next((skin[k] for k in keys if k in skin), ""))
+            only = next(iter(skin.values())) if len(skin) == 1 else ""   # in a shape of the game, whose own names stand in its file, one picture is all there is to say
+            ref = _texture(skin, next((skin[k] for k in keys if k in skin), only))
             if not ref:
                 raise KeyError(f"no texture among {sorted(skin)}")
             return ref
@@ -409,7 +413,7 @@ def _split(name: str) -> tuple[str, str]:
 
 def find_jars() -> list[Path]:
     """The Minecraft client and Create, from the Gradle cache that `just mod-build` fills."""
-    versions = dict(line.split("=", 1) for line in (RESOURCES.parents[2] / "gradle.properties").read_text(encoding="utf-8").splitlines() if "=" in line and not line.startswith("#"))
+    versions = dict(line.split("=", 1) for line in (Path(__file__).resolve().parents[2] / "mod" / "gradle.properties").read_text(encoding="utf-8").splitlines() if "=" in line and not line.startswith("#"))
     caches = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle") / "caches"
     mc, create = versions["minecraft_version"].strip(), versions["create_version"].strip()
     client = caches / "neoformruntime" / "artifacts" / f"minecraft_{mc}_client.jar"

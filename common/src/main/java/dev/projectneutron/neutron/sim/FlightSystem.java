@@ -3,6 +3,8 @@ package dev.projectneutron.neutron.sim;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.compat.LoadedTerrain;
 import dev.projectneutron.neutron.compat.Ships;
+import dev.projectneutron.neutron.life.Keeper;
+import dev.projectneutron.neutron.life.Scope;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.ShellFlight;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -108,12 +110,17 @@ final class FlightSystem {
         final int gun;
         final int targetId;
         final GunHoles holes;
-        /** Where it went through a block last. */
+        /** The middle of its way through the last block, and when it met that one. */
         @Nullable Vec3 lastBroken;
+        @Nullable Met lastMet;
         int generation;
         boolean burns;
         int ticksSinceTold;
         Vec3 lastSpeed = Vec3.ZERO;
+        int lastNose;
+        int lastJet;
+        int lastThrust;
+        @Nullable Way pendingWay;
         /** Whom it has hit already. */
         final IntSet bodies = new IntOpenHashSet(2);
         /** Why players have to be told of it when its next way is known, or less than 0. */
@@ -151,6 +158,15 @@ final class FlightSystem {
         }
     }
 
+    /**
+     * The moment of a hit. Whether a shield is between is asked for that moment, not for what is left of the shields at the end of the tick.
+     *
+     * @param at    the place in the world where the round really was
+     * @param time  of the tick, from 0 to 1
+     * @param order see {@link NeutronSimManager#order}
+     */
+    private record Met(Vec3 at, double time, long order) {}
+
     /** A way as Rust told it. */
     private record Way(int slot, int generation, Vec3 from, Vec3 to, boolean inGun, boolean missile, boolean burns) {}
 
@@ -177,6 +193,9 @@ final class FlightSystem {
     private final Int2ObjectMap<Round> launched = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectMap<Round> flying = new Int2ObjectOpenHashMap<>();
     private final Map<ResourceKey<Level>, Integer> spaces = new HashMap<>();
+    /** Whether time went on in this tick. */
+    private boolean ran;
+    final Keeper<Clouds> clouds = new Keeper<>(Scope.SERVER, "smoke that hangs", 2, Clouds::new);
     /** The numbers of ships begin here, those of dimensions at 1. */
     private static final int FIRST_HULL = 1 << 20;
     /** The ships that a round has come near in this tick. Nobody needs their numbers for longer. */
@@ -198,12 +217,11 @@ final class FlightSystem {
      *
      * @param was    what stood there. Its state may change, as that of a pane does when the one beside it goes
      * @param told   whether it is heard and seen to break
-     * @param hit    where the round was
      * @param inside the shields that stood round it there, by number
      * @param tick   when it was decided
-     * @param aboard the ship it belongs to, or null on the ground. She flies on, so there the hit is where the block is
+     * @param aboard the ship it belongs to, or null on the ground. She flies on, and with her the block
      */
-    private record Break(Place at, Block was, boolean told, @Nullable Entity shooter, Vec3 hit, IntSet inside, long tick, @Nullable Aboard aboard) {}
+    private record Break(Place at, Block was, boolean told, @Nullable Entity shooter, IntSet inside, long tick, @Nullable Aboard aboard) {}
 
     private final BreakQueue<Place, Break> breaking = new BreakQueue<>(MOST_AWAITED);
     /** Places looked at for the holes of this tick. */
@@ -268,6 +286,7 @@ final class FlightSystem {
         asked.clear();
         broken.clear();
         news.clear();
+        clouds.end();
     }
 
     /** False, and nothing comes of it, if too many wait already. */
@@ -530,25 +549,47 @@ final class FlightSystem {
                 if (round != null) {
                     round.from = way.from;
                     round.to = way.to;
-                    Vec3 delta = way.to.subtract(way.from);
-                    Vec3 speed = way.burns ? delta.scale(20.0) : ShellFlight.speed(delta);
                     if (round.missile) {
-                        round.ticksSinceTold++;
+                        round.pendingWay = way;
+                    } else if (round.news >= 0) {
+                        Vec3 speed = ShellFlight.speed(way.to.subtract(way.from));
+                        NeutronFlightsPayload.Round told = new NeutronFlightsPayload.Round(NeutronFlightsPayload.id(way.slot, way.generation), round.news, way.from, speed, round.gun);
+                        newsOf(round).rounds().add(told);
+                        if (told.reason() == NeutronFlightsPayload.LAUNCHED) {
+                            clouds.get().add(round.level.dimension(), told);
+                        }
+                        round.news = NOTHING_NEW;
                     }
-                    boolean stateChanged = round.missile && (
-                        round.burns != way.burns
-                            || (way.burns && speed.distanceToSqr(round.lastSpeed) > 0.01)
-                            || round.ticksSinceTold >= MISSILE_REFRESH_TICKS
-                    );
+                }
+            }
+            case NativeSimBridge.EVT_FLIGHT_ATTITUDE -> {
+                Round round = roundOf(slot, generation);
+                if (round != null && round.missile && round.pendingWay != null) {
+                    Way way = round.pendingWay;
+                    round.pendingWay = null;
+                    Vec3 speed = way.to.subtract(way.from).scale(20.0);
+                    int packedNose = event.a();
+                    int packedJet = event.b();
+                    int packedThrust = NeutronFlightsPayload.packThrust(Float.intBitsToFloat(event.c()));
+                    round.ticksSinceTold++;
+                    boolean stateChanged = round.burns != way.burns
+                        || speed.distanceToSqr(round.lastSpeed) > 0.01
+                        || packedNose != round.lastNose
+                        || packedJet != round.lastJet
+                        || Math.abs(packedThrust - round.lastThrust) >= 2
+                        || round.ticksSinceTold >= MISSILE_REFRESH_TICKS;
                     if (round.news < 0 && stateChanged) {
                         round.news = NeutronFlightsPayload.FLIES_ON;
                     }
                     round.burns = way.burns;
                     round.lastSpeed = speed;
+                    round.lastNose = packedNose;
+                    round.lastJet = packedJet;
+                    round.lastThrust = packedThrust;
                     if (round.news >= 0) {
-                        int why = round.news | (round.missile ? NeutronFlightsPayload.MISSILE : 0) | (way.burns ? NeutronFlightsPayload.BURNS : 0);
+                        int why = round.news | NeutronFlightsPayload.MISSILE | (way.burns ? NeutronFlightsPayload.BURNS : 0);
                         newsOf(round).rounds().add(new NeutronFlightsPayload.Round(
-                            NeutronFlightsPayload.id(way.slot, way.generation), why, way.from, speed, round.gun
+                            NeutronFlightsPayload.id(way.slot, way.generation), why, way.from, speed, 0, packedNose, packedJet, packedThrust
                         ));
                         round.news = NOTHING_NEW;
                         round.ticksSinceTold = 0;
@@ -579,17 +620,20 @@ final class FlightSystem {
                     broken.add(here);
                     round.news = NeutronFlightsPayload.FLIES_ON; // where the block stood, players let it wait
                     Asked at = round.mayBreak.get(here);
+                    Met met = met(round, Float.intBitsToFloat(event.d()));
                     if (at != null && contact != null && contact.hull() != null) {
                         // Aboard a ship only the way itself breaks for now, whatever the gun.
-                        round.lastBroken = round.from.lerp(round.to, contact.share());
-                        decided.add(() -> pass(round, contact.hull(), block, at));
+                        round.lastBroken = met.at;
+                        round.lastMet = met;
+                        decided.add(() -> pass(round, new Place(contact.hull().host(), block), met, at, new Aboard(round.level, contact.hull().ship().id())));
                     } else if (at != null) {
                         Vec3 way = round.to.subtract(round.from);
                         Vec3 on = middleOn(block, round.from, way);
                         round.lastBroken = on;
-                        decided.add(() -> pass(round, block, at));
+                        round.lastMet = met;
+                        decided.add(() -> pass(round, new Place(round.level, block), met, at, null));
                         if (round.holes.bore() > 1.0) {
-                            decided.add(() -> tear(round, on, round.holes.bore(), () -> GunHoles.beside(block, on, way, round.holes.bore())));
+                            decided.add(() -> tear(round, met, round.holes.bore(), () -> GunHoles.beside(block, on, way, round.holes.bore())));
                         }
                     }
                 }
@@ -618,9 +662,10 @@ final class FlightSystem {
                         tellHit(round, NeutronFlightsPayload.STUCK, stuck, round.to.subtract(round.from));
                         // One that has nothing left after its last block bursts there, though its way goes on a little.
                         Vec3 middle = stuck != null ? round.from.lerp(round.to, stuck.share()) : round.lastBroken;
+                        Met met = stuck != null ? met(round, stuck.share()) : round.lastMet;
                         if (middle != null && round.holes.blast() > 0.0) {
                             decided.add(() -> {
-                                tear(round, middle, round.holes.blast(), () -> GunHoles.ball(middle, round.holes.blast()));
+                                tear(round, met, round.holes.blast(), () -> GunHoles.ball(middle, round.holes.blast()));
                                 showBlast(round.level, middle, round.holes.blast());
                             });
                         }
@@ -635,33 +680,33 @@ final class FlightSystem {
         }
     }
 
-    /** The place on its way that is nearest to the middle of a block. */
+    private Met met(Round round, double share) {
+        return new Met(round.from.lerp(round.to, share), share, manager.order());
+    }
+
+    /** The place on its way that is nearest to the middle of a block. The round may only get there in the next tick, so it says how a hole lies and not where the round is. */
     private static Vec3 middleOn(BlockPos block, Vec3 from, Vec3 way) {
         return from.add(way.scale(Vec3.atCenterOf(block).subtract(from).dot(way) / way.lengthSqr()));
     }
 
     /** A block that a round went through. Rust has said that no shield was between, and somebody that it may be broken. */
-    private void pass(Round round, BlockPos block, Asked asked) {
-        if (!asked.changed && round.level.isLoaded(block)) {
-            Place at = new Place(round.level, block);
-            Vec3 hit = Vec3.atCenterOf(block);
-            breaking.addPassed(at, new Break(at, asked.was.getBlock(), true, round.shooter, hit, shieldsRound(round.level, hit), ticks, null));
+    private void pass(Round round, Place at, Met met, Asked asked, @Nullable Aboard aboard) {
+        if (!asked.changed && (aboard != null || at.level.isLoaded(at.block))) {
+            breaking.addPassed(at, new Break(at, asked.was.getBlock(), true, round.shooter, shieldsRound(round.level, met), ticks, aboard));
         }
     }
 
     /**
      * Decides what else goes, the nearest first, as far as there is room. Only one block in some is heard and seen to break:
      * a hundred at once are one bang.
-     *
-     * @param hit where the round was
      */
-    private void tear(Round round, Vec3 hit, double width, Supplier<List<GunHoles.Around>> blocks) {
+    private void tear(Round round, Met met, double width, Supplier<List<GunHoles.Around>> blocks) {
         tried += GunHoles.looksAt(width);
         if (breaking.isFull() || tried > MOST_TRIED) {
             return;
         }
         ServerLevel level = round.level;
-        IntSet inside = shieldsRound(level, hit);
+        IntSet inside = shieldsRound(level, met);
         LoadedTerrain terrain = new LoadedTerrain(level);
         BreakQueue.Hole<Place, Break> hole = breaking.open(HOLE_GROWS);
         int told = 0;
@@ -672,11 +717,11 @@ final class FlightSystem {
                 continue;
             }
             Armour armour = Armour.of(state, terrain, block);
-            if (!armour.isBreakable() || !around.goes(armour.material()) || manager.isSheltered(level, hit, Vec3.atCenterOf(block), inside)) {
+            if (!armour.isBreakable() || !around.goes(armour.material()) || manager.isSheltered(level, Vec3.atCenterOf(block), met.time, met.order, inside)) {
                 continue;
             }
             Place at = new Place(level, block);
-            Break job = new Break(at, state.getBlock(), told % TOLD_ONE_IN == 0, round.shooter, hit, inside, ticks, null);
+            Break job = new Break(at, state.getBlock(), told % TOLD_ONE_IN == 0, round.shooter, inside, ticks, null);
             // It waits already while somebody is asked, so it is noticed if they change it.
             if (breaking.add(hole, at, job)) {
                 if (BreakPermission.given(level, block, state, round.shooter)) {
@@ -690,15 +735,6 @@ final class FlightSystem {
         }
     }
 
-    /** The same for a block of a ship. */
-    private void pass(Round round, Hull hull, BlockPos block, Asked asked) {
-        if (!asked.changed) {
-            Place at = new Place(hull.host(), block);
-            Vec3 hit = hull.middleOf(block, 1.0);
-            breaking.addPassed(at, new Break(at, asked.was.getBlock(), true, round.shooter, hit, shieldsRound(round.level, hit), ticks, new Aboard(round.level, hull.ship().id())));
-        }
-    }
-
     /** Notes it for {@link #shotAway}, if it is still aboard and nothing has changed. */
     private void carryOut(Break job, Aboard aboard) {
         ServerLevel level = job.at.level;
@@ -709,7 +745,7 @@ final class FlightSystem {
         }
         if (job.tick != ticks) {
             Vec3 now = ship.now().toWorld(Vec3.atCenterOf(block));
-            if (manager.isSheltered(aboard.world, now, now, job.inside) || !BreakPermission.given(level, block, level.getBlockState(block), job.shooter, aboard.world, BlockPos.containing(now))) {
+            if (manager.isSheltered(aboard.world, now, 1.0, NeutronSimManager.NOW, job.inside) || !BreakPermission.given(level, block, level.getBlockState(block), job.shooter, aboard.world, BlockPos.containing(now))) {
                 return;
             }
         }
@@ -743,7 +779,7 @@ final class FlightSystem {
         }
         if (job.tick != ticks) {
             BlockState state = level.getBlockState(block);
-            if (manager.isSheltered(level, job.hit, Vec3.atCenterOf(block), job.inside) || !BreakPermission.given(level, block, state, job.shooter)) {
+            if (manager.isSheltered(level, Vec3.atCenterOf(block), 1.0, NeutronSimManager.NOW, job.inside) || !BreakPermission.given(level, block, state, job.shooter)) {
                 return;
             }
         }
@@ -757,9 +793,9 @@ final class FlightSystem {
         }
     }
 
-    private IntSet shieldsRound(ServerLevel level, Vec3 at) {
+    private IntSet shieldsRound(ServerLevel level, Met met) {
         IntSet all = new IntOpenHashSet(2);
-        manager.shieldsRound(level, at, all::add);
+        manager.shieldsRound(level, met.at, met.time, met.order, all::add);
         return all;
     }
 
@@ -830,6 +866,9 @@ final class FlightSystem {
 
     void endSync() {
         news.clear();
+        if (clouds.ifMade() instanceof Clouds hanging) {
+            hanging.endSync(ran);
+        }
     }
 
     private static Way way(NativeSimBridge.SimEvent at, NativeSimBridge.SimEvent way) {
@@ -858,6 +897,7 @@ final class FlightSystem {
      * @param runs false while the game is frozen; then what still has to go waits too
      */
     void carryOut(boolean runs) {
+        ran = runs;
         long start = System.nanoTime();
         ticks++;
         tried = 0;

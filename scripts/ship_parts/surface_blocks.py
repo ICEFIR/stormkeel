@@ -54,7 +54,7 @@ KOLDRUN: dict[str, Surface] = {
     "red_roof": _RED_BRICK,
     "holdstone": Surface("neutron:holdstone"), "holdstone_bricks": _family("neutron:holdstone_bricks", "neutron:holdstone_brick"), "holdstone_pillar": Surface("neutron:holdstone_pillar"),
     "honey": _HONEY, "lava": _EMBER, "rune": _EMBER, "ember_line": Surface("neutron:ember_line[glow=lit]"), "seam": Surface("neutron:ember_seam"), "lamp": _HEARTH, "window": _HEARTH, "cyan": _CRYSTAL,
-    # Keys of the older Leviathan palette in `common.py`.
+    # Keys of an older palette.
     **dict.fromkeys(("hull", "wall", "wall_hi", "bilge", "steel", "iron_rib", "turret", "bridge", "stern", "wing"), _IRON),
     **dict.fromkeys(("hull_dk", "belly", "keel", "steel_dk"), _DARK_IRON), "belt": _BRONZE, "deck": _SPRUCE, "deck_ref": _family("minecraft:dark_oak_planks", "minecraft:dark_oak", wall=False),
     "terracotta": _RED, "red_trim": _RED, "honey_glass": _HONEY, "slit": _HEARTH, "vent_glow": _EMBER, "bore_dark": _BORE,
@@ -67,8 +67,8 @@ ILORA: dict[str, Surface] = {
     "crystal_off": Surface("neutron:crystal_panel[lit=false]", slab="neutron:crystal_panel_slab[lit=false]"),
     "petal": Surface("neutron:petal_glass", other="neutron:petal_glass_panel"), "lamp": Surface("neutron:blossom_lamp"),
 }
-# Ships and towns of placed blocks name their blocks in `KINDS`. Where kinds share a tile, the first one speaks for it.
-HOLD: dict[str, Surface] = {k.tile: Surface(k.cube, k.stairs, k.slab, k.wall, k.other, k.half) for k in reversed(KINDS.values())}
+# Ships and towns of placed blocks name their blocks in `KINDS`. Where kinds share a tile, the first one speaks for it; one that is only a slab, for none.
+HOLD: dict[str, Surface] = {k.tile: Surface(k.cube, k.stairs, k.slab, k.wall, k.other, k.half) for k in reversed(KINDS.values()) if k.cube or k.other}
 # Palette keys that no placed block stands for, and why.
 NOT_BLOCKS: dict[str, str] = {"gear_web": "moving machinery", "shell": "ammunition", "shell_tip": "ammunition", "worn_steel": "claws of a forge ring, a model of our own", "claw_edge": "claws of a forge ring, a model of our own"}
 SCENERY = "env_"   # keys with this start dress the landscape of a still

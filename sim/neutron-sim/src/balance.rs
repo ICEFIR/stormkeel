@@ -189,7 +189,7 @@ pub struct ShieldRules {
     pub fade_share_per_sec: f32,
     pub max_bonus: f32,
     pub ground_reach: f32,
-    pub calls_sheet_from: f32,
+    pub gem_solid_share: f32,
 }
 
 /// What only the game needs. Java reads the same file; it is checked here with the rest.
@@ -291,7 +291,7 @@ pub struct MissileWarheadSpec {
     pub interceptable: f32,
 }
 
-/// One missile that steers itself, see `homing.rs`. Blocks and seconds.
+/// One missile that steers itself through rigid-body forces and torques, see `homing.rs`. SI units (kg, m, s, N).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MissileSpec {
     pub id: u8,
@@ -304,23 +304,37 @@ pub struct MissileSpec {
     pub damage: f32,
     /// What it takes to shoot it down.
     pub hull: f32,
-    /// Out of the nest, before its motor burns.
+    /// Out of the nest, before its motor burns (m/s).
     pub launch_speed: f32,
     pub eject_seconds: f32,
     pub burn_seconds: f32,
-    /// Speed it gains in a second.
-    pub thrust: f32,
-    pub top_speed: f32,
-    /// Its hardest turn, as the push to the side.
-    pub turn: f32,
+    /// Empty body + warhead + seeker + fins mass (kg).
+    pub dry_mass_kg: f32,
+    /// Propellant mass burned proportionally to thrust spool at nominal full-thrust duration `burn_seconds` (kg).
+    pub fuel_mass_kg: f32,
+    /// Axial motor thrust along the nose when fully spooled (N).
+    pub thrust_n: f32,
+    /// Effective zero-AoA drag area `C_d0 * A_ref` (m^2); sets terminal speed `sqrt(2*thrust / (rho * drag_area))`.
+    pub drag_area_m2: f32,
+    /// Total aerodynamic fin area (m^2); scales fin lift, control torque, weathercock stability, and pitch damping.
+    pub fin_area_m2: f32,
+    /// Pitch/yaw moment of inertia of the missile body (kg*m^2).
+    pub inertia_kg_m2: f32,
+    /// Maximum thrust-vectoring (tilted-jet) steering torque while burning (N*m).
+    pub tvc_torque_nm: f32,
     pub arm_seconds: f32,
-    /// It bursts if it passes its target so close.
+    /// It bursts if it passes its target so close (m).
     pub fuse_radius: f32,
     /// From one launch of a salvo to the next. The launcher keeps this rhythm; here it is only checked.
     pub ripple_seconds: f32,
 }
 
 impl MissileSpec {
+    /// Theoretical level-flight terminal speed where axial thrust equals zero-AoA quadratic drag (m/s).
+    pub fn terminal_speed_mps(&self) -> f32 {
+        (2.0 * self.thrust_n / (crate::homing::AIR_DENSITY * self.drag_area_m2)).sqrt()
+    }
+
     /// Every value lies where flying with it works.
     fn check(&self, check_f32: impl Fn(&str, f32, f32, f32) -> Result<(), String>) -> Result<(), String> {
         let one_tick = crate::flights::TICK_SECONDS;
@@ -330,8 +344,12 @@ impl MissileSpec {
         let ranges = [
             ("caliber_mm", self.caliber_mm, 10.0, 3000.0), ("penetration", self.penetration, 1.0, 1e5), ("damage", self.damage, 1.0, 1e5),
             ("hull", self.hull, 1.0, 1e5), ("launch_speed", self.launch_speed, 1.0, 200.0), ("eject_seconds", self.eject_seconds, one_tick, 5.0),
-            ("burn_seconds", self.burn_seconds, 0.1, 55.0), ("thrust", self.thrust, 1.0, 1e4), ("top_speed", self.top_speed, 1.0, 1000.0),
-            ("turn", self.turn, 1.0, 1e4), ("arm_seconds", self.arm_seconds, 0.0, 10.0), ("fuse_radius", self.fuse_radius, 0.0, 16.0),
+            ("burn_seconds", self.burn_seconds, 0.1, 55.0),
+            ("dry_mass_kg", self.dry_mass_kg, 5.0, 5e4), ("fuel_mass_kg", self.fuel_mass_kg, 1.0, 5e4),
+            ("thrust_n", self.thrust_n, 100.0, 5e6), ("drag_area_m2", self.drag_area_m2, 0.05, 100.0),
+            ("fin_area_m2", self.fin_area_m2, 0.05, 50.0), ("inertia_kg_m2", self.inertia_kg_m2, 5.0, 1e6),
+            ("tvc_torque_nm", self.tvc_torque_nm, 0.0, 1e6),
+            ("arm_seconds", self.arm_seconds, 0.0, 10.0), ("fuse_radius", self.fuse_radius, 0.0, 16.0),
             ("ripple_seconds", self.ripple_seconds, 0.05, 60.0),
         ];
         ranges.into_iter().try_for_each(|(name, v, least, most)| check_f32(&format!("missile {} {name}", self.key), v, least, most))
@@ -597,7 +615,7 @@ impl BalanceConfig {
         check_f32("shield rules.fade_share_per_sec", rules.fade_share_per_sec, 0.0, 1.0)?;
         check_f32("shield rules.max_bonus", rules.max_bonus, 0.0, 10.0)?;
         check_f32("shield rules.ground_reach", rules.ground_reach, 1.0, 128.0)?;
-        check_f32("shield rules.calls_sheet_from", rules.calls_sheet_from, 0.0, 1_000_000.0)?;
+        check_f32("shield rules.gem_solid_share", rules.gem_solid_share, 0.05, 1.0)?;
         check_f32("shield rules.return_share", rules.return_share, 0.0, 1.0)?;
         let game = &self.shields.minecraft;
         for (name, value, low, high) in [

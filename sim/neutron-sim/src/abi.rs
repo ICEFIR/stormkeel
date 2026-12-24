@@ -8,7 +8,7 @@
 //! layered AA, bounded `<= 200 ms` server lag compensation, GPU VFX, and priority-budgeted spatial
 //! audio (`EVT_AUDIO_EMIT`) with zero per-entity JNI calls (D-002).
 
-pub const ABI_VERSION: u32 = 17;
+pub const ABI_VERSION: u32 = 19;
 
 /// Fixed 32-byte input header placed at the start of the reusable direct `ByteBuffer` each tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,9 +105,8 @@ pub const CMD_SHOT_PART: u32 = 31;
 pub const CMD_SHOT_HOLD: u32 = 32;
 /// Shield id; middle, half its length along each axis: a smooth oval. Without it a shield is the ball of its maker.
 pub const CMD_SHIELD_OVAL: u32 = 33;
-/// Shield id; half the length of a body along each axis: sheets of light on its faces instead of the smooth oval, see
-/// `shield_sheets.rs`. All 0: the oval again.
-pub const CMD_SHIELD_SHEETS: u32 = 34;
+/// Shield id; whether it is a body with flat faces of the same half lengths instead of the smooth oval, see `shield_gem.rs`.
+pub const CMD_SHIELD_GEM: u32 = 34;
 // Whatever was fired and flies, see `flights.rs`. A batch first says how ships move, then what was found on each way, then
 // what is launched. A place in the world is a block (3 words) and an offset from its corner, so it is exact everywhere.
 /// Space; block, offset: the middle that the ship turns around. Its motion follows.
@@ -164,16 +163,13 @@ pub const EVT_AA_ENGAGEMENT_RESULT: u32 = 14;
 pub const EVT_STRIKE_WING_STATUS: u32 = 15;
 pub const EVT_LAG_COMP_HIT_RESULT: u32 = 16;
 /// Tag of the shot or blast; `flags << 32 | shield id` with bounced 1, reflected 2, broke 4, by a round of our
-/// own 8, and then the tag is that round's, and which sheet of light `<< 8`, and how heavy it is, of 255, `<< 16`; where it was hit, from the
-/// shield's block; share of the shot's way.
+/// own 8, and then the tag is that round's, and how heavy it is, of 255, `<< 16`, and which part it took of what the shield had
+/// left, of 255, `<< 24`, and which of the flat faces of a dwarven one was hit `<< 8`; where it was hit, from the shield's block; share of the shot's way.
 pub const EVT_SHIELD_HIT: u32 = 17;
 /// Shield id; its step of strength. The exact values are in the mirror.
 pub const EVT_SHIELD_STATE: u32 = 18;
 /// Id of a shield (`a` = 0) or helper (`a` = 1) there is no room for; how many there can be.
 pub const EVT_SHIELD_REFUSED: u32 = 19;
-/// Shield id; which of its sheets, and 256 if it hurries there to a shot; how far from its place it is to be, along its width and
-/// height, and how far it is now. If it does not hurry, it glides home.
-pub const EVT_SHIELD_SHEET: u32 = 20;
 
 /// Where a round is: slot; `generation << 32 | slot`; block (3 words), `gun | shell << 8 | still in its own gun << 16
 /// | missile << 17 | its motor burns << 18`. A missile has its own number instead of the gun's.
@@ -191,6 +187,9 @@ pub const EVT_BODY_HIT: u32 = 44;
 pub const EVT_FLIGHT_BOUNCED: u32 = 45;
 /// Slot; `generation << 32 | why`; how far it came from where the tick began, share.
 pub const EVT_FLIGHT_OVER: u32 = 46;
+/// Attitude of a missile right behind [`EVT_FLIGHT_WAY`]: slot; handle; packed nose normal, packed jet exhaust normal,
+/// thrust share (`0..=1` as `f32::to_bits`), unused.
+pub const EVT_FLIGHT_ATTITUDE: u32 = 47;
 pub const OVER_STOPPED: u32 = 1;
 pub const OVER_SHIELD: u32 = 2;
 /// It left the world that is loaded.
@@ -598,8 +597,8 @@ impl RawCommand {
         Self::with(CMD_SHIELD_OVAL, id, Self::vectors(middle, half))
     }
 
-    pub fn shield_sheets(id: u32, size: glam::Vec3) -> Self {
-        Self::with(CMD_SHIELD_SHEETS, id, Self::vectors(size, glam::Vec3::ZERO))
+    pub fn shield_gem(id: u32, gem: bool) -> Self {
+        Self::with(CMD_SHIELD_GEM, id, [u32::from(gem), 0, 0, 0, 0, 0])
     }
 
     pub fn shot_part(from: f32, to: f32) -> Self {

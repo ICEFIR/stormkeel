@@ -273,7 +273,7 @@ class FfiRoundTripTest {
     }
 
     @Test
-    void spatialAudioCoalescingLeviathanThunderAndPriorityBudgetOverJni() {
+    void spatialAudioCoalescingGreatThunderAndPriorityBudgetOverJni() {
         try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
             // Invalid audio parameters must be rejected on the Java side before hitting JNI.
             assertFalse(bridge.queueEmitAudioCue(0, 0, 0, 0L, 0f, 0f, 0f, 1f, 1f, 0f, 0));
@@ -288,7 +288,7 @@ class FfiRoundTripTest {
             // High-bit 64-bit subLevelId (bit 31 set) verifies unsigned int split/reconstruct across JNI.
             final long highBitSubLevel = 0x1234_5678_8000_0055L;
 
-            // Fire 12 clustered swarm missiles + 1 Leviathan cannon + 1 P0 Shield Overload Shatter + boundary extreme cue.
+            // Fire 12 clustered swarm missiles + 1 great cannon + 1 P0 Shield Overload Shatter + boundary extreme cue.
             for (int i = 0; i < 12; i++) {
                 assertTrue(bridge.queueEmitAudioCue(
                     NativeSimBridge.SOUND_SWARM_MISSILE_LAUNCH,
@@ -336,8 +336,8 @@ class FfiRoundTripTest {
             assertEquals(0, step.nanSanitizedCount());
 
             int swarmCount = 0;
-            boolean sawCloseLeviathan = false;
-            boolean sawDistantLeviathan = false;
+            boolean sawCloseCannon = false;
+            boolean sawDistantCannon = false;
             boolean sawShatter = false;
             int prevPriority = -1;
 
@@ -358,11 +358,11 @@ class FfiRoundTripTest {
                     assertEquals(10.0f, ev.posZ(), 0.001f);
                     assertEquals(1.4f, ev.audioGain(), 0.02f);
                     assertEquals(0.95f, ev.audioPitch(), 0.02f);
-                    sawCloseLeviathan = true;
+                    sawCloseCannon = true;
                 } else if (ev.audioSoundId() == NativeSimBridge.SOUND_LEVIATHAN_DISTANT) {
-                    assertTrue(ev.audioDelayTicks() >= 8, "distant Leviathan thunder must arrive delayed");
-                    assertTrue(ev.audioMuffle() > 0.5f, "distant Leviathan thunder must be muffled");
-                    sawDistantLeviathan = true;
+                    assertTrue(ev.audioDelayTicks() >= 8, "distant thunder must arrive delayed");
+                    assertTrue(ev.audioMuffle() > 0.5f, "distant thunder must be muffled");
+                    sawDistantCannon = true;
                 } else if (ev.audioSoundId() == NativeSimBridge.SOUND_SHIELD_OVERLOAD_SHATTER) {
                     assertEquals(NativeSimBridge.AUDIO_PRIORITY_P0_CRITICAL, ev.audioPriority());
                     assertEquals(2, ev.audioEmpireStyle());
@@ -378,8 +378,8 @@ class FfiRoundTripTest {
             }
 
             assertEquals(3, swarmCount, "12 clustered swarm launches must coalesce into 3 staggered ripple voices");
-            assertTrue(sawCloseLeviathan);
-            assertTrue(sawDistantLeviathan);
+            assertTrue(sawCloseCannon);
+            assertTrue(sawDistantCannon);
             assertTrue(sawShatter);
 
             // Empty next tick must clear previous audio cues completely.
@@ -433,7 +433,7 @@ class FfiRoundTripTest {
                 101, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, NativeSimBridge.DMG_KINETIC_AP, 1,
                 68.0f, 380.0f, 64.0f, 100.0f, 0
             ));
-            // 2) 74-deg grazing 800mm Leviathan vs Light Timber-Brass -> OVERMATCHED!
+            // 2) 74-deg grazing 800mm shell vs Light Timber-Brass -> OVERMATCHED!
             assertTrue(bridge.queueEvalArmorImpact(
                 102, NativeSimBridge.MATERIAL_LIGHT_TIMBER_BRASS, NativeSimBridge.DMG_KINETIC_AP, 1,
                 74.0f, 800.0f, 115.0f, 250.0f, -1
@@ -800,7 +800,7 @@ class FfiRoundTripTest {
             assertTrue(bridge.queueSolveFireControl(309, 100f, 0f, 0f, -100f, 0f, 0f, 100f, 0.0f, false));
             assertTrue(bridge.queueSolveFireControl(310, 5000f, 0f, 0f, 0f, 0f, 0f, 50f, 9.81f, false));
 
-            // 2) Armored GREAT 2000mm Torpedo shrugs off light CIWS; Light 300mm dies (emitting FlakIntercept on shipSub);
+            // 2) Armored great 2000mm Torpedo shrugs off light CIWS; Light 300mm dies (emitting FlakIntercept on shipSub);
             //    Boarding Pod breaches; Astral Rift emits shield-drain aura within 24m!
             assertTrue(bridge.queueEvalTorpedoIntercept(303, NativeSimBridge.TORPEDO_GREAT_SIEGE_2000, 480f, 60f, 16f, 40f, 0));
             assertTrue(bridge.queueEvalTorpedoIntercept(304, NativeSimBridge.TORPEDO_LIGHT_ANTISHIP_300, 35f, 60f, 16f, 40f, 0));

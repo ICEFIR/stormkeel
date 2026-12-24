@@ -1,10 +1,11 @@
 [stays] Set once when the game starts, and never again.
 BlockChanges.listener -> static BiConsumer
 CombatNetworking.clientHandler -> static Consumer
-CombatNetworking.flightsHandler -> static Consumer
+CombatNetworking.flightsHandler -> static CombatNetworking$FlightsHandler
 CombatNetworking.shieldsHandler -> static Consumer
-ShieldBlows.shakes -> static BooleanSupplier
+ShieldOptions.chosen -> static ShieldOptions
 Ships.ships -> static Ships
+Surroundings.around -> static Surroundings
 
 [2 light of shields] Made once in a game and never freed. If the graphics card refuses it halfway, that half stays until the exit.
 InstancedLight.attach -> GL33C.glCreateShader
@@ -27,15 +28,11 @@ MuzzleBlast.sound -> SimpleSoundInstance.new
 
 [11 lists for the eye] Emptied by whoever draws them next, without a limit until then (audit, C).
 CameraShake.COMING -> static List
-GunSmoke.FLASHES -> static Deque
 Impacts.NEXT -> static List
 MissileHitEffects.BURSTS -> static Deque
-MissileHitEffects.IGNITIONS -> static Deque
-MissileHitEffects.LINGERING -> static Deque
 SheetLook.blows -> growing List
 ShellRenderer.SHELLS -> static Map
 ShellRenderer.level -> static ClientLevel
-ShieldBlows.JOLTS -> static List
 ShieldDomes.SHOWN -> static Map
 ShieldLook.blows -> growing List
 
@@ -79,20 +76,16 @@ NeutronSimManager.tickVfxStaging -> growing List
 ShieldSync.gone -> growing IntLinkedOpenHashSet
 ShieldSync.hits -> growing List
 ShieldSync.known -> growing Int2ObjectMap
-ShieldSync.pushes -> growing Map
 ShieldSync.unplaced -> growing IntLinkedOpenHashSet
 ShieldSync.untold -> growing IntLinkedOpenHashSet
 ShieldSystem$Flight.seenTo -> growing Map
 ShieldSystem$Shield.hits -> growing List
-ShieldSystem$Shield.pushes -> growing List
-ShieldSystem$Shield.ways -> growing Map
 ShieldSystem$Space.bySection -> growing Long2ObjectMap
 ShieldSystem$Space.shields -> growing List
 ShieldSystem.byId -> growing Int2ObjectMap
 ShieldSystem.changed -> growing Set
 ShieldSystem.changedHelpers -> growing Set
 ShieldSystem.flights -> growing Map
-ShieldSystem.gliding -> growing Set
 ShieldSystem.held -> growing List
 ShieldSystem.helpers -> growing Map
 ShieldSystem.helpersById -> growing Int2ObjectMap
@@ -107,3 +100,18 @@ ShieldSystem.stale -> growing Set
 ShieldSystem.waiting -> growing Set
 ShieldSystem.waitingHelpers -> growing Set
 ShotQueue.shots -> growing List
+
+[stays] A table that is filled while the game starts or when a shape is first asked for. It has as many entries as there are kinds of blocks.
+BuildingBlocks.ALL -> static List
+FaeCherry.TREES -> static Map
+FaeDecor.ALL -> static List
+Fitting$Round$Circle.spots -> growing List
+GunCoilBlock.shapes -> growing Map
+SlopeBlock$Pitch.body -> growing Map
+SlopeBlock$Pitch.cover -> growing Map
+
+[9 tables of machines] Read from files. The server forgets its own by hand when it stops. Their builder moves them.
+Rims.KEPT -> static Map
+
+[13 machines and modules] Emptied by hand when a level is unloaded.
+DeepLava.LOOKED -> static Map

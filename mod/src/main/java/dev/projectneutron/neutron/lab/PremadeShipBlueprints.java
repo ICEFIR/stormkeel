@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.lab;
 
+import dev.projectneutron.neutron.block.BuildingParts;
 import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.ShieldPeople;
@@ -16,7 +17,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import javax.annotation.Nullable;
 
 /**
- * Premade playable airship & drydock blueprint assembler for the in-game Neutron Test Lab
+ * Premade playable airship & drydock blueprint assembler for the in-game Test Lab
  * (`/neutron lab`, `/neutron spawn <preset>`) and automated end-to-end `GameTest` journeys.
  *
  * Pre-validates the full footprint against loaded chunks, world height, world border, and player
@@ -196,7 +197,7 @@ public final class PremadeShipBlueprints {
         }
         place(level, origin.offset(-2, 2, 6), NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState(), stats);
         place(level, origin.offset(2, 2, 6), NeutronBlocks.KINETIC_FLUX_GENERATOR.get().defaultBlockState(), stats);
-        place(level, origin.offset(0, 2, 8), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
+        place(level, origin.offset(0, 2, 8), BuildingParts.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
         place(level, origin.offset(0, 3, 9), NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState(), stats);
 
         placeShield(level, origin.offset(0, 2, 2), 0, empireStyle, stats);
@@ -232,8 +233,8 @@ public final class PremadeShipBlueprints {
         place(level, origin.offset(2, 2, 13), NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState(), stats);
         place(level, origin.offset(-2, 2, 14), NeutronBlocks.KINETIC_FLUX_GENERATOR.get().defaultBlockState(), stats);
         place(level, origin.offset(2, 2, 14), NeutronBlocks.KINETIC_FLUX_GENERATOR.get().defaultBlockState(), stats);
-        place(level, origin.offset(0, 2, 13), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
-        place(level, origin.offset(0, 2, 14), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
+        place(level, origin.offset(0, 2, 13), BuildingParts.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
+        place(level, origin.offset(0, 2, 14), BuildingParts.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
 
         placeShield(level, origin.offset(0, 3, 11), 3, empireStyle, stats);
 
@@ -263,7 +264,7 @@ public final class PremadeShipBlueprints {
             place(level, origin.offset(0, 2, z), NeutronBlocks.ACCELERATOR_COIL.get().defaultBlockState(), stats);
         }
         for (int z = 14; z <= 16; z++) {
-            place(level, origin.offset(0, 2, z), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
+            place(level, origin.offset(0, 2, z), BuildingParts.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
             place(level, origin.offset(-3, 2, z), NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState(), stats);
             place(level, origin.offset(3, 2, z), NeutronBlocks.KINETIC_FLUX_GENERATOR.get().defaultBlockState(), stats);
         }
@@ -301,7 +302,7 @@ public final class PremadeShipBlueprints {
         place(level, origin.offset(-5, 1, 7), NeutronBlocks.KINETIC_FLUX_GENERATOR.get().defaultBlockState(), stats);
         BlockPos anchorTurbinePos = origin.offset(5, 1, 7);
         boolean turbinePlaced = place(level, anchorTurbinePos, NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState(), stats);
-        place(level, origin.offset(0, 1, 1), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
+        place(level, origin.offset(0, 1, 1), BuildingParts.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
 
         // Anchor hologram directly to the placed ViscousTurbineBlock so breaking it evicts the wireframe cleanly.
         if (turbinePlaced && level.getBlockEntity(anchorTurbinePos) instanceof ViscousTurbineBlockEntity turbine) {

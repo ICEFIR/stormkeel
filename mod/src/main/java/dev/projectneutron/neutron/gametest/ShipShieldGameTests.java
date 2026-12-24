@@ -45,7 +45,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -58,6 +57,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /** The shield round a whole ship: its shape, and when that changes. What it does with a hit is tested in Rust, how it is fitted in {@code ShieldFitTest}. */
 @GameTestHolder(Neutron.MOD_ID)
@@ -323,7 +323,7 @@ public final class ShipShieldGameTests {
 
     /** What a player may build first: a raft of nine by five with a wall and a mast on one side only. */
     @GameTest(template = "empty", batch = "ship_shield_sheets_small", timeoutTicks = 400)
-    public static void aSmallCrookedShipIsGuardedByTheSameSheets(GameTestHelper helper) {
+    public static void aSmallCrookedShipIsGuardedByTheSameBody(GameTestHelper helper) {
         List<BlockPos> raft = new ArrayList<>();
         BlockPos.betweenClosed(-4, 0, -2, 4, 0, 2).forEach(at -> raft.add(at.immutable()));
         BlockPos.betweenClosed(-4, 1, -2, -4, 2, 1).forEach(at -> raft.add(at.immutable()));
@@ -332,8 +332,8 @@ public final class ShipShieldGameTests {
     }
 
     /**
-     * Puts a dwarven projector on a ship of these blocks. Her sheets of light stand round all of her with gaps between them. An arrow goes
-     * through a gap and is stopped beside it. A round of the 100 mm gun at the gap makes a sheet come.
+     * Puts a dwarven projector on a ship of these blocks. Sheets of light stand round all of her with gaps between them, but the gaps are
+     * only for the eye: an arrow and a round of the 100 mm gun that come right at one are stopped as anywhere else.
      */
     private static void guarded(GameTestHelper helper, List<BlockPos> blocks) {
         ServerLevel level = helper.getLevel();
@@ -342,13 +342,22 @@ public final class ShipShieldGameTests {
         ServerSubLevel[] ship = new ServerSubLevel[1];
         float[] before = new float[1];
         Vec3[] gap = new Vec3[1];
-        double[] near = new double[1];
+        ShieldBody[] body = new ShieldBody[1];
         int[] shown = new int[1];
+        double[] near = new double[1];
         List<Entity> arrows = new ArrayList<>();
         ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
         player.setNoGravity(true);
         player.setPos(Vec3.atCenterOf(dock.above(20)));
         SubLevelGameTests.ClientReplay client = new SubLevelGameTests.ClientReplay(helper, player);
+        Consumer<String> atTheGap = what -> {
+            client.replay();
+            List<NeutronShieldsPayload.Hit> hits = client.hits.stream().filter(hit -> hit.id() == shown[0]).toList();
+            helper.assertTrue(hits.size() == 1, "players must be told of one hit of " + what + ", not of " + hits);
+            Vec3 at = body[0].towards(new Vec3(hits.getFirst().x(), hits.getFirst().y(), hits.getFirst().z()));
+            helper.assertTrue(Math.abs(at.x - firstGap(body[0])) < 1.0 && at.z > 0.0, what + " must be stopped right at the gap, " + firstGap(body[0]) + " along her side, not at " + at);
+            client.hits.clear();
+        };
         ShieldGameTests.ticking(helper, dock, 64).thenExecute(() -> {
             Set<BlockPos> all = new LinkedHashSet<>(List.of(dock, dock.above(), dock.above(2)));
             for (BlockPos block : blocks) {
@@ -366,25 +375,20 @@ public final class ShipShieldGameTests {
         }).thenExecuteAfter(8, () -> {
             client.replay();
             NeutronShieldsPayload.Dome dome = client.domes.stream().filter(d -> d.subLevelId() == SubLevelAdapter.anchorOf(level, ship[0].getPlot().getCenterBlock()).subLevelId()).findFirst().orElseThrow(() -> new GameTestAssertException("players must see the dwarven shield"));
-            ShieldBody body = dome.body();
-            helper.assertTrue(dome.people() == ShieldPeople.DWARF, "her maker must be told");
+            body[0] = dome.body();
             shown[0] = dome.id();
-            helper.assertTrue(body.sheets() != null && body.sheets().all().size() == ShieldSheets.COUNT, "players must be told of sheets, not of " + body);
-            Vec3 toMiddle = body.middle().add(0.0, 2.0, 0.0); // from the block at the dock
+            helper.assertTrue(dome.people() == ShieldPeople.DWARF, "her maker must be told");
+            helper.assertTrue(body[0].sheets() != null && body[0].sheets().all().size() == ShieldSheets.COUNT, "players must be told of sheets, not of " + body[0]);
+            Vec3 toMiddle = body[0].middle().add(0.0, 2.0, 0.0); // from the block at the dock
             for (BlockPos block : blocks) {
-                helper.assertTrue(body.sheets().holds(Vec3.atLowerCornerOf(block).subtract(toMiddle)), "all of her must be behind them, also " + block + ": " + body);
+                helper.assertTrue(body[0].holds(body[0].middle().add(Vec3.atLowerCornerOf(block).subtract(toMiddle))), "all of her must be inside, also " + block + ": " + body[0]);
             }
-            gap[0] = toMiddle.add(firstGap(body.sheets()), 0.0, 0.0);
-            near[0] = body.half().z + 4.0;
+            gap[0] = toMiddle.add(firstGap(body[0]), 0.0, 0.0);
+            near[0] = body[0].half().z + 4.0;
             before[0] = strength(level, ship[0]);
             arrows.add(shootAt(level, ship[0], gap[0], near[0]));
-        }).thenExecuteAfter(14, () -> {
-            BlockPos middle = ship[0].getPlot().getCenterBlock();
-            double left = SubLevelAdapter.asSeenFrom(level, middle, arrows.getFirst().position()).z - middle.getZ() - 0.5;
-            helper.assertTrue(left < near[0] - 5.0, "it must have flown past the sheets, not be " + left + " blocks before her after it began at " + near[0]);
-            helper.assertTrue(strength(level, ship[0]) > before[0] - 0.01f, "an arrow must go through the gap, but there is " + strength(level, ship[0]) + " left of " + before[0]);
-            arrows.add(shootAt(level, ship[0], gap[0].add(-2.0, 0.0, 0.0), near[0]));
-        }).thenWaitUntil(() -> helper.assertTrue(arrows.size() == 2 && arrows.get(1).isRemoved() && strength(level, ship[0]) < before[0] - 0.02f, "a sheet must stop the arrow that comes at it")).thenExecute(() -> {
+        }).thenWaitUntil(() -> helper.assertTrue(!arrows.isEmpty() && arrows.getFirst().isRemoved() && strength(level, ship[0]) < before[0] - 0.02f, "the arrow must be stopped at the gap that one sees")).thenExecuteAfter(2, () -> {
+            atTheGap.accept("the arrow");
             before[0] = strength(level, ship[0]);
             // She falls, so it aims at where she will be: both fall the same way from now on. 100 mm fly 6.8 blocks in a tick, from the next one on.
             Vec3 place = Vec3.atCenterOf(BlockPos.ZERO).add(gap[0]);
@@ -392,30 +396,34 @@ public final class ShipShieldGameTests {
             Vec3 inATick = motion.worldAt(place, 1.0).subtract(motion.worldAt(place, 0.0));
             Vec3 muzzle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship[0].getPlot().getCenterBlock()).add(gap[0])).add(inATick.scale(1.0 + 75.0 / 6.8)).add(0.0, 0.0, 75.0);
             manager.launch(new Launch(level, muzzle, new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
-        }).thenWaitUntil(() -> {
-            client.replay();
-            helper.assertTrue(strength(level, ship[0]) < before[0] - 0.08f, "a sheet must catch the round before the gap; sheets went " + client.pushes);
-            helper.assertTrue(client.pushes.stream().filter(push -> push.id() == shown[0]).map(NeutronShieldsPayload.Push::sheet).distinct().count() == 1, "players must see one sheet come, not " + client.pushes);
-        }).thenExecute(() -> {
+        }).thenWaitUntil(() -> helper.assertTrue(manager.roundsInTheAir() == 0 && strength(level, ship[0]) < before[0] - 0.05f, "the round must be stopped at the gap that one sees, but there is " + strength(level, ship[0]) + " left of " + before[0])).thenExecuteAfter(2, () -> {
+            atTheGap.accept("the round");
             level.getServer().getPlayerList().remove(player);
             arrows.forEach(Entity::discard);
             SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
         }).thenSucceed();
     }
 
-    /**
-     * So far beside the gap no straight way of the blast leads through it. Up to 8 blocks from it some still do, to blocks in the very plane of
-     * the sheets. Whether those go hangs on where in the world the test stands, as the rough edge of a hole does.
-     */
-    private static final double BESIDE = -12.0;
+    @GameTest(template = "empty", batch = "ship_shield_blast_dwarf", timeoutTicks = 800)
+    public static void nothingReachesBehindADwarvenShield(GameTestHelper helper) {
+        nothingReachesBehind(helper, ShieldPeople.DWARF);
+    }
+
+    @GameTest(template = "empty", batch = "ship_shield_blast_human", timeoutTicks = 800)
+    public static void nothingReachesBehindAHumanShield(GameTestHelper helper) {
+        nothingReachesBehind(helper, ShieldPeople.HUMAN);
+    }
+
+    @GameTest(template = "empty", batch = "ship_shield_blast_fae", timeoutTicks = 800)
+    public static void nothingReachesBehindAFaeShield(GameTestHelper helper) {
+        nothingReachesBehind(helper, ShieldPeople.FAE);
+    }
 
     /**
-     * A great shell bursts on bedrock right outside the sheets of a dwarven ship that lies on a platform. Before a gap the blast
-     * reaches the glass inside, but only on straight ways through that gap; before a sheet it does not. One that comes from far
-     * calls a sheet, which then holds the blast at the same gap. None of it costs the shield anything.
+     * Great shells burst on bedrock right outside the shield of a ship that lies on a platform. Glass stands round each, outside and inside.
+     * Whoever made the shield, only the glass outside breaks, from near and far, also where a dwarven one shows a gap.
      */
-    @GameTest(template = "empty", batch = "ship_shield_sheets_blast", timeoutTicks = 800)
-    public static void aBlastReachesThroughAGapBetweenSheets(GameTestHelper helper) {
+    private static void nothingReachesBehind(GameTestHelper helper, ShieldPeople people) {
         ServerLevel level = helper.getLevel();
         NeutronSimManager manager = NeutronSimManager.getInstance();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -429,28 +437,32 @@ public final class ShipShieldGameTests {
                 all.add(dock.east(x));
             }
             ShieldGameTests.powered(level, dock.above(), NativeSimBridge.SHIELD_TYPE_BALANCED_HEX, 0.9f, 1);
-            CompoundTag dwarven = new CompoundTag();
-            dwarven.putInt("shield_type", NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
-            dwarven.putFloat("shield_strength", 0.9f);
-            dwarven.putString("shield_people", ShieldPeople.DWARF.getSerializedName());
-            ShieldGameTests.projector(level, dock.above(2), dwarven);
+            CompoundTag projector = new CompoundTag();
+            projector.putInt("shield_type", NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            projector.putFloat("shield_strength", 0.9f);
+            projector.putString("shield_people", people.getSerializedName());
+            ShieldGameTests.projector(level, dock.above(2), projector);
             ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, all, new BoundingBox3i(dock.getX() - 45, dock.getY(), dock.getZ() - 2, dock.getX() + 45, dock.getY() + 6, dock.getZ() + 2));
         }).thenIdle(30);
-        record Blow(String what, double beside, double from, boolean getsIn) {}
-        for (Blow blow : List.of(new Blow("before a gap", 0.0, 6.0, true), new Blow("before a sheet", BESIDE, 6.0, false), new Blow("before a gap, from far", 0.0, 45.0, false))) {
+        record Blow(String what, double beside, double from) {}
+        for (Blow blow : List.of(new Blow("before a gap", 0.0, 6.0), new Blow("before a sheet", -6.0, 6.0), new Blow("before a gap, from far", 0.0, 45.0))) {
             List<BlockPos> glass = new ArrayList<>();
             BlockPos[] bedrock = new BlockPos[1];
             Vec3[] middle = new Vec3[1];
-            ShieldSheets[] sheets = new ShieldSheets[1];
+            ShieldBody[] body = new ShieldBody[1];
             float[] before = new float[1];
             steps.thenExecute(() -> {
                 long id = SubLevelAdapter.anchorOf(level, ship[0].getPlot().getCenterBlock()).subLevelId();
-                ShieldBody body = manager.shieldDomes(level.dimension(), other -> other == id).getFirst().body();
-                sheets[0] = body.sheets();
+                body[0] = manager.shieldDomes(level.dimension(), other -> other == id).getFirst().body();
                 // She lies along the axes of the world, so places are only moved.
-                middle[0] = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship[0].getPlot().getCenterBlock().above(2)).add(body.middle()));
-                Vec3 at = middle[0].add(firstGap(sheets[0]) + blow.beside, 0.0, 0.0);
-                double side = sheets[0].all().stream().filter(s -> s.out().z > 0.99).findFirst().orElseThrow().middle().z;
+                middle[0] = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship[0].getPlot().getCenterBlock().above(2)).add(body[0].middle()));
+                helper.assertTrue((body[0].sheets() != null) == (people == ShieldPeople.DWARF), "it must be the body of its people, not " + body[0]);
+                double x = (body[0].sheets() == null ? 10.0 : firstGap(body[0])) + blow.beside;
+                Vec3 at = middle[0].add(x, 0.0, 0.0);
+                double side = 0.0;
+                while (body[0].holds(body[0].middle().add(x, 0.0, side))) {
+                    side += 0.05;
+                }
                 bedrock[0] = BlockPos.containing(at.x, at.y, Math.ceil(middle[0].z + side + 0.1) + 0.5);
                 BlockPos.betweenClosedStream(bedrock[0].offset(-4, -4, -4), bedrock[0].offset(4, 4, 0)).map(BlockPos::immutable).filter(b -> !b.equals(bedrock[0])).forEach(glass::add);
                 glass.forEach(b -> level.setBlock(b, Blocks.GLASS.defaultBlockState(), Block.UPDATE_CLIENTS));
@@ -461,18 +473,22 @@ public final class ShipShieldGameTests {
                 helper.assertTrue(manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks(), "it must have burst");
             }).thenExecuteAfter(1, () -> {
                 List<BlockPos> gone = glass.stream().filter(b -> level.getBlockState(b).isAir()).toList();
-                List<BlockPos> inside = gone.stream().filter(b -> sheets[0].holds(Vec3.atCenterOf(b).subtract(middle[0]))).toList();
-                Neutron.LOGGER.info("a great shell {}: {} blocks gone, {} of them behind the sheets, the shield has {} of {}", blow.what, gone.size(), inside.size(), strength(level, ship[0]), before[0]);
+                List<BlockPos> inside = gone.stream().filter(b -> body[0].holds(body[0].middle().add(Vec3.atCenterOf(b)).subtract(middle[0]))).toList();
+                Neutron.LOGGER.info("a great shell {} of a {} shield: {} blocks gone, {} of them inside, the shield has {} of {}", blow.what, people, gone.size(), inside.size(), strength(level, ship[0]), before[0]);
                 glass.forEach(b -> level.setBlock(b, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
                 level.setBlock(bedrock[0], Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                 helper.assertTrue(gone.size() > inside.size() + 5, blow.what + ": outside there must be a hole, but only " + gone + " went");
-                helper.assertTrue(inside.isEmpty() != blow.getsIn, blow.what + ": behind the sheets went " + inside);
+                helper.assertTrue(inside.isEmpty(), blow.what + ": inside went " + inside);
+                helper.assertTrue(glass.stream().anyMatch(b -> body[0].holds(body[0].middle().add(Vec3.atCenterOf(b)).subtract(middle[0]))), "there must be glass inside");
                 helper.assertTrue(strength(level, ship[0]) > before[0] - 0.02f, blow.what + ": that is no hit on the shield, but it has " + strength(level, ship[0]) + " of " + before[0]);
-                Vec2[] atRest = new Vec2[ShieldSheets.COUNT];
-                Arrays.fill(atRest, Vec2.ZERO);
-                Vec3 burst = new Vec3(middle[0].x + firstGap(sheets[0]) + blow.beside, middle[0].y, bedrock[0].getZ() + 1.0).subtract(middle[0]);
-                List<BlockPos> behind = inside.stream().filter(b -> sheets[0].entry(burst, Vec3.atCenterOf(b).subtract(middle[0]), atRest) <= 1.0).toList();
-                helper.assertTrue(behind.size() <= inside.size() / 4, blow.what + ": it must come straight through the gap, but a sheet was before " + behind + " of " + inside);
+                // And one of Minecraft's own at the same place, which costs the shield something. It is small, as three of them must not break it.
+                glass.forEach(b -> level.setBlock(b, Blocks.GLASS.defaultBlockState(), Block.UPDATE_CLIENTS));
+                Vec3 at = Vec3.atCenterOf(bedrock[0]).add(0.0, 0.0, 0.6);
+                level.explode(null, at.x, at.y, at.z, 3.0f, Level.ExplosionInteraction.BLOCK);
+                List<BlockPos> open = glass.stream().filter(b -> level.getBlockState(b).isAir()).toList();
+                glass.forEach(b -> level.setBlock(b, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+                helper.assertTrue(open.size() > 5 && open.stream().noneMatch(b -> body[0].holds(body[0].middle().add(Vec3.atCenterOf(b)).subtract(middle[0]))), blow.what + ": an explosion must break the glass outside only, but took " + open);
+                helper.assertTrue(strength(level, ship[0]) < before[0] - 0.005f, blow.what + ": the shield must pay for an explosion, but has " + strength(level, ship[0]) + " of " + before[0]);
             });
         }
         steps.thenExecute(() -> {
@@ -481,17 +497,19 @@ public final class ShipShieldGameTests {
         }).thenSucceed();
     }
 
-    /** How far along the ship from the middle of the shield something flies straight at her side through the middle of the first gap. */
-    static double firstGap(ShieldSheets sheets) {
-        Vec2[] atRest = new Vec2[ShieldSheets.COUNT];
-        Arrays.fill(atRest, Vec2.ZERO);
+    /** How far along the ship from the middle of the shield one looks from her side right into the middle of the first gap between two sheets. */
+    private static double firstGap(ShieldBody body) {
+        ShieldSheets sheets = body.sheets();
         double from = -1.0;
-        for (double x = 0.0; x < sheets.size().x; x += 0.02) {
-            boolean open = sheets.entry(new Vec3(x, 0.0, 2.0 * sheets.size().z), new Vec3(x, 0.0, 0.0), atRest) > 1.0;
+        for (double x = 0.0; x < body.half().x; x += 0.02) {
+            Vec3 place = body.towards(new Vec3(x, 0.0, body.half().z));
+            ShieldSheets.Sheet sheet = sheets.all().get(sheets.facing(place));
+            Vec3 on = place.subtract(sheet.middle());
+            boolean open = Arrays.stream(sheet.edges()).anyMatch(edge -> on.dot(sheet.right()) * edge[0] + on.dot(sheet.up()) * edge[1] > edge[2]);
             if (open && from < 0.0) {
-                from = x;
+                from = place.x;
             } else if (!open && from >= 0.0) {
-                return (from + x) / 2.0;
+                return (from + place.x) / 2.0;
             }
         }
         throw new GameTestAssertException("there must be a gap along her side");

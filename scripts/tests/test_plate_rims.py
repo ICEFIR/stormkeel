@@ -21,7 +21,7 @@ import plate_rims as sheets  # noqa: E402
 from ship_parts import plated  # noqa: E402
 from ship_parts.game_textures import SIDES  # noqa: E402
 
-MOD = SCRIPTS.parent / "mod/src/main"
+OURS = SCRIPTS.parent / "common/src/main"
 DEEP, GRID, SIZE = sheets.DEEP, sheets.GRID, sheets.SIZE
 INK = sheets.sheet(lambda edge, depth: (255, 255, 255, 255))[..., 3] > 0
 Fills = Callable[[np.ndarray, float], np.ndarray]     # which points of its space a shape fills; the number is how far outside they may lie, or have to lie inside
@@ -163,8 +163,8 @@ class Rule(unittest.TestCase):
 
 class Stamps(unittest.TestCase):
     def test_the_game_has_the_same_list_and_measures(self) -> None:
-        self.assertEqual([list(s) for s in sheets.STAMPS], json.loads((MOD / "resources/assets/neutron/rim_stamps.json").read_text())["stamps"])
-        said = re.search(r"SIZE = (\d+), DEEP = (\d+)", (MOD / "java/dev/projectneutron/neutron/client/Rims.java").read_text())
+        self.assertEqual([list(s) for s in sheets.STAMPS], json.loads((OURS / "resources/assets/neutron/rim_stamps.json").read_text())["stamps"])
+        said = re.search(r"SIZE = (\d+), DEEP = (\d+)", (OURS / "java/dev/projectneutron/neutron/client/Rims.java").read_text())
         self.assertEqual((SIZE, DEEP), tuple(map(int, said.groups())))
         self.assertLessEqual(len(sheets.STAMPS), 256)
 

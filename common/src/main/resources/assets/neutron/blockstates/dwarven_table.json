@@ -1,0 +1,116 @@
+{
+  "variants": {
+    "axis=x,east=false,north=false,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_right_back_left"
+    },
+    "axis=x,east=true,north=false,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_right_back"
+    },
+    "axis=x,east=false,north=false,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_right_left"
+    },
+    "axis=x,east=true,north=false,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_right"
+    },
+    "axis=x,east=false,north=false,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_back_left"
+    },
+    "axis=x,east=true,north=false,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_back"
+    },
+    "axis=x,east=false,north=false,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_left"
+    },
+    "axis=x,east=true,north=false,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front"
+    },
+    "axis=x,east=false,north=true,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_right_back_left"
+    },
+    "axis=x,east=true,north=true,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_right_back"
+    },
+    "axis=x,east=false,north=true,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_right_left"
+    },
+    "axis=x,east=true,north=true,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_right"
+    },
+    "axis=x,east=false,north=true,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_back_left"
+    },
+    "axis=x,east=true,north=true,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_back"
+    },
+    "axis=x,east=false,north=true,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_left"
+    },
+    "axis=x,east=true,north=true,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_middle"
+    },
+    "axis=z,east=false,north=false,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_right_back_left",
+      "y": 90
+    },
+    "axis=z,east=false,north=false,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_right_back",
+      "y": 90
+    },
+    "axis=z,east=false,north=false,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_right_left",
+      "y": 90
+    },
+    "axis=z,east=false,north=false,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_right",
+      "y": 90
+    },
+    "axis=z,east=false,north=true,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_back_left",
+      "y": 90
+    },
+    "axis=z,east=false,north=true,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_back",
+      "y": 90
+    },
+    "axis=z,east=false,north=true,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front_left",
+      "y": 90
+    },
+    "axis=z,east=false,north=true,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_front",
+      "y": 90
+    },
+    "axis=z,east=true,north=false,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_right_back_left",
+      "y": 90
+    },
+    "axis=z,east=true,north=false,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_right_back",
+      "y": 90
+    },
+    "axis=z,east=true,north=false,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_right_left",
+      "y": 90
+    },
+    "axis=z,east=true,north=false,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_right",
+      "y": 90
+    },
+    "axis=z,east=true,north=true,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_back_left",
+      "y": 90
+    },
+    "axis=z,east=true,north=true,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_back",
+      "y": 90
+    },
+    "axis=z,east=true,north=true,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_left",
+      "y": 90
+    },
+    "axis=z,east=true,north=true,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_table_middle",
+      "y": 90
+    }
+  }
+}

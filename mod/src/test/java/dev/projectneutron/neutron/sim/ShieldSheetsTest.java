@@ -2,99 +2,68 @@ package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
 import dev.projectneutron.neutron.sim.ShieldSheets.Sheet;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShieldSheetsTest {
-    /** Bodies round the Mountainmover, the Leviathan and a small ship, one that lies the other way, a cube, a flat one, a tower, and a tiny one. */
-    private static final Vec3[] BODIES = {
+    /** Bodies round two great ships and a small one, one that lies the other way, a cube, a flat one, a tower, and a tiny one. */
+    static final Vec3[] BODIES = {
         new Vec3(112, 35.25, 43.5), new Vec3(108, 40.75, 42.75), new Vec3(28, 11, 13.5), new Vec3(43.5, 35.25, 112), new Vec3(60, 60, 60), new Vec3(100, 6, 9), new Vec3(12, 70, 15), new Vec3(5, 4.5, 4.25)
     };
 
-    /** The same table is in {@code shield_sheets_tests.rs}: bodies, and all numbers of their sheets added up with weights. */
+    /** What one sees lies on what holds: every sheet on its own face, all of them apart from each other, and between them only narrow gaps. */
     @Test
-    void rustHasTheSameSheets() {
-        double[] sums = {174192.574140, 176129.328742, 48843.568956, 177778.646915, 172268.694302, 133157.270834, 91883.062371, 13191.620693};
-        for (int n = 0; n < BODIES.length; n++) {
-            List<Sheet> sheets = new ShieldSheets(BODIES[n]).all();
-            List<Double> numbers = new ArrayList<>();
-            for (Sheet s : sheets) {
-                for (Vec3 v : new Vec3[] {s.middle(), s.right(), s.up(), s.out()}) {
-                    numbers.addAll(List.of(v.x, v.y, v.z));
-                }
-                for (double[] edge : s.edges()) {
-                    numbers.addAll(List.of(edge[0], edge[1], edge[2]));
+    void theSheetsLieOnTheClosedBody() {
+        for (Vec3 half : BODIES) {
+            ShieldBody body = ShieldBody.ofSheets(new Vec3(0.0, 2.0, 0.0), half);
+            ShieldSheets sheets = body.sheets();
+            assertEquals(ShieldSheets.COUNT, sheets.all().size());
+            double gap = ShieldSheets.GAP * sheets.fineness();
+            for (int i = 0; i < ShieldSheets.COUNT; i++) {
+                Sheet sheet = sheets.all().get(i);
+                assertEquals(i, sheets.facing(sheet.middle()), half.toString());
+                assertEquals(0.0, sheet.out().subtract(body.outward(body.middle().add(sheet.middle()), body.sheets().facing(sheet.middle()))).length(), 1.0e-9);
+                for (double[] corner : sheet.corners(0.0)) {
+                    Vec3 at = sheet.middle().add(sheet.right().scale(corner[0])).add(sheet.up().scale(corner[1]));
+                    assertEquals(i, sheets.facing(at), half + ": the corners of a sheet are over its own face");
+                    assertEquals(0.0, body.gap(body.middle().add(at)), 1.0e-6, half.toString());
+                    // From the corner outward the next sheet begins soon.
+                    Vec3 beyond = at.subtract(sheet.middle()).normalize().scale(2.0 * gap).add(at);
+                    assertTrue(sheets.facing(beyond) != i, half + ": the face ends right behind its sheet");
                 }
             }
-            double sum = 0.0;
-            for (int i = 0; i < numbers.size(); i++) {
-                sum += (i % 97 + 1) * numbers.get(i);
-            }
-            assertEquals(ShieldSheets.COUNT, sheets.size());
-            assertEquals(sums[n], sum, 1.0e-5, BODIES[n].toString());
         }
     }
 
-    /** A place before a sheet, beside it and behind it. */
+    /** It holds every place inside and nothing else, and no part of it is farther out than it says. */
     @Test
-    void itKnowsWhatLiesBeforeAndBehindThem() {
-        ShieldSheets sheets = new ShieldSheets(BODIES[0]);
-        Sheet side = sheets.all().stream().filter(s -> s.out().z > 0.99).findFirst().orElseThrow();
-        Vec3 before = side.middle().add(side.out().scale(3.0));
-        assertTrue(sheets.isBefore(before) && !sheets.holds(before));
-        assertTrue(sheets.isBefore(new Vec3(50, 0, 46.5)), "a sheet may be pushed into the gap");
-        assertTrue(sheets.holds(Vec3.ZERO) && !sheets.isBefore(Vec3.ZERO));
-    }
-
-    /** What one sees is what holds: a sheet between a blow and a block, wherever it is now, and nothing in a gap. An oval has none. */
-    @Test
-    void aBlowReachesThroughAGapAndNotThroughASheet() {
-        ShieldBody body = ShieldBody.ofSheets(new Vec3(0.0, 2.0, 0.0), BODIES[0]);
-        Vec3 out = body.middle().add(50.0, 0.0, 44.5);
-        Vec3 in = out.add(0.0, 0.0, -3.0);
-        int nearest = -1;
-        Vec2[] atRest = new Vec2[ShieldSheets.COUNT];
-        Arrays.fill(atRest, Vec2.ZERO);
-        // Along the side until it is before a gap: from there on a blow outside reaches a block inside.
-        while (body.covers(out, in, atRest, false)) {
-            out = out.add(0.05, 0.0, 0.0);
-            in = in.add(0.05, 0.0, 0.0);
-            assertTrue(out.x < BODIES[0].x, "there must be a gap");
-        }
-        out = out.add(1.5, 0.0, 0.0);
-        in = in.add(1.5, 0.0, 0.0);
-        assertTrue(!body.covers(out, in, atRest, false) && body.holds(in) && !body.holds(out), "straight through the gap");
-        assertTrue(body.covers(out, in.add(-12.0, 0.0, 0.0), atRest, false), "aslant behind the sheet beside it");
-        List<Sheet> sheets = body.sheets().all();
-        for (int i = 0; i < sheets.size(); i++) {
-            if (sheets.get(i).out().z > 0.99 && (nearest < 0 || sheets.get(i).past(out) < sheets.get(nearest).past(out))) {
-                nearest = i;
+    void itSheltersAllThatIsInside() {
+        Random random = new Random(3);
+        for (Vec3 half : BODIES) {
+            ShieldBody body = ShieldBody.ofSheets(new Vec3(0.0, 2.0, 0.0), half);
+            for (int i = 0; i < 2000; i++) {
+                Vec3 way = new Vec3(random.nextGaussian(), random.nextGaussian(), random.nextGaussian());
+                Vec3 on = body.towards(way);
+                Vec3 outside = body.middle().add(on.scale(1.001));
+                Vec3 inside = body.middle().add(on.scale(0.999));
+                assertTrue(on.length() <= body.reach(), half + " reaches farther than " + body.reach() + ": " + on);
+                assertTrue(body.holds(inside) && !body.holds(outside) && body.gap(inside) < 0.0 && body.gap(outside) > 0.0, half.toString());
+                assertTrue(body.covers(inside, false) && !body.covers(outside, false));
+                assertTrue(!body.covers(inside, true), "the round had come through it");
+                assertTrue(body.entry(outside, inside) <= 1.0 && body.entry(inside, outside) > 1.0 && body.entry(outside, body.middle().add(on.scale(2.0))) > 1.0, half.toString());
+                assertTrue(body.grown(0.5).entry(outside.add(on.normalize().scale(5.0)), inside) < body.entry(outside.add(on.normalize().scale(5.0)), inside), half.toString());
             }
         }
-        // The sheet beside the gap slips into it, and leaves another one behind.
-        Vec2[] pushed = atRest.clone();
-        double way = Math.signum(out.subtract(body.middle()).subtract(sheets.get(nearest).middle()).dot(sheets.get(nearest).right()));
-        pushed[nearest] = new Vec2((float) (4.0 * way), 0.0f);
-        assertTrue(body.covers(out, in, pushed, false), "now a sheet is before the gap");
-        Vec3 left = sheets.get(nearest).middle().add(body.middle()).add(sheets.get(nearest).right().scale(-way * (sheets.get(nearest).width() / 2.0 - 1.0)));
-        assertTrue(body.covers(left.add(0.0, 0.0, 1.0), left.add(0.0, 0.0, -1.0), atRest, false), "it was covered");
-        assertFalse(body.covers(left.add(0.0, 0.0, 1.0), left.add(0.0, 0.0, -1.0), pushed, false), "and is not any more");
-        assertFalse(body.covers(in, in.add(3.0, 0.0, 0.0), atRest, false), "nothing lies between two places inside");
-
         ShieldBody oval = new ShieldBody(Vec3.ZERO, new Vec3(20, 10, 10));
-        assertTrue(oval.covers(new Vec3(0, 0, 11), new Vec3(0, 0, 9), atRest, false));
-        assertTrue(oval.covers(new Vec3(0, 0, 8), new Vec3(0, 0, 9), atRest, false), "it came up after the blow");
-        assertFalse(oval.covers(new Vec3(0, 0, 8), new Vec3(0, 0, 9), atRest, true), "the round had come through it");
-        assertFalse(oval.covers(new Vec3(0, 0, 11), new Vec3(0, 0, 10.5), atRest, false));
+        assertTrue(oval.covers(new Vec3(0, 0, 9), false) && !oval.covers(new Vec3(0, 0, 9), true) && !oval.covers(new Vec3(0, 0, 10.5), false));
     }
 
     /** Small ones have finer gaps, and a very flat one as well. */
@@ -104,25 +73,6 @@ class ShieldSheetsTest {
         assertEquals(11.0 / 34.0, new ShieldSheets(BODIES[2]).fineness(), 1.0e-9);
         assertEquals(25.0 / 34.0, new ShieldSheets(BODIES[5]).fineness(), 1.0e-9, "it counts as a quarter as high as it is long");
         assertEquals(0.125, new ShieldSheets(BODIES[7]).fineness(), 1.0e-9, "a gap can always be seen");
-    }
-
-    /** As in Rust: only its real outline counts, also of one with slanted sides that stands aslant itself. */
-    @Test
-    void whatIsBesideASlantedEdgeIsBesideTheSheet() {
-        Vec3 right = new Vec3(0.6, 0.0, 0.8);
-        Vec3 up = new Vec3(0.0, 1.0, 0.0);
-        Sheet trapezoid = Sheet.of(new Vec3(5, 6, 7), right, up, right.cross(up), new double[][] {{34, -10}, {34, 10}, {-34, 20}, {-34, -20}});
-        double[][] over = {{0, 0}, {33, 9}, {-33, 19}, {-33, -19}, {0, 14}};
-        double[][] beside = {{33, 12}, {0, 16}, {35, 0}, {-35, 0}, {0, -16}};
-        for (double[] at : over) {
-            assertTrue(trapezoid.past(trapezoid.middle().add(right.scale(at[0])).add(up.scale(at[1]))) < 0.0, "over it: " + at[0] + ", " + at[1]);
-        }
-        for (double[] at : beside) {
-            assertTrue(trapezoid.past(trapezoid.middle().add(right.scale(at[0])).add(up.scale(at[1]))) > 0.0, "beside it: " + at[0] + ", " + at[1]);
-        }
-        assertEquals(1.0, trapezoid.past(trapezoid.middle().add(right.scale(35.0))), 1.0e-9);
-        assertEquals(68.0, trapezoid.width());
-        assertEquals(40.0, trapezoid.height());
     }
 
     /** Eight arrows and a great shell in one tick: the shell is seen, whenever it came. */
@@ -142,5 +92,16 @@ class ShieldSheetsTest {
             ShieldSystem.show(hits, Hit.of(1, new Vec3(i, 1, 0), 0.9f));
         }
         assertEquals(1, hits.stream().filter(Hit::broke).count(), "the one that broke it always is");
+    }
+
+    /** `shield_gem.rs` has the same table: a hit comes with the number of the face, and an arrow bounces off that one. */
+    @Test
+    void theFacesHaveTheSameNumbersAsInRust() {
+        ShieldSheets sheets = new ShieldSheets(new Vec3(112.0, 35.25, 43.5));
+        assertEquals(List.of(0, 1, 30, 31), Stream.of(new Vec3(0, 0, 99), new Vec3(0, 0, -99), new Vec3(999, 0, 0), new Vec3(-999, 0, 0)).map(sheets::facing).toList());
+        assertEquals(List.of(18, 19, 2, 5), Stream.of(new Vec3(90, 0, 60), new Vec3(-90, 0, 60), new Vec3(0, 90, 40), new Vec3(0, -90, -40)).map(sheets::facing).toList());
+        // Rust says that the slanted face is hit here; the place alone rounds to the flat one beside it.
+        assertEquals(0, sheets.facing(new Vec3(49.99750137f, 0.0, 43.5f)));
+        assertTrue(sheets.outward(18).x > 0.1 && sheets.outward(0).x == 0.0);
     }
 }

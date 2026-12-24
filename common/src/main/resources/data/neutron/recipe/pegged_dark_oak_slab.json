@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:pegged_dark_oak"
+    }
+  },
+  "result": {
+    "id": "neutron:pegged_dark_oak_slab",
+    "count": 6
+  }
+}

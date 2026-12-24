@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.life.Lifetime;
+import dev.projectneutron.neutron.life.Scope;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +21,7 @@ import org.junit.jupiter.api.Test;
 /** Goes through every way in which our shader has to let go, many times over, and counts what is left each time. */
 class LookStoreTest {
     private static final int ROUNDS = 25;
+    private static final int PICTURES = 7;
 
     /** Counts pictures, and fails at one of them if it is told to. */
     private static final class Pictures implements LookStore.PictureCard {
@@ -41,14 +45,46 @@ class LookStoreTest {
         }
     }
 
-    /** All that counts: pictures, textures of maps, sections of drawn parts, and bytes on the card. */
-    private record Held(int pictures, int textures, int layers, long bytes) {
-        static final Held NOTHING = new Held(0, 0, 0, 0);
+    /** Counts the maps of the light of lamps, and fails if it is told to: when it makes one, or later when it fills it. */
+    private static final class Lamps implements LampMap.Card {
+        final Set<Integer> held = new HashSet<>();
+        boolean noRoom;
+        boolean faulty;
+        private int made;
+
+        @Override
+        public int make(Lifetime life) {
+            if (noRoom) {
+                throw new IllegalStateException("a test: no room for the lamps");
+            }
+            held.add(++made);
+            return life.keep(made, (int gone) -> assertTrue(held.remove(gone), "dropped twice"));
+        }
+
+        @Override
+        public void part(int texture, int x, int y, int z, byte[] cells) {
+            assertTrue(held.contains(texture), "a part for a map that has gone");
+        }
+
+        /** Here the graphics card tells what has gone wrong. */
+        @Override
+        public void ends() {
+            if (faulty) {
+                throw new IllegalStateException("a test: the lamps");
+            }
+        }
+    }
+
+    /** All that counts: pictures, textures of maps, sections of drawn parts, bytes on the card, and maps of the light of lamps. */
+    private record Held(int pictures, int textures, int layers, long bytes, int lamps) {
+        static final Held NOTHING = new Held(0, 0, 0, 0, 0);
     }
 
     private final Pictures pictures = new Pictures();
     private final FakeMapCard card = new FakeMapCard();
     private Fuse shadows = new Fuse("a test: the shadows");
+    private final Lamps lamps = new Lamps();
+    private Fuse lampLight = new Fuse("a test: the lamps");
     private LookOption option = LookOption.FULL;
     private boolean pack;
     private boolean submerged;
@@ -61,10 +97,15 @@ class LookStoreTest {
     private LookSwitch<LookStore> look = make();
 
     private LookSwitch<LookStore> make() {
-        return new LookSwitch<>(() -> option, () -> pack, () -> store = new LookStore(pictures), LookStore::release, gone -> {
+        return new LookSwitch<>(() -> option, () -> pack, () -> store = new LookStore(pictures, new LampBlocks(level -> List.of(boat()))), LookStore::release, gone -> {
             gone.release();
             gone.endShips();
+            gone.endLamps();
         });
+    }
+
+    private static SubLevelAdapter.DrawnShip boat() {
+        return new SubLevelAdapter.DrawnShip(UUID.randomUUID(), new Object(), BlockPos.ZERO, BlockPos.ZERO, List.of(), place -> place);
     }
 
     private static ShipMaps.Ship ship() {
@@ -91,6 +132,9 @@ class LookStoreTest {
             if (casts) {
                 shadows.run(() -> cast(store), store::endShips);
             }
+            if (!lampLight.isBlown()) {
+                lampLight.run(() -> light(store), store::endLamps);
+            }
         });
     }
 
@@ -103,6 +147,15 @@ class LookStoreTest {
         store.ships.look(() -> ships, Vec3.ZERO, new Matrix4f());
     }
 
+    private void light(LookStore store) {
+        if (store.lamps == null) {
+            store.lamps = new LampMap(lamps, Scope.CLIENT_WORLD, () -> now);
+        }
+        store.lampBlocks.home(null, Vec3.ZERO, now);
+        assertFalse(store.lampBlocks.isEmpty());
+        store.lamps.look(level, (x, y, z, cells) -> { }, 0, 64, 0);
+    }
+
     private void frames(int many) {
         for (int i = 0; i < many; i++) {
             frame();
@@ -112,7 +165,7 @@ class LookStoreTest {
     private Held held() {
         long bytes = pictures.held.stream().mapToLong(one -> 4L * one.wide * one.high).sum() + card.held.values().stream().mapToLong(one -> 4L * one.numbers().length).sum();
         int layers = store == null || store.ships == null ? 0 : MapRoom.PARTS - store.ships.layersLeft();
-        return new Held(pictures.held.size(), card.held.size(), layers, bytes);
+        return new Held(pictures.held.size(), card.held.size(), layers, bytes, lamps.held.size());
     }
 
     private void holdsNoWorld(String when) {
@@ -123,11 +176,11 @@ class LookStoreTest {
     void afterEveryWayOutAsMuchIsHeldAsBefore() {
         frames(4);
         Held full = held();
-        assertTrue(full.pictures == 6 && full.textures == 4 && full.layers > 0, full.toString());
+        assertTrue(full.pictures == PICTURES && full.textures == 4 && full.layers > 0 && full.lamps == 1, full.toString());
         option = LookOption.LIGHT;
         frame();
         Held light = held();
-        assertTrue(light.pictures == 6 && light.textures == 0 && light.layers == 0 && light.bytes < full.bytes, light.toString());
+        assertTrue(light.pictures == PICTURES && light.textures == 0 && light.layers == 0 && light.bytes < full.bytes && light.lamps == 1, light.toString());
         List<ShipMaps.Ship> both = ships;
         for (int round = 0; round < ROUNDS; round++) {
             String when = "round " + round;
@@ -185,7 +238,7 @@ class LookStoreTest {
 
             wide = 1280;
             frame();
-            assertEquals(6, held().pictures, "another size, " + when);
+            assertEquals(PICTURES, held().pictures, "another size, " + when);
             wide = 1920;
             frame();
             assertEquals(full, held(), when);
@@ -197,7 +250,7 @@ class LookStoreTest {
 
     @Test
     void whatFailsHalfwayLeavesNothing() {
-        for (int at = 1; at <= 6; at++) {   // each of the pictures
+        for (int at = 1; at <= PICTURES; at++) {   // each of the pictures
             pictures.asked = 0;
             pictures.failsAt = at;
             look = make();
@@ -214,12 +267,47 @@ class LookStoreTest {
             frame();
             card.faulty = false;
             assertTrue(shadows.isBlown());
-            assertEquals(6, held().pictures, "the rest of the light stays");
+            assertEquals(PICTURES, held().pictures, "the rest of the light stays");
             assertEquals(0, held().textures);
             assertEquals(null, store.ships);
             frame();
             look.rest();
             assertEquals(Held.NOTHING, held(), "round " + round);
+        }
+    }
+
+    @Test
+    void whenTheLampsFailTheRestStays() {
+        for (int round = 0; round < ROUNDS; round++) {
+            lampLight = new Fuse("a test: the lamps");
+            look = make();
+            lamps.noRoom = round % 2 == 0;
+            frame();
+            lamps.faulty = true;
+            level = "level " + round; // so that there is something to fill
+            frame();
+            lamps.noRoom = lamps.faulty = false;
+            assertTrue(lampLight.isBlown());
+            frames(4);
+            assertEquals(PICTURES, held().pictures, "the rest of the light stays");
+            assertTrue(held().textures > 0, "and so do the shadows");
+            assertEquals(0, held().lamps);
+            assertEquals(null, store.lamps);
+            assertTrue(store.lampBlocks.isEmpty());
+            look.rest();
+            assertEquals(Held.NOTHING, held(), "round " + round);
+        }
+    }
+
+    @Test
+    void allOfTheWorldGoesWithItEvenIfNobodyLetsGo() {
+        for (int round = 0; round < ROUNDS; round++) {
+            frames(4);
+            assertEquals(1, held().lamps, "round " + round);
+            Scope.CLIENT_WORLD.end(); // no frame comes after it, and nobody has logged out
+            Held left = held();
+            assertEquals(new Held(PICTURES, 0, 0, left.bytes, 0), left, "round " + round);
+            assertTrue(store.lamps.isEmpty() && store.lampBlocks.isEmpty() && store.ships.isEmpty(), "round " + round);
         }
     }
 }

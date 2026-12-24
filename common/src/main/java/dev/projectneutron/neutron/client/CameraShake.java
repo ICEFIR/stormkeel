@@ -54,7 +54,7 @@ final class CameraShake {
     }
 
     static void onAngles(ViewportEvent.ComputeCameraAngles event) {
-        double partial = event.getPartialTick(), degrees = together(Mth.lerp(partial, before, now), ShieldBlows.degrees(ShieldDomes.now())) * Minecraft.getInstance().options.screenEffectScale().get();
+        double partial = event.getPartialTick(), degrees = together(Mth.lerp(partial, before, now), ShieldBlows.degreesNow(ShieldDomes.now())) * Minecraft.getInstance().options.screenEffectScale().get();
         if (degrees > 0.0) {
             double at = ticks + partial;
             event.setPitch((float) (event.getPitch() + degrees * Math.sin(at * 2.1)));
@@ -75,7 +75,6 @@ final class CameraShake {
     /** The world it came from is gone. */
     static void forget() {
         COMING.clear();
-        ShieldBlows.forget();
         before = now = 0.0;
     }
 }

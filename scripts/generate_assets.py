@@ -24,14 +24,15 @@ from typing import Any
 
 import building_blocks
 import fae_cherry
+import dwarven_furniture
 import fae_decor
 import fae_flora
 import fae_reading
 import faction_blocks
-from ship_parts import fae_queen_wing_skin, solaric_cogs
+from ship_parts import solaric_cogs, wing_pictures
 
 ROOT = Path(__file__).resolve().parent.parent
-MOD_ASSETS = ROOT / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
+MOD_ASSETS = ROOT / "common" / "src" / "main" / "resources" / "assets" / "neutron"
 BB_DIR = ROOT / "assets-src" / "blockbench"
 PREVIEW_OUT = ROOT / "docs" / "assets" / "concept" / "texture-atlas-preview.png"
 
@@ -386,6 +387,7 @@ LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_l
 HOTTER = {"forge_lava_furnace": 1, "forge_lava_blaze": 2}   # shades above the picture as drawn
 LAVA_FILES = [f"{name}.png" for name in LAVA] + [f"{name}.png.mcmeta" for name, (_, frames) in LAVA.items() if frames > 1]
 WATER = {"quench_water": ("cooling_water", "rest"), "quench_water_boiling": ("cooling_water", "boiling"), **{f"still_water_{look}": ("still_water", look) for look in ("plain", "faint", "glimmer", "bright", "gold")}}   # moving pictures by texture name: who draws them, and which
+LIGHT_FILES = [f"rising_light.png{end}" for end in ("", ".mcmeta")]
 WATER_FILES = [f"{name}.png{end}" for name in WATER for end in ("", ".mcmeta")]
 
 
@@ -440,12 +442,22 @@ def water_files() -> dict[str, bytes]:
     return out
 
 
+def light_files() -> dict[str, bytes]:
+    """The rising light in a band of fae glass, by file name."""
+    import rising_light
+    from PIL import Image
+    file = io.BytesIO()
+    Image.fromarray(rising_light.strip()).save(file, "PNG", optimize=True)
+    return dict(zip(LIGHT_FILES, (file.getvalue(), (json.dumps(rising_light.mcmeta(), indent=2) + "\n").encode())))
+
+
 def wide_pictures() -> dict[str, Any]:
     """Pictures that cover many blocks, of which each block shows its part, by texture name."""
     import hewn_stone
     import pearl_tile
+    import pegged_wood
     import plate_metals
-    return {stone: hewn_stone.picture(stone) for stone in hewn_stone.TONES} | {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles(), "court_ivory": pearl_tile.ivory(), "pale_ivory": pearl_tile.ivory(stone=pearl_tile.PALE, veins=pearl_tile.FAINT)} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS}
+    return {stone: hewn_stone.picture(stone) for stone in hewn_stone.TONES} | {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles(), "court_ivory": pearl_tile.ivory(), "pale_ivory": pearl_tile.ivory(stone=pearl_tile.PALE, veins=pearl_tile.FAINT)} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS} | {wood: pegged_wood.picture(wood) for wood in pegged_wood.WOODS}
 
 
 def texts() -> dict[str, str]:
@@ -477,12 +489,15 @@ def blocks_across(name: str) -> tuple[int, int]:
     if name in WATER:
         drawn = importlib.import_module(WATER[name][0])
         return drawn.BLOCKS, drawn.BLOCKS * drawn.FRAMES
+    if f"{name}.png" in LIGHT_FILES:
+        import rising_light
+        return 1, rising_light.HIGH // rising_light.WIDE * rising_light.FRAMES
     if name in faction_blocks.joined_names() or name in RIMS:
         return 16, 16
     if name in FORGE_WINDOWS:
         return FORGE_WINDOWS[name], FORGE_WINDOWS[name]
-    if name in fae_queen_wing_skin.across():
-        return fae_queen_wing_skin.across()[name]
+    if name in wing_pictures.across():
+        return wing_pictures.across()[name]
     wide = (WIDE | solaric_cogs.across()).get(name, 1)
     return wide, wide
 
@@ -589,14 +604,14 @@ def check_texture_sizes(textures: Path) -> list[str]:
 
 
 OWNED = Path("assets-src") / "building_blocks.json"
-RESOURCES = Path("mod") / "src" / "main" / "resources"
+RESOURCES = Path("common") / "src" / "main" / "resources"
 LANG = "assets/neutron/lang/en_us.json"
 
 
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *RIMS, *SINGLE, *FORGE_WINDOWS, *solaric_cogs.across(), *fae_queen_wing_skin.pictures()))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES, *LIGHT_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *RIMS, *SINGLE, *FORGE_WINDOWS, *solaric_cogs.across(), *wing_pictures.pictures()))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -636,9 +651,9 @@ def write_building_blocks(root: Path) -> None:
         path = base / "assets" / "neutron" / "textures" / "block" / f"{name}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         tile_image(tile).save(path)
-    for name, data in (lava_files() | water_files()).items():
+    for name, data in (lava_files() | water_files() | light_files()).items():
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
-    for name, picture in (wide_pictures() | metal_pictures() | solaric_cogs.pictures() | fae_queen_wing_skin.pictures()).items():
+    for name, picture in (wide_pictures() | metal_pictures() | solaric_cogs.pictures() | wing_pictures.pictures()).items():
         _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
     import plate_rims
     (base / "assets" / "neutron" / "rim_stamps.json").write_text(json.dumps({"stamps": plate_rims.STAMPS}) + "\n", encoding="utf-8")
@@ -660,7 +675,7 @@ def write_building_blocks(root: Path) -> None:
 
 
 LFS_POINTER = "version https://git-lfs"
-FETCH_MODELS = 'git lfs pull --include "mod/src/main/resources/**"'
+FETCH_MODELS = 'git lfs pull --include "common/src/main/resources/**"'
 
 
 def check_building_blocks(root: Path) -> list[str]:
@@ -844,7 +859,7 @@ def build_bbmodel(name: str, model: dict, mod_assets: Path) -> dict:
             tex_file = mod_assets / "textures" / f"{rel_tex}.png"
             idx = len(bb_textures)
             tex_ref_to_idx[ref] = idx
-            rel_from_bb = f"../../mod/src/main/resources/assets/neutron/textures/{rel_tex}.png"
+            rel_from_bb = f"../../common/src/main/resources/assets/neutron/textures/{rel_tex}.png"
             b64 = base64.b64encode(tex_file.read_bytes()).decode("ascii")
             bb_textures.append(
                 {
@@ -1140,7 +1155,7 @@ def write_deep_lava(mod_assets: Path) -> None:
 
 
 def generate_all(root: Path) -> None:
-    mod_assets = root / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
+    mod_assets = root / "common" / "src" / "main" / "resources" / "assets" / "neutron"
     bb_dir = root / "assets-src" / "blockbench"
     textures = build_textures()
     for rel, img in textures.items():
@@ -1218,6 +1233,7 @@ def generate_all(root: Path) -> None:
     fae_decor.write(root)
     fae_cherry.write(root)
     fae_reading.write(root)
+    dwarven_furniture.write(root)
 
     write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
     write_isometric_models_preview(models, textures, root / "docs" / "assets" / "concept" / "models-3d-preview.png")
@@ -1233,7 +1249,7 @@ def _png_dimensions(path: Path) -> tuple[int, int]:
 
 def check_all(root: Path) -> list[str]:
     errors: list[str] = []
-    mod_assets = root / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
+    mod_assets = root / "common" / "src" / "main" / "resources" / "assets" / "neutron"
     bb_dir = root / "assets-src" / "blockbench"
 
     if not mod_assets.is_dir():
@@ -1273,6 +1289,7 @@ def check_all(root: Path) -> list[str]:
     errors += fae_decor.check(root)
     errors += fae_cherry.check(root)
     errors += fae_reading.check(root)
+    errors += dwarven_furniture.check(root)
 
     # 4. Verify every Blockbench mockup parses cleanly with valid cube elements and texture refs
     bb_files = sorted(bb_dir.glob("*.bbmodel")) if bb_dir.is_dir() else []

@@ -27,8 +27,11 @@ final class ShipMaps {
     /** So many ships cast shadows, first those that look the largest: a fleet has many small pieces nearby. */
     static final int SHIPS = 8;
     private static final double FAR = 512.0;
-    /** So long, in nanoseconds, blocks may be read in one frame. */
+    /** So long, in nanoseconds, blocks may be read in one frame at least. */
     static final long READS = 400_000L;
+    /** Where frames take long there are few of them, so each may read this share of the time since the last, up to {@link #MOST_READS}: else shadows come late just there. */
+    private static final int SHARE = 25;
+    static final long MOST_READS = 2_000_000L;
     /** The same until all chunks of all ships are gone through again. */
     static final long AGAIN = 250_000_000L;
     /** So long, in nanoseconds, maps wait unused, as when the watcher dives. Then they go, for meanwhile nobody sees which ships have gone. */
@@ -47,8 +50,8 @@ final class ShipMaps {
      */
     record Ship(UUID id, Object self, BlockPos low, BlockPos high, Map<Long, ShipMap.Column> columns, Supplier<List<DrawnThing>> things, UnaryOperator<Vec3> aboard) {}
 
-    /** One ship as the shadow step needs her in this frame. {@code size}: of her map, in cells. */
-    record Seen(int cells, int coarse, Vector3f size, Matrix4f toCells) {}
+    /** One ship as the shadow step needs her in this frame. {@code size}: of her map, in cells. {@code indoors}: whether the watcher stands in one of her rooms, 0 to 1. */
+    record Seen(int cells, int coarse, Vector3f size, Matrix4f toCells, float indoors) {}
 
     private record Known(Object self, ShipMap map) {}
 
@@ -60,7 +63,9 @@ final class ShipMaps {
     private @Nullable Object level;
     private List<Ship> ships = List.of();
     private long next;
-    private long looked;
+    /** When the last frame was, and how long this one may read. */
+    private long last;
+    private long reads = READS;
     private boolean fresh = true;
     private boolean due;
     private boolean sends;
@@ -82,7 +87,7 @@ final class ShipMaps {
 
     /** To be told in each frame that wants no shadows, though the level is the same. */
     void pause() {
-        if (!(maps.isEmpty() && ships.isEmpty()) && clock.getAsLong() - looked >= WAITS) {
+        if (!(maps.isEmpty() && ships.isEmpty()) && clock.getAsLong() - last >= WAITS) {
             release();
         }
     }
@@ -112,7 +117,8 @@ final class ShipMaps {
      */
     List<Seen> look(Supplier<List<Ship>> all, Vec3 eye, Matrix4f view) {
         long start = clock.getAsLong();
-        looked = start;
+        reads = fresh ? READS : Math.clamp((start - last) / SHARE, READS, MOST_READS);
+        last = start;
         if (due) {
             due = false;
             next = start + AGAIN;
@@ -126,7 +132,7 @@ final class ShipMaps {
             Known known = maps.get(ship.id);
             if (known != null) {
                 ShipMap map = known.map;
-                seen.add(new Seen(map.cells, map.coarse, new Vector3f(map.bits.wide, map.bits.high, map.bits.deep).mul(2.0f), toCells(ship, map, eye, back)));
+                seen.add(new Seen(map.cells, map.coarse, new Vector3f(map.bits.wide, map.bits.high, map.bits.deep).mul(2.0f), toCells(ship, map, eye).mul(back), Shelter.of(map.bits, toCells(ship, map, eye))));
             }
         }
         return seen;
@@ -173,7 +179,7 @@ final class ShipMaps {
         while (idle < all.size()) {
             turn = (turn + 1) % all.size();
             idle = all.get(turn).work(sends, start) ? 0 : idle + 1;
-            if (clock.getAsLong() - start >= READS) {
+            if (clock.getAsLong() - start >= reads) {
                 break;
             }
         }
@@ -205,12 +211,12 @@ final class ShipMaps {
     }
 
     /** Worked out in doubles, and counted from the map's corner before it becomes a float, for ships are stored millions of blocks away. */
-    private static Matrix4f toCells(Ship ship, ShipMap map, Vec3 eye, Matrix4f back) {
+    private static Matrix4f toCells(Ship ship, ShipMap map, Vec3 eye) {
         Vec3 start = ship.aboard.apply(eye), from = start.subtract(Vec3.atLowerCornerOf(map.zero));
         Vec3 x = ship.aboard.apply(eye.add(1, 0, 0)).subtract(start), y = ship.aboard.apply(eye.add(0, 1, 0)).subtract(start), z = ship.aboard.apply(eye.add(0, 0, 1)).subtract(start);
         return new Matrix4f().scaling(2.0f / map.scale).mul(new Matrix4f(
             (float) x.x, (float) x.y, (float) x.z, 0.0f, (float) y.x, (float) y.y, (float) y.z, 0.0f,
-            (float) z.x, (float) z.y, (float) z.z, 0.0f, (float) from.x, (float) from.y, (float) from.z, 1.0f)).mul(back);
+            (float) z.x, (float) z.y, (float) z.z, 0.0f, (float) from.x, (float) from.y, (float) from.z, 1.0f));
     }
 
     /** Holds nothing any more: no map, no chunk, no level. The next look reads all ships anew. */

@@ -229,7 +229,10 @@ pub struct FleetBattleSandbox {
 impl FleetBattleSandbox {
     pub fn new() -> Self {
         let config = BalanceConfig::load_from_dir(Path::new("config/balance"))
-            .unwrap_or_else(|_| BalanceConfig::embedded_default().expect("embedded balance config valid"));
+            .unwrap_or_else(|why| {
+                eprintln!("lab: config/balance is not used, the built-in numbers are: {why}");
+                BalanceConfig::embedded_default().expect("embedded balance config valid")
+            });
         let mut roster = config.ships.doctrine.clone();
         roster.extend(config.ships.class_archetype.clone());
         let blue_idx = if roster.len() > 2 { 2 } else { 0 };
@@ -458,7 +461,7 @@ impl FleetBattleSandbox {
             curve_phase: 0.0,
             trail: VecDeque::with_capacity(24),
         });
-        self.log(format!("{:?} fired 2000mm GREAT Siege Torpedo!", team));
+        self.log(format!("{:?} fired 2000mm Great Siege Torpedo!", team));
     }
 
     pub fn trigger_flagship_pipe_breach(&mut self) {

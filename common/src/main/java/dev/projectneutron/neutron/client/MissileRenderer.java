@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.client.effect.Effects;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sound.NeutronSounds;
 import net.minecraft.client.Minecraft;
@@ -16,18 +17,14 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Deque;
-import java.util.List;
 
 /**
  * Draws a 6.3-block placeholder Starling missile from its reported position, velocity, and motor state, with
@@ -40,8 +37,6 @@ public final class MissileRenderer {
     /** Distance flown before folded fins and strakes begin unfolding (in blocks). */
     private static final double FIN_OPEN_AT = 3.65;
     private static final double FIN_OPEN_SPAN = 1.50;
-    private static final int MAX_TRAIL_POINTS = 48;
-
     private static final ResourceLocation TEX_DARK = tex("dusk_plate");
     private static final ResourceLocation TEX_BODY = tex("white_ceramic");
     private static final ResourceLocation TEX_RED = tex("vermilion_lacquer");
@@ -49,27 +44,38 @@ public final class MissileRenderer {
     private static final ResourceLocation TEX_GOLD = tex("gold_trim");
     private static final ResourceLocation TEX_CRYSTAL = tex("crystal_panel");
 
+    /** Each make of missile has its own: the Starling is fae, so slim, pale and clean. */
+    private static final ResourceLocation LAUNCH = effect("starling_launch"), IGNITION = effect("starling_ignition"), TRAIL = effect("starling_trail");
+
     private MissileRenderer() {}
+
+    private static ResourceLocation effect(String name) {
+        return ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, name);
+    }
 
     private static ResourceLocation tex(String name) {
         return ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "block/" + name);
     }
 
-    /** Cold vertical ejection puff at the ground nest (steam/smoke only, no motor flame). */
-    static void coldLaunch(ClientLevel level, Vec3 at, Vec3 dir) {
-        Vec3 safe = dir.lengthSqr() > 1e-6 ? dir.normalize() : new Vec3(0.0, 1.0, 0.0);
-        Impacts.burst(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, at, safe, 12, 0.14, 0.07, 1.2f);
-        Impacts.burst(level, ParticleTypes.CLOUD, at, safe.scale(-0.3), 10, 0.16, 0.09, 1.0f);
+    /** It is thrown out cold: only steam, no flame. */
+    static void coldLaunch(ClientLevel level, Vec3 at, Vec3 dir, int id) {
+        Vec3 way = unit(dir, new Vec3(0.0, 1.0, 0.0));
+        Effects.burst(level, LAUNCH, at.add(way.scale(Z_SHIFT)), way, 1.0f, id);
     }
 
-    /** Motor ignition flash, sparks, and arcane chime when {@code burns} flips false -> true. */
-    static void ignite(ClientLevel level, Vec3 at, Vec3 dir) {
-        Vec3 safe = dir.lengthSqr() > 1e-6 ? dir.normalize() : new Vec3(0.0, 1.0, 0.0);
-        Vec3 tail = at.add(safe.scale(Z_SHIFT));
-        MissileHitEffects.spawnIgnition(tail);
-        Impacts.burst(level, ParticleTypes.END_ROD, tail, safe.scale(-1.0), 16, 0.34, 0.10, 1.15f);
-        Impacts.burst(level, ParticleTypes.FLAME, tail, safe.scale(-1.0), 14, 0.40, 0.08, 1.10f);
-        Impacts.burst(level, ParticleTypes.ELECTRIC_SPARK, tail, safe.scale(-1.0), 20, 0.42, 0.13, 1.1f);
+    private static Vec3 unit(Vec3 way, Vec3 otherwise) {
+        return way.lengthSqr() > 1e-6 ? way.normalize() : otherwise;
+    }
+
+    /** Where its nozzle is. */
+    static Vec3 nozzle(Vec3 at, Vec3 nose) {
+        return at.add(unit(nose, new Vec3(0.0, 1.0, 0.0)).scale(Z_SHIFT));
+    }
+
+    /** Its motor lights: a flash, sparks and a chime. */
+    static void ignite(ClientLevel level, Vec3 at, Vec3 nose, Vec3 jet, int id) {
+        Vec3 tail = nozzle(at, nose);
+        Effects.burst(level, IGNITION, tail, unit(jet, unit(nose, new Vec3(0.0, 1.0, 0.0)).scale(-1.0)), 1.0f, id);
         SoundEvent sound = NeutronSounds.bySoundId(NativeSimBridge.SOUND_ARCANE_MISSILE);
         if (sound != null) {
             level.playLocalSound(tail.x, tail.y, tail.z, sound, SoundSource.BLOCKS, 1.6f, 1.05f, false);
@@ -89,39 +95,55 @@ public final class MissileRenderer {
         }
     }
 
-    /** Per-client-tick trail history and motor smoke particles. */
-    static void tick(ClientLevel level, Vec3 at, Vec3 speed, boolean burns, Deque<Vec3> trail) {
-        Vec3 heading = speed.lengthSqr() > 1e-6 ? speed.normalize() : new Vec3(0.0, 1.0, 0.0);
-        Vec3 tail = at.add(heading.scale(Z_SHIFT));
-        if (burns) {
-            trail.addLast(tail);
-            while (trail.size() > MAX_TRAIL_POINTS) {
-                trail.removeFirst();
-            }
-            Impacts.burst(level, ParticleTypes.CLOUD, tail, heading.scale(-1.0), 2, 0.12, 0.04, 0.7f);
-            Impacts.burst(level, ParticleTypes.END_ROD, tail, heading.scale(-1.0), 1, 0.16, 0.03, 0.65f);
-        } else {
-            if (!trail.isEmpty()) {
-                trail.removeFirst();
-            }
-            if (level.random.nextInt(3) == 0) {
-                Impacts.burst(level, ParticleTypes.CLOUD, tail, heading.scale(-1.0), 1, 0.05, 0.03, 0.55f);
-            }
-        }
+    /** It lies on the way its nozzle is drawn on, and is blown along the jet: so one sees the jet push while the missile tips over. */
+    static void trail(ClientLevel level, ShellRenderer.Trail left) {
+        Vec3 step = left.to().subtract(left.from());
+        Effects.trail(level, TRAIL, left.to(), step, left.flown(), unit(left.jet(), step.scale(-1.0).normalize()), 0.7f + 0.3f * Math.clamp(left.thrust(), 0.0f, 1.0f), left.id(), left.piece());
     }
 
-    /** Renders the 6.3-block Starling body, opening fins, motor plume, and curved world-space trail. */
+    /** Smoothly interpolates two unit directions between ticks without roll snap. */
+    static Vec3 slerpUnit(Vec3 a, Vec3 b, float t) {
+        Vec3 ua = a.lengthSqr() > 1e-6 ? a.normalize() : new Vec3(0.0, 1.0, 0.0);
+        Vec3 ub = b.lengthSqr() > 1e-6 ? b.normalize() : ua;
+        double dot = Math.clamp(ua.dot(ub), -1.0, 1.0);
+        if (dot > 0.9995 || dot < -0.9995) {
+            Vec3 lin = ua.lerp(ub, t);
+            return lin.lengthSqr() > 1e-8 ? lin.normalize() : ub;
+        }
+        double theta = Math.acos(dot);
+        double sinTheta = Math.sin(theta);
+        double wa = Math.sin((1.0 - t) * theta) / sinTheta;
+        double wb = Math.sin(t * theta) / sinTheta;
+        return ua.scale(wa).add(ub.scale(wb)).normalize();
+    }
+
+    /** Expresses a world-space exhaust jet direction in the missile's local frame (where straight aft is {@code (0, 0, -1)}). */
+    static Vector3f localJet(Vec3 worldJet, float yawDeg, float upDeg) {
+        Vector3f v = new Vector3f((float) worldJet.x, (float) worldJet.y, (float) worldJet.z);
+        if (v.lengthSquared() < 1e-8f) {
+            return new Vector3f(0.0f, 0.0f, -1.0f);
+        }
+        v.normalize();
+        Quaternionf inv = Axis.XP.rotationDegrees(upDeg).mul(Axis.YP.rotationDegrees(-yawDeg));
+        inv.transform(v);
+        return v.normalize();
+    }
+
+    /** Renders the 6.3-block Starling body along its real nose attitude, opening fins, tilted thrust-scaled plume, and curved trail. */
     static void render(
         ClientLevel level, PoseStack pose, MultiBufferSource.BufferSource buffers, Vec3 eye,
-        Vec3 before, Vec3 at, Vec3 speed, float fallbackYaw, double flown, boolean burns, Deque<Vec3> trail, float partial
+        Vec3 before, Vec3 at, Vec3 noseBefore, Vec3 nose, Vec3 jetBefore, Vec3 jet,
+        float thrustBefore, float thrust, float fallbackYaw, double flown, boolean burns, float partial
     ) {
         Vec3 worldPos = before.lerp(at, partial);
         Vec3 rel = worldPos.subtract(eye);
-        Vec3 heading = speed.lengthSqr() > 1e-6 ? speed.normalize() : new Vec3(0.0, 1.0, 0.0);
-        float yaw = speed.horizontalDistanceSqr() > 1e-6
-            ? (float) Math.toDegrees(Math.atan2(speed.x, speed.z))
+        Vec3 noseDir = slerpUnit(noseBefore, nose, partial);
+        Vec3 jetDir = slerpUnit(jetBefore, jet, partial);
+        float thrustNow = Math.clamp(lerp(thrustBefore, thrust, partial), 0.0f, 1.0f);
+        float yaw = noseDir.horizontalDistanceSqr() > 1e-6
+            ? (float) Math.toDegrees(Math.atan2(noseDir.x, noseDir.z))
             : fallbackYaw;
-        float up = (float) Math.toDegrees(Math.atan2(speed.y, speed.horizontalDistance()));
+        float up = (float) Math.toDegrees(Math.atan2(noseDir.y, noseDir.horizontalDistance()));
 
         int light = LevelRenderer.getLightColor(level, BlockPos.containing(worldPos));
         float open = (float) Math.clamp((flown - FIN_OPEN_AT) / FIN_OPEN_SPAN, 0.0, 1.0);
@@ -160,20 +182,29 @@ public final class MissileRenderer {
         float strake = lerp(0.40f, 0.52f, open);
         box(solid, current, normalMat, TEX_GOLD, strake, 0.05f, 1.85f, 2.65f, light, 1.00f, 0.98f, 0.92f, false);
 
-        // Rocket motor flame plume while burning
-        if (burns) {
-            // Two four-sided jets behind the nozzle.
+        // Rocket motor flame plume while burning: grows with real thrust spool and tilts along the TVC jet
+        if (burns && thrustNow > 0.01f) {
+            float scaleLen = 0.36f + 0.78f * thrustNow;
+            float scaleWide = 0.68f + 0.36f * thrustNow;
+            float scaleAlpha = 0.58f + 0.42f * thrustNow;
+            Vector3f jetLocal = localJet(jetDir, yaw, up);
+            Quaternionf tilt = new Quaternionf().rotationTo(new Vector3f(0.0f, 0.0f, -1.0f), jetLocal);
+            float nozzleZ = Z_SHIFT - 0.05f;
+            pose.pushPose();
+            pose.translate(0.0f, 0.0f, nozzleZ);
+            pose.mulPose(tilt);
+            pose.translate(0.0f, 0.0f, -nozzleZ);
             Glow glow = Glow.in(buffers);
-            glow.jet(current, 0.24f, Z_SHIFT - 0.05f, 3.6f, 0.12f, new float[] {0.72f, 0.96f, 1.00f, 0.92f}, new float[] {1.00f, 0.78f, 0.28f, 0.0f});
-            glow.jet(current, 0.40f, Z_SHIFT - 0.05f, 2.4f, 0.12f, new float[] {1.00f, 0.84f, 0.36f, 0.55f}, new float[] {0.95f, 0.42f, 0.12f, 0.0f});
+            PoseStack.Pose plumePose = pose.last();
+            glow.jet(plumePose, 0.24f * scaleWide, nozzleZ, 3.6f * scaleLen, 0.12f,
+                new float[] {0.72f, 0.96f, 1.00f, 0.92f * scaleAlpha},
+                new float[] {1.00f, 0.78f, 0.28f, 0.0f});
+            glow.jet(plumePose, 0.40f * scaleWide, nozzleZ, 2.4f * scaleLen, 0.12f,
+                new float[] {1.00f, 0.84f, 0.36f, 0.55f * scaleAlpha},
+                new float[] {0.95f, 0.42f, 0.12f, 0.0f});
+            pose.popPose();
         }
         pose.popPose();
-
-        // World-space curved ribbon trail showing the exact launch + ignition + turn arc
-        if (!trail.isEmpty()) {
-            Vec3 currentTail = worldPos.add(heading.scale(Z_SHIFT));
-            ribbon(Glow.in(buffers), pose.last(), eye, trailTo(trail, currentTail, burns));
-        }
     }
 
     private static float lerp(float a, float b, float t) {
@@ -229,48 +260,4 @@ public final class MissileRenderer {
         out.addVertex(pose, dx, dy, dz).setColor(cr, cg, cb, 1.0f).setUv(u0, v0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
     }
 
-    /**
-     * The places of a trail in this frame, the oldest first. While the motor burns, the newest one kept is where the missile will be at
-     * the end of the tick, so in between it lies ahead of the missile: the trail ends at the missile instead, and never turns back.
-     */
-    static List<Vec3> trailTo(Collection<Vec3> kept, Vec3 tail, boolean burns) {
-        List<Vec3> points = new ArrayList<>(kept);
-        if (burns && !points.isEmpty()) {
-            points.removeLast();
-        }
-        points.add(tail);
-        for (int i = points.size() - 1; i > 0; i--) {
-            if (points.get(i).distanceToSqr(points.get(i - 1)) < 1e-6) {
-                points.remove(i - 1); // two in one place have no direction
-            }
-        }
-        return points;
-    }
-
-    /** Camera-facing curved ribbon along the missile's burning trajectory. */
-    private static void ribbon(Glow glow, PoseStack.Pose pose, Vec3 eye, List<Vec3> pts) {
-        int n = pts.size();
-        if (n < 2) {
-            return;
-        }
-
-        // What a point looks like depends on that point alone, so that no edge shows where two pieces meet.
-        float[][] sides = new float[n][], colours = new float[n][];
-        for (int i = 0; i < n; i++) {
-            Vec3 way = pts.get(Math.min(i + 1, n - 1)).subtract(pts.get(Math.max(i - 1, 0))), side = way.cross(eye.subtract(pts.get(i)));
-            if (side.lengthSqr() < 1e-8) {
-                side = Math.abs(way.y) > 0.9 * way.length() ? new Vec3(1.0, 0.0, 0.0) : way.cross(new Vec3(0.0, 1.0, 0.0));
-            }
-            float t = (float) i / (n - 1);
-            side = side.normalize().scale((0.06f + 0.24f * t) * (glow.solid() ? Math.max(0.1f, t) : 1.0f));
-            Vec3 at = pts.get(i).subtract(eye);
-            sides[i] = new float[] {(float) (at.x - side.x), (float) (at.y - side.y), (float) (at.z - side.z), (float) (at.x + side.x), (float) (at.y + side.y), (float) (at.z + side.z)};
-            colours[i] = new float[] {lerp(0.55f, 1.00f, t), lerp(0.82f, 0.94f, t), lerp(1.0f, 0.78f, t), 0.72f * t * t};
-        }
-        for (int i = 0; i < n - 1; i++) {
-            float[] a = sides[i], b = sides[i + 1];
-            Vec3 facing = eye.subtract(pts.get(i)).normalize();
-            glow.side(pose, new float[] {a[0], a[1], a[2], a[3], a[4], a[5], b[3], b[4], b[5], b[0], b[1], b[2]}, colours[i], colours[i + 1], (float) facing.x, (float) facing.y, (float) facing.z);
-        }
-    }
 }

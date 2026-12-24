@@ -7,7 +7,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ship_parts.block_grid import EAST, NORTH, SOUTH, WEST, Blocks
 from ship_parts.building_checks import falling, walk
-from ship_parts.solaric_homes import Order, build
 from ship_parts.solaric_kit import lay
 
 
@@ -101,15 +100,6 @@ class Falling(unittest.TestCase):
         self.assertTrue(self.lacks(lamp, ((0, 0, 1), "oak", "stairs", SOUTH, True)))
         for good in (("stone",), ("oak", "slab", SOUTH, False), ("oak", "stairs", SOUTH, False), ("dark_oak_fence",), ("chain[axis=y]",), ("barrel[facing=up]",)):
             self.assertEqual(self.lacks(lamp, ((0, 0, 1), *good)), [], good)
-
-    def test_halves_belong_together(self):
-        h = build(Order("doctor", 0))
-        x, y, z = h.doors[0]
-        del h.blocks.cells[x, y, z + 1]
-        self.assertIn("half a door", [why for _, why in falling(h.blocks)])
-        bed = next(c for c, b in h.blocks.cells.items() if b.kind != "air" and "part=head" in b.id)
-        del h.blocks.cells[bed]
-        self.assertIn("half a bed", [why for _, why in falling(h.blocks)])
 
 
 if __name__ == "__main__":

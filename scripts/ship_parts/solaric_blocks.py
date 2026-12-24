@@ -20,6 +20,11 @@ SOLARIC = {
     "dark_bricks": Kind("dark_bricks", "minecraft:deepslate_bricks"),   # behind dark machinery
     "machine_foot": Kind("plate", other="neutron:machine_foot[facing=?]"),   # carries a machine of moving parts
     "brass_lantern": Kind("lamp", other="neutron:brass_lantern"),   # amber as her windows
+    "brass_bars": Kind("trim", other="create:brass_bars"),   # a slim rail
+    "white_wool": Kind("canvas", "minecraft:white_wool"),
+    "copper_pan": Kind("copper", slab="minecraft:waxed_cut_copper_slab"),   # a wide copper pan on a stove
+    "straw": Kind("ochre", "minecraft:hay_block[axis=?]"), "melon": Kind("leaf", "minecraft:melon"), "pumpkin": Kind("ochre", "minecraft:pumpkin"),
+    **{f"pegged {wood}": Kind(tile, *(f"neutron:pegged_{wood}{shape}" for shape in ("", "_slab", "_stairs"))) for wood, tile in (("spruce", "plank"), ("dark_oak", "oak_dk"), ("oak", "storey"))},   # her planking, see `forged.pegged`
     "dial": Kind("dial", "minecraft:smooth_quartz"),
 }
 SOLARIC |= {k: Kind(k, f"neutron:forged_steel[temper={k.split()[1]}]") for k in (f"forged_steel {t}" for t in forged.TEMPER)}
@@ -39,7 +44,7 @@ def least(what: str, low: int = 1, **sizes: float) -> None:
             raise ValueError(f"{what}: {name} is {size}, and must be at least {low}")
 
 
-SEEN_THROUGH = {"fence", *LANTERNS, "chain", "bars"}
+SEEN_THROUGH = {"fence", *LANTERNS, "chain", "bars", "brass_bars"}
 
 
 class Drawn(Named):

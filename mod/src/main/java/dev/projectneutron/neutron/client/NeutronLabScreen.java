@@ -10,7 +10,7 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * Client-only Dev/Creative Neutron Test Lab UI (`/neutron lab`, `Dist.CLIENT` only).
+ * Client-only Dev/Creative Test Lab UI (`/neutron lab`, `Dist.CLIENT` only).
  *
  * Uses native NeoForge 1.21.1 `Screen` + `Button` widgets (zero external UI mod dependencies).
  * Every action transmits a server-validated `NeutronLabActionPayload` so the server remains

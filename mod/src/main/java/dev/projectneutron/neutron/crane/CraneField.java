@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.crane;
 
+import org.jetbrains.annotations.Nullable;
+
 /**
  * How high things stand in the field of a crane, for each column of one block. Deck is 0, an open hatch is as low as the floor below it, and
  * {@link Double#POSITIVE_INFINITY} closes a column. What lies under something else counts as covered. Outside of it nothing is known, so all is closed.
@@ -51,17 +53,26 @@ public final class CraneField {
 
     /** The highest thing in this rectangle. What only touches its edge does not count. Ask {@link CraneDeck}, which knows the shells as well. */
     public double top(double x0, double x1, double y0, double y1) {
+        return topBeside(x0, x1, y0, y1, null, 0);
+    }
+
+    /** The same without the columns that lie wholly in `but`, which is from and to along the rails and across, and are no higher than `most`. */
+    double topBeside(double x0, double x1, double y0, double y1, double @Nullable [] but, double most) {
         int left = first(x0) - fromX, right = last(x1) - fromX, low = first(y0) - fromY, up = last(y1) - fromY;
         if (!(left >= 0 && low >= 0 && right < sizeX && up < sizeY)) {
             return Double.POSITIVE_INFINITY;
         }
-        double most = Double.NEGATIVE_INFINITY;
+        double top = Double.NEGATIVE_INFINITY;
         for (int x = left; x <= right; x++) {
-            for (int y = x * sizeY + low; y <= x * sizeY + up; y++) {
-                most = Math.max(most, tops[y]);
+            boolean in = but != null && fromX + x >= but[0] - CraneShape.TOUCH && fromX + x + 1 <= but[1] + CraneShape.TOUCH;
+            for (int y = low; y <= up; y++) {
+                double high = tops[x * sizeY + y];
+                if (high > top && !(in && high <= most + CraneShape.TOUCH && fromY + y >= but[2] - CraneShape.TOUCH && fromY + y + 1 <= but[3] + CraneShape.TOUCH)) {
+                    top = high;
+                }
             }
         }
-        return most;
+        return top;
     }
 
     private static int first(double from) {

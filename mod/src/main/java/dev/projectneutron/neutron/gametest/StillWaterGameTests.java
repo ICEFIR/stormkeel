@@ -2,10 +2,9 @@ package dev.projectneutron.neutron.gametest;
 
 import com.mojang.authlib.GameProfile;
 import dev.projectneutron.neutron.Neutron;
-import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.BuildingParts;
 import dev.projectneutron.neutron.block.StillWaterBlock;
 import dev.projectneutron.neutron.block.StillWaterBlock.Look;
-import dev.projectneutron.neutron.item.NeutronItems;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
@@ -54,7 +53,7 @@ public final class StillWaterGameTests {
     private StillWaterGameTests() {}
 
     private static BlockState pond(Look look, Direction.Axis axis) {
-        return NeutronBlocks.STILL_WATER.get().defaultBlockState().setValue(StillWaterBlock.LOOK, look).setValue(StillWaterBlock.AXIS, axis);
+        return BuildingParts.STILL_WATER.get().defaultBlockState().setValue(StillWaterBlock.LOOK, look).setValue(StillWaterBlock.AXIS, axis);
     }
 
     /** A basin of stone with a pond of three by three in it, every block with a look of its own; the pond by place. */
@@ -122,15 +121,15 @@ public final class StillWaterGameTests {
         ServerLevel level = helper.getLevel();
         helper.setBlock(floor, Blocks.STONE);
         for (float yaw : new float[] {0, 90}) {
-            Player player = player(helper, at.above(), NeutronItems.STILL_WATER_BUCKET.get(), yaw);
+            Player player = player(helper, at.above(), BuildingParts.STILL_WATER_BUCKET.get(), yaw);
             ItemStack left = player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND).getObject();
             helper.assertTrue(left.is(Items.BUCKET) && left.getCount() == 1, "an empty bucket should be left, not " + left);
             helper.assertTrue(helper.getBlockState(at) == pond(Look.PLAIN, yaw == 0 ? Direction.Axis.Z : Direction.Axis.X), "poured " + helper.getBlockState(at));
-            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(NeutronItems.STILL_WATER_BUCKET.get()));
-            helper.assertTrue(player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND).getObject().is(NeutronItems.STILL_WATER_BUCKET.get()), "a bucket poured into the same water should stay full");
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(BuildingParts.STILL_WATER_BUCKET.get()));
+            helper.assertTrue(player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND).getObject().is(BuildingParts.STILL_WATER_BUCKET.get()), "a bucket poured into the same water should stay full");
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BUCKET));
             ItemStack full = player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND).getObject();
-            helper.assertTrue(full.is(NeutronItems.STILL_WATER_BUCKET.get()), "the bucket should hold still water, not " + full);
+            helper.assertTrue(full.is(BuildingParts.STILL_WATER_BUCKET.get()), "the bucket should hold still water, not " + full);
             helper.assertTrue(helper.getBlockState(at).isAir(), "the pond should be gone");
         }
         helper.succeed();
@@ -152,7 +151,7 @@ public final class StillWaterGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos wall = new BlockPos(2, 20, 2), beside = wall.east();
         helper.setBlock(wall, Blocks.STONE);
-        Player player = looks(player(helper, beside, NeutronItems.STILL_WATER_BUCKET.get(), 0), helper.absoluteVec(Vec3.atCenterOf(beside.east())), helper.absoluteVec(Vec3.atCenterOf(wall)));
+        Player player = looks(player(helper, beside, BuildingParts.STILL_WATER_BUCKET.get(), 0), helper.absoluteVec(Vec3.atCenterOf(beside.east())), helper.absoluteVec(Vec3.atCenterOf(wall)));
         WorldBorder border = level.getWorldBorder();
         double x = border.getCenterX(), z = border.getCenterZ(), size = border.getSize();
         BlockPos at = helper.absolutePos(wall);
@@ -178,7 +177,7 @@ public final class StillWaterGameTests {
             helper.setBlock(floor, Blocks.GRASS_BLOCK);
             helper.setBlock(grass, Blocks.SHORT_GRASS);
             helper.setBlock(behind, Blocks.STONE);
-            Player player = looks(player(helper, grass, NeutronItems.STILL_WATER_BUCKET.get(), 0), helper.absoluteVec(Vec3.atCenterOf(grass).add(2, -0.2, 0)), helper.absoluteVec(Vec3.atCenterOf(grass).add(0, -0.2, 0)));
+            Player player = looks(player(helper, grass, BuildingParts.STILL_WATER_BUCKET.get(), 0), helper.absoluteVec(Vec3.atCenterOf(grass).add(2, -0.2, 0)), helper.absoluteVec(Vec3.atCenterOf(grass).add(0, -0.2, 0)));
             player.getAbilities().mayBuild = false;
             if (on != null) {
                 player.getMainHandItem().set(DataComponents.CAN_PLACE_ON, new AdventureModePredicate(List.of(BlockPredicate.Builder.block().of(on).build()), true));
@@ -204,7 +203,7 @@ public final class StillWaterGameTests {
         store.setItem(0, new ItemStack(Items.BUCKET));
         helper.setBlock(dispenser.above(), Blocks.REDSTONE_BLOCK);
         helper.runAfterDelay(10, () -> {
-            helper.assertTrue(store.getItem(0).is(NeutronItems.STILL_WATER_BUCKET.get()), "the dispenser holds " + store.getItem(0));
+            helper.assertTrue(store.getItem(0).is(BuildingParts.STILL_WATER_BUCKET.get()), "the dispenser holds " + store.getItem(0));
             helper.assertTrue(helper.getBlockState(at).isAir(), "the dispenser left " + helper.getBlockState(at));
             helper.succeed();
         });
@@ -250,7 +249,7 @@ public final class StillWaterGameTests {
         helper.setBlock(corner.offset(9, 0, 2), Blocks.STONE);
         pig.igniteForSeconds(30);
         helper.startSequence().thenExecuteAfter(LONG, () -> {
-            helper.assertTrue(pig.isInFluidType(NeutronBlocks.STILL_WATER_TYPE.get()), "the pig should be in the pond, not at " + helper.relativePos(pig.blockPosition()));
+            helper.assertTrue(pig.isInFluidType(BuildingParts.STILL_WATER_TYPE.get()), "the pig should be in the pond, not at " + helper.relativePos(pig.blockPosition()));
             helper.assertFalse(pig.isOnFire(), "the pond should put out fire");
             helper.assertTrue(pig.isAlive() && pig.getHealth() > pig.getMaxHealth() - 4, "a pond should break a fall of twelve blocks; health is " + pig.getHealth());
             helper.assertTrue(dry.getHealth() < dry.getMaxHealth(), "the same fall beside the pond should hurt; the pig is at " + helper.relativePos(dry.blockPosition()));
@@ -285,7 +284,7 @@ public final class StillWaterGameTests {
         pig.moveTo(dock.getX() + 2.5, dock.getY() + 9, dock.getZ() + 0.5, 0, 0);
         level.addFreshEntity(pig);
         boolean[] wet = {false};
-        helper.onEachTick(() -> wet[0] |= pig.isInFluidType(NeutronBlocks.STILL_WATER_TYPE.get()));
+        helper.onEachTick(() -> wet[0] |= pig.isInFluidType(BuildingParts.STILL_WATER_TYPE.get()));
         helper.startSequence().thenExecuteAfter(LONG, () -> {
             whole.run();
             helper.assertTrue(wet[0] && pig.getHealth() == pig.getMaxHealth(), "a pig should fall into the pond aboard unhurt; in the water " + wet[0] + ", health " + pig.getHealth());

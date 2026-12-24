@@ -23,7 +23,7 @@ public record GunTuning(int id, float turnPerTick, float traverse, float lowest,
     private static final String FILE = "/neutron/balance/munitions.toml";
 
     public static final GunTuning DECK_GUN = read("deck_gun_100");
-    /** One of the Leviathan's three. */
+    /** The greatest gun. */
     public static final GunTuning GREAT_GUN = read("great_gun_800_old");
 
     /** Of any make of gun: how wide it is and how long the barrel, in blocks. */

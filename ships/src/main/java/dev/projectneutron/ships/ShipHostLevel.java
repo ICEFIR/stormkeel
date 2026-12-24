@@ -43,7 +43,7 @@ import org.jetbrains.annotations.Nullable;
  * entities and capabilities run in it unchanged. Everything that would act at a world position is overridden here to
  * act at the drawn position instead, which replaces most of the mixins this job would otherwise need.
  */
-public final class ShipHostLevel extends ServerLevel {
+public final class ShipHostLevel extends ServerLevel implements ShipSurroundings.OfShips {
     public static final ResourceKey<Level> KEY = ResourceKey.create(Registries.DIMENSION, id("ship_host"));
     public static final ResourceKey<DimensionType> TYPE = ResourceKey.create(Registries.DIMENSION_TYPE, id("ship_host"));
 
@@ -146,6 +146,11 @@ public final class ShipHostLevel extends ServerLevel {
         }
     }
 
+    @Override
+    public boolean isBeyondEdge(BlockPos pos) {
+        return !isAboard(pos);
+    }
+
     private boolean isAboard(BlockPos pos) {
         if (lastShip != null && lastShip.contains(pos)) {
             return true;
@@ -167,6 +172,7 @@ public final class ShipHostLevel extends ServerLevel {
             if (ShipHelm.isControl(oldState) || ShipHelm.isControl(newState)) {
                 ship.helm.partsChanged();
             }
+            ship.mark.blockChanged(oldState, newState);
         }
     }
 

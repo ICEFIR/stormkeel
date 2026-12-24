@@ -146,7 +146,7 @@ def hinge(part: str) -> Mesh:
     return axle if part == "axle" else axle.tube("gold", 14, (1, 15))
 
 
-# Round things of blocks, each about a middle that is a corner of blocks: the rim of a lake 22 blocks across, a low island with four steps, and the foot of one crystal.
+# Round things of blocks, each about a middle that is a corner of blocks: a wide rim, low steps and a small foot.
 # They lie on the course over the water and reach down into it, so that the water runs on under them without a gap. Every circle is cut from squares of a quarter block.
 class Band(NamedTuple):
     until: float      # blocks from the middle

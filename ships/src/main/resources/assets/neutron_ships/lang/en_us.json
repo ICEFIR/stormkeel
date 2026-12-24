@@ -24,5 +24,17 @@
   "helm.neutron_ships.speed": "%s m/s",
   "helm.neutron_ships.keys": "Move keys steer, %s up, %s down, %s switches, %s lets go",
   "block.neutron_ships.rudder": "Rudder",
-  "helm.neutron_ships.drive": "Lift %s%%, push %s%%, turn %s%%, carries %s times her weight, %s kW"
+  "helm.neutron_ships.drive": "Lift %s%%, push %s%%, turn %s%%, carries %s times her weight, %s kW",
+  "block.neutron_ships.sighting_ring": "Sighting Ring",
+  "message.neutron_ships.ring": "You mark the target: look and click. Sneak to let go",
+  "message.neutron_ships.ring_ashore": "A sighting ring works only aboard a ship",
+  "message.neutron_ships.ring_taken": "%s marks the target",
+  "message.neutron_ships.ring_from_deck": "Stand on the deck to use the ring",
+  "message.neutron_ships.mark": "Target marked",
+  "message.neutron_ships.mark_none": "Nothing there, no target",
+  "message.neutron_ships.mark_gone": "The target is gone",
+  "message.neutron_ships.mark_shown": "The target sign is shown",
+  "message.neutron_ships.mark_hidden": "The target sign is hidden",
+  "key.neutron_ships.show_mark": "Show or hide the target sign",
+  "mark.neutron_ships.distance": "%s m"
 }

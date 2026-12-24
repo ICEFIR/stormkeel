@@ -4,21 +4,31 @@ import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
 import dev.projectneutron.neutron.sim.ShieldBody;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
-import dev.projectneutron.neutron.net.NeutronShieldsPayload.Push;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadHandler;
+import net.neoforged.neoforge.network.negotiation.NegotiableNetworkComponent;
+import net.neoforged.neoforge.network.negotiation.NetworkComponentNegotiator;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,13 +41,6 @@ class ShieldSyncTest {
     private final Map<Integer, Dome> client = new HashMap<>();
     private final ShieldSync sync = new ShieldSync();
     private NeutronShieldsPayload last;
-    /** The sheets that are not at rest. */
-    private final List<Push> away = new ArrayList<>();
-
-    private List<Push> pushed(int id) {
-        return away.stream().filter(push -> push.id() == id).toList();
-    }
-
     private void shields(int count, int step) {
         for (int id = 1; id <= count; id++) {
             server.put(id, new Dome(id, 0L, new BlockPos(id, 64, -id), ShieldBody.ball(7.5), id % 5, ShieldPeople.of(id % 4), step));
@@ -51,7 +54,7 @@ class ShieldSyncTest {
 
     /** One tick with room for so many bytes. */
     private boolean tick(int bytes) {
-        last = sync.next(bytes, server::get, this::pushed);
+        last = sync.next(bytes, server::get);
         if (last == null) {
             return false;
         }
@@ -114,8 +117,8 @@ class ShieldSyncTest {
         tick(1000);
         step(2, 19);
         step(2, 20);
-        assertNull(sync.next(1000, server::get, this::pushed));
-        assertNull(sync.next(1000, server::get, this::pushed));
+        assertNull(sync.next(1000, server::get));
+        assertNull(sync.next(1000, server::get));
     }
 
     @Test
@@ -136,7 +139,7 @@ class ShieldSyncTest {
         sync.see(List.of());
         assertTrue(tick(1000) && last.reset());
         assertTrue(client.isEmpty());
-        assertNull(sync.next(1000, server::get, this::pushed));
+        assertNull(sync.next(1000, server::get));
     }
 
     @Test
@@ -153,53 +156,12 @@ class ShieldSyncTest {
         assertTrue(tick(NeutronShieldsPayload.HEADER_BYTES + NeutronShieldsPayload.STRENGTH_BYTES + 2 * NeutronShieldsPayload.HIT_BYTES + 1));
         assertEquals(1, last.told().size());
         assertEquals(List.of(Hit.of(2, new Vec3(0, 0, 9), 0.4f), Hit.of(2, new Vec3(0, -0.6, 0.8), 0.4f)), last.hits());
-        assertNull(sync.next(1000, server::get, this::pushed), "what found no room is forgotten");
+        assertNull(sync.next(1000, server::get), "what found no room is forgotten");
         for (int i = 0; i < 1000; i++) {
             sync.hit(Hit.of(3, new Vec3(-1, 1, 0), 0.4f), 5);
         }
         assertTrue(tick(100_000));
         assertEquals(NeutronShieldsPayload.MAX_HITS, last.hits().size());
-    }
-
-    /** At its place now, and on its way to one so far from there. */
-    private static Push to(int id, int sheet, float right) {
-        return new Push(id, sheet, right, 0.0f, 0.0f, 0.0f, right != 0.0f);
-    }
-
-    /** Where a sheet of light goes may come late, but never not at all, or it would be seen where nothing stops a shot. */
-    @Test
-    void whereASheetGoesIsAlwaysTold() {
-        shields(2, 20);
-        sync.pushed(to(1, 3, 1.0f)); // nobody knows this shield yet
-        away.add(to(1, 3, 1.0f));
-        sync.see(new ArrayList<>(server.values()));
-        tick(1000);
-        assertEquals(List.of(to(1, 3, 1.0f)), last.pushes(), "who comes later must see it where it is");
-        away.clear();
-        sync.pushed(to(1, 3, 2.0f));
-        sync.pushed(to(2, 3, 4.0f));
-        sync.pushed(to(1, 3, 0.0f));
-        away.add(new Push(2, 3, 4.0f, 0.0f, 2.0f, 0.0f, true));
-        assertNull(sync.next(NeutronShieldsPayload.HEADER_BYTES, server::get, this::pushed), "there is no room yet");
-        assertTrue(tick(NeutronShieldsPayload.HEADER_BYTES + NeutronShieldsPayload.PUSH_BYTES));
-        assertEquals(List.of(new Push(2, 3, 4.0f, 0.0f, 2.0f, 0.0f, true)), last.pushes(), "it is told where it is now and not where it was when it waited");
-        assertTrue(tick(1000));
-        assertEquals(List.of(to(1, 3, 0.0f)), last.pushes(), "only the last place counts");
-        assertNull(sync.next(1000, server::get, this::pushed));
-    }
-
-    /** What was to be told of the sheets of its old body means nothing on the new one. */
-    @Test
-    void aNewBodyBeginsWithAllSheetsWhereTheyAre() {
-        shields(1, 20);
-        sync.see(new ArrayList<>(server.values()));
-        tick(1000);
-        sync.pushed(to(1, 3, 2.0f));
-        server.computeIfPresent(1, (id, d) -> new Dome(1, 0L, d.block(), ShieldBody.ofSheets(Vec3.ZERO, new Vec3(40, 9, 12)), d.shieldType(), d.people(), 20));
-        away.add(to(1, 5, 1.0f));
-        sync.see(new ArrayList<>(server.values()));
-        assertTrue(tick(1000));
-        assertEquals(List.of(to(1, 5, 1.0f)), last.pushes());
     }
 
     /** A shield that got another body is told whole, and a hit on it means nothing before that. */
@@ -261,15 +223,51 @@ class ShieldSyncTest {
     /** Whoever changes these bytes must raise the version as well: another version is refused before anything is read. */
     @Test
     void theBytesBelongToThisNetworkVersion() {
-        assertEquals("17", CombatNetworking.PROTOCOL_VERSION);
+        assertEquals("20", CombatNetworking.PROTOCOL_VERSION);
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         NeutronShieldsPayload.encode(buf, new NeutronShieldsPayload(true, List.of(3), List.of(new Dome(5, 6L, new BlockPos(1, -2, 16_777_217), ShieldBody.ball(7.5), 2, ShieldPeople.DWARF, 32)),
-            List.of(new NeutronShieldsPayload.Strength(4, BROKEN)), List.of(Hit.of(5, new Vec3(0, -2, 0), 0.4f)), List.of(new NeutronShieldsPayload.Push(5, 29, -8.0f, 3.0f, -2.0f, 1.0f, true), new NeutronShieldsPayload.Push(5, 31, 0.0f, 0.0f, 4.0f, -5.0f, false))));
-        assertEquals("01" + "0100000003" + "01000000050000000000000006" + "00000001fffffffe01000001" + "0140f00000" + "3220" + "0100000004ff" + "0100000005008100" + "66" + "02000000059d882de20f000000051f00003cb5", ByteBufUtil.hexDump(buf));
+            List.of(new NeutronShieldsPayload.Strength(4, BROKEN)), List.of(Hit.of(5, new Vec3(0, -2, 0), 0.4f).taking(0.7f))));
+        assertEquals("01" + "0100000003" + "01000000050000000000000006" + "00000001fffffffe01000001" + "0140f00000" + "3220" + "0100000004ff" + "0100000005008100" + "66b3", ByteBufUtil.hexDump(buf));
 
         // What version 7 sent for a player without news of hits. It ends before the number of hits.
         FriendlyByteBuf old = new FriendlyByteBuf(Unpooled.wrappedBuffer(ByteBufUtil.decodeHexDump("01000000")));
         assertThrows(IndexOutOfBoundsException.class, () -> NeutronShieldsPayload.decode(old));
+    }
+
+    /** The bytes of version 18 can be read as a hit of this one, so they must never get that far: whoever has another version cannot join. */
+    @Test
+    void anotherVersionCannotJoin() {
+        List<NegotiableNetworkComponent> ours = new ArrayList<>();
+        CombatNetworking.registerPayloads(new RegisterPayloadHandlersEvent() {
+            @Override
+            public PayloadRegistrar registrar(String version) {
+                return new PayloadRegistrar(version) {
+                    @Override
+                    public PayloadRegistrar optional() {
+                        throw new AssertionError("then another version could join");
+                    }
+
+                    @Override
+                    public <T extends CustomPacketPayload> PayloadRegistrar playToClient(CustomPacketPayload.Type<T> type, StreamCodec<? super RegistryFriendlyByteBuf, T> codec, IPayloadHandler<T> handler) {
+                        ours.add(new NegotiableNetworkComponent(type.id(), version, Optional.of(PacketFlow.CLIENTBOUND), false));
+                        return this;
+                    }
+
+                    @Override
+                    public <T extends CustomPacketPayload> PayloadRegistrar playToServer(CustomPacketPayload.Type<T> type, StreamCodec<? super RegistryFriendlyByteBuf, T> codec, IPayloadHandler<T> handler) {
+                        ours.add(new NegotiableNetworkComponent(type.id(), version, Optional.of(PacketFlow.SERVERBOUND), false));
+                        return this;
+                    }
+                };
+            }
+        });
+        assertTrue(ours.stream().anyMatch(one -> one.id().equals(NeutronShieldsPayload.TYPE.id())));
+        assertTrue(NetworkComponentNegotiator.negotiate(ours, ours).success());
+        List<NegotiableNetworkComponent> before = ours.stream().map(one -> new NegotiableNetworkComponent(one.id(), "18", one.flow(), false)).toList();
+        for (var result : List.of(NetworkComponentNegotiator.negotiate(ours, before), NetworkComponentNegotiator.negotiate(before, ours))) {
+            assertFalse(result.success());
+            assertTrue(result.failureReasons().containsKey(NeutronShieldsPayload.TYPE.id()));
+        }
     }
 
     @Test
@@ -283,12 +281,12 @@ class ShieldSyncTest {
     /** The body of a ship's shield comes over as it was, also one that looks like a ball, and its size counts for how much fits. */
     @Test
     void everyKindOfBodyArrives() {
-        ShieldBody oval = new ShieldBody(new Vec3(12.5, -3.0, 0.5), new Vec3(187.0, 50.5, 99.5));
+        ShieldBody oval = new ShieldBody(new Vec3(12.5, -3.0, 0.5), new Vec3(200.0, 50.5, 100.5));
         ShieldBody other = new ShieldBody(new Vec3(1.0, 2.0, 3.0), new Vec3(86.0, 26.5, 39.0));
         List<Dome> domes = List.of(new Dome(1, 7L, BlockPos.ZERO, oval, 0, ShieldPeople.FAE, 32), new Dome(2, 8L, BlockPos.ZERO, other, 0, ShieldPeople.DWARF, 32), new Dome(3, 0L, BlockPos.ZERO, ShieldBody.ball(7.5), 0, ShieldPeople.PLAIN, 32),
             new Dome(4, 9L, BlockPos.ZERO, new ShieldBody(Vec3.ZERO, new Vec3(9, 9, 9)), 0, ShieldPeople.PLAIN, 32),
             new Dome(5, 9L, BlockPos.ZERO, ShieldBody.ofSheets(Vec3.ZERO, new Vec3(112, 35.25, 43.5)), 0, ShieldPeople.DWARF, 32));
-        NeutronShieldsPayload payload = new NeutronShieldsPayload(true, List.of(), domes, List.of(), List.of(), List.of());
+        NeutronShieldsPayload payload = new NeutronShieldsPayload(true, List.of(), domes, List.of(), List.of());
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         NeutronShieldsPayload.encode(buf, payload);
         assertTrue(buf.readableBytes() <= payload.wireBytes());
@@ -298,7 +296,7 @@ class ShieldSyncTest {
         sync.forgetAll();
         sync.see(domes);
         int room = NeutronShieldsPayload.HEADER_BYTES + domes.get(0).wireBytes() + domes.get(1).wireBytes() - 1;
-        assertEquals(List.of(domes.get(0)), sync.next(room, id -> domes.get(id - 1), id -> List.of()).placed());
-        assertEquals(domes.subList(1, 5), sync.next(4000, id -> domes.get(id - 1), id -> List.of()).placed());
+        assertEquals(List.of(domes.get(0)), sync.next(room, id -> domes.get(id - 1)).placed());
+        assertEquals(domes.subList(1, 5), sync.next(4000, id -> domes.get(id - 1)).placed());
     }
 }

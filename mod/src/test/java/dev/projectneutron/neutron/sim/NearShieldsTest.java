@@ -58,17 +58,17 @@ class NearShieldsTest {
         assertEquals(2, near.all().getFirst().id());
     }
 
-    /** A round that comes at sheets of light is told to them before it is there, but only after all that it meets in this tick. */
+    /** A long body with flat faces counts by its own shape: a round that passes over her deck is not near it, though a ball round her would hold it. */
     @Test
-    void sheetsHearOfARoundThatIsStillFar() {
-        ShieldBody sheets = ShieldBody.ofSheets(Vec3.ZERO, new Vec3(112, 35.25, 43.5));
-        Vec3[] far = {new Vec3(0.0, 0.0, 200.0), new Vec3(0.0, 0.0, 193.0)};
-        NearShields near = new NearShields(4);
+    void aBodyWithFlatFacesCountsByItsOwnShape() {
+        ShieldBody gem = ShieldBody.ofSheets(Vec3.ZERO, new Vec3(112, 35.25, 43.5));
+        NearShields near = new NearShields(512);
         near.clear();
-        near.add(1, sheets, far);
-        near.add(2, BALL, at(20.0));
-        assertEquals(1.0, near.choose(1.0));
-        assertEquals(java.util.List.of(2, 1), near.all().stream().map(NearShields.Near::id).toList());
+        near.add(1, gem, new Vec3[] {new Vec3(-60.0, 60.0, 0.0), new Vec3(60.0, 60.0, 0.0)});
+        near.add(2, gem, new Vec3[] {new Vec3(0.0, 0.0, 200.0), new Vec3(0.0, 0.0, 0.0)});
+        near.choose(1.0);
+        assertEquals(java.util.List.of(2), near.all().stream().map(NearShields.Near::id).toList());
+        assertEquals(156.0 / 200.0, near.all().getFirst().from(), 1.0e-9);
     }
 
     /** More at the very beginning than there is room for: then there is no way on. */

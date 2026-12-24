@@ -38,8 +38,8 @@ const SCRAP: u64 = 512;
 const SCRAP_SPIN: f64 = 60.0;
 /// Severed parts smaller than this become debris.
 pub const MIN_PART: u64 = 64;
-/// Cells in the boxes of ships that are searched for loose parts in one tick, but always one ship. A ship of
-/// 393 x 82 x 162 with 310,000 blocks takes about 10 ms.
+/// Cells in the boxes of ships that are searched for loose parts in one tick, but always one ship. A hollow
+/// ship of 310,000 blocks takes about 10 ms.
 const SPLIT_WORK: u64 = 6 << 20;
 /// Room for debris that is kept from tick to tick.
 const KEPT_DEBRIS: usize = 1 << 14;

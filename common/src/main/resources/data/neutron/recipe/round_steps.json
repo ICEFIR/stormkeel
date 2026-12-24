@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "N  ",
+    "PP ",
+    "PPP"
+  ],
+  "key": {
+    "N": {
+      "item": "minecraft:gold_nugget"
+    },
+    "P": {
+      "item": "neutron:pearl"
+    }
+  },
+  "result": {
+    "id": "neutron:round_steps",
+    "count": 10
+  }
+}

@@ -295,7 +295,7 @@ impl eframe::App for NeutronLabApp {
                 if ui.button("Launch Red 6x Torpedo Bombers").clicked() {
                     self.sim.trigger_carrier_strike_wing(FleetTeam::Red);
                 }
-                if ui.button("Fire Blue 2000mm GREAT Torp").clicked() {
+                if ui.button("Fire Blue 2000mm Great Torpedo").clicked() {
                     self.sim.trigger_great_torpedo(FleetTeam::Blue);
                 }
                 ui.separator();

@@ -7,7 +7,7 @@
 #
 # ONLY heavy studio/authoring, 3D model, HDR, raw audio, and video binaries go to R2 LFS ($0 egress, anonymous public pull).
 # Public README showcase images (docs/assets/concept/*.{jpg,png}), tiny 16x16/32x32 mod
-# textures (mod/src/main/resources/assets/**/*.png), and JSON Blockbench files (*.bbmodel)
+# textures (common/src/main/resources/assets/**/*.png), and JSON Blockbench files (*.bbmodel)
 # stay in plain Git so GitHub renders README.md and public CI runs cleanly.
 
 # 3D scenes, high-poly meshes & geometry caches
@@ -50,9 +50,9 @@
 *.7z        filter=lfs diff=lfs merge=lfs -text
 
 # Lists that every new block adds to. `scripts/merge_lists.py` says how Git merges them entry by entry.
-mod/src/main/resources/assets/neutron/lang/*.json merge=lists
-mod/src/main/resources/data/*/tags/**/*.json merge=lists
-mod/src/main/resources/data/neutron/building_blocks.json merge=lists
+common/src/main/resources/assets/neutron/lang/*.json merge=lists
+common/src/main/resources/data/*/tags/**/*.json merge=lists
+common/src/main/resources/data/neutron/building_blocks.json merge=lists
 assets-src/building_blocks.json merge=lists
 scripts/ship_parts/game_blocks.json merge=lists
 scripts/tests/joins_by_the_game.json merge=lists

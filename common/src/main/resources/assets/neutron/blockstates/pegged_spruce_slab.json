@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/pegged_spruce_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/pegged_spruce"
+    },
+    "type=top": {
+      "model": "neutron:block/pegged_spruce_slab_top"
+    }
+  }
+}

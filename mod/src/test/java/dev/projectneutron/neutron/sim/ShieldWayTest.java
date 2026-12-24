@@ -2,12 +2,10 @@ package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.compat.ShipPose;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.junit.jupiter.api.Test;
 
-import java.util.Arrays;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -52,32 +50,69 @@ class ShieldWayTest {
         }
     }
 
-    /** Java only says what is near and sheltered, but it must find the same sheet at the same moment as Rust, which decides. */
+    /** Java only says what is near and sheltered, but its body with flat faces must be the same as that of Rust, which decides. Whatever comes to a place inside is stopped. */
     @Test
-    void sheetsAreMetWhereRustSaysSo() {
-        ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, new Vec3(112, 35.25, 43.5));
-        ShieldSheets sheets = body.sheets();
-        Vec2[] atRest = new Vec2[ShieldSheets.COUNT];
-        Arrays.fill(atRest, Vec2.ZERO);
+    void aBodyWithFlatFacesIsMetWhereRustSaysSo() {
         Random random = new Random(5);
-        int stopped = 0;
-        int through = 0;
-        for (int i = 0; i < 400; i++) {
-            Vec3 from = new Vec3(random.nextDouble() - 0.5, random.nextDouble() - 0.5, random.nextDouble() - 0.5).normalize().scale(170.0);
-            Vec3 to = new Vec3(random.nextDouble() - 0.5, random.nextDouble() - 0.5, random.nextDouble() - 0.5).multiply(120.0, 40.0, 50.0);
-            NativeSimBridge.SimEvent hit = decide(new Vec3[] {from, to}, body);
-            double share = sheets.entry(from, to, atRest);
-            assertEquals(hit != null, share <= 1.0, from + " to " + to);
-            if (hit == null) {
-                through++;
-                continue;
+        for (Vec3 half : ShieldSheetsTest.BODIES) {
+            ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, half);
+            int stopped = 0;
+            int past = 0;
+            for (int i = 0; i < 150; i++) {
+                Vec3 from = new Vec3(random.nextGaussian(), random.nextGaussian(), random.nextGaussian()).normalize().scale(2.0 * body.reach());
+                Vec3 to = new Vec3(random.nextDouble() - 0.5, random.nextDouble() - 0.5, random.nextDouble() - 0.5).scale(2.4).multiply(half);
+                NativeSimBridge.SimEvent hit = decide(new Vec3[] {from, to}, body);
+                double share = body.entry(from, to);
+                assertEquals(hit != null, share <= 1.0, half + ": " + from + " to " + to);
+                assertTrue(hit != null || !body.holds(to), "nothing gets in: " + from + " to " + to);
+                if (hit == null) {
+                    past++;
+                    continue;
+                }
+                stopped++;
+                assertEquals(share, hit.shieldHitTime(), 1.0e-5);
+                assertEquals(0.0, body.gap(new Vec3(hit.posX() - 0.5, hit.posY() - 0.5, hit.posZ() - 0.5)), 1.0e-3);
             }
-            stopped++;
-            assertEquals(share, hit.shieldHitTime(), 1.0e-5);
-            Vec3 place = new Vec3(hit.posX() - 0.5, hit.posY() - 0.5, hit.posZ() - 0.5);
-            assertEquals(0.0, sheets.all().get(hit.shieldSheet()).before(place), 1.0e-3);
+            assertTrue(stopped > 50 && past > 10, half + ": " + stopped + " and " + past + " prove little");
         }
-        assertTrue(stopped > 200 && through > 20, stopped + " and " + through + " prove little");
+    }
+
+    /** Along a face and in through the one beside it, as in Rust. */
+    @Test
+    void aWayBesideAnEdgeIsStopped() {
+        ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, new Vec3(112, 35.25, 43.5));
+        for (double z : new double[] {43.4999999, 43.49999, 43.499}) {
+            Vec3 from = new Vec3(51.0, 0.0, z);
+            Vec3 to = new Vec3(48.0, 0.0, z);
+            assertTrue(!body.holds(from) && body.holds(to));
+            assertEquals(1.0 / 3.0, body.entry(from, to), 0.01, "at " + z);
+        }
+    }
+
+    /** As in Rust. */
+    @Test
+    void whoStartsOnAnEdgeGoesOut() {
+        ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, new Vec3(80, 24, 32));
+        for (double z : new double[] {32.0, 31.9999999, 31.999996, 31.9999}) {
+            assertTrue(body.entry(new Vec3(35.712494, 0.0, z), new Vec3(30.712494, 0.0, z + 1.0)) > 1.0, "at " + z);
+        }
+        assertTrue(body.entry(new Vec3(35.712494, 0.0, 32.0), new Vec3(30.0, 0.0, -50.0)) < 1.0e-6);
+        ShieldBody small = ShieldBody.ofSheets(Vec3.ZERO, new Vec3(8, 5, 4));
+        for (double depth : new double[] {1.0e-9, 2.0e-6, 1.0e-4}) {
+            assertEquals(0.4286 / 8.0, small.entry(new Vec3(-4.0, 0.0, 4.0 - depth), new Vec3(4.0, 0.0, 4.0 - depth)), 0.001, "right below a face, by " + depth);
+            Vec3 between = new Vec3(-3.57126, 0.0, 4.0 - depth);
+            assertTrue(small.entry(new Vec3(-12.57126, 0.0, 4.0 - depth), between) <= 1.0 || small.entry(between, new Vec3(5.42874, 0.0, 4.0 - depth)) <= 1.0, "between two ticks, by " + depth);
+        }
+    }
+
+    /** What burst outside early in a tick was outside, though the shield has moved over that place since. */
+    @Test
+    void aShieldThatMovesOnDoesNotSwallowABlast() {
+        ShipMotion motion = new ShipMotion(new ShipPose(new Vec3(0.0, 0.0, -2.0), new Quaterniond(), Vec3.ZERO), new ShipPose(Vec3.ZERO, new Quaterniond(), Vec3.ZERO));
+        for (ShieldBody body : new ShieldBody[] {ShieldBody.ofSheets(Vec3.ZERO, new Vec3(112, 35.25, 43.5)), new ShieldBody(Vec3.ZERO, new Vec3(112, 35.25, 43.5))}) {
+            Vec3 blast = motion.worldAt(new Vec3(0.0, 0.0, 45.0), 0.1);
+            assertTrue(!ShieldWay.holds(motion, body, Vec3.ZERO, blast, 0.1) && ShieldWay.holds(motion, body, Vec3.ZERO, blast, 1.0), body.toString());
+        }
     }
 
     /** A shield on the axis only spins. What stays outside of it is no hit, though the ship sees it cut the corner. */

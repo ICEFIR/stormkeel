@@ -113,7 +113,7 @@ public final class WindowGlassGameTests {
         helper.succeed();
     }
 
-    /** Standing panes, leaning ones, a flatter roof and the ridge where both sides meet, as in the Fae Queen's hall, whichever way it lies: edges only at both ends of the bay and at its foot. */
+    /** Standing panes, leaning ones, a flatter roof and the ridge where both sides meet, whichever way it lies: edges only at both ends of the bay and at its foot. */
     @GameTest(template = "empty", batch = "window_bay")
     public static void aBayRunsOverItsSlopesAndTheRidge(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();

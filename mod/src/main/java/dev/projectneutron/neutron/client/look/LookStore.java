@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.client.look;
 
+import dev.projectneutron.neutron.life.Lifetime;
+import dev.projectneutron.neutron.life.Scope;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -39,8 +41,9 @@ final class LookStore {
         final Picture nearToo;
         final Picture wide;
         final Picture wideToo;
-        /** Where the light of sun or moon arrives, at half the size. */
+        /** Where the light of sun or moon arrives, at half the size, and the same with soft edges. */
         final Picture reached;
+        final Picture reachedSoft;
 
         private Pictures(PictureCard card, int wideGame, int highGame) {
             this.card = card;
@@ -51,6 +54,7 @@ final class LookStore {
                 wide = make(wideGame / 12, highGame / 12);
                 wideToo = make(wideGame / 12, highGame / 12);
                 reached = make(wideGame / 2, highGame / 2);
+                reachedSoft = make(wideGame / 2, highGame / 2);
             } catch (RuntimeException e) {
                 delete();
                 throw e;
@@ -74,8 +78,19 @@ final class LookStore {
     /** Made by whoever casts the first shadow. */
     @Nullable ShipMaps ships;
 
+    /** Made by whoever needs the light of lamps first. */
+    @Nullable LampMap lamps;
+    final LampBlocks lampBlocks;
+    /** Ends with the world that is drawn. The game may leave one without another frame and without a word to the player's connection. */
+    private @Nullable Lifetime world;
+
     LookStore(PictureCard card) {
+        this(card, new LampBlocks());
+    }
+
+    LookStore(PictureCard card, LampBlocks lampBlocks) {
         this.card = card;
+        this.lampBlocks = lampBlocks;
     }
 
     /**
@@ -85,6 +100,10 @@ final class LookStore {
      * @param casts whether there are shadows in this frame; under water there are none
      */
     void begin(@Nullable Object level, boolean casts) {
+        if (world == null || world.isClosed()) {
+            world = Scope.CLIENT_WORLD.get().within("what our shader holds of the world", 1);
+            world.keep(this, LookStore::leaveWorld);
+        }
         if (ships != null) {
             ships.at(level);
             if (!casts) {
@@ -112,9 +131,31 @@ final class LookStore {
     /** Gives everything back. What comes next begins anew. */
     void release() {
         forget();
+        Lifetime ends = world;
+        world = null;
+        if (ends != null) {
+            ends.close();
+        }
+        leaveWorld();
+    }
+
+    /** Lets go of every map, level, ship and chunk. The pictures belong to the window and stay. */
+    private void leaveWorld() {
         if (ships != null) {
             ships.release();
         }
+        if (lamps != null) {
+            lamps.release();
+        }
+        lampBlocks.release();
+    }
+
+    void endLamps() {
+        if (lamps != null) {
+            lamps.release();
+            lamps = null;
+        }
+        lampBlocks.release();
     }
 
     void endShips() {

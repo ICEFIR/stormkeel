@@ -1,0 +1,25 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:item_exists",
+      "item": "neutron:armor_plate"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "II",
+    "NN"
+  ],
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "N": {
+      "item": "minecraft:iron_nugget"
+    }
+  },
+  "result": {
+    "id": "neutron:armor_plate",
+    "count": 8
+  }
+}

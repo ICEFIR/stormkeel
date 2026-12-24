@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "top=false": {
+      "model": "neutron:block/dwarven_furniture/stove_pipe"
+    },
+    "top=true": {
+      "model": "neutron:block/dwarven_furniture/stove_pipe_top"
+    }
+  }
+}

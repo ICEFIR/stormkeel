@@ -6,7 +6,7 @@
 bounce_keeps = 0.6 # share of speed, damage and penetration after a bounce
 spent_damage = 1.0 # with less than this it has stopped
 # How many times harder a shot pushes its gun than the formula in `cannon.rs` says. The blow of a gun must be felt: without it
-# the three shots of a great ship of 148,000 t change her speed by 2 mm/s, with it by 0.15 m/s.
+# the shots of a great ship hardly change her speed at all.
 recoil = 60.0
 
 # One shot of each gun. `bore_blocks` is how wide the hole is that a round drills, `blast_blocks` how wide the ball that it tears
@@ -29,11 +29,11 @@ reload_seconds = 2.0
 bore_blocks = 1.0
 blast_blocks = 0.0
 
-# One of the Leviathan's three forge guns. She aims to the side with the whole ship.
+# The greatest gun. It cannot turn to the side by itself.
 [[gun]]
 id = 2
 key = "great_gun_800_old"
-name = "Great Gun 800 mm, old pattern"
+name = "Great Gun 800 mm"
 caliber_mm = 800.0
 barrel_length = 73
 muzzle_speed = 180.0 # slow enough for point defence
@@ -243,7 +243,8 @@ top_attack_slope_reduction_deg = 0.0
 is_tandem = false
 interceptable = 0.10
 
-# Missiles that steer themselves. Blocks and seconds. Rough values, not balanced yet.
+# Missiles that steer themselves: real mass, fuel burn, thrust, quadratic drag, fin area, inertia, and TVC torque.
+# Air density rho = 1.2 kg/m^3, gravity g = 9.81 m/s^2; terminal speed v_top = sqrt(2 * thrust_n / (rho * drag_area_m2)).
 [[missile]]
 id = 1
 key = "rack_missile"
@@ -256,9 +257,13 @@ hull = 6.0
 launch_speed = 22.0
 eject_seconds = 0.4
 burn_seconds = 8.0
-thrust = 60.0
-top_speed = 80.0
-turn = 90.0
+dry_mass_kg = 220.0
+fuel_mass_kg = 140.0
+thrust_n = 16000.0
+drag_area_m2 = 4.167
+fin_area_m2 = 1.3
+inertia_kg_m2 = 620.0
+tvc_torque_nm = 3000.0
 arm_seconds = 0.6
 fuse_radius = 2.5
 ripple_seconds = 0.5
@@ -275,9 +280,13 @@ hull = 5.0
 launch_speed = 24.0
 eject_seconds = 0.4
 burn_seconds = 8.0
-thrust = 70.0
-top_speed = 100.0
-turn = 130.0
+dry_mass_kg = 180.0
+fuel_mass_kg = 120.0
+thrust_n = 18000.0
+drag_area_m2 = 3.0
+fin_area_m2 = 1.6
+inertia_kg_m2 = 560.0
+tvc_torque_nm = 3200.0
 arm_seconds = 0.6
 fuse_radius = 2.5
 ripple_seconds = 0.4
@@ -323,7 +332,7 @@ shield_drain_aura = 0.0
 [[torpedo]]
 id = 3
 key = "great_siege_2000"
-name = "GREAT Siege Torpedo (2000mm)"
+name = "Solaric Great Siege Torpedo (2000mm)"
 empire = "solaric"
 damage_kind = "ballistic"
 caliber_mm = 2000.0

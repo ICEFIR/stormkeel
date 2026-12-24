@@ -23,13 +23,13 @@ public final class CombatCommands {
     private static int cmdStatus(CommandSourceStack src) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron] Native Rust SIMD bridge is offline."));
+            src.sendFailure(Component.literal("[Stormkeel] Native Rust SIMD bridge is offline."));
             return 0;
         }
         NativeSimBridge.StepSummary s = mgr.lastSummary();
         src.sendSuccess(
             () -> Component.literal(String.format(
-                "[Neutron] ABI v%d | tick=%d | step=%dus | missiles=%d shields=%d fluids=%d | hash=0x%016x | shed=%d",
+                "[Stormkeel] ABI v%d | tick=%d | step=%dus | missiles=%d shields=%d fluids=%d | hash=0x%016x | shed=%d",
                 s.abiVersion(),
                 mgr.currentTick(),
                 s.stepMicros(),
@@ -47,13 +47,13 @@ public final class CombatCommands {
     private static int cmdPerf(CommandSourceStack src) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron Perf] Native Rust SIMD bridge is offline."));
+            src.sendFailure(Component.literal("[Stormkeel Perf] Native Rust SIMD bridge is offline."));
             return 0;
         }
         NativeSimBridge.StepSummary s = mgr.lastSummary();
         src.sendSuccess(
             () -> Component.literal(String.format(
-                "[Neutron Perf] ABI v%d | serverTick=%d simSteps=%d | lastStep=%dus | shieldsTracked=%d | blastsAtShields=%d shields=%dus (longest blast %dus) | shedCues=%d | nanSanitized=%d",
+                "[Stormkeel Perf] ABI v%d | serverTick=%d simSteps=%d | lastStep=%dus | shieldsTracked=%d | blastsAtShields=%d shields=%dus (longest blast %dus) | shedCues=%d | nanSanitized=%d",
                 s.abiVersion(),
                 mgr.currentTick(),
                 mgr.totalSimSteps(),

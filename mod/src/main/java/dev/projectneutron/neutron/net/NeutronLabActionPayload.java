@@ -7,7 +7,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * Client-to-server request from the in-game Dev/Creative Neutron Test Lab UI (`/neutron lab`).
+ * Client-to-server request from the in-game Dev/Creative Test Lab UI (`/neutron lab`).
  *
  * Strictly validated server-side: the server enforces operator/creative authorization and
  * per-player cooldown before executing any blueprint spawn or Rust simulation demo (D-004, D-008).

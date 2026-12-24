@@ -10,7 +10,6 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class MuzzleBlastTest {
@@ -31,17 +30,6 @@ final class MuzzleBlastTest {
     }
 
     @Test
-    void aGreatSalvoSharesItsSmoke() {
-        double[] felt = new double[1000];
-        Arrays.fill(felt, 0.5);
-        assertEquals(1.0f, MuzzleBlast.part(new double[]{0.5}, 0));
-        assertEquals(1.0f, MuzzleBlast.part(Arrays.copyOf(felt, 12), 11));
-        for (int shot : new int[]{0, 500, 999}) {
-            assertEquals(0.012f, MuzzleBlast.part(felt, shot), 1e-6f, "guns of one battery share alike");
-        }
-    }
-
-    @Test
     void aGreatGunNearByLosesNothingToACrowd() {
         GunTuning.Bore deckGun = GunTuning.bore(GunTuning.DECK_GUN.id()), greatGun = GunTuning.bore(GunTuning.GREAT_GUN.id());
         for (double away : new double[]{0.0, 100.0, 400.0}) {      // beside the viewer, just heard, and not heard at all
@@ -50,7 +38,6 @@ final class MuzzleBlastTest {
             felt[0] = MuzzleBlast.felt(greatGun, 50.0);
             assertTrue(felt[0] > felt[1], "it comes first");
             assertTrue(MuzzleBlast.isHeard(felt[0], 0));
-            assertEquals(1.0f, MuzzleBlast.part(felt, 0));
             assertEquals(away < 200.0, MuzzleBlast.isHeard(felt[1], 1), "a gun out of earshot takes no place");
             assertFalse(MuzzleBlast.isHeard(felt[12], 12));
         }
@@ -65,44 +52,19 @@ final class MuzzleBlastTest {
     }
 
     @Test
-    void theFireIsAsLargeAsItShouldBe() {
-        double tongue = MuzzleBlast.reach(MuzzleBlast.TONGUE), ball = MuzzleBlast.breadth(MuzzleBlast.BALL), smoke = MuzzleBlast.reach(MuzzleBlast.SMOKE_AHEAD);
-        assertTrue(tongue >= 25.0 && tongue <= 30.0, "tongue " + tongue);
-        assertEquals(21.0, ball, 2.0, "three times a barrel that is seven wide");
-        assertTrue(smoke >= 33.0 && smoke <= 42.0, "smoke " + smoke);
-    }
-
-    @Test
     void nothingIsLeftOfAWorldThatIsGone() {
         ShellRenderer.forget();
         CameraShake.add(1.0f, 0.0, 0);
         CameraShake.tick();
         assertTrue(CameraShake.now() > 0.0);
         CameraShake.add(1.0f, 100.0, 3);
-        GunSmoke.flash(Vec3.ZERO, 20.0, 100);
-        assertTrue(GunSmoke.lit(Vec3.ZERO, 50, 100) > 0.0f);
 
         ShellRenderer.forget();
         assertEquals(0.0, CameraShake.now());
-        assertEquals(0.0f, GunSmoke.lit(Vec3.ZERO, 50, 100));
         for (int i = 0; i < 10; i++) {
             CameraShake.tick();
             assertEquals(0.0, CameraShake.now(), "a blow that was still on its way");
         }
-    }
-
-    @Test
-    void aFlashMakesRoomAsSoonAsItIsOut() {
-        ShellRenderer.forget();
-        for (int i = 0; i < 16; i++) {
-            GunSmoke.flash(Vec3.ZERO, 20.0, 100);
-        }
-        Vec3 elsewhere = new Vec3(500.0, 0.0, 0.0);
-        GunSmoke.flash(elsewhere, 20.0, 103);
-        assertEquals(0.0f, GunSmoke.lit(elsewhere, 50, 103), "all places are taken as long as they glow");
-        GunSmoke.flash(elsewhere, 20.0, 104);
-        assertEquals(1.0f, GunSmoke.lit(elsewhere, 50, 104));
-        ShellRenderer.forget();
     }
 
     @Test
@@ -152,14 +114,4 @@ final class MuzzleBlastTest {
         }
     }
 
-    @Test
-    void smokeStaysWholeAndThenFallsApart() {
-        assertEquals(0, GunSmoke.step(0, 100));
-        assertEquals(0, GunSmoke.step(55, 100));
-        assertEquals(1, GunSmoke.step(56, 100));
-        assertEquals(GunSmoke.STEPS - 1, GunSmoke.step(99, 100));
-        for (int n = 0; n < GunSmoke.SHAPES * GunSmoke.STEPS; n++) {
-            assertNotNull(getClass().getResource("/assets/neutron/textures/particle/gun_smoke_%02d.png".formatted(n)));
-        }
-    }
 }

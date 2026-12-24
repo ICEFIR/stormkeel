@@ -191,6 +191,13 @@ public final class ShipNetwork {
         registrar.playToClient(RemoveShip.TYPE, RemoveShip.CODEC, (payload, context) -> clientHandler.accept(payload, context));
         registrar.playToClient(ToClient.TYPE, ToClient.CODEC, (payload, context) -> clientHandler.accept(payload, context));
         registrar.playToClient(HelmPackets.State.TYPE, HelmPackets.State.CODEC, (payload, context) -> clientHandler.accept(payload, context));
+        registrar.playToClient(MarkPackets.State.TYPE, MarkPackets.State.CODEC, (payload, context) -> clientHandler.accept(payload, context));
+        registrar.playToServer(MarkPackets.Look.TYPE, MarkPackets.Look.CODEC, (payload, context) -> {
+            ServerShip ship = ServerShips.get().byId(payload.ship());
+            if (ship != null) {
+                ship.mark.look((ServerPlayer) context.player(), payload);
+            }
+        });
         registrar.playToServer(HelmPackets.Keys.TYPE, HelmPackets.Keys.CODEC, (payload, context) -> {
             ServerShip ship = ServerShips.get().byId(payload.ship());
             if (ship != null) {

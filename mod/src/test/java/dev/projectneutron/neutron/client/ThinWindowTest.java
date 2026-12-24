@@ -194,7 +194,7 @@ class ThinWindowTest {
         assertEquals(ThinWindow.EDGE, depth(shown(window, Direction.EAST, () -> "the higher one")[0][8], 8, 0));
     }
 
-    /** Five panes as in the Fae Queen's stern: a corner that steps back and goes on. Round it there is no line, and above and below there is one. */
+    /** Five panes: a corner that steps back and goes on. Round it there is no line, and above and below there is one. */
     @Test
     void aSteppedPaneIsOneWindow() {
         Set<BlockPos> panes = Set.of(CORNER.west(), CORNER, CORNER.north(), CORNER.north().east(), CORNER.north().east(2));

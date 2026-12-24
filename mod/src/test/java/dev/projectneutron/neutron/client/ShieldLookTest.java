@@ -50,18 +50,21 @@ class ShieldLookTest {
     }
 
     /** Four are seen at once, and each ends by itself. Many small ones do not wipe out a heavy one. */
+    /** What {@link ShieldWave#told} says of the heaviest and strongest hit in the moment it lands. */
+    private static final float HEAVIEST = 16 * (64 * 63 + 63);
+
     @Test
     void theNewestHitsAreSeenButAHeavyOneStays() {
         ShieldLook look = new ShieldLook(FULL, false, 0);
         assertEquals(-1.0f, look.told(0, 0));
-        look.hit(new Vector3f(2, 0, 0), 1.0f, false, 1);
-        look.hit(new Vector3f(), 1.0f, false, 1.1f); // from nowhere
+        look.hit(new Vector3f(2, 0, 0), 1.0f, 1.0f, false, 1);
+        look.hit(new Vector3f(), 1.0f, 1.0f, false, 1.1f); // from nowhere
         for (int i = 0; i < 10; i++) {
-            look.hit(new Vector3f(0, 0, 3), 0.2f, false, 1.2f + 0.02f * i);
+            look.hit(new Vector3f(0, 0, 3), 0.2f, 0.2f, false, 1.2f + 0.02f * i);
         }
         assertEquals(new Vector3f(0, 0, 1), look.towards(0));
         assertEquals(new Vector3f(1, 0, 0), look.towards(ShieldLook.HITS - 1));
-        assertEquals(16 * 63 + 0.5f, look.told(ShieldLook.HITS - 1, 1.5f), 1.0e-3);
+        assertEquals(HEAVIEST + 0.5f, look.told(ShieldLook.HITS - 1, 1.5f), 1.0e-2);
         assertEquals(-1.0f, look.told(0, 1.5f + ShieldWave.lasts(0.2f)));
         assertTrue(look.told(ShieldLook.HITS - 1, 1.5f + ShieldWave.lasts(0.2f)) > 0.0f);
         assertEquals(-1.0f, look.told(ShieldLook.HITS - 1, 1.01f + ShieldWave.lasts(1.0f)));
@@ -72,18 +75,18 @@ class ShieldLookTest {
     void aHeavyHitIsSeenToItsEnd() {
         ShieldLook look = new ShieldLook(FULL, false, 0);
         float heavy = 0.7f;
-        look.hit(new Vector3f(1, 0, 0), heavy, false, 1);
+        look.hit(new Vector3f(1, 0, 0), heavy, heavy, false, 1);
         for (float now = 1.1f; now < 0.95f + ShieldWave.lasts(heavy); now += 0.05f) {
-            look.hit(new Vector3f(0, 0, 1), 0.4f, false, now);
+            look.hit(new Vector3f(0, 0, 1), 0.4f, 0.4f, false, now);
             float at = now;
             assertTrue(IntStream.range(0, ShieldLook.HITS).anyMatch(i -> look.towards(i).x() == 1.0f && look.told(i, at) >= 0.0f), "it must still be there at " + now);
         }
         assertEquals(1.0f, look.towards(0).z(), "and the last small one is seen as well");
         for (int i = 0; i < 6; i++) {
-            look.hit(new Vector3f(0, 1, 0), 1.0f, false, 9 + 0.1f * i);
+            look.hit(new Vector3f(0, 1, 0), 1.0f, 1.0f, false, 9 + 0.1f * i);
         }
-        assertEquals(9.5f, 10 - (look.told(0, 10) - 16 * 63), 1.0e-3, "of equal ones the newest stay");
-        assertEquals(9.2f, 10 - (look.told(3, 10) - 16 * 63), 1.0e-3);
+        assertEquals(9.5f, 10 - (look.told(0, 10) - HEAVIEST), 1.0e-2, "of equal ones the newest stay");
+        assertEquals(9.2f, 10 - (look.told(3, 10) - HEAVIEST), 1.0e-2);
     }
 
     /** An arrow and the shell that breaks it in one tick: it opens where the shell struck, whichever is told first, and the shell's wave runs on to its end. */
@@ -93,7 +96,7 @@ class ShieldLookTest {
             ShieldLook look = new ShieldLook(FULL, false, 0);
             for (int i = 0; i < 6; i++) {
                 boolean shell = shellFirst == (i == 0) && (shellFirst || i == 5);
-                look.hit(shell ? new Vector3f(1, 0, 0) : new Vector3f(0, 0, 1), shell ? 1.0f : 0.2f, shell, 1);
+                look.hit(shell ? new Vector3f(1, 0, 0) : new Vector3f(0, 0, 1), shell ? 1.0f : 0.2f, shell ? 1.0f : 0.2f, shell, 1);
             }
             look.strength(BROKEN, 1);
             assertEquals(new Vector3f(1, 0, 0), look.towards(0), "the first one is the shell's");
@@ -105,15 +108,15 @@ class ShieldLookTest {
         }
         ShieldLook weak = new ShieldLook(FULL, false, 0);
         for (int i = 0; i < 9; i++) {
-            weak.hit(new Vector3f(i == 2 ? 1 : 0, 0, i == 2 ? 0 : 1), i == 2 ? 0.1f : 0.9f, i == 2, 1);
+            weak.hit(new Vector3f(i == 2 ? 1 : 0, 0, i == 2 ? 0 : 1), i == 2 ? 0.1f : 0.9f, i == 2 ? 0.1f : 0.9f, i == 2, 1);
         }
         weak.strength(BROKEN, 1);
         assertEquals(new Vector3f(1, 0, 0), weak.towards(0), "also a light one, among many heavier ones");
         ShieldLook look = new ShieldLook(FULL, false, 0);
-        look.hit(new Vector3f(1, 0, 0), 1.0f, true, 1);
+        look.hit(new Vector3f(1, 0, 0), 1.0f, 1.0f, true, 1);
         look.strength(BROKEN, 1);
         look.strength(FULL, 2);
-        look.hit(new Vector3f(0, 0, 1), 0.2f, false, 2);
+        look.hit(new Vector3f(0, 0, 1), 0.2f, 0.2f, false, 2);
         look.strength(BROKEN, 3);
         assertEquals(new Vector3f(0, 0, 1), look.towards(0), "it has stood again since");
     }
@@ -122,7 +125,7 @@ class ShieldLookTest {
     @Test
     void aHitIsShownWhereItWas() {
         ShieldLook look = new ShieldLook(FULL, false, 0);
-        look.hit(new Vector3f(30, 6, 5), 0.5f, false, 1);
+        look.hit(new Vector3f(30, 6, 5), 0.5f, 0.5f, false, 1);
         ShieldBody oval = new ShieldBody(new Vec3(3, 1, 0), new Vec3(40, 12, 15));
         Dome dome = new Dome(1, 0L, BlockPos.ZERO, oval, 0, ShieldPeople.FAE, FULL);
         Vec3 on = Placed.of(look, dome, new Vec3(0, 0, 90), dome.middle(), new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)).hit(0);
@@ -138,5 +141,22 @@ class ShieldLookTest {
         assertTrue(human.trail() > FAE.trail() && human.trail() > dwarf.trail());
         assertTrue(human.rest() < FAE.rest() && human.rim() < FAE.rim(), "at rest it is hardly there");
         assertTrue(FAE.colour()[2] > FAE.colour()[0] && human.colour()[1] > dwarf.colour()[1] + 0.2f, "cyan, sun gold and ember");
+    }
+
+    /** Its light trembles for a second, and the more the larger the part that a hit took. */
+    @Test
+    void itTremblesFromAHitThatTookMuchOfIt() {
+        float[] least = new float[3];
+        for (int i = 0; i < 3; i++) {
+            ShieldLook look = new ShieldLook(NeutronShieldsPayload.STRENGTH_STEPS, false, 0);
+            look.shaken(0.03f + 0.45f * i, 1);
+            look.shaken(0.01f, 1.05f); // a small one after it calms nothing
+            least[i] = 1.0f;
+            for (float now = 1.0f; now < 1.6f; now += 0.005f) {
+                least[i] = Math.min(least[i], look.light(now));
+            }
+            assertEquals(1.0f, look.light(1.0f + ShieldLook.TREMBLES), 1e-6f);
+        }
+        assertTrue(least[0] > 0.97f && least[1] < 0.9f && least[2] < 0.7f && least[2] > 0.3f, least[0] + " " + least[1] + " " + least[2]);
     }
 }

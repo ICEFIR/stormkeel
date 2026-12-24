@@ -1,0 +1,52 @@
+{
+  "variants": {
+    "east=false,north=false,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_front_right_back_left"
+    },
+    "east=true,north=false,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_front_right_back"
+    },
+    "east=false,north=false,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_front_right_left"
+    },
+    "east=true,north=false,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_front_right"
+    },
+    "east=false,north=false,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_front_back_left"
+    },
+    "east=true,north=false,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_front_back"
+    },
+    "east=false,north=false,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_front_left"
+    },
+    "east=true,north=false,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_front"
+    },
+    "east=false,north=true,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_right_back_left"
+    },
+    "east=true,north=true,south=false,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_right_back"
+    },
+    "east=false,north=true,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_right_left"
+    },
+    "east=true,north=true,south=true,west=false": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_right"
+    },
+    "east=false,north=true,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_back_left"
+    },
+    "east=true,north=true,south=false,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_back"
+    },
+    "east=false,north=true,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_left"
+    },
+    "east=true,north=true,south=true,west=true": {
+      "model": "neutron:block/dwarven_furniture/dwarven_carpet_middle"
+    }
+  }
+}

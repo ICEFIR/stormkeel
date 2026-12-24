@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "IN",
+    "II",
+    "IN"
+  ],
+  "key": {
+    "I": {
+      "item": "neutron:court_ivory_slab"
+    },
+    "N": {
+      "item": "minecraft:gold_ingot"
+    }
+  },
+  "result": {
+    "id": "neutron:fae_door",
+    "count": 3
+  }
+}

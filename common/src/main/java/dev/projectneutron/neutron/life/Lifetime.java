@@ -21,7 +21,7 @@ import java.util.function.IntConsumer;
  */
 public final class Lifetime implements AutoCloseable {
     /** In tests: remembers where each thing was made. */
-    static final boolean IS_TEST = Boolean.getBoolean("neutron.life.test");
+    public static final boolean IS_TEST = Boolean.getBoolean("neutron.life.test");
 
     /** One thing with the way to free it, or a lifetime inside this one. */
     private record Kept(String what, @Nullable Lifetime inside, Runnable free, @Nullable Throwable made) {
@@ -37,7 +37,7 @@ public final class Lifetime implements AutoCloseable {
     }
 
     private final String name;
-    private final int most;
+    private int most;
     private final @Nullable Lifetime around;
     private final Thread thread = Thread.currentThread();
     /** In the order of making. */
@@ -62,6 +62,11 @@ public final class Lifetime implements AutoCloseable {
         Lifetime inner = new Lifetime(name, most, this);
         inner.inAround = put(new Kept(name, inner, inner::close, null));
         return inner;
+    }
+
+    /** From now on it takes nothing more than there is in it. */
+    void full() {
+        most = all.size();
     }
 
     /**

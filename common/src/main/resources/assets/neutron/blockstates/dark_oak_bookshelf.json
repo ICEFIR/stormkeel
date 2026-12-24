@@ -1,0 +1,216 @@
+{
+  "variants": {
+    "facing=north,left=false,right=false": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_0"
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_1"
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_2"
+      }
+    ],
+    "facing=north,left=false,right=true": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_0"
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_1"
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_2"
+      }
+    ],
+    "facing=north,left=true,right=false": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_0"
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_1"
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_2"
+      }
+    ],
+    "facing=north,left=true,right=true": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_0"
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_1"
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_2"
+      }
+    ],
+    "facing=east,left=false,right=false": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_0",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_1",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_2",
+        "y": 90
+      }
+    ],
+    "facing=east,left=false,right=true": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_0",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_1",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_2",
+        "y": 90
+      }
+    ],
+    "facing=east,left=true,right=false": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_0",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_1",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_2",
+        "y": 90
+      }
+    ],
+    "facing=east,left=true,right=true": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_0",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_1",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_2",
+        "y": 90
+      }
+    ],
+    "facing=south,left=false,right=false": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_0",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_1",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_2",
+        "y": 180
+      }
+    ],
+    "facing=south,left=false,right=true": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_0",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_1",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_2",
+        "y": 180
+      }
+    ],
+    "facing=south,left=true,right=false": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_0",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_1",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_2",
+        "y": 180
+      }
+    ],
+    "facing=south,left=true,right=true": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_0",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_1",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_2",
+        "y": 180
+      }
+    ],
+    "facing=west,left=false,right=false": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_0",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_1",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_middle_2",
+        "y": 270
+      }
+    ],
+    "facing=west,left=false,right=true": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_0",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_1",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_right_2",
+        "y": 270
+      }
+    ],
+    "facing=west,left=true,right=false": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_0",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_1",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_left_2",
+        "y": 270
+      }
+    ],
+    "facing=west,left=true,right=true": [
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_0",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_1",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/dwarven_furniture/dark_oak_bookshelf_alone_2",
+        "y": 270
+      }
+    ]
+  }
+}

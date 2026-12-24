@@ -15,7 +15,7 @@ from ship_parts import build_check
 from ship_parts.furniture import FURNITURE
 from ship_parts.game_blocks import listed
 
-LIST = "mod/src/main/resources/data/neutron/data_maps/block/armour.json"
+LIST = "common/src/main/resources/data/neutron/data_maps/block/armour.json"
 LIGHT = 1
 SHAPE = re.compile(r"_(slab|upright_slab|stairs|wall|wedge|slope|steep_slope|shallow_slope|diagonal|upright_diagonal|pane)$")
 # Our shapes of blocks that are not ours.
@@ -58,7 +58,7 @@ class ArmourOfBlocks(unittest.TestCase):
             self.assertEqual(self.armour[whole], entry, f"{name} and {whole}")
 
     def test_what_the_owner_decided(self) -> None:
-        for name, material in {"neutron:white_ceramic": 4, "neutron:dark_iron": 2, "neutron:steel_strake": 6, "neutron:forge_frame": 2, "neutron:cog_crest": 6, "neutron:brass_strake": LIGHT, "neutron:faeglass": LIGHT, "neutron:red_canvas": LIGHT, "neutron:holdstone_bricks": 7, "minecraft:tuff": LIGHT}.items():
+        for name, material in {"neutron:white_ceramic": 4, "neutron:veilglass": 4, "neutron:dark_iron": 2, "neutron:steel_strake": 6, "neutron:forge_frame": 2, "neutron:cog_crest": 6, "neutron:brass_strake": LIGHT, "neutron:faeglass": LIGHT, "neutron:red_canvas": LIGHT, "neutron:holdstone_bricks": 7, "minecraft:tuff": LIGHT}.items():
             self.assertEqual(material, self.armour[name]["material"], name)
 
 

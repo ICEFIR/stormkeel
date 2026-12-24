@@ -63,11 +63,30 @@ public final class CraneWork {
     private boolean inItsWay;
     /** The lever has been turned: what it does now it does not finish. */
     private boolean anew;
+    /** It only rolls home, and stops for anything else there is to do. */
+    private boolean homeward;
 
     public CraneWork(CraneKind kind) {
         this.kind = kind;
         this.deck = new CraneShells(kind.shellLong(), kind.shellRound());
-        this.rest = CranePlanner.parked(kind.shape(), kind.x());
+        this.rest = kind.home() == null ? CranePlanner.parked(kind.shape(), kind.x()) : home();
+    }
+
+    private Pose home() {
+        return new Pose(kind.home(), kind.trays().stream().map(y -> new Hang(y, kind.shape().high(), 0)).toList());
+    }
+
+    /** Whether it has a place to rest and stands elsewhere, with nothing in its grabs. */
+    private boolean away() {
+        return kind.home() != null && held.isEmpty() && !(rest.x() == kind.home() && IntStream.range(0, rest.grabs().size()).allMatch(g ->
+            rest.grabs().get(g).y() == kind.trays().get(g) && rest.grabs().get(g).z() == kind.shape().high()));
+    }
+
+    /** Up, and to where it rests. */
+    private boolean goHome(CraneField field, long now) {
+        homeward = away() && new CraneDeck(kind.shape(), field, deck, kind.cradles()).rolls(rest.x(), kind.home())
+            && go(new CraneTrip(kind.shape(), rest, List.of(new Stop(kind.home(), kind.shape().high(), kind.trays().stream().map(y -> new Grab(y, 0, Work.NOTHING)).toList()))), Map.of(), now);
+        return homeward;
     }
 
     /** What lies on deck and is not on its way. For looking only; {@link #put} and {@link #take} change it. */
@@ -187,6 +206,7 @@ public final class CraneWork {
     /** Puts a new shell into the store. Returns its number, or 0 if there is no store. */
     public int stock(String of) {
         int id = deck.number();
+        anew |= homeward;
         return !of.isEmpty() && settle(new Shell(id, of, 0, 0, 0), Place.STORE, 0) ? id : 0;
     }
 
@@ -226,6 +246,7 @@ public final class CraneWork {
 
     /** The guns take what lies in this tray. Null if it is empty. */
     public Shell feed(int tray) {
+        anew |= homeward;
         return trays.remove(tray);
     }
 
@@ -250,7 +271,12 @@ public final class CraneWork {
             return go(new CraneTrip(kind.shape(), rest, List.of(up())), Map.of(), now);
         }
         boolean laid = lay(field);
-        return order != Order.STOP && work(field, traysFree, now) || laid;
+        return order != Order.STOP && (work(field, traysFree, now) || goHome(field, now) || clearsTheHatch(now)) || laid;
+    }
+
+    private boolean clearsTheHatch(long now) {
+        homeward = holdsTheHatch() && rise(now);
+        return homeward;
     }
 
     /** The hatch as it would be with some shells laid ready, and the trip planned over just that deck. */
@@ -279,7 +305,17 @@ public final class CraneWork {
         all.addAll(foreign);
         boolean goes = order == Order.CLEAR ? go(stow(field, all, true), now) || go(fill(field, all, false), now)
             : go(stow(field, foreign, false), now) || go(fill(field, spare, true), now) || go(stow(field, spare, false), now) || go(fill(field, foreign, false), now);
-        return goes || inItsWay && go(new CraneTrip(kind.shape(), rest, List.of(new Stop(rest.x(), kind.shape().high(), rest.grabs().stream().map(grab -> new Grab(grab.y(), 0, Work.NOTHING)).toList()))), Map.of(), now);
+        return goes || inItsWay && rise(now);
+    }
+
+    /** Straight up, with whatever it holds. */
+    private boolean rise(long now) {
+        return go(new CraneTrip(kind.shape(), rest, List.of(new Stop(rest.x(), kind.shape().high(), rest.grabs().stream().map(grab -> new Grab(grab.y(), 0, Work.NOTHING)).toList()))), Map.of(), now);
+    }
+
+    /** Whether it hangs in a hatch that could shut. With nothing to do it rises out of it, also if it has no place to rest at. */
+    private boolean holdsTheHatch() {
+        return ahead() > 0 && below(rest);
     }
 
     /** Whether a grab hangs so low that a shell which comes up under the hatch there would run into it. Then the crane rises first. */
@@ -332,7 +368,7 @@ public final class CraneWork {
         if (served == null) {
             return null;
         }
-        CraneDeck all = new CraneDeck(kind.shape(), field, served.deck);
+        CraneDeck all = new CraneDeck(kind.shape(), field, served.deck, kind.cradles());
         Set<Integer> bring = new TreeSet<>(loaded);
         bring.removeIf(grab -> !goal.y().containsKey(grab) || all.hinders(grab, goal.x(), goal.y().get(grab), goal.z(), List.of()) != null);
         Map<Integer, Double> places = new TreeMap<>(goal.y());
@@ -414,7 +450,7 @@ public final class CraneWork {
 
     /** One grab takes one shell to one place, which only that shell may cover. {@link CraneFetch} wants all places to be free before the trip begins, so what it cannot do is tried like this. */
     private @Nullable Plan alone(Plan served, CraneField field, int grab, Shell shell, Spot to) {
-        CraneDeck all = new CraneDeck(kind.shape(), field, served.deck);
+        CraneDeck all = new CraneDeck(kind.shape(), field, served.deck, kind.cradles());
         Stop take = CranePlanner.take(all, Set.of(), rest, Map.of(grab, shell.id())).stop();
         if (take == null) {
             return null;
@@ -427,7 +463,7 @@ public final class CraneWork {
     /** Onto the cradles: what hangs in these grabs, and if the deck is to be made ready, shells from the store. The most that one line takes, and of those the shortest way. */
     private @Nullable Plan fill(CraneField field, Set<Integer> loaded, boolean fromStore) {
         long below = !fromStore || kind.store() == null ? 0 : Stream.concat(stored.stream(), deck.all().stream().filter(this::ready)).filter(this::ammunition).count();
-        CraneDeck empty = new CraneDeck(kind.shape(), field, kind.store() == null ? deck : serve(Set.of()).deck);
+        CraneDeck empty = new CraneDeck(kind.shape(), field, kind.store() == null ? deck : serve(Set.of()).deck, kind.cradles());
         Map<Integer, List<Spot>> free = new TreeMap<>();
         for (int g = 0; g < kind.trays().size(); g++) {
             int grab = g;
@@ -531,7 +567,7 @@ public final class CraneWork {
         CraneShape shape = kind.shape();
         for (double x = Math.ceil(shape.near()); x <= shape.far(); x++) {
             for (double y = Math.ceil(-shape.side()); y <= shape.side(); y++) {
-                double z = field.top(x - kind.shellLong(), x + kind.shellLong(), y - kind.shellRound(), y + kind.shellRound()) + kind.lies();
+                double z = kind.lies(field, x, y);
                 if (reached(field, x, y, z) && settle(at(shell, x, y, z), Place.DECK, 0)) {
                     return true;
                 }
@@ -541,7 +577,7 @@ public final class CraneWork {
     }
 
     private boolean reached(CraneField field, double x, double y, double z) {
-        CraneDeck all = new CraneDeck(kind.shape(), field, deck);
+        CraneDeck all = new CraneDeck(kind.shape(), field, deck, kind.cradles());
         for (int g = 0; g < kind.shape().grabs(); g++) {
             Hang grab = rest.grabs().get(g);
             if (Math.abs(x - rest.x()) < kind.shape().longHalf() + kind.shellLong() && Math.abs(y - grab.y()) < kind.shape().wideHalf() + kind.shellRound()) {
@@ -585,7 +621,7 @@ public final class CraneWork {
             return trip == null && (inTrays(since) || !left.isEmpty());
         }
         boolean shells = !stored.isEmpty() || !deck.all().isEmpty();
-        return inTrays(since) || !left.isEmpty() || !held.isEmpty() || shells && trays.size() < kind.trays().size()
+        return away() || holdsTheHatch() || inTrays(since) || !left.isEmpty() || !held.isEmpty() || shells && trays.size() < kind.trays().size()
             || order == Order.CLEAR && kind.store() != null && !deck.all().stream().allMatch(this::ready)
             || order == Order.READY && !kind.cradles().isEmpty() && kind.store() != null && (!stored.isEmpty() || deck.all().stream().anyMatch(this::ready));
     }
@@ -603,8 +639,51 @@ public final class CraneWork {
         }
         trip = next;
         takes = Map.copyOf(take);
-        since = now;
+        since = now + waitsForTheHatch(next);
         return true;
+    }
+
+    private boolean below(Pose at) {
+        return at.grabs().stream().anyMatch(grab -> grab.z() - kind.shape().feet() < 0);
+    }
+
+    /** Whether some part of a grab is below deck. There the hatch is open, whatever it did before. */
+    public boolean inHatch(double tick) {
+        return kind.store() != null && below(at(tick));
+    }
+
+    /**
+     * How long before the first whole tick at which a grab is below deck the hatch begins to open. It crosses the deck somewhere in the tick before that
+     * one, so the hatch is open a tick earlier.
+     */
+    private int ahead() {
+        return kind.store() == null || kind.store().opens() == 0 ? 0 : kind.store().opens() + 1;
+    }
+
+    /** A trip that would go down into the store sooner than the hatch can open begins so much later. Where a grab hangs in the hatch, it is open. */
+    private int waitsForTheHatch(CraneTrip next) {
+        for (int tick = 0; tick < ahead(); tick++) {
+            if (below(next.at(tick))) {
+                return tick == 0 ? 0 : ahead() - tick;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Whether the hatch of the store is to be open or opening at this tick: a grab is below deck, or will be by the time that the hatch has opened. This
+     * follows from the trip alone, and if that is broken off the hatch does what the crane then does.
+     */
+    public boolean opensHatch(double tick) {
+        if (ahead() == 0 || trip == null) {
+            return ahead() > 0 && below(rest);
+        }
+        for (int in = 0; in <= ahead(); in++) {
+            if (below(at(tick + in))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Every tick: writes down what became of a trip that is over, or that the lever has ended. */
@@ -637,6 +716,7 @@ public final class CraneWork {
         rest = stands;
         trip = null;
         takes = Map.of();
+        homeward = false;
         return true;
     }
 

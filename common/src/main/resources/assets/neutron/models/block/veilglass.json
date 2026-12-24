@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:veil",
+  "textures": {
+    "veil": "neutron:block/veilglass",
+    "particle": "neutron:block/veilglass"
+  }
+}

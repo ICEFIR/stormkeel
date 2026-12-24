@@ -147,6 +147,15 @@ public final class MachineRun {
         return joints.to(joint, goal, pace, now);
     }
 
+    /** One joint stands there from this very tick on. No change if a sequence holds it. */
+    boolean stand(@Nullable MachineMoves moves, String joint, double value, long tick) {
+        return free(moves, joint) && joints.rest(joint, value, time(tick));
+    }
+
+    boolean stands(String joint, double value, long tick) {
+        return Math.abs(joints.at(joint, time(tick)) - value) < 1e-6;
+    }
+
     /** Why this sequence cannot start now, for a log or a player; null if it can. */
     public @Nullable String hinders(MachineMoves moves, String name, long tick) {
         long now = time(tick);

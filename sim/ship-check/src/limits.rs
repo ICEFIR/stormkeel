@@ -1,15 +1,15 @@
 //! What the program accepts. Everything else is refused by name, never guessed at: a real ship stays far inside.
 //!
-//! | | Limit | Largest ship so far |
-//! |---|---|---|
-//! | Any part, pivot or link from the origin, at any time | `WIDE`, 4,096 blocks | 300 |
-//! | A joint that turns, either way from 0 | `MOST_TURN`, 10,000 degrees | 895 |
-//! | Joints between two parts | `DEEPEST`, 64 | about 10 |
-//! | Target of an aimed link from the axis it turns about | `NEAREST`, 0.01 blocks at least | 5.8 |
-//! | Aims that wait for one another | `NESTED`, 4 | 1 |
-//! | Any frame, either way from 0 | `LATEST`, 1,000,000 | 294 |
-//! | Cuts of the time, times pairs of parts | `MOST_LOOKS`, 20 million | 0.75 million |
-//! | A solid or box at its thinnest | `THIN`, 0.001 blocks at least | 0.0019 |
+//! | | Limit |
+//! |---|--- |
+//! | Any part, pivot or link from the origin, at any time | `WIDE`, 4,096 blocks |
+//! | A joint that turns, either way from 0 | `MOST_TURN`, 10,000 degrees |
+//! | Joints between two parts | `DEEPEST`, 64 |
+//! | Target of an aimed link from the axis it turns about | `NEAREST`, 0.01 blocks at least |
+//! | Aims that wait for one another | `NESTED`, 4 |
+//! | Any frame, either way from 0 | `LATEST`, 1,000,000 |
+//! | Cuts of the time, times pairs of parts | `MOST_LOOKS`, 20 million |
+//! | A solid or box at its thinnest | `THIN`, 0.001 blocks at least |
 //!
 //! Also: nodes are mirrored but never stretched, links aim about x or y with `aim_axis` 1 or -1, keys of a track rise
 //! without jumps, there is at least one stretch, and every part that is compared has solids.

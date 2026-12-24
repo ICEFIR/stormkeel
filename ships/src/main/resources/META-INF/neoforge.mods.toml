@@ -15,6 +15,9 @@ config="${mod_id}.mixins.json"
 [[mixins]]
 config="neutron.common.mixins.json"
 
+[[mixins]]
+config="neutron.common.client.mixins.json"
+
 [[dependencies.${mod_id}]]
 modId="neoforge"
 type="required"

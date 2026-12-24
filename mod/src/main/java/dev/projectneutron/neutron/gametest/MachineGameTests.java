@@ -542,6 +542,7 @@ public final class MachineGameTests {
     public static void aClickTakesWhatItPointsAt(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(BlockPos.ZERO).above(20));
+        Awake.land(helper, BlockPos.containing(at), 41);      // one of them stands 40 blocks away
         ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
         whenOver(helper, () -> level.getServer().getPlayerList().remove(player));
         for (double up : new double[] {0.5, -0.5, 0}) {

@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "PCP",
+    "GBG",
+    "PPP"
+  ],
+  "key": {
+    "P": {
+      "item": "neutron:pearl_slab"
+    },
+    "C": {
+      "item": "neutron:crystal_panel"
+    },
+    "G": {
+      "item": "minecraft:glass_pane"
+    },
+    "B": {
+      "item": "minecraft:chiseled_bookshelf"
+    }
+  },
+  "result": {
+    "id": "neutron:fae_wall_case",
+    "count": 2
+  }
+}

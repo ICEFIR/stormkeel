@@ -2,8 +2,8 @@ package dev.projectneutron.neutron.gametest;
 
 import com.simibubi.create.content.contraptions.actors.seat.SeatBlock;
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.BuildingParts;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
-import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.reading.FaeBookshelfBlock.Shown;
 import dev.projectneutron.neutron.reading.FaeBookshelfBlock;
 import dev.projectneutron.neutron.reading.FaeReading;
@@ -48,6 +48,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.LecternBlock;
 import net.minecraft.world.level.block.Mirror;
@@ -239,6 +240,31 @@ public final class ReadingGameTests {
         helper.succeed();
     }
 
+    /** Set by hand it stands two blocks high, opens with a click, lets one through and drops one door. */
+    @GameTest(template = "empty", batch = "reading")
+    public static void theDoorOpensAndDropsOnce(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        place(helper, POS, FaeReading.DOOR.get());
+        BlockPos at = helper.absolutePos(POS);
+        helper.assertTrue(helper.getBlockState(POS.above()).is(FaeReading.DOOR.get()), "it has an upper half");
+        for (boolean open : new boolean[] {true, false, true}) {
+            BlockState state = level.getBlockState(at);
+            state.useWithoutItem(level, helper.makeMockPlayer(GameType.SURVIVAL), new BlockHitResult(Vec3.atCenterOf(at), Direction.SOUTH, at, false));
+            for (BlockPos half : List.of(at, at.above())) {
+                BlockState now = level.getBlockState(half);
+                helper.assertTrue(now.getValue(DoorBlock.OPEN) == open, "both halves must be " + (open ? "open: " : "shut: ") + now);
+                double way = now.getCollisionShape(level, half).max(Direction.Axis.Z, 0.5, 0.5);
+                helper.assertTrue(way == Double.NEGATIVE_INFINITY == open, "one goes through only while it is open: " + way);
+            }
+        }
+        level.destroyBlock(at, true);
+        helper.assertBlockPresent(Blocks.AIR, POS.above());
+        int doors = dropped(helper, Vec3.atCenterOf(at), FaeReading.DOOR.get().asItem());
+        helper.assertTrue(doors == 1, "one door, not " + doors);
+        helper.killAllEntities();
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", batch = "reading")
     public static void aLayerNeedsWhatItLiesOn(GameTestHelper helper) {
         helper.setBlock(POS.below(), Blocks.IRON_BLOCK);
@@ -261,6 +287,42 @@ public final class ReadingGameTests {
         helper.assertTrue(helper.getBlockState(POS).getValue(FaeBookshelfBlock.CLOSED), "a ceiling is right above");
         helper.setBlock(POS.above(), Blocks.AIR);
         helper.assertTrue(!helper.getBlockState(POS).getValue(FaeBookshelfBlock.CLOSED), "and gone again");
+        helper.succeed();
+    }
+
+    /** The slim one behind glass is the same shelf: it pairs, keeps things and gives them back. It never joins the other kind. */
+    @GameTest(template = "empty", batch = "reading")
+    public static void aWallCaseIsAShelf(GameTestHelper helper) {
+        BlockPos left = new BlockPos(0, 2, 2), right = left.east();
+        for (List<Block> kinds : List.of(List.<Block>of(FaeReading.WALL_CASE.get(), FaeReading.BOOKSHELF.get()), List.<Block>of(FaeReading.BOOKSHELF.get(), FaeReading.WALL_CASE.get()))) {
+            place(helper, left, kinds.get(0));
+            place(helper, right, kinds.get(1));   // both are free to join, and do not
+            expect(helper, left, true, true);
+            expect(helper, right, true, true);
+            helper.setBlock(left, Blocks.AIR);
+            helper.setBlock(right, Blocks.AIR);
+        }
+        place(helper, left, FaeReading.WALL_CASE.get());
+        place(helper, right, FaeReading.WALL_CASE.get());
+        expect(helper, left, true, false);
+        expect(helper, right, false, true);
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(left);
+        helper.assertTrue(level.getBlockState(at).getLightEmission(level, at) == 7, "its line of light shines");
+        placeOn(helper, left.above(), FaeReading.WALL_CASE.get());
+        helper.assertTrue(level.getBlockState(at).getLightEmission(level, at) == 0 && level.getBlockState(at.above()).getLightEmission(level, at.above()) == 7, "only from the uppermost");
+        helper.setBlock(left.above(), Blocks.AIR);
+        helper.assertTrue(level.getBlockState(at).getLightEmission(level, at) == 7, "and again when the upper one is gone");
+        Player reader = helper.makeMockPlayer(GameType.SURVIVAL);
+        click(level, at, 0, reader, new ItemStack(Items.BOOK));
+        helper.assertTrue(level.getBlockEntity(at) instanceof FaeShelfEntity shelf && shelf.count() == 1 && level.getBlockState(at).getValue(FaeBookshelfBlock.PLACES.get(0)) == Shown.KEPT_BOOK, "it keeps a book: " + level.getBlockState(at));
+        IItemHandler pipe = level.getCapability(Capabilities.ItemHandler.BLOCK, at, null);
+        helper.assertTrue(pipe != null && pipe.getStackInSlot(0).is(Items.BOOK), "a pipe finds it as well");
+        click(level, at, 0, reader, ItemStack.EMPTY);
+        helper.assertTrue(reader.getInventory().countItem(Items.BOOK) == 1 && level.getBlockEntity(at) == null, "and gives it back, with nothing left behind");
+        click(level, at, 1, reader, new ItemStack(Items.BOOK));
+        helper.setBlock(left, Blocks.AIR);
+        helper.assertTrue(dropped(helper, Vec3.atCenterOf(at), Items.BOOK) == 1, "broken, it drops what lay in it");
         helper.succeed();
     }
 
@@ -300,7 +362,7 @@ public final class ReadingGameTests {
             shows(helper, at, Shown.BOOK, Shown.EMPTY, 1, "a book on the left");
             helper.assertTrue(books.getCount() == 2, "one book is gone from the hand, not " + (3 - books.getCount()));
             helper.assertTrue(level.getBlockState(at).getAnalogOutputSignal(level, at) == 8, "half full");
-            click(level, at, 1, player, new ItemStack(NeutronItems.RESONANT_CRYSTAL.get()));
+            click(level, at, 1, player, new ItemStack(BuildingParts.RESONANT_CRYSTAL.get()));
             shows(helper, at, Shown.BOOK, Shown.CRYSTAL, 2, "a crystal on the right");
             helper.assertTrue(level.getBlockState(at).getAnalogOutputSignal(level, at) == 15, "full");
             click(level, at, 0, player, ItemStack.EMPTY);
@@ -342,7 +404,7 @@ public final class ReadingGameTests {
         helper.assertTrue(player.getInventory().countItem(Items.BOOK) == 1, "one book, not " + player.getInventory().countItem(Items.BOOK));
         click(level, at, 0, player, new ItemStack(Items.BOOK));
         helper.setBlock(POS, Blocks.AIR);
-        helper.assertTrue(dropped(helper, Vec3.atCenterOf(at), Items.BOOK) == 1 && dropped(helper, Vec3.atCenterOf(at), NeutronItems.RESONANT_CRYSTAL.get()) == 0, "broken, it drops the real book alone");
+        helper.assertTrue(dropped(helper, Vec3.atCenterOf(at), Items.BOOK) == 1 && dropped(helper, Vec3.atCenterOf(at), BuildingParts.RESONANT_CRYSTAL.get()) == 0, "broken, it drops the real book alone");
         helper.killAllEntities();
         helper.succeed();
     }
@@ -361,7 +423,7 @@ public final class ReadingGameTests {
         ((HopperBlockEntity) level.getBlockEntity(at.above())).setItem(0, new ItemStack(Items.BOOK, 2));
         helper.succeedWhen(() -> {
             HopperBlockEntity above = (HopperBlockEntity) level.getBlockEntity(at.above()), below = (HopperBlockEntity) level.getBlockEntity(at.below());
-            helper.assertTrue(above.isEmpty() && below.countItem(Items.BOOK) == 2 && below.countItem(NeutronItems.RESONANT_CRYSTAL.get()) == 0, "both books pass through it, the decoration stays: " + below.countItem(Items.BOOK));
+            helper.assertTrue(above.isEmpty() && below.countItem(Items.BOOK) == 2 && below.countItem(BuildingParts.RESONANT_CRYSTAL.get()) == 0, "both books pass through it, the decoration stays: " + below.countItem(Items.BOOK));
             helper.assertTrue(level.getBlockEntity(at) == null, "and it is plain again");
         });
     }
@@ -369,8 +431,8 @@ public final class ReadingGameTests {
     /** Books and crystals in a shelf, on the ground near it and in a bag: a move never changes the sum. */
     private static int things(GameTestHelper helper, BlockPos at, Player player) {
         int inside = helper.getLevel().getBlockEntity(at) instanceof FaeShelfEntity shelf ? shelf.count() : 0;
-        return inside + dropped(helper, Vec3.atCenterOf(at), Items.BOOK) + dropped(helper, Vec3.atCenterOf(at), NeutronItems.RESONANT_CRYSTAL.get())
-            + player.getInventory().countItem(Items.BOOK) + player.getInventory().countItem(NeutronItems.RESONANT_CRYSTAL.get());
+        return inside + dropped(helper, Vec3.atCenterOf(at), Items.BOOK) + dropped(helper, Vec3.atCenterOf(at), BuildingParts.RESONANT_CRYSTAL.get())
+            + player.getInventory().countItem(Items.BOOK) + player.getInventory().countItem(BuildingParts.RESONANT_CRYSTAL.get());
     }
 
     /** Does something once, in the middle of the next change, as soon as the neighbours of `at` hear of it. */
@@ -398,7 +460,7 @@ public final class ReadingGameTests {
     public static void aNeighbourMayAnswerAtOnce(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(POS);
-        ItemStack book = new ItemStack(Items.BOOK), crystal = new ItemStack(NeutronItems.RESONANT_CRYSTAL.get());
+        ItemStack book = new ItemStack(Items.BOOK), crystal = new ItemStack(BuildingParts.RESONANT_CRYSTAL.get());
         Supplier<IItemHandler> items = () -> level.getCapability(Capabilities.ItemHandler.BLOCK, at, Direction.UP);
         Runnable stone = () -> level.setBlockAndUpdate(at, Blocks.STONE.defaultBlockState());
 
@@ -624,7 +686,7 @@ public final class ReadingGameTests {
         all.put(lectern, FaeReading.LECTERN.get().defaultBlockState());
         all.forEach(level::setBlockAndUpdate);
         click(level, shelf, 0, helper.makeMockPlayer(GameType.SURVIVAL), new ItemStack(Items.BOOK));
-        click(level, shelf, 1, helper.makeMockPlayer(GameType.SURVIVAL), new ItemStack(NeutronItems.RESONANT_CRYSTAL.get()));
+        click(level, shelf, 1, helper.makeMockPlayer(GameType.SURVIVAL), new ItemStack(BuildingParts.RESONANT_CRYSTAL.get()));
         BlockState before = level.getBlockState(shelf);
         ServerSubLevel ship = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, dock, List.copyOf(all.keySet()), new BoundingBox3i(dock.getX(), dock.getY(), dock.getZ(), dock.getX() + 4, dock.getY() + 2, dock.getZ() + 3)));
         BlockPos origin = ship.getPlot().getCenterBlock(), aboard = origin.offset(shelf.subtract(dock)), seat = origin.offset(bench.subtract(dock));

@@ -24,7 +24,7 @@ public final class ShieldCommands {
     private static final int SHOT_PART = 31;
     private static final int SHOT_HOLD = 32;
     private static final int OVAL = 33;
-    private static final int SHEETS = 34;
+    private static final int GEM = 34;
     private static final int IN_HALF_HEARTS = 1;
 
     private final ByteBuffer buffer;
@@ -102,13 +102,12 @@ public final class ShieldCommands {
         must(TUNE, id, shieldType, 0, 0, 0, 0, 0);
     }
 
-    /** The oval or the sheets round a whole ship instead of the ball of its maker. Two commands. */
+    /** The oval or the body with flat faces round a whole ship instead of the ball of its maker. Two commands. */
     public void body(int id, ShieldBody body) {
         Vec3 middle = body.middle();
         Vec3 half = body.half();
         must(OVAL, id, bits(middle.x + 0.5), bits(middle.y + 0.5), bits(middle.z + 0.5), bits(half.x), bits(half.y), bits(half.z));
-        Vec3 size = body.sheets() == null ? Vec3.ZERO : body.sheets().size();
-        must(SHEETS, id, bits(size.x), bits(size.y), bits(size.z), 0, 0, 0);
+        must(GEM, id, body.sheets() == null ? 0 : 1, 0, 0, 0, 0, 0);
     }
 
     public void remove(int id) {

@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.sound;
 
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -11,6 +12,8 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * Canonical 1:1 NeoForge `SoundEvent` registry synchronized with `sim/neutron-sim/src/audio.rs`,
@@ -83,6 +86,14 @@ public final class NeutronSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> GREAT_GUN_NEAR = own("weapon.great_gun_near"), GREAT_GUN_FAR = own("weapon.great_gun_far");
     /** Deep lava: one loop for a whole field of it, and its end when it runs dry. Only clients play them too. */
     public static final DeferredHolder<SoundEvent, SoundEvent> LAVA_FLOW = own("lava.flow"), LAVA_DRAIN = own("lava.drain");
+
+    /** A hit on the shield of a people: a small, a middle and a great one, and the great one as it is heard from far away. */
+    public static final Map<ShieldPeople, List<DeferredHolder<SoundEvent, SoundEvent>>> SHIELD_HITS = Map.of(
+        ShieldPeople.HUMAN, hits("human"), ShieldPeople.DWARF, hits("dwarf"), ShieldPeople.FAE, hits("fae"));
+
+    private static List<DeferredHolder<SoundEvent, SoundEvent>> hits(String people) {
+        return Stream.of("small", "middle", "great", "great_far").map(size -> own("shield." + people + "_hit_" + size)).toList();
+    }
 
     private static DeferredHolder<SoundEvent, SoundEvent> own(String key) {
         return SOUND_EVENTS.register(key, () -> SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, key)));

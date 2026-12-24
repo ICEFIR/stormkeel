@@ -49,7 +49,7 @@ class ShieldDomesTest {
             for (int sign : new int[] {1, -1}) {
                 BlockPos block = new BlockPos(sign * far, 70, -sign * far);
                 FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
-                NeutronShieldsPayload.encode(buf, new NeutronShieldsPayload(true, List.of(), List.of(new Dome(1, 0L, block, ShieldBody.ball(7.5), 0, ShieldPeople.PLAIN, 32)), List.of(), List.of(), List.of()));
+                NeutronShieldsPayload.encode(buf, new NeutronShieldsPayload(true, List.of(), List.of(new Dome(1, 0L, block, ShieldBody.ball(7.5), 0, ShieldPeople.PLAIN, 32)), List.of(), List.of()));
                 Dome dome = NeutronShieldsPayload.decode(buf).placed().getFirst();
 
                 Vec3 middle = ShieldDomes.inWorld(null, dome, 0, 0, 0);

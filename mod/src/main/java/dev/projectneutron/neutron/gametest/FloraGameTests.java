@@ -125,7 +125,7 @@ public final class FloraGameTests {
 
     @GameTest(template = "empty", batch = "flora")
     public static void flowersStandOnSoilMossAndPearl(GameTestHelper helper) {
-        for (String shape : List.of("low", "tall", "queen", "crystal", "bell", "fan", "night", "spire", "showpiece")) {
+        for (String shape : List.of("low", "tall", "broad", "crystal", "bell", "fan", "night", "spire", "showpiece")) {
             Block plant = of(shape);
             boolean tall = plant instanceof DoublePlantBlock;
             for (Block ground : List.of(Blocks.GRASS_BLOCK, Blocks.MOSS_BLOCK, BuildingBlocks.PEARL.get())) {
@@ -517,7 +517,7 @@ public final class FloraGameTests {
     @GameTest(template = "empty", batch = "flora")
     public static void boneMealGivesAnotherFlower(GameTestHelper helper) {
         helper.setBlock(GROUND, Blocks.GRASS_BLOCK);
-        for (String shape : List.of("low", "tall", "queen", "bell", "spire", "night")) {
+        for (String shape : List.of("low", "tall", "broad", "bell", "spire", "night")) {
             helper.assertTrue(put(helper, of(shape), GROUND, Direction.UP), shape + " stands");
             helper.assertTrue(BoneMealItem.growCrop(new ItemStack(Items.BONE_MEAL), helper.getLevel(), helper.absolutePos(FOOT)), shape + " takes bone meal");
             int got = dropped(helper, of(shape));

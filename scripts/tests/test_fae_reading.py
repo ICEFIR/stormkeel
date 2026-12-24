@@ -62,7 +62,7 @@ class FaeReadingTest(unittest.TestCase):
     def test_no_two_colours_share_a_plane(self) -> None:
         """Else the two flicker through each other."""
         shapes = {f"shelf {left} {right} {top}": reading.shell(left, right, top) for left, right in reading.OPEN for top in (False, True)}
-        shapes |= {f"{draw.__name__} {ends}": draw(*ends) for draw in (reading.bench, reading.table, reading.stair) for ends in reading.OPEN} | {f"lamp {wall}": reading.lamp(wall) for wall in (False, True)} | {f"casket {ends}": reading.casket(*ends, 0) for ends in reading.OPEN} | {"ring": reading.ring(True)}
+        shapes |= {f"{draw.__name__} {ends}": draw(*ends) for draw in (reading.bench, reading.table, reading.stair) for ends in reading.OPEN} | {f"lamp {wall}": reading.lamp(wall) for wall in (False, True)} | {f"casket {ends}": reading.casket(*ends, 0) for ends in reading.OPEN} | {f"door {upper} {handle}": reading.door(upper, handle) for upper in (False, True) for handle in ("left", "right")} | {f"closed {ends}": [*reading.shell(*ends, True), *reading.closed(*ends)] for ends in reading.OPEN} | {f"case {left} {right} {top}": [*reading.case(left, right, top), *reading.pane(left, right, top)] for left, right in reading.OPEN for top in (False, True)} | {"ring": reading.ring(True)}
         sides = {"left": (0, 0), "right": (0, 1), "down": (1, 0), "up": (1, 1), "front": (2, 0), "back": (2, 1)}
         for name, boxes in shapes.items():
             for a, b in itertools.combinations(boxes, 2):
@@ -74,17 +74,36 @@ class FaeReadingTest(unittest.TestCase):
                     self.assertFalse(all(min(spans[0][i][1], spans[1][i][1]) > max(spans[0][i][0], spans[1][i][0]) for i in others), f"{name}, {side}: {a} and {b}")
 
     def test_every_state_of_the_shelf_is_drawn_once(self) -> None:
-        parts = reading.files()[f"{ASSETS}/blockstates/fae_bookshelf.json"]["multipart"]
         fits = lambda when, state: all(state[k] in v.split("|") for k, v in when.items())
         names = lambda part: [use["model"] for use in (part["apply"] if isinstance(part["apply"], list) else [part["apply"]])]
-        sides = ("false", "true")
-        for left, right, top, closed, first, second in itertools.product(sides, sides, sides, sides, *[("empty", "book", "crystal", "kept_book", "kept_crystal", "kept_other")] * 2):
-            state = dict(facing="north", left=left, right=right, top=top, closed=closed, first=first, second=second)
-            drawn = [names(p)[0].rpartition("/")[2] for p in parts if fits(p["when"], state)]
-            self.assertEqual(sum(n.startswith("fae_books_") for n in drawn), 4 + first.endswith("book") + second.endswith("book"), state)
-            self.assertEqual((sum(n.startswith("fae_slate") for n in drawn), sum(n.startswith("fae_casket") for n in drawn)), tuple(first.endswith(kind) + second.endswith(kind) for kind in ("crystal", "other")), state)
-            self.assertEqual(sum(n.startswith("fae_bookshelf") for n in drawn), 1 + (top == closed == "true" and "true" in (left, right)), state)
-            self.assertEqual(len(drawn), len(set(drawn)), state)
+        sides, kinds = ("false", "true"), ("empty", "book", "crystal", "kept_book", "kept_crystal", "kept_other")
+        for block, small in (("fae_bookshelf", "fae"), ("fae_wall_case", "fae_case")):
+            parts = reading.files()[f"{ASSETS}/blockstates/{block}.json"]["multipart"]
+            for left, right, top, closed, first, second in itertools.product(sides, sides, sides, sides, kinds, kinds):
+                state = dict(facing="north", left=left, right=right, top=top, closed=closed, first=first, second=second)
+                drawn = [names(p)[0].rpartition("/")[2] for p in parts if fits(p["when"], state)]
+                count = lambda piece: sum(n.startswith(piece) for n in drawn)
+                self.assertEqual(count(f"{small}_books_"), 4 + first.endswith("book") + second.endswith("book"), state)
+                self.assertEqual((count(f"{small}_slate"), count(f"{small}_casket")), tuple(first.endswith(kind) + second.endswith(kind) for kind in ("crystal", "other")), state)
+                self.assertEqual(count(block), 2 if block == "fae_wall_case" else 1 + (top == closed == "true"), state)
+                self.assertEqual(len(drawn), len(set(drawn)), state)
+
+    def test_a_wall_case_is_closed_from_below(self) -> None:
+        """Nothing tells it what stands under it, so each one has its whole underside."""
+        for (left, right), top in itertools.product(reading.OPEN, (False, True)):
+            under = [b for b in reading.case(left, right, top) if b.y[0] == 0 and "down" not in b.bare.split()]
+            for x, z in itertools.product(range(reading.WIDE), range(reading.SLIM + 2, reading.WIDE)):
+                self.assertTrue(any(b.x[0] <= x < b.x[1] and b.z[0] <= z < b.z[1] for b in under), f"{left} {right} {top}: open at {x}, {z}")
+
+    def test_all_in_a_wall_case_stands_between_its_glass_and_its_back(self) -> None:
+        for (left, right), column, look in itertools.product(reading.OPEN, range(3), range(reading.LOOKS)):
+            low, high = reading.spans(left, right, reading.STILE)[column]
+            rows = {row: reading.books(left, right, row, column, look, reading.STILE) for row in reading.CASE_ROWS} | {draw.__name__: draw(left, right, column, reading.STILE) for draw in (reading.slate, reading.casket)}
+            for row, boxes in rows.items():
+                self.assertTrue(boxes, row)
+                for b in reading.slim(boxes):
+                    self.assertTrue(low <= b.x[0] < b.x[1] <= high and reading.SLIM + 1.2 < b.z[0] < b.z[1] <= 30.01, f"{row}: {b}")
+                    self.assertLess(b.y[1], 29 if row == "rail" else 32 if row == "upper" else 16, f"{row}: {b}")
 
     def test_what_lies_in_an_open_place_stays_inside_it(self) -> None:
         for (left, right), slot, draw in itertools.product(reading.OPEN, reading.PLACES, (reading.slate, reading.casket)):
@@ -101,8 +120,32 @@ class FaeReadingTest(unittest.TestCase):
         self.assertGreaterEqual(width, 32, "a person of 0.6 blocks must fit through where it meets the floor")
         self.assertEqual({b.y[1] for b in left + right if b.skin == "gold" and b.x[0] in (0, 28)} & {64}, {64})
 
+    def test_the_lip_is_closed_at_a_free_end(self) -> None:
+        for left, right in reading.OPEN:
+            lip = next(b for b in reading.closed(left, right) if b.z[0] == 0)
+            self.assertEqual(("left" not in lip.bare, "right" not in lip.bare), (left, right))
+
+    def test_a_door_opens_about_its_hinge(self) -> None:
+        """The place of the hinge, worked out from the turned drawing, is the same shut and open, and is where Minecraft has it."""
+        states = reading.files()[f"{ASSETS}/blockstates/fae_door.json"]["variants"]
+        corners = [(1, 0), (1, 1), (0, 1), (0, 0)]   # east and south of the block, clockwise from the north east
+        ways = ["north", "east", "south", "west"]
+        for way, hinge in itertools.product(ways, ("left", "right")):
+            at = set()
+            for on in ("false", "true"):
+                use = states[f"facing={way},half=lower,hinge={hinge},open={on}"]
+                turns = use.get("y", 0) // 90
+                at.add(corners[(turns + (0 if use["model"].endswith("right") else 3)) % 4])   # a handle on the right leaves the hinge at the drawing's left, which is east
+            behind = ways[(ways.index(way) + 2) % 4]
+            beside = ways[(ways.index(way) + (3 if hinge == "left" else 1)) % 4]
+            edge = {"north": (1, 0), "south": (1, 1), "east": (0, 1), "west": (0, 0)}
+            wanted = [0, 0]
+            for side in (behind, beside):
+                wanted[edge[side][0]] = edge[side][1]
+            self.assertEqual(at, {tuple(wanted)}, f"{way} {hinge}")
+
     def test_the_ship_checker_knows_every_state(self) -> None:
-        for name in reading.NAMES:
+        for name in {*reading.NAMES} - {"fae_door"}:   # a door is a family of its own
             self.assertIn(f"neutron:{name}", FURNITURE)
 
 

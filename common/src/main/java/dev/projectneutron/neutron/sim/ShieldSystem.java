@@ -9,7 +9,6 @@ import dev.projectneutron.neutron.mixin.ProjectileAccessor;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
-import dev.projectneutron.neutron.net.NeutronShieldsPayload.Push;
 import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload.AudioCueDto;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload.VfxCueDto;
@@ -40,12 +39,10 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -54,8 +51,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.LongPredicate;
 import java.util.function.LongSupplier;
@@ -86,7 +81,6 @@ final class ShieldSystem {
     private static final double HALF_DIAGONAL = 0.867;
     /** The most commands one shield needs, and so many are kept free for the end of a batch. */
     private static final int ROOM = 6;
-    private static final Vec2[] NO_SHEETS = {};
     /** So often it is looked whether a ship was built on. */
     private static final int LOOK_TICKS = 20;
     /** Who builds on and on gets a new shield after so many looks, though it does not rest. */
@@ -121,7 +115,7 @@ final class ShieldSystem {
         /** The body round all of her, its middle counted from the ship's corner; null before the first. */
         @Nullable ShieldBody body;
         ShieldFit.@Nullable Fit fit;
-        boolean isOfSheets;
+        boolean isGem;
         /** The same as what a shot is asked about. */
         @Nullable Target oval;
         /** From a place aboard, counted from the ship's corner, to the same in its level. */
@@ -165,15 +159,13 @@ final class ShieldSystem {
         boolean hit;
         boolean bounced;
         boolean broke;
+        /** When it last broke, see {@link NeutronSimManager#order}. */
+        long brokeAt;
+        /** Whether it stood when the tick began. */
+        boolean stoodBefore;
         Vec3 hitAt = Vec3.ZERO;
         /** All hits since the last sync, for the eye. */
         final List<Hit> hits = new ArrayList<>();
-        /** How far each of its sheets of light is to be from its place; null if it has none. */
-        Vec2 @Nullable [] goals;
-        /** How those sheets move that are not at rest, by their number. */
-        final Map<Integer, SheetWay> ways = new TreeMap<>();
-        /** The sheets that were told to go somewhere else since the last sync. */
-        final List<Push> pushes = new ArrayList<>();
 
         Shield(int id, ShieldSource source, BlockPos block, ShieldBody body, Space space) {
             this.id = id;
@@ -229,9 +221,16 @@ final class ShieldSystem {
     private record Target(int number, Space space, Vec3 center, ShieldBody body, @Nullable Shield one) {}
 
     /** One target a shot may meet, the flight in the world, and how it looks from there, see {@link ShieldWay}. */
-    private record Path(Target target, Vec3 start, Vec3 end, Vec3[] seen) {}
+    private record Path(Target target, Vec3 start, Vec3 end, Vec3[] seen) {
+        /** After which share of the flight it comes in, or infinity. */
+        double entry() {
+            return ShieldWay.entry(seen, target.body);
+        }
+    }
 
     private final Map<ShieldSource, Shield> shields = new LinkedHashMap<>();
+    /** The number of the last break before this tick, see {@link NeutronSimManager#order}. */
+    private long begun;
     private final Int2ObjectMap<Shield> byId = new Int2ObjectOpenHashMap<>();
     private final Map<BlockEntity, Helper> helpers = new LinkedHashMap<>();
     private final Int2ObjectMap<Helper> helpersById = new Int2ObjectOpenHashMap<>();
@@ -253,8 +252,6 @@ final class ShieldSystem {
 
     /** Shields that changed since players were last told, each once. */
     private final Set<Shield> news = new LinkedHashSet<>();
-    /** Those with sheets of light that are not at rest. */
-    private final Set<Shield> gliding = new LinkedHashSet<>();
     private final Set<ResourceKey<Level>> stale = new LinkedHashSet<>();
 
     private final ShotQueue<Flight> shots = new ShotQueue<>(ROOM);
@@ -303,7 +300,6 @@ final class ShieldSystem {
         freed = 0;
         freedHelpers = 0;
         news.clear();
-        gliding.clear();
         stale.clear();
         shots.clear();
         forgetAsked();
@@ -362,7 +358,6 @@ final class ShieldSystem {
         changed.remove(shield);
         waiting.remove(shield);
         news.remove(shield);
-        gliding.remove(shield);
         if (shield.placed) {
             removed.add(shield.id);
             freed++;
@@ -599,13 +594,13 @@ final class ShieldSystem {
         ship.eachColumn((x, z, low, high) -> outline.add(x - corner.getX(), z - corner.getZ(), low - corner.getY(), high - corner.getY()));
         if (!outline.isEmpty()) {
             space.fit = ShieldFit.around(outline);
-            space.isOfSheets = hasSheets(space);
+            space.isGem = isDwarven(space);
             putOn(space);
         }
     }
 
-    /** A ship has sheets if the first of her projectors is dwarven. */
-    private static boolean hasSheets(Space space) {
+    /** Whether the first of her projectors is: then her shield has flat faces. */
+    private static boolean isDwarven(Space space) {
         for (Shield shield : space.shields) {
             if (isRoundShip(shield)) {
                 return shield.source.people() == ShieldPeople.DWARF;
@@ -616,14 +611,14 @@ final class ShieldSystem {
 
     /** Another people may have taken over her shield. */
     private void dress(Space space) {
-        if (space.fit != null && hasSheets(space) != space.isOfSheets && space.shields.stream().anyMatch(ShieldSystem::isRoundShip)) {
-            space.isOfSheets = !space.isOfSheets;
+        if (space.fit != null && isDwarven(space) != space.isGem && space.shields.stream().anyMatch(ShieldSystem::isRoundShip)) {
+            space.isGem = !space.isGem;
             putOn(space);
         }
     }
 
     private void putOn(Space space) {
-        space.body = space.isOfSheets ? space.fit.sheets() : space.fit.oval();
+        space.body = space.isGem ? space.fit.sheets() : space.fit.oval();
         space.oval = new Target(space.number, space, space.body.middle().add(Vec3.atLowerCornerOf(space.offset)), space.body.at(Vec3.ZERO), null);
         space.shields.forEach(this::wear);
     }
@@ -636,15 +631,6 @@ final class ShieldSystem {
         }
         ShieldBody body = made.at(made.middle().add(Vec3.atLowerCornerOf(shield.space.offset)).subtract(shield.center));
         if (!body.equals(shield.body)) {
-            if (body.sheets() == null || shield.body.sheets() == null || !body.sheets().equals(shield.body.sheets())) {
-                shield.goals = body.sheets() == null ? null : new Vec2[ShieldSheets.COUNT]; // as in Rust, all of a new body are at rest
-                shield.ways.clear();
-                shield.pushes.clear();
-                shield.hits.clear(); // they were told as places on the old body
-                if (shield.goals != null) {
-                    Arrays.fill(shield.goals, Vec2.ZERO);
-                }
-            }
             shield.body = body;
             shield.reshaped = true;
             changed.add(shield);
@@ -667,25 +653,13 @@ final class ShieldSystem {
                     changedStep(shield, event.shieldStep());
                 }
             }
-            case NativeSimBridge.EVT_SHIELD_SHEET -> {
-                Shield shield = byId.get(event.tagOrBloc());
-                int sheet = event.shieldSheetMoved();
-                if (shield != null && shield.goals != null && sheet < ShieldSheets.COUNT) {
-                    SheetWay way = event.shieldSheetWay();
-                    shield.goals[sheet] = way.goal();
-                    shield.ways.put(sheet, way);
-                    shield.pushes.add(Push.of(shield.id, sheet, way));
-                    gliding.add(shield);
-                    news.add(shield);
-                }
-            }
             case NativeSimBridge.EVT_SHIELD_HIT -> {
                 Shield shield = byId.get(event.shieldId());
                 Vec3 seen = new Vec3(event.posX() - 0.5, event.posY() - 0.5, event.posZ() - 0.5);
                 if (shield != null && (event.shieldFlags() & NativeSimBridge.SHIELD_BY_ROUND) != 0) {
                     wasHit(shield, shield.space.motion == null ? shield.center.add(seen) : ShieldWay.onShip(shield.space.motion, shield.body, shield.center, seen, event.shieldHitTime()), event.shieldFlags());
                 } else if (shield != null && shots.get(event.tagOrBloc()) instanceof Flight flight) {
-                    wasHit(shield, stop(flight, shield, seen, event.shieldHitTime(), event.shieldBounced(), event.shieldSheet()), event.shieldFlags());
+                    wasHit(shield, stop(flight, shield, seen, event), event.shieldFlags());
                 }
             }
             case NativeSimBridge.EVT_SHIELD_REFUSED -> refuse(event.tagOrBloc(), event.shieldRefusedIsHelper(), event.primaryU64());
@@ -699,15 +673,6 @@ final class ShieldSystem {
             news.add(shield);
         }
         shield.source.setChanged();
-    }
-
-    /** All sheets of light move as Rust has just moved them: it tells first and moves them then. Call it after the events of each step of time, not of a batch that only brings commands. */
-    void stepped() {
-        gliding.removeIf(shield -> {
-            shield.ways.replaceAll((sheet, way) -> way.after(1.0f));
-            shield.ways.values().removeIf(SheetWay::isAtRest);
-            return shield.ways.isEmpty();
-        });
     }
 
     /** If there are too many, the lightest is not shown. The one that broke the shield always is. */
@@ -725,13 +690,14 @@ final class ShieldSystem {
     private void wasHit(Shield shield, Vec3 point, int flags) {
         shield.hit = true;
         shield.hitAt = point;
-        show(shield.hits, Hit.on(shield.id, shield.body, NativeSimBridge.sheetOf(flags), point.subtract(shield.center).subtract(shield.body.middle()), NativeSimBridge.blowOf(flags)).breaking((flags & NativeSimBridge.SHIELD_BROKE) != 0));
+        show(shield.hits, Hit.of(shield.id, point.subtract(shield.center).subtract(shield.body.middle()), NativeSimBridge.blowOf(flags)).taking(NativeSimBridge.shareOf(flags)).breaking((flags & NativeSimBridge.SHIELD_BROKE) != 0));
         shield.bounced = (flags & NativeSimBridge.SHIELD_BOUNCED) != 0;
         if (news.add(shield)) {
             shield.source.setChanged(); // also if nobody can see it: the wait begins anew
         }
         if ((flags & NativeSimBridge.SHIELD_BROKE) != 0) {
             shield.broke = true;
+            shield.brokeAt = manager.nextOrder();
             shield.step = NeutronShieldsPayload.STEP_BROKEN;
         }
     }
@@ -797,17 +763,11 @@ final class ShieldSystem {
         );
     }
 
-    /** How the sheets of light of this shield move that are not at rest. */
-    List<Push> pushed(int id) {
-        return byId.get(id) instanceof Shield shield ? shield.ways.entrySet().stream().map(way -> Push.of(id, way.getKey(), way.getValue())).toList() : List.of();
-    }
-
     /** Each shield that looks different since the last sync, once, and where it was hit, with how far that shield is from the eye: below 0 inside. */
-    void eachNews(ResourceKey<Level> dimension, Vec3 eye, IntConsumer tell, ObjDoubleConsumer<Hit> tellHit, Consumer<Push> tellPush) {
+    void eachNews(ResourceKey<Level> dimension, Vec3 eye, IntConsumer tell, ObjDoubleConsumer<Hit> tellHit) {
         for (Shield shield : news) {
             if (shield.space.level.dimension() == dimension) {
                 tell.accept(shield.id);
-                shield.pushes.forEach(tellPush);
                 ShipMotion motion = shield.hits.isEmpty() ? null : ShipMotion.of(shield.space.level, shield.space.shipId);
                 if (motion != null) {
                     double away = shield.body.gap(motion.onShipAt(eye, 0.0).subtract(shield.center));
@@ -817,7 +777,7 @@ final class ShieldSystem {
         }
     }
 
-    /** One sound for each shield that was hit since the last sync, and sparks where something bounced. */
+    /** The sound of each shield that broke since the last sync, and sound and sparks where something bounced. Any other hit the clients let sound themselves, as its wave comes to them. */
     void sound(ServerLevel level, List<AudioCueDto> sounds, List<VfxCueDto> sparks) {
         for (Shield s : news) {
             if (!s.hit || s.space.level != level) {
@@ -833,10 +793,6 @@ final class ShieldSystem {
             } else if (s.bounced) {
                 sounds.add(new AudioCueDto(NativeSimBridge.SOUND_ARMOR_RICOCHET, NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT, style, s.space.shipId, x, y, z, 1.0f, 1.15f, 0.0f, 0));
                 sparks.add(new VfxCueDto(NativeSimBridge.VFX_RICOCHET_SPARKS, style, s.space.shipId, x, y, z, 1.0f));
-            } else {
-                // The weaker it is, the higher it rings.
-                float weakness = 1.0f - Math.min(1.0f, (float) s.step / NeutronShieldsPayload.STRENGTH_STEPS);
-                sounds.add(new AudioCueDto(NativeSimBridge.SOUND_SHIELD_HEX_HIT, NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT, style, s.space.shipId, x, y, z, 0.95f, 0.85f + 0.6f * weakness, 0.0f, 0));
             }
         }
     }
@@ -846,7 +802,6 @@ final class ShieldSystem {
             shield.source.setChanged(); // once more, for all that came after a save within the tick
             shield.hit = false;
             shield.hits.clear();
-            shield.pushes.clear();
             shield.bounced = false;
             shield.broke = false;
         }
@@ -932,18 +887,18 @@ final class ShieldSystem {
         }
     }
 
-    /** See {@link NeutronSimManager#shieldsRound}. Ships are where this tick takes them. */
-    void round(ServerLevel level, Vec3 at, long tick, IntConsumer visit) {
+    /** See {@link NeutronSimManager#shieldsRound}. */
+    void round(ServerLevel level, Vec3 at, double time, long order, long tick, IntConsumer visit) {
         if (shields.isEmpty()) {
             return;
         }
         lookAtShips(tick);
         for (Space space : spaces.values()) {
             if (space.level == level && space.motion != null) {
-                Vec3 here = space.motion.onShipAt(at, 1.0);
-                findNear(space, here, here, 0.0);
+                Vec3 here = space.motion.onShipAt(at, time);
+                findNear(space, here, here, 0.0, order);
                 for (Target target : near) {
-                    if (target.body.holds(here.subtract(target.center)) && stands(target)) {
+                    if (ShieldWay.holds(space.motion, target.body, target.center, at, time) && stood(target, order)) {
                         visit.accept(target.number);
                     }
                 }
@@ -951,38 +906,24 @@ final class ShieldSystem {
         }
     }
 
-    /** See {@link NeutronSimManager#isSheltered}. Ships and sheets are where this tick takes them. */
-    boolean covers(ServerLevel level, Vec3 blow, Vec3 place, IntSet cameThrough, long tick) {
+    /** See {@link NeutronSimManager#isSheltered}. */
+    boolean covers(ServerLevel level, Vec3 place, double time, long order, IntSet cameThrough, long tick) {
         if (shields.isEmpty()) {
             return false;
         }
         lookAtShips(tick);
         for (Space space : spaces.values()) {
             if (space.level == level && space.motion != null) {
-                Vec3 from = space.motion.onShipAt(blow, 1.0);
-                Vec3 to = space.motion.onShipAt(place, 1.0);
-                findNear(space, from, to, 0.0);
+                Vec3 here = space.motion.onShipAt(place, time);
+                findNear(space, here, here, 0.0, order);
                 for (Target target : near) {
-                    if (stands(target) && target.body.covers(from.subtract(target.center), to.subtract(target.center), pushes(target), cameThrough.contains(target.number))) {
+                    if (stood(target, order) && target.body.covers(here.subtract(target.center), cameThrough.contains(target.number))) {
                         return true;
                     }
                 }
             }
         }
         return false;
-    }
-
-    /** How far each sheet of light is from its place now, if there are any. */
-    private Vec2[] pushes(Target target) {
-        if (target.body.sheets() == null) {
-            return NO_SHEETS;
-        }
-        Vec2[] pushes = new Vec2[ShieldSheets.COUNT];
-        Arrays.fill(pushes, Vec2.ZERO);
-        if (holder(target.space) instanceof Shield shield) {
-            shield.ways.forEach((sheet, way) -> pushes[sheet] = way.now());
-        }
-        return pushes;
     }
 
     /** Before anything moves: every way that leads near a shield in this tick. */
@@ -1035,7 +976,7 @@ final class ShieldSystem {
         if (!(flights.get(shot) instanceof Flight flight) || flight.guards.isEmpty()) {
             return false;
         }
-        double entry = guard(flight) instanceof Path path ? entry(path) : Double.POSITIVE_INFINITY;
+        double entry = guard(flight) instanceof Path path ? path.entry() : Double.POSITIVE_INFINITY;
         if (entry > 1.0) {
             return false;
         }
@@ -1055,7 +996,7 @@ final class ShieldSystem {
         if (path == null) {
             return;
         }
-        double entry = entry(path);
+        double entry = path.entry();
         double flown = shot.position().subtract(flight.guardedFrom).dot(flight.guardedWay) / flight.guardedWay.lengthSqr();
         if (flown > entry) {
             shot.setPos(ShieldWay.inWorld(path.target.space.motion, path.target.body, path.target.center, ShieldWay.before(path.seen, entry, BEFORE_SHIELD), 1.0));
@@ -1065,28 +1006,14 @@ final class ShieldSystem {
         }
     }
 
-    private double entry(Path path) {
-        ShieldSheets sheets = path.target.body.sheets();
-        if (sheets == null) {
-            return ShieldWay.entry(path.seen, path.target.body);
-        }
-        Shield holds = holder(path.target.space);
-        return holds == null ? Double.POSITIVE_INFINITY : ShieldWay.entry(path.seen, (from, to) -> sheets.entry(from, to, holds.goals));
-    }
-
-    /** Whose sheets of light stand round a ship: as in Rust, those of the shield with the lowest number. Null if none stand. */
-    private @Nullable Shield holder(Space space) {
-        return space.shields.stream().filter(s -> isRoundShip(s) && stands(s) && s.goals != null).min(Comparator.comparingInt(s -> s.id)).orElse(null);
-    }
-
     /** The way to the first shield that a guarded shot comes to, of those that are up at this moment. */
     private @Nullable Path guard(Flight flight) {
         Path first = null;
         double best = 1.0;
         for (Path path : flight.guards) {
-            double entry = entry(path);
+            double entry = path.entry();
             Shield one = path.target.one;
-            if (entry <= best && stands(path.target)) {
+            if (entry <= best && stood(path.target, NeutronSimManager.NOW)) {
                 first = path;
                 best = entry;
             }
@@ -1148,11 +1075,15 @@ final class ShieldSystem {
 
     /** Fills {@link #near} with the shields that come within reach of the line from one point to the other. On the ground all are balls round their block. */
     private void findNear(Space space, Vec3 from, Vec3 to, double reach) {
+        findNear(space, from, to, reach, NeutronSimManager.NOW);
+    }
+
+    /** The same as it was before all that has broken since. */
+    private void findNear(Space space, Vec3 from, Vec3 to, double reach, long order) {
         near.clear();
         if (space.isShip()) {
             addNear(space.shields, from, to, reach);
-            Vec3 ahead = !space.isOfSheets ? to : to.add(to.subtract(from).scale(ShieldSheets.LOOK_AHEAD)); // so early a sheet begins to move
-            if (space.oval != null && comesNear(space.oval.center, space.oval.body, from, ahead, reach) && mayStand(space)) {
+            if (space.oval != null && comesNear(space.oval.center, space.oval.body, from, to, reach) && mayStand(space, order)) {
                 near.add(space.oval);
             }
             return;
@@ -1181,9 +1112,9 @@ final class ShieldSystem {
     }
 
     /** Whether a projector that makes the oval round the ship may be up. Which one takes a hit, Rust decides. */
-    private boolean mayStand(Space ship) {
+    private boolean mayStand(Space ship, long order) {
         for (Shield shield : ship.shields) {
-            if (isRoundShip(shield) && !waiting.contains(shield) && !isDown(manager.bridge(), shield)) {
+            if (isRoundShip(shield) && !waiting.contains(shield) && (stood(shield, order) || !isDown(manager.bridge(), shield))) {
                 return true;
             }
         }
@@ -1244,7 +1175,8 @@ final class ShieldSystem {
     }
 
     /** Stops the shot or lets it bounce. {@code seen} is where, from the middle of the shield. Returns the place on the ship. */
-    private Vec3 stop(Flight flight, Shield shield, Vec3 seen, float time, boolean bounced, int sheet) {
+    private Vec3 stop(Flight flight, Shield shield, Vec3 seen, NativeSimBridge.SimEvent event) {
+        float time = event.shieldHitTime();
         Projectile shot = flight.shot;
         ShipMotion motion = shield.space.motion;
         if (motion == null) {
@@ -1256,8 +1188,8 @@ final class ShieldSystem {
             return onShip;
         }
         flight.guards = List.of();
-        if (bounced) {
-            Vec3 outward = ShieldWay.inWorld(motion, shield.body, shield.center, seen.add(shield.body.outward(seen, sheet)), time).subtract(point);
+        if (event.shieldBounced()) {
+            Vec3 outward = ShieldWay.inWorld(motion, shield.body, shield.center, seen.add(shield.body.outward(seen, event.shieldFace())), time).subtract(point);
             // Seen from the shield it flies off as light from a mirror; the shield itself may move.
             Vec3 carried = motion.worldAt(onShip, 1.0).subtract(motion.worldAt(onShip, 0.0));
             Vec3 way = shot.getDeltaMovement().subtract(carried);
@@ -1338,7 +1270,7 @@ final class ShieldSystem {
             findNear(space, local, local, reach);
             for (int i = 0; i < near.size(); i++) {
                 Target target = near.get(i);
-                if (target.one != null && isDown(bridge, target.one) || isInside(target.body, local.subtract(target.center))) {
+                if (target.one != null && isDown(bridge, target.one) || target.body.gap(local.subtract(target.center)) < -0.01) {
                     continue; // surely down, or surely around the explosion; at the surface Rust decides
                 }
                 if (!open) {
@@ -1371,19 +1303,31 @@ final class ShieldSystem {
         }
     }
 
-    /** On the ship's side of a shield, or beside all sheets. */
-    private static boolean isInside(ShieldBody body, Vec3 place) {
-        return body.sheets() == null ? body.gap(place) < -0.01 : !body.sheets().isBefore(place.subtract(body.middle()));
-    }
-
     /** Whether it stood after the last call to Rust, whatever is to be told next. */
     private boolean stands(Shield shield) {
         int at = byId.get(shield.id) == shield && shield.placed ? manager.bridge().mirrorIndex(shield.id) : -1;
         return at >= 0 && manager.bridge().mirrorStrength(at) > 0.0f;
     }
 
-    private boolean stands(Target target) {
-        return target.one != null ? stands(target.one) : target.space.shields.stream().anyMatch(s -> isRoundShip(s) && stands(s));
+    /**
+     * Whether it stood then. A hit comes before the time of its tick passes, in which a shield without power may fade to nothing. One that comes up in
+     * just that time counts as standing.
+     */
+    private boolean stood(Shield shield, long order) {
+        return stands(shield) || order != NeutronSimManager.NOW && (shield.brokeAt > order || shield.placed && shield.stoodBefore && shield.brokeAt <= begun);
+    }
+
+    /** Before a tick in which something may be hit. One that Rust is only told of in this tick comes with the strength that its block kept; if there is no room for it, it is not `placed` later. */
+    void noteWhoStands() {
+        begun = manager.order();
+        for (Shield shield : byId.values()) {
+            ShieldCharge kept = shield.source.charge();
+            shield.stoodBefore = shield.placed ? stands(shield) : shield.source.isActive() && !kept.isBroken() && kept.strength() > 0.0f;
+        }
+    }
+
+    private boolean stood(Target target, long order) {
+        return target.one != null ? stood(target.one, order) : target.space.shields.stream().anyMatch(s -> isRoundShip(s) && stood(s, order));
     }
 
     /** Whether it surely stops nothing: Rust has it, nothing about it waits to be sent, and it is broken or empty. */

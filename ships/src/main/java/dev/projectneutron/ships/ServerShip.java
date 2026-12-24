@@ -50,6 +50,7 @@ public final class ServerShip {
     /** What has left the ship and is not in the world yet. */
     final CargoLedger cargo;
     final ShipHelm helm = new ShipHelm(this);
+    final ShipMark mark = new ShipMark(this);
 
     final Set<ServerPlayer> watchers = new LinkedHashSet<>();
     /** Chunks each watcher has not been sent yet. */

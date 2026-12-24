@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/fae_reading_ivory",
+    "ivory": "neutron:block/fae_reading_ivory",
+    "night": "neutron:block/fae_reading_night"
+  },
+  "elements": [
+    {"from": [1.0, 0.0, 9.0], "to": [15.0, 1.0, 15.0], "faces": {"north": {"uv": [1.0, 15.0, 15.0, 16.0], "texture": "#ivory"}, "up": {"uv": [15.0, 15.0, 1.0, 9.0], "texture": "#ivory"}, "down": {"uv": [1.0, 9.0, 15.0, 15.0], "texture": "#ivory", "cullface": "down"}}},
+    {"from": [1.0, 8.0, 9.0], "to": [15.0, 9.0, 15.0], "faces": {"north": {"uv": [1.0, 7.0, 15.0, 8.0], "texture": "#ivory"}, "up": {"uv": [15.0, 15.0, 1.0, 9.0], "texture": "#ivory"}, "down": {"uv": [1.0, 9.0, 15.0, 15.0], "texture": "#ivory"}}},
+    {"from": [1.0, 0.0, 15.0], "to": [15.0, 16.0, 16.0], "faces": {"north": {"uv": [1.0, 0.0, 15.0, 16.0], "texture": "#night"}, "south": {"uv": [1.0, 0.0, 15.0, 16.0], "texture": "#night", "cullface": "south"}, "down": {"uv": [1.0, 15.0, 15.0, 16.0], "texture": "#night", "cullface": "down"}}},
+    {"from": [15.0, 0.0, 8.0], "to": [16.0, 16.0, 16.0], "faces": {"north": {"uv": [0.0, 0.0, 1.0, 16.0], "texture": "#ivory"}, "south": {"uv": [0.0, 0.0, 1.0, 16.0], "texture": "#ivory", "cullface": "south"}, "east": {"uv": [8.0, 0.0, 16.0, 16.0], "texture": "#ivory", "cullface": "east"}, "west": {"uv": [8.0, 0.0, 16.0, 16.0], "texture": "#ivory"}, "down": {"uv": [0.0, 8.0, 1.0, 16.0], "texture": "#ivory", "cullface": "down"}}},
+    {"from": [0.0, 0.0, 8.0], "to": [1.0, 16.0, 16.0], "faces": {"north": {"uv": [15.0, 0.0, 16.0, 16.0], "texture": "#ivory"}, "south": {"uv": [15.0, 0.0, 16.0, 16.0], "texture": "#ivory", "cullface": "south"}, "east": {"uv": [8.0, 0.0, 16.0, 16.0], "texture": "#ivory"}, "west": {"uv": [8.0, 0.0, 16.0, 16.0], "texture": "#ivory", "cullface": "west"}, "down": {"uv": [15.0, 8.0, 16.0, 16.0], "texture": "#ivory", "cullface": "down"}}}
+  ]
+}

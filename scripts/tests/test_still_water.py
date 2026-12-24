@@ -17,7 +17,7 @@ from ship_parts.block_models import Models  # noqa: E402
 from ship_parts.build_check import FAMILIES, FLUID, misjoined, role  # noqa: E402
 from ship_parts.game_textures import GameFiles, game_is_here  # noqa: E402
 
-BLOCK = Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron/block/StillWaterBlock.java"
+BLOCK = Path(__file__).resolve().parents[2] / "common/src/main/java/dev/projectneutron/neutron/block/StillWaterBlock.java"
 
 
 class StillWater(unittest.TestCase):

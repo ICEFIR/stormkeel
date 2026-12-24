@@ -16,7 +16,7 @@ final class SunHourTest {
         assertEquals(0.0f, noon.low(), 1e-4f);
         assertEquals(0.0f, noon.night(), 1e-4f);
         assertTrue(noon.glow() < 0.5f, "lamps are weak against the sun");
-        assertEquals(1.0f, noon.way().y, 1e-3f);
+        assertStandsInTheSouth(noon);
     }
 
     @Test
@@ -34,7 +34,20 @@ final class SunHourTest {
         assertEquals(0.0f, midnight.low(), 1e-4f);
         assertEquals(1.0f, midnight.night(), 1e-4f);
         assertEquals(1.0f, midnight.glow(), 1e-4f);
-        assertEquals(1.0f, midnight.way().y, 1e-3f);
+        assertStandsInTheSouth(midnight);
+    }
+
+    private static void assertStandsInTheSouth(SunHour hour) {
+        assertEquals(0.0f, hour.way().x, 1e-3f);
+        assertEquals((float) Math.cos(Math.toRadians(30.0)), hour.way().y, 1e-3f);
+        assertTrue(hour.way().z > 0.0f, "south is where z grows");
+    }
+
+    @Test
+    void theTiltLeavesTheHorizonAlone() {
+        SunHour set = SunHour.of(Mth.HALF_PI);
+        assertEquals(-1.0f, set.way().x, 1e-3f);
+        assertEquals(0.0f, set.way().z, 1e-3f);
     }
 
     @Test

@@ -1,0 +1,31 @@
+{
+  "variants": {
+    "across=0,along=0": {
+      "model": "neutron:block/dwarven_furniture/wheel_lamp_0_0"
+    },
+    "across=0,along=1": {
+      "model": "neutron:block/dwarven_furniture/wheel_lamp_0_1"
+    },
+    "across=0,along=2": {
+      "model": "neutron:block/dwarven_furniture/wheel_lamp_0_2"
+    },
+    "across=1,along=0": {
+      "model": "neutron:block/dwarven_furniture/wheel_lamp_1_0"
+    },
+    "across=1,along=1": {
+      "model": "neutron:block/dwarven_furniture/wheel_lamp_1_1"
+    },
+    "across=1,along=2": {
+      "model": "neutron:block/dwarven_furniture/wheel_lamp_1_2"
+    },
+    "across=2,along=0": {
+      "model": "neutron:block/dwarven_furniture/wheel_lamp_2_0"
+    },
+    "across=2,along=1": {
+      "model": "neutron:block/dwarven_furniture/wheel_lamp_2_1"
+    },
+    "across=2,along=2": {
+      "model": "neutron:block/dwarven_furniture/wheel_lamp_2_2"
+    }
+  }
+}

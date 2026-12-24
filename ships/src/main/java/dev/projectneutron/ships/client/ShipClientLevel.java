@@ -1,5 +1,6 @@
 package dev.projectneutron.ships.client;
 
+import dev.projectneutron.ships.ShipSurroundings;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import dev.engine_room.flywheel.api.visualization.VisualizationLevel;
 import dev.projectneutron.ships.ShipHostLevel;
@@ -34,7 +35,7 @@ import org.jetbrains.annotations.Nullable;
  * The client's copy of one ship's plot. Block entities tick and Flywheel builds visuals in it as in any client level.
  * Light is read from the world around the drawn position; sounds and particles are sent there.
  */
-public final class ShipClientLevel extends ClientLevel implements VisualizationLevel {
+public final class ShipClientLevel extends ClientLevel implements VisualizationLevel, ShipSurroundings.OfShips {
     private final ClientShip ship;
     private final ClientLevel world;
     private final Renderer renderer;
@@ -94,6 +95,11 @@ public final class ShipClientLevel extends ClientLevel implements VisualizationL
     }
 
     // --- The edge of the ship, as the server sees it (ShipHostLevel), so that nobody predicts a block it will refuse. ---
+
+    @Override
+    public boolean isBeyondEdge(BlockPos pos) {
+        return ship != null && !ship.contains(pos);
+    }
 
     @Override
     public BlockState getBlockState(BlockPos pos) {

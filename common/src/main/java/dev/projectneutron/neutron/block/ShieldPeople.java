@@ -5,7 +5,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.util.StringRepresentable;
 
-/** Whose craft a shield projector is. It decides how the shield looks, and dwarves raise sheets of light round a ship instead of an oval. */
+/** Whose craft a shield projector is. It decides how the shield looks, and dwarves raise one with flat faces round a ship instead of an oval. */
 public enum ShieldPeople implements StringRepresentable {
     PLAIN("plain"), FAE("fae"), HUMAN("human"), DWARF("dwarf");
 

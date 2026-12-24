@@ -91,6 +91,8 @@ class GameTextures(unittest.TestCase):
             with self.subTest(block):
                 self.assertRaises(KeyError, self.files.key, block)
                 self.assertTrue(self.files.faces(self.files.key(any_way(block)))[0].startswith("neutron:block/"))
+        for face in ("floor", "ceiling", "wall"):   # ours in a shape of the game, of which only the picture is ours
+            self.assertTrue(self.files.faces(f"neutron:dark_iron_lantern[face={face}]")[0].startswith("neutron:block/dwarven_furniture_"), face)
         self.assertEqual("lamp[lit=true]", any_way("lamp[facing=?,lit=true]"))
         self.assertEqual("lamp", any_way("lamp"))
 

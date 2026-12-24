@@ -1,0 +1,19 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/dwarven_furniture_oak",
+    "bronze": "neutron:block/dwarven_furniture_bronze",
+    "iron": "neutron:block/dwarven_furniture_iron",
+    "oak": "neutron:block/dwarven_furniture_oak"
+  },
+  "elements": [
+    {"from": [4.0, -8.0, 6.0], "to": [12.0, -7.0, 10.0], "faces": {"north": {"uv": [4.0, 7.0, 12.0, 8.0], "texture": "#oak"}, "south": {"uv": [4.0, 7.0, 12.0, 8.0], "texture": "#oak"}, "east": {"uv": [6.0, 7.0, 10.0, 8.0], "texture": "#oak"}, "west": {"uv": [6.0, 7.0, 10.0, 8.0], "texture": "#oak"}, "up": {"uv": [12.0, 10.0, 4.0, 6.0], "texture": "#oak"}, "down": {"uv": [4.0, 6.0, 12.0, 10.0], "texture": "#oak"}}},
+    {"from": [5.0, -5.5, 7.25], "to": [11.0, -0.5, 8.75], "faces": {"north": {"uv": [5.0, 0.5, 11.0, 5.5], "texture": "#bronze"}, "south": {"uv": [5.0, 0.5, 11.0, 5.5], "texture": "#bronze"}, "east": {"uv": [7.25, 0.5, 8.75, 5.5], "texture": "#bronze"}, "west": {"uv": [7.25, 0.5, 8.75, 5.5], "texture": "#bronze"}, "up": {"uv": [11.0, 8.75, 5.0, 7.25], "texture": "#bronze"}, "down": {"uv": [5.0, 7.25, 11.0, 8.75], "texture": "#bronze"}}},
+    {"from": [5.5, -6.25, 7.3], "to": [10.5, 0.25, 8.7], "faces": {"north": {"uv": [5.5, 9.5, 10.5, 16.0], "texture": "#bronze"}, "south": {"uv": [5.5, 9.5, 10.5, 16.0], "texture": "#bronze"}, "east": {"uv": [7.3, 9.5, 8.7, 16.0], "texture": "#bronze"}, "west": {"uv": [7.3, 9.5, 8.7, 16.0], "texture": "#bronze"}, "up": {"uv": [10.5, 8.7, 5.5, 7.3], "texture": "#bronze"}, "down": {"uv": [5.5, 7.3, 10.5, 8.7], "texture": "#bronze"}}},
+    {"from": [7.25, -7.0, 7.2], "to": [8.75, -6.0, 8.8], "faces": {"north": {"uv": [7.25, 6.0, 8.75, 7.0], "texture": "#bronze"}, "south": {"uv": [7.25, 6.0, 8.75, 7.0], "texture": "#bronze"}, "east": {"uv": [7.2, 6.0, 8.8, 7.0], "texture": "#bronze"}, "west": {"uv": [7.2, 6.0, 8.8, 7.0], "texture": "#bronze"}, "up": {"uv": [8.75, 8.8, 7.25, 7.2], "texture": "#bronze"}, "down": {"uv": [7.25, 7.2, 8.75, 8.8], "texture": "#bronze"}}},
+    {"from": [7.25, 0.0, 7.2], "to": [8.75, 1.0, 8.8], "faces": {"north": {"uv": [7.25, 15.0, 8.75, 16.0], "texture": "#bronze"}, "south": {"uv": [7.25, 15.0, 8.75, 16.0], "texture": "#bronze"}, "east": {"uv": [7.2, 15.0, 8.8, 16.0], "texture": "#bronze"}, "west": {"uv": [7.2, 15.0, 8.8, 16.0], "texture": "#bronze"}, "up": {"uv": [8.75, 8.8, 7.25, 7.2], "texture": "#bronze"}, "down": {"uv": [7.25, 7.2, 8.75, 8.8], "texture": "#bronze", "cullface": "down"}}},
+    {"from": [10.75, -3.75, 7.2], "to": [12.0, -2.25, 8.8], "faces": {"north": {"uv": [4.0, 2.25, 5.25, 3.75], "texture": "#bronze"}, "south": {"uv": [4.0, 2.25, 5.25, 3.75], "texture": "#bronze"}, "east": {"uv": [7.2, 2.25, 8.8, 3.75], "texture": "#bronze"}, "west": {"uv": [7.2, 2.25, 8.8, 3.75], "texture": "#bronze"}, "up": {"uv": [5.25, 8.8, 4.0, 7.2], "texture": "#bronze"}, "down": {"uv": [4.0, 7.2, 5.25, 8.8], "texture": "#bronze"}}},
+    {"from": [4.0, -3.75, 7.2], "to": [5.25, -2.25, 8.8], "faces": {"north": {"uv": [10.75, 2.25, 12.0, 3.75], "texture": "#bronze"}, "south": {"uv": [10.75, 2.25, 12.0, 3.75], "texture": "#bronze"}, "east": {"uv": [7.2, 2.25, 8.8, 3.75], "texture": "#bronze"}, "west": {"uv": [7.2, 2.25, 8.8, 3.75], "texture": "#bronze"}, "up": {"uv": [12.0, 8.8, 10.75, 7.2], "texture": "#bronze"}, "down": {"uv": [10.75, 7.2, 12.0, 8.8], "texture": "#bronze"}}},
+    {"from": [7.0, -4.0, 6.95], "to": [9.0, -2.0, 9.05], "faces": {"north": {"uv": [7.0, 2.0, 9.0, 4.0], "texture": "#iron"}, "south": {"uv": [7.0, 2.0, 9.0, 4.0], "texture": "#iron"}, "east": {"uv": [6.95, 2.0, 9.05, 4.0], "texture": "#iron"}, "west": {"uv": [6.95, 2.0, 9.05, 4.0], "texture": "#iron"}, "up": {"uv": [9.0, 9.05, 7.0, 6.95], "texture": "#iron"}, "down": {"uv": [7.0, 6.95, 9.0, 9.05], "texture": "#iron"}}}
+  ]
+}

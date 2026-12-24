@@ -1,0 +1,21 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/dwarven_furniture_bronze",
+    "bronze": "neutron:block/dwarven_furniture_bronze",
+    "coat_green": "neutron:block/dwarven_furniture_coat_green",
+    "coat_red": "neutron:block/dwarven_furniture_coat_red",
+    "paper": "neutron:block/dwarven_furniture_paper"
+  },
+  "elements": [
+    {"from": [4.5, -4.0, 4.5], "to": [11.5, -3.4, 12.5], "faces": {"north": {"uv": [4.5, 3.4, 11.5, 4.0], "texture": "#coat_red"}, "south": {"uv": [4.5, 3.4, 11.5, 4.0], "texture": "#coat_red"}, "east": {"uv": [4.5, 3.4, 12.5, 4.0], "texture": "#coat_red"}, "west": {"uv": [4.5, 3.4, 12.5, 4.0], "texture": "#coat_red"}, "up": {"uv": [11.5, 12.5, 4.5, 4.5], "texture": "#coat_red"}, "down": {"uv": [4.5, 4.5, 11.5, 12.5], "texture": "#coat_red"}}},
+    {"from": [4.8, -3.4, 4.9], "to": [11.0, -1.5, 12.1], "faces": {"north": {"uv": [5.0, 1.5, 11.2, 3.4], "texture": "#paper"}, "south": {"uv": [5.0, 1.5, 11.2, 3.4], "texture": "#paper"}, "east": {"uv": [4.9, 1.5, 12.1, 3.4], "texture": "#paper"}, "west": {"uv": [4.9, 1.5, 12.1, 3.4], "texture": "#paper"}, "up": {"uv": [11.2, 12.1, 5.0, 4.9], "texture": "#paper"}, "down": {"uv": [5.0, 4.9, 11.2, 12.1], "texture": "#paper"}}},
+    {"from": [4.5, -1.5, 4.5], "to": [11.5, -0.9, 12.5], "faces": {"north": {"uv": [4.5, 0.9, 11.5, 1.5], "texture": "#coat_red"}, "south": {"uv": [4.5, 0.9, 11.5, 1.5], "texture": "#coat_red"}, "east": {"uv": [4.5, 0.9, 12.5, 1.5], "texture": "#coat_red"}, "west": {"uv": [4.5, 0.9, 12.5, 1.5], "texture": "#coat_red"}, "up": {"uv": [11.5, 12.5, 4.5, 4.5], "texture": "#coat_red"}, "down": {"uv": [4.5, 4.5, 11.5, 12.5], "texture": "#coat_red"}}},
+    {"from": [11.0, -3.4, 4.5], "to": [11.5, -1.5, 12.5], "faces": {"north": {"uv": [4.5, 1.5, 5.0, 3.4], "texture": "#coat_red"}, "south": {"uv": [4.5, 1.5, 5.0, 3.4], "texture": "#coat_red"}, "east": {"uv": [4.5, 1.5, 12.5, 3.4], "texture": "#coat_red"}, "west": {"uv": [4.5, 1.5, 12.5, 3.4], "texture": "#coat_red"}, "up": {"uv": [5.0, 12.5, 4.5, 4.5], "texture": "#coat_red"}, "down": {"uv": [4.5, 4.5, 5.0, 12.5], "texture": "#coat_red"}}},
+    {"from": [7.5, -0.9, 6.5], "to": [8.5, -0.65, 10.5], "faces": {"north": {"uv": [7.5, 0.65, 8.5, 0.9], "texture": "#bronze"}, "south": {"uv": [7.5, 0.65, 8.5, 0.9], "texture": "#bronze"}, "east": {"uv": [6.5, 0.65, 10.5, 0.9], "texture": "#bronze"}, "west": {"uv": [6.5, 0.65, 10.5, 0.9], "texture": "#bronze"}, "up": {"uv": [8.5, 10.5, 7.5, 6.5], "texture": "#bronze"}}},
+    {"from": [6.0, -0.9, 8.0], "to": [10.0, -0.65, 9.0], "faces": {"north": {"uv": [6.0, 0.65, 10.0, 0.9], "texture": "#bronze"}, "south": {"uv": [6.0, 0.65, 10.0, 0.9], "texture": "#bronze"}, "east": {"uv": [8.0, 0.65, 9.0, 0.9], "texture": "#bronze"}, "west": {"uv": [8.0, 0.65, 9.0, 0.9], "texture": "#bronze"}, "up": {"uv": [10.0, 9.0, 6.0, 8.0], "texture": "#bronze"}}},
+    {"from": [5.5, -0.5, 5.5], "to": [10.5, 0.5, 11.5], "faces": {"north": {"uv": [5.5, 15.0, 10.5, 16.0], "texture": "#paper"}, "south": {"uv": [5.5, 15.0, 10.5, 16.0], "texture": "#paper"}, "east": {"uv": [5.5, 15.0, 11.5, 16.0], "texture": "#paper"}, "west": {"uv": [5.5, 15.0, 11.5, 16.0], "texture": "#paper"}, "up": {"uv": [10.5, 11.5, 5.5, 5.5], "texture": "#paper"}, "down": {"uv": [5.5, 5.5, 10.5, 11.5], "texture": "#paper"}}},
+    {"from": [5.3, -0.65, 5.3], "to": [10.7, -0.45, 11.7], "faces": {"north": {"uv": [5.3, 0.45, 10.7, 0.65], "texture": "#coat_green"}, "south": {"uv": [5.3, 0.45, 10.7, 0.65], "texture": "#coat_green"}, "east": {"uv": [5.3, 0.45, 11.7, 0.65], "texture": "#coat_green"}, "west": {"uv": [5.3, 0.45, 11.7, 0.65], "texture": "#coat_green"}, "up": {"uv": [10.7, 11.7, 5.3, 5.3], "texture": "#coat_green"}, "down": {"uv": [5.3, 5.3, 10.7, 11.7], "texture": "#coat_green"}}},
+    {"from": [5.3, 0.5, 5.3], "to": [10.7, 0.8, 11.7], "faces": {"north": {"uv": [5.3, 15.2, 10.7, 15.5], "texture": "#coat_green"}, "south": {"uv": [5.3, 15.2, 10.7, 15.5], "texture": "#coat_green"}, "east": {"uv": [5.3, 15.2, 11.7, 15.5], "texture": "#coat_green"}, "west": {"uv": [5.3, 15.2, 11.7, 15.5], "texture": "#coat_green"}, "up": {"uv": [10.7, 11.7, 5.3, 5.3], "texture": "#coat_green"}, "down": {"uv": [5.3, 5.3, 10.7, 11.7], "texture": "#coat_green"}}}
+  ]
+}

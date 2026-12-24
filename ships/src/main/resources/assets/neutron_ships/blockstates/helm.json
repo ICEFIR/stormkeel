@@ -1,19 +1,117 @@
 {
-  "variants": {
-    "facing=north": {
-      "model": "neutron_ships:block/helm"
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm"
+      }
     },
-    "facing=south": {
-      "model": "neutron_ships:block/helm",
-      "y": 180
+    {
+      "when": {
+        "facing": "north",
+        "lit": "false"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm_mark_stone"
+      }
     },
-    "facing=west": {
-      "model": "neutron_ships:block/helm",
-      "y": 270
+    {
+      "when": {
+        "facing": "north",
+        "lit": "true"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm_mark_stone_lit"
+      }
     },
-    "facing=east": {
-      "model": "neutron_ships:block/helm",
-      "y": 90
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "lit": "false"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm_mark_stone",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "lit": "true"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm_mark_stone_lit",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "lit": "false"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm_mark_stone",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "lit": "true"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm_mark_stone_lit",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "lit": "false"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm_mark_stone",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "lit": "true"
+      },
+      "apply": {
+        "model": "neutron_ships:block/helm_mark_stone_lit",
+        "y": 270
+      }
     }
-  }
+  ]
 }

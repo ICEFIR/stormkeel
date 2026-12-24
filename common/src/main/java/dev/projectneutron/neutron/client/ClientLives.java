@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.projectneutron.neutron.life.Leftovers;
+import dev.projectneutron.neutron.life.Lifetime;
 import dev.projectneutron.neutron.life.Scope;
 import dev.projectneutron.neutron.life.ServerLives;
 import net.minecraft.client.Minecraft;
@@ -36,6 +38,9 @@ public final class ClientLives {
                 ServerLives.ends(Scope.CLIENT_WORLD::end);
             }
         });
+        if (Lifetime.IS_TEST) {
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ClientTickEvent.Post event) -> Leftovers.clientTicked(Minecraft.getInstance().level));
+        }
         // One picture is still drawn after this, and with a world there are more: that one is unloaded later. What somebody asks for in between
         // goes with the process.
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (GameShuttingDownEvent event) -> {

@@ -1,0 +1,304 @@
+{
+  "variants": {
+    "facing=north,hung=red_green,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_middle"
+    },
+    "facing=north,hung=red_green,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_right"
+    },
+    "facing=north,hung=red_green,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_left"
+    },
+    "facing=north,hung=red_green,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_alone"
+    },
+    "facing=east,hung=red_green,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_middle",
+      "y": 90
+    },
+    "facing=east,hung=red_green,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_right",
+      "y": 90
+    },
+    "facing=east,hung=red_green,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_left",
+      "y": 90
+    },
+    "facing=east,hung=red_green,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_alone",
+      "y": 90
+    },
+    "facing=south,hung=red_green,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_middle",
+      "y": 180
+    },
+    "facing=south,hung=red_green,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_right",
+      "y": 180
+    },
+    "facing=south,hung=red_green,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_left",
+      "y": 180
+    },
+    "facing=south,hung=red_green,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_alone",
+      "y": 180
+    },
+    "facing=west,hung=red_green,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_middle",
+      "y": 270
+    },
+    "facing=west,hung=red_green,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_right",
+      "y": 270
+    },
+    "facing=west,hung=red_green,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_left",
+      "y": 270
+    },
+    "facing=west,hung=red_green,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_red_green_alone",
+      "y": 270
+    },
+    "facing=north,hung=ochre_violet,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_middle"
+    },
+    "facing=north,hung=ochre_violet,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_right"
+    },
+    "facing=north,hung=ochre_violet,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_left"
+    },
+    "facing=north,hung=ochre_violet,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_alone"
+    },
+    "facing=east,hung=ochre_violet,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_middle",
+      "y": 90
+    },
+    "facing=east,hung=ochre_violet,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_right",
+      "y": 90
+    },
+    "facing=east,hung=ochre_violet,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_left",
+      "y": 90
+    },
+    "facing=east,hung=ochre_violet,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_alone",
+      "y": 90
+    },
+    "facing=south,hung=ochre_violet,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_middle",
+      "y": 180
+    },
+    "facing=south,hung=ochre_violet,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_right",
+      "y": 180
+    },
+    "facing=south,hung=ochre_violet,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_left",
+      "y": 180
+    },
+    "facing=south,hung=ochre_violet,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_alone",
+      "y": 180
+    },
+    "facing=west,hung=ochre_violet,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_middle",
+      "y": 270
+    },
+    "facing=west,hung=ochre_violet,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_right",
+      "y": 270
+    },
+    "facing=west,hung=ochre_violet,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_left",
+      "y": 270
+    },
+    "facing=west,hung=ochre_violet,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_ochre_violet_alone",
+      "y": 270
+    },
+    "facing=north,hung=green,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_middle"
+    },
+    "facing=north,hung=green,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_right"
+    },
+    "facing=north,hung=green,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_left"
+    },
+    "facing=north,hung=green,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_alone"
+    },
+    "facing=east,hung=green,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_middle",
+      "y": 90
+    },
+    "facing=east,hung=green,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_right",
+      "y": 90
+    },
+    "facing=east,hung=green,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_left",
+      "y": 90
+    },
+    "facing=east,hung=green,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_alone",
+      "y": 90
+    },
+    "facing=south,hung=green,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_middle",
+      "y": 180
+    },
+    "facing=south,hung=green,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_right",
+      "y": 180
+    },
+    "facing=south,hung=green,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_left",
+      "y": 180
+    },
+    "facing=south,hung=green,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_alone",
+      "y": 180
+    },
+    "facing=west,hung=green,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_middle",
+      "y": 270
+    },
+    "facing=west,hung=green,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_right",
+      "y": 270
+    },
+    "facing=west,hung=green,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_left",
+      "y": 270
+    },
+    "facing=west,hung=green,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_green_alone",
+      "y": 270
+    },
+    "facing=north,hung=towel,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_middle"
+    },
+    "facing=north,hung=towel,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_right"
+    },
+    "facing=north,hung=towel,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_left"
+    },
+    "facing=north,hung=towel,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_alone"
+    },
+    "facing=east,hung=towel,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_middle",
+      "y": 90
+    },
+    "facing=east,hung=towel,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_right",
+      "y": 90
+    },
+    "facing=east,hung=towel,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_left",
+      "y": 90
+    },
+    "facing=east,hung=towel,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_alone",
+      "y": 90
+    },
+    "facing=south,hung=towel,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_middle",
+      "y": 180
+    },
+    "facing=south,hung=towel,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_right",
+      "y": 180
+    },
+    "facing=south,hung=towel,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_left",
+      "y": 180
+    },
+    "facing=south,hung=towel,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_alone",
+      "y": 180
+    },
+    "facing=west,hung=towel,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_middle",
+      "y": 270
+    },
+    "facing=west,hung=towel,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_right",
+      "y": 270
+    },
+    "facing=west,hung=towel,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_left",
+      "y": 270
+    },
+    "facing=west,hung=towel,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_towel_alone",
+      "y": 270
+    },
+    "facing=north,hung=bare,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_middle"
+    },
+    "facing=north,hung=bare,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_right"
+    },
+    "facing=north,hung=bare,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_left"
+    },
+    "facing=north,hung=bare,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_alone"
+    },
+    "facing=east,hung=bare,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_middle",
+      "y": 90
+    },
+    "facing=east,hung=bare,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_right",
+      "y": 90
+    },
+    "facing=east,hung=bare,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_left",
+      "y": 90
+    },
+    "facing=east,hung=bare,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_alone",
+      "y": 90
+    },
+    "facing=south,hung=bare,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_middle",
+      "y": 180
+    },
+    "facing=south,hung=bare,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_right",
+      "y": 180
+    },
+    "facing=south,hung=bare,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_left",
+      "y": 180
+    },
+    "facing=south,hung=bare,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_alone",
+      "y": 180
+    },
+    "facing=west,hung=bare,left=false,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_middle",
+      "y": 270
+    },
+    "facing=west,hung=bare,left=false,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_right",
+      "y": 270
+    },
+    "facing=west,hung=bare,left=true,right=false": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_left",
+      "y": 270
+    },
+    "facing=west,hung=bare,left=true,right=true": {
+      "model": "neutron:block/dwarven_furniture/coat_hooks_bare_alone",
+      "y": 270
+    }
+  }
+}

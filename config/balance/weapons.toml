@@ -1,6 +1,6 @@
 # Stormkeel v0.1 Weapon & Countermeasure Balance Table (Iterated Pass 1)
 # Distinct ordnance identity:
-# - Koldrun (dwarves): heavy multi-barrel & 800mm Leviathan ballistic cannons + flak
+# - Koldrun (dwarves): heavy multi-barrel & 800mm ballistic cannons + flak
 # - Solaric (humans): Rack Missiles (VLS/split) + railguns + CIWS
 # - Ilora (fae): crystal Starling missiles + spell-prism beams + EMP
 # - Outlaws / forest fae: EMP ambush pods + pollen soft-kill chaff
@@ -22,7 +22,7 @@ ammo_cost_per_min = 95.0
 
 [[weapon]]
 id = "dwarf_leviathan_800"
-name = "Koldrun 800mm Leviathan"
+name = "Koldrun 800mm Great Gun"
 kind = "ballistic"
 caliber_mm = 800.0
 penetration = 115.0

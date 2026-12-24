@@ -146,6 +146,11 @@ tasks.withType(ProcessResources).configureEach {
     }
 }
 
+tasks.named('jar', Jar) {
+    from(rootProject.file('../LICENSE'), rootProject.file('../LICENSE-ART.md'))
+    from(rootProject.file('../docs/sound-sources.md')) { into 'docs' } // LICENSE-ART.md links to it there
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }

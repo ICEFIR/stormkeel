@@ -22,9 +22,21 @@ public final class Keeper<T> {
     private boolean isMaking;
     private boolean failed;
 
+    /** What is made in one go keeps no more than this. Whoever gets there makes things in a loop that does not end. */
+    private static final int WHILE_MADE = 4096;
+    private static final int AS_MADE = -1;
+
+    /**
+     * For something that keeps all it needs while it is made, so that nobody has to count. Afterwards there is never more in its lifetime than there
+     * was then: something new finds a place only where something else has ended before.
+     */
+    public Keeper(Supplier<Lifetime> where, String name, Function<Lifetime, T> make) {
+        this(where, name, AS_MADE, make);
+    }
+
     /**
      * @param where the lifetime that is open now, mostly a {@link Scope}
-     * @param most  so many things it keeps at once
+     * @param most  so many things it keeps at once, also those that come later
      * @param make  gets everything that has to be freed from the lifetime it is given
      */
     public Keeper(Supplier<Lifetime> where, String name, int most, Function<Lifetime, T> make) {
@@ -42,13 +54,16 @@ public final class Keeper<T> {
             if (isMaking) {
                 throw new IllegalStateException(name + " is asked for while it is made");
             }
-            Lifetime fresh = where.get().within(name, most + 1); // and the line below
+            Lifetime fresh = where.get().within(name, most == AS_MADE ? WHILE_MADE : most + 1); // and the line below
             fresh.keep(this, Keeper::forget);
             isMaking = true;
             try {
                 T made = make.apply(fresh);
                 if (fresh.isClosed()) {
                     throw new IllegalStateException(name + " ended while it was made");
+                }
+                if (most == AS_MADE) {
+                    fresh.full();
                 }
                 kept = made;
                 life = fresh;

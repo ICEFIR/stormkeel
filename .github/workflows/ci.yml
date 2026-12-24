@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # The game's own models and those its tests read lie in Git LFS. Only those: the whole store is far larger.
-      - run: git lfs install --local && git lfs pull --include "mod/src/main/resources/**,mod/src/test/resources/**"
+      - run: git lfs install --local && git lfs pull --include "common/src/main/resources/**,mod/src/test/resources/**"
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -49,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # The game's own models and those its tests read lie in Git LFS. Only those: the whole store is far larger.
-      - run: git lfs install --local && git lfs pull --include "mod/src/main/resources/**,mod/src/test/resources/**"
+      - run: git lfs install --local && git lfs pull --include "common/src/main/resources/**,mod/src/test/resources/**"
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-java@v6
         with:

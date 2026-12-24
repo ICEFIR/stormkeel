@@ -56,9 +56,12 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeInput;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.level.BlockGetter;
@@ -97,6 +100,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Comparator;
 import java.util.List;
@@ -141,6 +145,7 @@ public final class BuildingBlockGameTests {
         "faeglass_steep_slope",
         "fishing_net",
         "gold_border",
+        "gold_hairline",
         "gold_line",
         "hearth_window_pane",
         "heat_glass",
@@ -161,6 +166,15 @@ public final class BuildingBlockGameTests {
         "ochre_canvas_upright_slab",
         "oxblood_panel",
         "pearl_ladder",
+        "pegged_dark_oak",
+        "pegged_dark_oak_slab",
+        "pegged_dark_oak_stairs",
+        "pegged_oak",
+        "pegged_oak_slab",
+        "pegged_oak_stairs",
+        "pegged_spruce",
+        "pegged_spruce_slab",
+        "pegged_spruce_stairs",
         "petal_glass",
         "petal_glass_panel",
         "petal_glass_vein",
@@ -171,6 +185,7 @@ public final class BuildingBlockGameTests {
         "red_canvas_seam_slab",
         "red_canvas_seam_upright_slab",
         "red_canvas_slab",
+        "red_canvas_stairs",
         "red_canvas_upright_slab",
         "sash_window",
         "teal_canvas",
@@ -370,6 +385,47 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** No recipe of ours, of whatever part of the mod, wants a grid that makes something else already, in the game or in another mod. */
+    @GameTest(template = "empty")
+    public static void noRecipeTakesTheGridOfAnother(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        List<String> clashes = new ArrayList<>();
+        int asked = 0;
+        for (RecipeHolder<CraftingRecipe> holder : level.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING)) {
+            List<ItemStack[]> places = holder.value().getIngredients().stream().map(Ingredient::getItems).toList();
+            if (!holder.id().getNamespace().equals("neutron") || places.isEmpty()) {
+                continue;
+            }
+            asked++;
+            int width = holder.value() instanceof ShapedRecipe shaped ? shaped.getWidth() : Math.min(3, places.size());
+            int choices = places.stream().mapToInt(items -> items.length).max().orElse(1);
+            for (int n = 0; n < choices; n++) {   // each item that will do gets its turn
+                List<ItemStack> grid = new ArrayList<>();
+                for (ItemStack[] items : places) {
+                    grid.add(items.length == 0 ? ItemStack.EMPTY : items[n % items.length].copyWithCount(1));
+                }
+                while (grid.size() % width != 0) {
+                    grid.add(ItemStack.EMPTY);
+                }
+                List<String> made = crafted(CraftingInput.of(width, grid.size() / width, grid), level);
+                if (!made.equals(List.of(holder.id().toString()))) {
+                    clashes.add(holder.id() + " from " + grid + " makes " + made);
+                }
+            }
+        }
+        helper.assertTrue(asked > 100, "only " + asked + " recipes of ours were found");
+        helper.assertTrue(clashes.isEmpty(), String.join("; ", clashes));
+        for (Block planks : List.of(Blocks.SPRUCE_PLANKS, Blocks.DARK_OAK_PLANKS, Blocks.OAK_PLANKS)) {
+            List<String> square = crafted(CraftingInput.of(2, 2, Collections.nCopies(4, new ItemStack(planks))), level);
+            helper.assertTrue(square.equals(List.of("minecraft:crafting_table")), "four " + planks + " make " + square);
+        }
+        helper.succeed();
+    }
+
+    private static List<String> crafted(CraftingInput grid, ServerLevel level) {
+        return level.getRecipeManager().getRecipesFor(RecipeType.CRAFTING, grid, level).stream().map(holder -> holder.id().toString()).toList();
+    }
+
     private static <I extends RecipeInput> ItemStack craft(Recipe<I> recipe, I input, ServerLevel level) {
         return recipe.matches(input, level) ? recipe.assemble(input, level.registryAccess()) : ItemStack.EMPTY;
     }
@@ -470,13 +526,14 @@ public final class BuildingBlockGameTests {
     /** Canvas is a whole block to stand on and to look at, and daylight falls through three layers of it without loss. */
     @GameTest(template = "empty", timeoutTicks = 600)
     public static void daylightFallsThroughCanvas(GameTestHelper helper) {
-        List<String> cloth = Stream.of("red_canvas", "red_canvas_seam", "crimson_canvas", "teal_canvas", "ochre_canvas").flatMap(id -> Stream.of(id, id + "_slab", id + "_upright_slab")).toList();
+        List<String> cloth = Stream.of("red_canvas", "red_canvas_seam", "crimson_canvas", "teal_canvas", "ochre_canvas").flatMap(id -> Stream.of(id, id + "_slab", id + "_upright_slab")).collect(Collectors.toList());
+        cloth.add("red_canvas_stairs");
         BlockPos at = helper.absolutePos(POS);
         for (String id : cloth) {
             for (BlockState state : named(id).getStateDefinition().getPossibleStates()) {
                 boolean dry = !state.hasProperty(BlockStateProperties.WATERLOGGED) || !state.getValue(BlockStateProperties.WATERLOGGED);
                 helper.assertTrue(state.getFluidState().isEmpty() == dry && state.getLightBlock(helper.getLevel(), at) == (dry ? 0 : 1) && state.propagatesSkylightDown(helper.getLevel(), at) == dry && !state.useShapeForLightOcclusion(), state + " must let light through");
-                if (!id.endsWith("slab")) {
+                if (!id.endsWith("slab") && !id.endsWith("stairs")) {
                     helper.assertTrue(state.isSolidRender(helper.getLevel(), at) && state.isCollisionShapeFullBlock(helper.getLevel(), at), state + " must stay a whole block");
                 }
             }

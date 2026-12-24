@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/dwarven_furniture_iron",
+    "bronze": "neutron:block/dwarven_furniture_bronze",
+    "iron": "neutron:block/dwarven_furniture_iron"
+  },
+  "elements": [
+    {"from": [15.0, 10.0, 2.5], "to": [16.0, 12.5, 5.0], "faces": {"north": {"uv": [0.0, 3.5, 1.0, 6.0], "texture": "#iron"}, "south": {"uv": [0.0, 3.5, 1.0, 6.0], "texture": "#iron"}, "west": {"uv": [2.5, 3.5, 5.0, 6.0], "texture": "#iron"}, "up": {"uv": [1.0, 5.0, 0.0, 2.5], "texture": "#iron"}, "down": {"uv": [0.0, 2.5, 1.0, 5.0], "texture": "#iron"}}},
+    {"from": [2.5, 10.0, 15.0], "to": [5.0, 12.5, 16.0], "faces": {"north": {"uv": [11.0, 3.5, 13.5, 6.0], "texture": "#iron"}, "east": {"uv": [15.0, 3.5, 16.0, 6.0], "texture": "#iron"}, "west": {"uv": [15.0, 3.5, 16.0, 6.0], "texture": "#iron"}, "up": {"uv": [13.5, 16.0, 11.0, 15.0], "texture": "#iron"}, "down": {"uv": [11.0, 15.0, 13.5, 16.0], "texture": "#iron"}}},
+    {"from": [10.5, 10.0, 4.5], "to": [15.0, 12.5, 7.5], "faces": {"north": {"uv": [1.0, 3.5, 5.5, 6.0], "texture": "#iron"}, "south": {"uv": [1.0, 3.5, 5.5, 6.0], "texture": "#iron"}, "east": {"uv": [4.5, 3.5, 7.5, 6.0], "texture": "#iron"}, "west": {"uv": [4.5, 3.5, 7.5, 6.0], "texture": "#iron"}, "up": {"uv": [5.5, 7.5, 1.0, 4.5], "texture": "#iron"}, "down": {"uv": [1.0, 4.5, 5.5, 7.5], "texture": "#iron"}}},
+    {"from": [4.5, 10.0, 10.5], "to": [7.5, 12.5, 15.0], "faces": {"north": {"uv": [8.5, 3.5, 11.5, 6.0], "texture": "#iron"}, "south": {"uv": [8.5, 3.5, 11.5, 6.0], "texture": "#iron"}, "east": {"uv": [10.5, 3.5, 15.0, 6.0], "texture": "#iron"}, "west": {"uv": [10.5, 3.5, 15.0, 6.0], "texture": "#iron"}, "up": {"uv": [11.5, 15.0, 8.5, 10.5], "texture": "#iron"}, "down": {"uv": [8.5, 10.5, 11.5, 15.0], "texture": "#iron"}}},
+    {"from": [7.0, 9.75, 7.0], "to": [11.0, 12.75, 11.0], "faces": {"north": {"uv": [5.0, 3.25, 9.0, 6.25], "texture": "#bronze"}, "south": {"uv": [5.0, 3.25, 9.0, 6.25], "texture": "#bronze"}, "east": {"uv": [7.0, 3.25, 11.0, 6.25], "texture": "#bronze"}, "west": {"uv": [7.0, 3.25, 11.0, 6.25], "texture": "#bronze"}, "up": {"uv": [9.0, 11.0, 5.0, 7.0], "texture": "#bronze"}, "down": {"uv": [5.0, 7.0, 9.0, 11.0], "texture": "#bronze"}}}
+  ]
+}

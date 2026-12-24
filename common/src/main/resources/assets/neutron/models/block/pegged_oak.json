@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:picture",
+  "blocks": 8,
+  "textures": {
+    "all": "neutron:block/pegged_oak",
+    "particle": "neutron:block/pegged_oak"
+  }
+}

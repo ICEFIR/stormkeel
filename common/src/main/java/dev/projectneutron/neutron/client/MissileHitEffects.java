@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 
 /**
  * Client-side crystal missile hit and ignition effects: a faceted blue-white crystal star with wall and ground glow,
- * a single pale-blue ring in the hit plane, fast-falling crystal splinters, and a lingering post-hit trail.
+ * a single pale-blue ring in the hit plane, and fast-falling crystal splinters.
  *
  * <p>Every effect parameter lives in {@link #TABLE} apart from the drawing code so a shared GPU effects system can
  * adopt it directly. Glowing pieces use {@link Glow#in(MultiBufferSource)} so shader packs draw solid full-bright
@@ -56,7 +56,7 @@ final class MissileHitEffects {
         boolean glows
     ) {}
 
-    /** Evaluated size, alpha, and RGB at a given age (or trail vertex) for one {@link PieceSpec}. */
+    /** Evaluated size, alpha, and RGB at a given age for one {@link PieceSpec}. */
     record Sample(float size, float alpha, float r, float g, float b) {}
 
     @FunctionalInterface
@@ -64,10 +64,6 @@ final class MissileHitEffects {
         @Nullable Ships.WorldHit clip(Vec3 from, Vec3 to);
     }
 
-    static final PieceSpec IGNITION_FLARE = new PieceSpec(
-        "ignition_flare", 6, 0.65f, 1.80f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-        1, 5, 0xFFF3B0, 0xFFE878, 0.90f, 0.0f, true
-    );
     static final PieceSpec STAR_CORE = new PieceSpec(
         "star_core", 2, 0.40f, 1.16f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
         2, 12, 0xFFFFFF, 0xADEDFF, 0.98f, 0.0f, true
@@ -96,19 +92,9 @@ final class MissileHitEffects {
         "crystal_splinters_gold", 3, 1.75f, 1.14f, 1.0f, 19.0f, 31.0f, 0.88f, 0.18f, 22.0f, 52.0f,
         0, 17, 0xFFF5C2, 0xFFDC7A, 0.98f, 0.0f, true
     );
-    /**
-     * Lingering post-hit ribbon: {@code sizeStart}/{@code sizeEnd} are head and tail half-widths along the ribbon,
-     * {@code colorStartRgb}/{@code colorEndRgb} are head and tail colours, and {@code alphaStart}/{@code alphaEnd}
-     * fade over {@code lifeTicks} while trimming from the tail.
-     */
-    static final PieceSpec LINGERING_TRAIL = new PieceSpec(
-        "lingering_trail", 1, 0.34f, 0.07f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-        0, 13, 0xF5F7F0, 0x8FDBFF, 0.84f, 0.0f, true
-    );
-
     static final List<PieceSpec> SPECS = List.of(
-        IGNITION_FLARE, STAR_CORE, STAR_FACETS, WALL_GLOW, GROUND_GLOW, WALL_RING,
-        CRYSTAL_SPLINTERS_CYAN, CRYSTAL_SPLINTERS_GOLD, LINGERING_TRAIL
+        STAR_CORE, STAR_FACETS, WALL_GLOW, GROUND_GLOW, WALL_RING,
+        CRYSTAL_SPLINTERS_CYAN, CRYSTAL_SPLINTERS_GOLD
     );
     static final Map<String, PieceSpec> TABLE = SPECS.stream()
         .collect(Collectors.toUnmodifiableMap(PieceSpec::kind, Function.identity()));
@@ -173,59 +159,23 @@ final class MissileHitEffects {
         }
     }
 
-    private static final class IgnitionFlare {
-        final Vec3 at;
-        int age;
-
-        IgnitionFlare(Vec3 at) {
-            this.at = at;
-        }
-    }
-
-    private static final class LingeringTrail {
-        final Vec3[] pts;
-        int age;
-
-        LingeringTrail(Vec3[] pts) {
-            this.pts = pts;
-        }
-    }
-
     private static final Deque<CrystalBurst> BURSTS = new ArrayDeque<>();
-    private static final Deque<IgnitionFlare> IGNITIONS = new ArrayDeque<>();
-    private static final Deque<LingeringTrail> LINGERING = new ArrayDeque<>();
-
     private MissileHitEffects() {}
 
     static void clear() {
         BURSTS.clear();
-        IGNITIONS.clear();
-        LINGERING.clear();
     }
 
     static boolean hasActive() {
-        return !BURSTS.isEmpty() || !IGNITIONS.isEmpty() || !LINGERING.isEmpty();
+        return !BURSTS.isEmpty();
     }
 
     static int activeBurstCount() {
         return BURSTS.size();
     }
 
-    static int activeIgnitionCount() {
-        return IGNITIONS.size();
-    }
-
-    static int activeTrailCount() {
-        return LINGERING.size();
-    }
-
     static int newestBurstAge() {
         CrystalBurst last = BURSTS.peekLast();
-        return last != null ? last.age : -1;
-    }
-
-    static int newestTrailAge() {
-        LingeringTrail last = LINGERING.peekLast();
         return last != null ? last.age : -1;
     }
 
@@ -236,7 +186,7 @@ final class MissileHitEffects {
 
     /**
      * Evaluates size, alpha, and RGB directly from a {@link PieceSpec} at {@code ageTicks}. Used verbatim by the draw
-     * path for every non-trail piece so table values match rendered geometry.
+     * path for every piece so table values match rendered geometry.
      */
     static Sample sample(PieceSpec spec, float ageTicks) {
         if (ageTicks < 0.0f || ageTicks >= spec.lifeTicks()) {
@@ -272,29 +222,6 @@ final class MissileHitEffects {
         return new Sample(size, alpha, r, g, b);
     }
 
-    /**
-     * Evaluates one vertex along the lingering ribbon at spatial position {@code posFrac} (0 = tail, 1 = head) and
-     * {@code ageTicks}. Used verbatim by {@link #ribbonPoints} so width, alpha, and colour match the spec table.
-     */
-    static Sample sampleTrailVertex(float posFrac, float ageTicks, boolean solid) {
-        int life = LINGERING_TRAIL.lifeTicks();
-        if (ageTicks < 0.0f || ageTicks >= life) {
-            return new Sample(0.0f, LINGERING_TRAIL.alphaEnd(), red(LINGERING_TRAIL.colorEndRgb()), green(LINGERING_TRAIL.colorEndRgb()), blue(LINGERING_TRAIL.colorEndRgb()));
-        }
-        float fadeT = ageTicks / life;
-        float ageEnv = (1.0f - fadeT) * (1.0f - fadeT * 0.45f);
-        float tailCut = fadeT * 0.85f;
-        float vis = Math.clamp((posFrac - tailCut) / Math.max(0.05f, 1.0f - tailCut), 0.0f, 1.0f);
-        float smooth = vis * vis * (3.0f - 2.0f * vis);
-        float baseWidth = lerp(LINGERING_TRAIL.sizeEnd(), LINGERING_TRAIL.sizeStart(), smooth);
-        float width = baseWidth * (solid ? ageEnv * smooth : (0.65f + 0.35f * ageEnv));
-        float alpha = lerp(LINGERING_TRAIL.alphaEnd(), LINGERING_TRAIL.alphaStart(), smooth * ageEnv);
-        float r = lerp(red(LINGERING_TRAIL.colorEndRgb()), red(LINGERING_TRAIL.colorStartRgb()), smooth);
-        float g = lerp(green(LINGERING_TRAIL.colorEndRgb()), green(LINGERING_TRAIL.colorStartRgb()), smooth);
-        float b = lerp(blue(LINGERING_TRAIL.colorEndRgb()), blue(LINGERING_TRAIL.colorStartRgb()), smooth);
-        return new Sample(width, alpha, r, g, b);
-    }
-
     /** Counts how many splinters of the newest burst are visible (above any floor) at {@code ageTicks}. */
     static int visibleSplintersAt(float ageTicks) {
         CrystalBurst b = BURSTS.peekLast();
@@ -326,8 +253,6 @@ final class MissileHitEffects {
             Math.max(STAR_FACETS.lifeTicks(), WALL_RING.lifeTicks())
         );
         tickQueue(BURSTS, b -> ++b.age >= burstLife);
-        tickQueue(IGNITIONS, f -> ++f.age >= IGNITION_FLARE.lifeTicks());
-        tickQueue(LINGERING, tr -> ++tr.age >= LINGERING_TRAIL.lifeTicks());
     }
 
     private static <T> void tickQueue(Deque<T> queue, java.util.function.Predicate<T> expired) {
@@ -337,11 +262,6 @@ final class MissileHitEffects {
                 it.remove();
             }
         }
-    }
-
-    static void spawnIgnition(Vec3 tail) {
-        trimToCap(IGNITIONS);
-        IGNITIONS.addLast(new IgnitionFlare(tail));
     }
 
     static void spawnBurst(ClientLevel level, Vec3 at, Vec3 faceNormal) {
@@ -372,21 +292,6 @@ final class MissileHitEffects {
         BURSTS.addLast(new CrystalBurst(at, faceNormal, groundY));
     }
 
-    /** Hands off a missile's trail at end of flight so it stays in the air and fades from the tail. */
-    static void keepTrail(@Nullable Deque<Vec3> trail, Vec3 endPoint) {
-        if (trail == null || trail.isEmpty()) {
-            return;
-        }
-        Vec3[] pts = new Vec3[trail.size() + 1];
-        int i = 0;
-        for (Vec3 p : trail) {
-            pts[i++] = p;
-        }
-        pts[i] = endPoint;
-        trimToCap(LINGERING);
-        LINGERING.addLast(new LingeringTrail(pts));
-    }
-
     /** Dominant outward cardinal face normal opposing incoming heading when the hit block already broke. */
     static Vec3 dominantFaceNormal(Vec3 heading) {
         if (heading.lengthSqr() <= 1e-8) {
@@ -412,7 +317,7 @@ final class MissileHitEffects {
 
     // --- Drawing ---
 
-    /** Renders active lingering trails, ignition star-flares, and crystal impact bursts. */
+    /** Renders active crystal impact bursts. */
     static void render(PoseStack pose, MultiBufferSource.BufferSource buffers, Vec3 eye, float partial) {
         if (!hasActive()) {
             return;
@@ -422,39 +327,7 @@ final class MissileHitEffects {
         TextureAtlasSprite white = glow.white();
         PoseStack.Pose current = pose.last();
 
-        renderLingeringTrails(out, white, current, eye, partial);
-        renderIgnitions(out, white, current, eye, partial);
         renderBursts(out, white, current, eye, partial);
-    }
-
-    private static void renderLingeringTrails(
-        VertexConsumer out, @Nullable TextureAtlasSprite white, PoseStack.Pose pose, Vec3 eye, float partial
-    ) {
-        int life = LINGERING_TRAIL.lifeTicks();
-        for (LingeringTrail tr : LINGERING) {
-            float ageTicks = tr.age + partial;
-            if (ageTicks >= life) {
-                continue;
-            }
-            ribbonPoints(out, white, pose, eye, tr.pts, ageTicks, LINGERING_TRAIL.glows());
-        }
-    }
-
-    private static void renderIgnitions(
-        VertexConsumer out, @Nullable TextureAtlasSprite white, PoseStack.Pose pose, Vec3 eye, float partial
-    ) {
-        for (IgnitionFlare f : IGNITIONS) {
-            float ageTicks = f.age + partial;
-            if (ageTicks >= IGNITION_FLARE.lifeTicks()) {
-                continue;
-            }
-            Sample s = sample(IGNITION_FLARE, ageTicks);
-            float alphaRatio = s.alpha() / IGNITION_FLARE.alphaStart();
-            float solidScale = white != null ? Math.max(0.05f, alphaRatio) : 1.0f;
-            float reach = s.size() * solidScale;
-            float halfWide = 0.22f * (0.4f + 0.6f * alphaRatio) * solidScale;
-            starBurst(out, white, pose, f.at.subtract(eye), reach, halfWide, s.r(), s.g(), s.b(), s.alpha(), IGNITION_FLARE.glows());
-        }
     }
 
     private static void renderBursts(
@@ -624,29 +497,6 @@ final class MissileHitEffects {
         }
     }
 
-    private static void starBurst(
-        VertexConsumer out, @Nullable TextureAtlasSprite white, PoseStack.Pose pose,
-        Vec3 c, float reach, float halfWide, float r, float g, float b, float a, boolean glows
-    ) {
-        Vec3[] axes = {
-            new Vec3(1.0, 0.0, 0.0),
-            new Vec3(0.0, 1.0, 0.0),
-            new Vec3(0.0, 0.0, 1.0),
-            new Vec3(0.707, 0.707, 0.0),
-            new Vec3(-0.707, 0.707, 0.0),
-            new Vec3(0.0, 0.707, 0.707)
-        };
-        int count = Math.min(IGNITION_FLARE.count(), axes.length);
-        for (int i = 0; i < count; i++) {
-            float len = i < 3 ? reach : reach * 0.72f;
-            Vec3 ax = axes[i];
-            Vec3 tipA = c.add(ax.scale(len));
-            Vec3 tipB = c.subtract(ax.scale(len));
-            Vec3 side = billboardSide(ax, c.scale(-1.0)).scale(halfWide);
-            quadTwoSided(out, white, pose, tipA, c.add(side), tipB, c.subtract(side), r, g, b, IGNITION_FLARE.alphaEnd(), 1.0f, 1.0f, 1.0f, a, glows);
-        }
-    }
-
     private static void ring(
         VertexConsumer out, @Nullable TextureAtlasSprite white, PoseStack.Pose pose,
         Vec3 center, Vec3 normal, float outerRadius, float width, float r, float g, float b, float alpha, boolean glows
@@ -682,46 +532,6 @@ final class MissileHitEffects {
         Vec3 pRight = mid.subtract(side);
         emitQuadTwoSided(out, white, pose, tip, pRight, tail, pLeft,
             1.0f, 1.0f, 1.0f, alpha, r, g, b, alpha * 0.95f, r, g, b, 0.0f, r, g, b, alpha * 0.95f, glows);
-    }
-
-    private static void ribbonPoints(
-        VertexConsumer out, @Nullable TextureAtlasSprite white, PoseStack.Pose pose,
-        Vec3 eye, Vec3[] pts, float ageTicks, boolean glows
-    ) {
-        int n = pts.length;
-        if (n < 2) {
-            return;
-        }
-        boolean solid = white != null;
-        Vec3[] sides = new Vec3[n];
-        Sample[] samples = new Sample[n];
-
-        for (int i = 0; i < n; i++) {
-            Vec3 seg = i == 0 ? pts[1].subtract(pts[0])
-                : (i == n - 1 ? pts[n - 1].subtract(pts[n - 2]) : pts[i + 1].subtract(pts[i - 1]));
-            if (seg.lengthSqr() < 1e-8) {
-                seg = new Vec3(1.0, 0.0, 0.0);
-            }
-            float posFrac = (float) i / (n - 1);
-            Sample s = sampleTrailVertex(posFrac, ageTicks, solid);
-            samples[i] = s;
-            sides[i] = billboardSide(seg, eye.subtract(pts[i])).scale(s.size());
-        }
-
-        for (int i = 0; i < n - 1; i++) {
-            Sample s0 = samples[i];
-            Sample s1 = samples[i + 1];
-            if (s0.alpha() <= 0.005f && s1.alpha() <= 0.005f) {
-                continue;
-            }
-            Vec3 r0 = pts[i].subtract(eye);
-            Vec3 r1 = pts[i + 1].subtract(eye);
-            Vec3 o0 = sides[i];
-            Vec3 o1 = sides[i + 1];
-            emitQuadTwoSided(out, white, pose, r0.subtract(o0), r0.add(o0), r1.add(o1), r1.subtract(o1),
-                s0.r(), s0.g(), s0.b(), s0.alpha(), s0.r(), s0.g(), s0.b(), s0.alpha(),
-                s1.r(), s1.g(), s1.b(), s1.alpha(), s1.r(), s1.g(), s1.b(), s1.alpha(), glows);
-        }
     }
 
     private static Vec3 billboardSide(Vec3 axis, Vec3 toEye) {

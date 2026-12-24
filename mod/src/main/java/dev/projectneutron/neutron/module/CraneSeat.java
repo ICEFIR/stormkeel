@@ -158,7 +158,7 @@ final class CraneSeat {
             double zero = a.y, low = shape.low() - shape.feet() - 1, top = Math.max(closed.top(x, y), low);
             for (int i = first(a.x, b.x); i <= last(a.x, b.x); i++) {
                 for (int k = first(a.z, b.z); k <= last(a.z, b.z); k++) {
-                    for (int j = (int) Math.ceil(zero + shape.beam()) + 1; j + 2 > zero + top; j--) {
+                    for (int j = (int) Math.ceil(zero + file.from(x, y)) - 1; j + 2 > zero + top; j--) {
                         double high = blocks.top(i, j, k);
                         if (!Double.isNaN(high)) {
                             top = Math.max(top, j + high - zero);

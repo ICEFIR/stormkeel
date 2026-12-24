@@ -72,8 +72,12 @@ class CraneSearchTest {
     private static Case make(Random chance) {
         int grabs = 1 + chance.nextInt(4);
         double apart = grabs == 4 ? 7 : 7 + chance.nextInt(3), side = 15 + chance.nextInt(2);
-        CraneShape shape = new CraneShape(grabs, 8, 50, side, apart, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13);
+        double rail = chance.nextInt(3) == 0 ? 1 : 0;
+        CraneShape shape = new CraneShape(grabs, 8, 50, side, apart, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13, rail);
         double[][] columns = new double[LONG][2 * WIDE];
+        for (int leg : new int[] {-23, 19}) {
+            block(columns, 0, leg, LONG, rail);
+        }
         for (int i = chance.nextInt(7); i > 0; i--) {
             block(columns, 5 + chance.nextInt(48), -17 + chance.nextInt(34), 1 + chance.nextInt(4), .5 * (1 + chance.nextInt(chance.nextInt(3) == 0 ? 46 : 12)));
         }
@@ -87,7 +91,7 @@ class CraneSearchTest {
             block(columns, 5 + chance.nextInt(48), -17 + chance.nextInt(34), 1, 23.5 + chance.nextInt(5));                       // a mast
         }
         if (chance.nextInt(12) == 0) {
-            block(columns, 5 + chance.nextInt(48), chance.nextInt(2) == 0 ? 20 : -22, 1, 1);                                  // on a rail
+            block(columns, 5 + chance.nextInt(48), chance.nextInt(2) == 0 ? 20 : -22, 1, rail + 1);                                  // on a rail
         }
         Map<Integer, Double> goals = new TreeMap<>();
         double goalX = chance.nextInt(3) == 0 ? 8 + chance.nextInt(43) : 8, goalZ = chance.nextInt(3) == 0 ? 3 + chance.nextInt(15) : 17;
@@ -371,7 +375,7 @@ class CraneSearchTest {
             }
             if (now.x() != before.x()) {
                 for (int side = -1; side <= 1; side += 2) {
-                    check(highest(c.columns, lying, now.x() - 3, now.x() + 3, side > 0 ? 19 : -23, side > 0 ? 23 : -19) <= EPS, "a leg touches something at x " + now.x());
+                    check(highest(c.columns, lying, now.x() - 3, now.x() + 3, side > 0 ? 19 : -23, side > 0 ? 23 : -19) <= c.shape.rail() + EPS, "a leg touches something at x " + now.x());
                 }
                 check(highest(c.columns, lying, now.x() - 3, now.x() + 3, -23, 23) <= 27 + EPS, "the beam touches something at x " + now.x());
             }
@@ -429,8 +433,8 @@ class CraneSearchTest {
         for (double gone = 0; ; gone = Math.min(way, gone + STEP)) {
             double x = from + Math.signum(to - from) * gone;
             if (highest(c.columns, c.shells.all(), x - 3, x + 3, -c.shape.side() - 3, c.shape.side() + 3) > 26 - 2 - 1 || way > 0
-                && (highest(c.columns, c.shells.all(), x - 3, x + 3, -23, -19) > 0
-                || highest(c.columns, c.shells.all(), x - 3, x + 3, 19, 23) > 0 || highest(c.columns, c.shells.all(), x - 3, x + 3, -23, 23) > 27)) {
+                && (highest(c.columns, c.shells.all(), x - 3, x + 3, -23, -19) > c.shape.rail()
+                || highest(c.columns, c.shells.all(), x - 3, x + 3, 19, 23) > c.shape.rail() || highest(c.columns, c.shells.all(), x - 3, x + 3, -23, 23) > 27)) {
                 return false;
             }
             if (gone == way) {

@@ -14,8 +14,9 @@ fade_share_per_sec = 0.02
 max_bonus = 1.0
 # A block on the ground helps shields up to this many blocks away. On a ship it helps every shield of the ship.
 ground_reach = 16.0
-# A shot with at least this damage makes a sheet of a dwarven shield come to it (a gun of 100 mm has 60, a full-draw arrow 28).
-calls_sheet_from = 50.0
+# Share of the damage that a dwarven shield takes from what flies or bursts: shells, arrows, missiles, explosions. Its faces are slanted, so
+# a part of it glances off. Beams, magic and EMP do all of theirs.
+gem_solid_share = 0.8
 
 [projector]
 radius = 7.5

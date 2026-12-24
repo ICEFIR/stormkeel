@@ -145,6 +145,17 @@ def plates(blocks) -> None:
                 kept[c] = name, blocks.cells[c]
 
 
+PEGGED = {"plank": "pegged spruce", "board": "pegged spruce", "joist": "pegged dark_oak", "storey": "pegged oak"}
+
+
+def pegged(blocks) -> None:
+    """Turns the planks of a finished part, with their steps and slabs, into the ship's own planking. Doors and fences stay as they are."""
+    new = lambda b: b._replace(kind=PEGGED[b.kind]) if b.kind in PEGGED and b.shape in ("cube", "slab", "stairs") else b
+    blocks.cells.update({c: new(b) for c, b in blocks.cells.items() if b.kind in PEGGED})
+    if kept := getattr(blocks, "kept", None):   # so that the last check knows its features again
+        kept.update({c: (name, new(b)) for c, (name, b) in kept.items()})
+
+
 def _runs(look: dict) -> dict:
     """How far one look goes on through each cell, along x, y and z."""
     run = {c: [0, 0, 0] for c in look}

@@ -1,5 +1,5 @@
-//! The shape of every shield: a plain oval, seen from its middle, with half its length along each axis of its ship or of the
-//! world. A ball is one with three equal lengths. Where a way comes in is one small exact calculation, and the picture is drawn
+//! The shape of every shield but that of a dwarven ship (`shield_gem.rs`): a plain oval, seen from its middle, with
+//! half its length along each axis of its ship or of the world. A ball is one with three equal lengths. Where a way comes in is one small exact calculation, and the picture is drawn
 //! from the same three numbers.
 
 use glam::{DVec3, Vec3};
@@ -8,6 +8,8 @@ use glam::{DVec3, Vec3};
 pub const MOST_HALF: f32 = 2048.0;
 /// What rounds to the surface is outside, so that no shot slips in between two ticks.
 const ROUNDED: f64 = 1e-6;
+/// A blast so close below the surface is right on it: its place comes in numbers that are no more exact than that.
+pub const TOUCHES: f64 = 1e-3;
 
 /// Where a straight way comes in: its share, and the outward direction there. Who starts inside goes out freely. Seen in half
 /// lengths an oval is a ball of size 1. Twice as exact as the input, as a long way squared would swallow the oval.
@@ -23,12 +25,14 @@ pub fn entry(half: Vec3, from: DVec3, to: DVec3) -> Option<(f64, Vec3)> {
     (share <= 1.0).then(|| (share, ((start + way * share) / half).normalize_or(DVec3::Y).as_vec3()))
 }
 
-/// How far a place outside is from it, and the nearest place on it; nothing for a place inside.
+/// How far a place outside is from it, and the nearest place on it; nothing for a place inside. What touches it is outside.
 pub fn away(half: Vec3, from: DVec3) -> Option<(f64, Vec3)> {
     let half = half.as_dvec3();
     let squares = half * half;
-    if (from / half).length_squared() <= 1.0 {
-        return None;
+    let size = (from / half).length();
+    if size <= 1.0 {
+        let steep = (from / squares).length() / size; // so much it falls in a block straight down
+        return (1.0 - size < TOUCHES * steep).then(|| (0.0, from.as_vec3()));
     }
     // The nearest place is h²·p/(h² + t) for the one t that puts it on the surface. Along no axis alone may it be farther out than
     // that, which is where the search begins; from below, Newton's steps never go past it. For a ball it takes a few, for an oval hardly more.
@@ -49,7 +53,7 @@ pub fn away(half: Vec3, from: DVec3) -> Option<(f64, Vec3)> {
 mod tests {
     use super::*;
 
-    /// The Fae Queen, the Cinder Monarch, the Mountainmover, a small skiff, and a ball on the ground.
+    /// Three great ships, a small skiff, and a ball on the ground.
     const OVALS: [Vec3; 5] = [Vec3::new(186.8, 50.5, 99.5), Vec3::new(147.4, 71.3, 79.2), Vec3::new(118.5, 37.4, 46.0), Vec3::new(9.0, 5.0, 4.0), Vec3::splat(7.5)];
 
     fn holds(half: Vec3, p: DVec3) -> bool {

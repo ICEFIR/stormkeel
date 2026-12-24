@@ -40,7 +40,7 @@ class FactionDocsTest(unittest.TestCase):
         self.assertNotEqual(faction_docs.generate(SOURCE)[faction_docs.PAGE], faction_docs.generate(changed)[faction_docs.PAGE])
 
     def copy_pages(self, root: Path) -> list[str]:
-        listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*.md", "config/balance/factions.toml", "config/docs-check.toml"],
+        listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*.md", "config/balance/factions.toml", "config/docs-check.toml", "config/old-names.toml"],
                                 capture_output=True, text=True, check=True).stdout.split()
         for path in listed:
             (root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -56,8 +56,8 @@ class FactionDocsTest(unittest.TestCase):
             before = {p: (root / p).read_text() for p in listed}
             data = faction_docs.tomllib.loads(SOURCE)
             other = next(f for f in data["faction"] if f["id"] == "solaric_trader")
-            retired = faction_docs.tomllib.loads(before["config/docs-check.toml"])["retired"][0]
-            for taken in (other["name"], other["name"].lower(), other["town"], "Kraganvil", "Sapperch", retired):
+            retired = [n for f in ("config/docs-check.toml", "config/old-names.toml") for n in faction_docs.tomllib.loads(before.get(f, "retired = []"))["retired"]][:1]
+            for taken in (other["name"], other["name"].lower(), other["town"], "Kraganvil", "Sapperch", *retired):
                 for field in ("name", "town"):
                     with self.assertRaises(SystemExit, msg=taken):
                         faction_docs.rename(root, "solaric_hawk", taken, field)
@@ -77,7 +77,7 @@ class FactionDocsTest(unittest.TestCase):
 
             # An overlap typed into the file by hand: the shorter name is held back until the longer one has changed.
             by_hand = SOURCE.replace('name = "Solvaunt"', 'name = "North-Auremark"')
-            page = root / "docs/design/world-bible.md"
+            page = root / "docs/design/vision.md"
             (root / faction_docs.SOURCE).write_text(by_hand)
             page.write_text("Auremark, North-Auremark's fleet and Auremark's fleet.\n")
             with self.assertRaises(SystemExit):

@@ -160,6 +160,27 @@ class ShipMapsTest {
     }
 
     @Test
+    void whereFramesTakeLongTheShadowsComeAsSoon() {
+        long slow = 40_000_000L, fast = 10_000_000L;
+        assertTrue(timeUntilRead(slow) < 1.5 * timeUntilRead(fast), "by the clock on the wall, not by the number of frames");
+    }
+
+    /** With pieces of 50 microseconds; the frames are so many nanoseconds long. */
+    private long timeUntilRead(long frame) {
+        maps.release();
+        pace = 50_000L;
+        Ship one = ship(UUID.randomUUID(), new Object(), 0, 120, columns(0, 120));
+        long begin = now;
+        do {
+            now += frame;
+            maps.asks();
+            maps.look(() -> List.of(one), Vec3.ZERO, new Matrix4f());
+        } while (maps.asks() && now - begin < 10_000_000_000L);
+        pace = 0;
+        return now - begin;
+    }
+
+    @Test
     void noRoomForTheSecondTextureLeavesNothingBehind() {
         card.failsAt = 2;
         assertThrows(IllegalStateException.class, () -> look(ship(UUID.randomUUID(), new Object(), 0, 1, columns(0, 1))));

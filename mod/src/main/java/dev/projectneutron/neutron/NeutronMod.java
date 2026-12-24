@@ -1,18 +1,14 @@
 package dev.projectneutron.neutron;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
-import dev.projectneutron.neutron.block.OrnamentBlock;
-import dev.projectneutron.neutron.block.DeepLava;
-import dev.projectneutron.neutron.block.StillWater;
 import dev.projectneutron.neutron.block.Turbines;
-import dev.projectneutron.neutron.block.line.LineMovement;
 import dev.projectneutron.neutron.command.NeutronCommands;
 import dev.projectneutron.neutron.compat.SableShips;
+import dev.projectneutron.neutron.compat.SableSurroundings;
+import dev.projectneutron.neutron.compat.ShipWatch;
 import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
-import dev.projectneutron.neutron.flora.FaeCherry;
-import dev.projectneutron.neutron.flora.FaeDecor;
-import dev.projectneutron.neutron.flora.FaeFlora;
+import dev.projectneutron.neutron.compat.Surroundings;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.life.ServerLives;
@@ -25,14 +21,12 @@ import dev.projectneutron.neutron.module.MachineRiders;
 import dev.projectneutron.neutron.module.Machines;
 import dev.projectneutron.neutron.module.Plates;
 import dev.projectneutron.neutron.net.NeutronNetworking;
-import dev.projectneutron.neutron.reading.FaeReading;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -48,16 +42,11 @@ public final class NeutronMod {
 
         // Mod-lifecycle registrations: gun and shield, machines, building blocks, items + creative tabs & CustomPacketPayloads.
         Ships.use(new SableShips());
+        Surroundings.use(new SableSurroundings());
         Combat.register(modEventBus, container);
+        Building.register(modEventBus);
         NeutronBlocks.register(modEventBus);
         NeutronItems.register(modEventBus);
-        FaeFlora.register(modEventBus);
-        FaeDecor.register(modEventBus);
-        FaeCherry.register(modEventBus);
-        FaeReading.register(modEventBus);
-        LineMovement.register();
-        OrnamentBlock.registerMovement();
-        modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(DeepLava::meetWater));
         modEventBus.addListener(NeutronNetworking::registerPayloads);
         modEventBus.addListener(NeutronGameTests::registerGameTests);
 
@@ -69,6 +58,8 @@ public final class NeutronMod {
             Turbines.releaseShip(ship);
             ServerLives.endShip(ship);
         });
+        ShipWatch.register();
+        NeoForge.EVENT_BUS.addListener(ShipWatch::onLevelTick);
         simManager.tellPlayersToo(Turbines::tell);
         simManager.tellPlayersToo(MachineRiders::tell);
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Turbines.clear());
@@ -80,7 +71,6 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(MachineRiders::onEntityTicked);
         NeoForge.EVENT_BUS.addListener(MachineRiders::onStartTracking);
         NeoForge.EVENT_BUS.addListener(MachineRiders::onStopTracking);
-        NeoForge.EVENT_BUS.addListener(StillWater::onFall);
         NeoForge.EVENT_BUS.addListener((AddReloadListenerEvent event) -> {
             Machines.listeners().forEach(event::addListener);
         });

@@ -14,6 +14,8 @@ import org.joml.Vector3f;
 record SunHour(Vector3f way, float low, float night, float glow) {
     /** By day a lamp has to stand up to the sun. */
     private static final float GLOW_BY_DAY = 0.35f;
+    /** The game's sun runs exactly overhead, so shadows would fall under things and no wall to the north or south would ever get sun. */
+    static final float TOWARDS_SOUTH = 30.0f * Mth.DEG_TO_RAD;
 
     /** @param sunAngle the game's: 0 at noon, then growing */
     static SunHour of(float sunAngle) {
@@ -23,7 +25,7 @@ record SunHour(Vector3f way, float low, float night, float glow) {
         float afterglow = smooth(-0.4f, -0.1f, height);
         // The change from sun to moon is a jump, so it happens at the horizon: night is 0.5 there, and sun.glsl lets neither shine.
         float up = height >= 0.0f ? 1.0f : -1.0f;
-        Vector3f way = new Vector3f(-Mth.sin(sunAngle), height, 0.0f).mul(up);
+        Vector3f way = new Vector3f(-Mth.sin(sunAngle), height * Mth.cos(TOWARDS_SOUTH), height * Mth.sin(TOWARDS_SOUTH)).mul(up);
         return new SunHour(way, (1.0f - day) * afterglow, night, Mth.lerp(day, 1.0f, GLOW_BY_DAY));
     }
 

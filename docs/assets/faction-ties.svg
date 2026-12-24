@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1000" font-family="Verdana, DejaVu Sans, sans-serif" font-size="17">
+<title>Ties between the factions of Stormkeel</title>
+<rect width="1200" height="1000" fill="#faf8f3"/>
+<g fill="none">
+<path d="M201.4 473.9Q529.4 540.4 741.7 762.9" stroke="#8a8f98" stroke-width="3" stroke-dasharray="9 5" stroke-linecap="round"/>
+<path d="M201.4 473.9Q599.8 462.3 998.0 478.9" stroke="#8a8f98" stroke-width="3" stroke-dasharray="9 5" stroke-linecap="round"/>
+<path d="M452.8 761.1Q449.9 539.9 201.4 473.9" stroke="#8a8f98" stroke-width="3" stroke-dasharray="9 5" stroke-linecap="round"/>
+<path d="M452.8 761.1Q472.2 475.0 282.6 238.1" stroke="#8a8f98" stroke-width="3" stroke-dasharray="9 5" stroke-linecap="round"/>
+<path d="M998.0 478.9Q603.9 428.1 216.1 349.5" stroke="#8a8f98" stroke-width="3" stroke-dasharray="9 5" stroke-linecap="round"/>
+<path d="M956.7 598.8Q640.9 407.4 391.9 154.6" stroke="#8a8f98" stroke-width="3" stroke-dasharray="9 5" stroke-linecap="round"/>
+<path d="M529.4 110.3Q601.6 261.2 676.4 111.3" stroke="#8a8f98" stroke-width="3" stroke-dasharray="9 5" stroke-linecap="round"/>
+<path d="M452.8 761.1Q657.6 574.2 956.7 598.8" stroke="#8a8f98" stroke-width="3" stroke-dasharray="9 5" stroke-linecap="round"/>
+<path d="M813.1 157.3Q768.1 375.2 998.0 478.9" stroke="#8a8f98" stroke-width="3" stroke-dasharray="9 5" stroke-linecap="round"/>
+<path d="M201.4 473.9Q384.8 426.7 216.1 349.5" stroke="#8a8f98" stroke-width="3" stroke-dasharray="9 5" stroke-linecap="round"/>
+<path d="M240.6 594.3Q589.4 430.3 921.0 242.1" stroke="#7a4fc0" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"/>
+<path d="M240.6 594.3Q522.2 394.3 676.4 111.3" stroke="#7a4fc0" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"/>
+<path d="M201.4 473.9Q471.0 360.9 529.4 110.3" stroke="#7a4fc0" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"/>
+<path d="M328.3 694.6Q598.8 583.2 867.3 697.9" stroke="#2e8b57" stroke-width="3"/>
+<path d="M216.1 349.5Q407.1 361.9 282.6 238.1" stroke="#2e8b57" stroke-width="3"/>
+<path d="M282.6 238.1Q455.5 308.2 391.9 154.6" stroke="#2e8b57" stroke-width="3"/>
+<path d="M391.9 154.6Q563.8 273.4 676.4 111.3" stroke="#2e8b57" stroke-width="3"/>
+<path d="M741.7 762.9Q551.7 475.5 282.6 238.1" stroke="#2e8b57" stroke-width="3"/>
+<path d="M452.8 761.1Q665.5 507.0 985.5 354.4" stroke="#c62f3b" stroke-width="3"/>
+<path d="M956.7 598.8Q697.3 580.8 597.0 785.0" stroke="#c62f3b" stroke-width="3"/>
+<path d="M813.1 157.3Q553.0 339.6 216.1 349.5" stroke="#c62f3b" stroke-width="3"/>
+<path d="M452.8 761.1Q618.1 452.8 813.1 157.3" stroke="#c62f3b" stroke-width="3"/>
+<path d="M240.6 594.3Q559.8 406.9 813.1 157.3" stroke="#c62f3b" stroke-width="7"/>
+<path d="M597.0 785.0Q705.2 513.6 985.5 354.4" stroke="#c62f3b" stroke-width="7"/>
+<path d="M956.7 598.8Q756.7 408.2 813.1 157.3" stroke="#c62f3b" stroke-width="7"/>
+</g>
+<circle cx="452.8" cy="761.1" r="16" fill="#c8892b" stroke="#faf8f3" stroke-width="3"/>
+<text x="428.8" y="767.1" text-anchor="end" font-weight="bold" fill="#22252b">Solvaunt</text>
+<circle cx="328.3" cy="694.6" r="11" fill="#c8892b" stroke="#faf8f3" stroke-width="3"/>
+<text x="309.3" y="700.6" text-anchor="end" font-weight="normal" fill="#22252b">Gantrel</text>
+<circle cx="240.6" cy="594.3" r="11" fill="#c8892b" stroke="#faf8f3" stroke-width="3"/>
+<text x="221.6" y="600.3" text-anchor="end" font-weight="normal" fill="#22252b">Torveil</text>
+<circle cx="201.4" cy="473.9" r="16" fill="#c8892b" stroke="#faf8f3" stroke-width="3"/>
+<text x="177.4" y="479.9" text-anchor="end" font-weight="bold" fill="#22252b">Auremark</text>
+<circle cx="216.1" cy="349.5" r="7" fill="#6b7280" stroke="#faf8f3" stroke-width="3"/>
+<text x="201.1" y="355.5" text-anchor="end" font-weight="normal" fill="#22252b">Fernelis</text>
+<circle cx="282.6" cy="238.1" r="7" fill="#6b7280" stroke="#faf8f3" stroke-width="3"/>
+<text x="267.6" y="244.1" text-anchor="end" font-weight="normal" fill="#22252b">Trelhaven</text>
+<circle cx="391.9" cy="154.6" r="7" fill="#6b7280" stroke="#faf8f3" stroke-width="3"/>
+<text x="376.9" y="160.6" text-anchor="end" font-weight="normal" fill="#22252b">Bramscree</text>
+<circle cx="529.4" cy="110.3" r="7" fill="#6b7280" stroke="#faf8f3" stroke-width="3"/>
+<text x="529.4" y="94.3" text-anchor="middle" font-weight="normal" fill="#22252b">Raskeel</text>
+<circle cx="676.4" cy="111.3" r="7" fill="#6b7280" stroke="#faf8f3" stroke-width="3"/>
+<text x="676.4" y="95.3" text-anchor="middle" font-weight="normal" fill="#22252b">Sorendel</text>
+<circle cx="813.1" cy="157.3" r="16" fill="#3b82c4" stroke="#faf8f3" stroke-width="3"/>
+<text x="837.1" y="163.3" text-anchor="start" font-weight="bold" fill="#22252b">Talenis</text>
+<circle cx="921.0" cy="242.1" r="11" fill="#3b82c4" stroke="#faf8f3" stroke-width="3"/>
+<text x="940.0" y="248.1" text-anchor="start" font-weight="normal" fill="#22252b">Vesperil</text>
+<circle cx="985.5" cy="354.4" r="11" fill="#3b82c4" stroke="#faf8f3" stroke-width="3"/>
+<text x="1004.5" y="360.4" text-anchor="start" font-weight="normal" fill="#22252b">Danelor</text>
+<circle cx="998.0" cy="478.9" r="16" fill="#3b82c4" stroke="#faf8f3" stroke-width="3"/>
+<text x="1022.0" y="484.9" text-anchor="start" font-weight="bold" fill="#22252b">Nirelen</text>
+<circle cx="956.7" cy="598.8" r="16" fill="#9a5b3c" stroke="#faf8f3" stroke-width="3"/>
+<text x="980.7" y="604.8" text-anchor="start" font-weight="bold" fill="#22252b">Thrundak</text>
+<circle cx="867.3" cy="697.9" r="11" fill="#9a5b3c" stroke="#faf8f3" stroke-width="3"/>
+<text x="886.3" y="703.9" text-anchor="start" font-weight="normal" fill="#22252b">Skoldrim</text>
+<circle cx="741.7" cy="762.9" r="16" fill="#9a5b3c" stroke="#faf8f3" stroke-width="3"/>
+<text x="765.7" y="768.9" text-anchor="start" font-weight="bold" fill="#22252b">Ambrund</text>
+<circle cx="597.0" cy="785.0" r="11" fill="#9a5b3c" stroke="#faf8f3" stroke-width="3"/>
+<text x="597.0" y="817.0" text-anchor="middle" font-weight="normal" fill="#22252b">Galdward</text>
+<path d="M70 898h44" stroke="#c62f3b" stroke-width="7"/>
+<text x="126" y="904" fill="#22252b">At war</text>
+<path d="M292 898h44" stroke="#c62f3b" stroke-width="3"/>
+<text x="348" y="904" fill="#22252b">Hostile</text>
+<path d="M514 898h44" stroke="#2e8b57" stroke-width="3"/>
+<text x="570" y="904" fill="#22252b">Friends</text>
+<path d="M736 898h44" stroke="#8a8f98" stroke-width="3" stroke-dasharray="9 5" stroke-linecap="round"/>
+<text x="792" y="904" fill="#22252b">Uneasy trade</text>
+<path d="M958 898h44" stroke="#7a4fc0" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"/>
+<text x="1014" y="904" fill="#22252b">Secret deal</text>
+<circle cx="92" cy="932" r="9" fill="#c8892b"/>
+<text x="126" y="938" fill="#22252b">Solaric Empire</text>
+<circle cx="370" cy="932" r="9" fill="#6b7280"/>
+<text x="404" y="938" fill="#22252b">Minor factions</text>
+<circle cx="648" cy="932" r="9" fill="#3b82c4"/>
+<text x="682" y="938" fill="#22252b">Ilora Court</text>
+<circle cx="926" cy="932" r="9" fill="#9a5b3c"/>
+<text x="960" y="938" fill="#22252b">Koldrun Confederation</text>
+<circle cx="92" cy="966" r="16" fill="#4b5563"/>
+<text x="126" y="972" font-weight="bold" fill="#22252b">Major</text>
+<circle cx="370" cy="966" r="11" fill="#4b5563"/>
+<text x="404" y="972" font-weight="normal" fill="#22252b">Mid</text>
+<circle cx="648" cy="966" r="7" fill="#4b5563"/>
+<text x="682" y="972" font-weight="normal" fill="#22252b">Minor</text>
+</svg>

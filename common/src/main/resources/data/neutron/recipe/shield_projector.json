@@ -1,0 +1,32 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:item_exists",
+      "item": "neutron:shield_projector"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "GCG",
+    "IQI",
+    "GGG"
+  ],
+  "key": {
+    "G": {
+      "item": "minecraft:gold_ingot"
+    },
+    "C": {
+      "item": "neutron:resonant_crystal"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "Q": {
+      "item": "neutron:neutron_crystal_block"
+    }
+  },
+  "result": {
+    "id": "neutron:shield_projector",
+    "count": 1
+  }
+}

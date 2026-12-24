@@ -79,12 +79,26 @@ class MissileWireTest {
     }
 
     @Test
-    void flightsPayloadPreservesMissileBurningAndBurstFlags() {
+    void flightsPayloadPreservesMissileBurningAttitudeAndBurstFlags() {
+        Vec3 noseUp = new Vec3(0.0, 1.0, 0.0);
+        Vec3 jetDown = new Vec3(0.0, -1.0, 0.0);
+        Vec3 noseTurn = new Vec3(0.8, 0.45, -0.39).normalize();
+        Vec3 jetTilt = new Vec3(-0.7, -0.55, 0.45).normalize();
+        NeutronFlightsPayload.Round shell = new NeutronFlightsPayload.Round(
+            NeutronFlightsPayload.id(1, 1),
+            NeutronFlightsPayload.LAUNCHED,
+            new Vec3(0.5, 61.0, 0.5),
+            new Vec3(120.0, 5.0, 0.0),
+            1
+        );
         NeutronFlightsPayload.Round cold = new NeutronFlightsPayload.Round(
             NeutronFlightsPayload.id(3, 1),
             NeutronFlightsPayload.LAUNCHED | NeutronFlightsPayload.MISSILE,
             new Vec3(1.5, 61.0, 2.5),
             new Vec3(0.0, 24.0, 0.0),
+            0,
+            NeutronFlightsPayload.packNormal(noseUp),
+            NeutronFlightsPayload.packNormal(jetDown),
             0
         );
         NeutronFlightsPayload.Round burning = new NeutronFlightsPayload.Round(
@@ -92,7 +106,10 @@ class MissileWireTest {
             NeutronFlightsPayload.FLIES_ON | NeutronFlightsPayload.MISSILE | NeutronFlightsPayload.BURNS,
             new Vec3(4.0, 70.0, 2.5),
             new Vec3(45.0, 12.0, 0.0),
-            0
+            0,
+            NeutronFlightsPayload.packNormal(noseTurn),
+            NeutronFlightsPayload.packNormal(jetTilt),
+            NeutronFlightsPayload.packThrust(0.65f)
         );
         NeutronFlightsPayload.End burst = new NeutronFlightsPayload.End(
             NeutronFlightsPayload.id(3, 1),
@@ -100,7 +117,10 @@ class MissileWireTest {
             new Vec3(60.5, 60.5, 2.5)
         );
 
-        NeutronFlightsPayload payload = new NeutronFlightsPayload(List.of(cold, burning), List.of(burst), List.of());
+        assertEquals(NeutronFlightsPayload.ROUND_BYTES, shell.wireBytes());
+        assertEquals(NeutronFlightsPayload.ROUND_BYTES + NeutronFlightsPayload.MISSILE_ATTITUDE_BYTES, burning.wireBytes());
+
+        NeutronFlightsPayload payload = new NeutronFlightsPayload(List.of(shell, cold, burning), List.of(burst), List.of());
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         NeutronFlightsPayload.STREAM_CODEC.encode(buf, payload);
         assertTrue(buf.readableBytes() <= payload.wireBytes(), "wireBytes must not underestimate missile payload");
@@ -108,16 +128,108 @@ class MissileWireTest {
         NeutronFlightsPayload decoded = NeutronFlightsPayload.STREAM_CODEC.decode(buf);
         assertEquals(payload, decoded);
 
-        NeutronFlightsPayload.Round dCold = decoded.rounds().get(0);
+        NeutronFlightsPayload.Round dCold = decoded.rounds().get(1);
         assertTrue(dCold.isMissile());
         assertFalse(dCold.isBurning());
         assertEquals(NeutronFlightsPayload.LAUNCHED, dCold.reason());
+        assertTrue(dCold.noseDir().distanceTo(noseUp) < 3e-3);
+        assertEquals(0.0f, dCold.thrustShare(), 1e-5f);
 
-        NeutronFlightsPayload.Round dBurn = decoded.rounds().get(1);
+        NeutronFlightsPayload.Round dBurn = decoded.rounds().get(2);
         assertTrue(dBurn.isMissile());
         assertTrue(dBurn.isBurning());
         assertEquals(NeutronFlightsPayload.FLIES_ON, dBurn.reason());
+        assertTrue(dBurn.noseDir().distanceTo(noseTurn) < 4e-3, "nose unpack drift: " + dBurn.noseDir());
+        assertTrue(dBurn.jetDir().distanceTo(jetTilt) < 4e-3, "jet unpack drift: " + dBurn.jetDir());
+        assertEquals(0.65f, dBurn.thrustShare(), 0.006f);
+
+        // Byte budget trimming accounts for the larger missile rounds cleanly.
+        int fitShellAndOneMissile = NeutronFlightsPayload.HEADER_BYTES + NeutronFlightsPayload.END_BYTES
+            + shell.wireBytes() + burning.wireBytes();
+        // Nearest to burning: two 51-byte missiles are closest, so 42+51 bytes fits only 1 (proving missile bytes aren't underestimated).
+        NeutronFlightsPayload trimmedFromMissile = payload.within(fitShellAndOneMissile, new Vec3(4.0, 70.0, 2.5));
+        assertEquals(1, trimmedFromMissile.rounds().size());
+        assertTrue(trimmedFromMissile.wireBytes() <= fitShellAndOneMissile);
+        // Nearest to shell: 42-byte shell + 51-byte cold missile fit together in the exact same budget.
+        NeutronFlightsPayload trimmedFromShell = payload.within(fitShellAndOneMissile, new Vec3(0.5, 61.0, 0.5));
+        assertEquals(2, trimmedFromShell.rounds().size());
+        assertTrue(trimmedFromShell.wireBytes() <= fitShellAndOneMissile);
 
         assertEquals(NeutronFlightsPayload.BURST, decoded.ends().getFirst().why());
+
+        // Wire-safe max missile speed from Rust (4,000 blocks/s) round-trips cleanly without throwing.
+        NeutronFlightsPayload.Round maxSpeed = new NeutronFlightsPayload.Round(
+            NeutronFlightsPayload.id(9, 1),
+            NeutronFlightsPayload.FLIES_ON | NeutronFlightsPayload.MISSILE | NeutronFlightsPayload.BURNS,
+            new Vec3(10.0, 80.0, -5.0),
+            new Vec3(4_000.0, -4_000.0, 2_500.0),
+            0,
+            NeutronFlightsPayload.packNormal(noseTurn),
+            NeutronFlightsPayload.packNormal(jetTilt),
+            NeutronFlightsPayload.packThrust(1.0f)
+        );
+        FriendlyByteBuf fastBuf = new FriendlyByteBuf(Unpooled.buffer());
+        NeutronFlightsPayload fastPayload = new NeutronFlightsPayload(List.of(maxSpeed), List.of(), List.of());
+        NeutronFlightsPayload.STREAM_CODEC.encode(fastBuf, fastPayload);
+        assertEquals(fastPayload, NeutronFlightsPayload.STREAM_CODEC.decode(fastBuf));
+    }
+
+    @Test
+    void withinAndWireBytesAccountForBothMissilesAndShipHits() {
+        Vec3 nose = new Vec3(0.0, 1.0, 0.0);
+        Vec3 jet = new Vec3(0.0, -1.0, 0.0);
+        NeutronFlightsPayload.Round missile = new NeutronFlightsPayload.Round(
+            NeutronFlightsPayload.id(1, 1),
+            NeutronFlightsPayload.FLIES_ON | NeutronFlightsPayload.MISSILE | NeutronFlightsPayload.BURNS,
+            new Vec3(1.0, 64.0, 0.0),
+            new Vec3(40.0, 10.0, 0.0),
+            0,
+            NeutronFlightsPayload.packNormal(nose),
+            NeutronFlightsPayload.packNormal(jet),
+            NeutronFlightsPayload.packThrust(0.8f)
+        );
+        NeutronFlightsPayload.Round shell = new NeutronFlightsPayload.Round(
+            NeutronFlightsPayload.id(2, 1),
+            NeutronFlightsPayload.LAUNCHED,
+            new Vec3(2.0, 64.0, 0.0),
+            new Vec3(120.0, 0.0, 0.0),
+            1
+        );
+        NeutronFlightsPayload.Hit shipHitNear = new NeutronFlightsPayload.Hit(
+            NeutronFlightsPayload.BROKE, new Vec3(3.0, 64.0, 0.0), new Vec3(1.0, 0.0, 0.0), 7, 42L, new Vec3(1.5, 2.5, 3.5)
+        );
+        NeutronFlightsPayload.Hit groundHitFar = new NeutronFlightsPayload.Hit(
+            NeutronFlightsPayload.STUCK, new Vec3(10.0, 64.0, 0.0), new Vec3(1.0, 0.0, 0.0), 9
+        );
+
+        NeutronFlightsPayload full = new NeutronFlightsPayload(
+            List.of(missile, shell), List.of(), List.of(shipHitNear, groundHitFar)
+        );
+        int expectedFull = NeutronFlightsPayload.HEADER_BYTES
+            + (NeutronFlightsPayload.ROUND_BYTES + NeutronFlightsPayload.MISSILE_ATTITUDE_BYTES)
+            + NeutronFlightsPayload.ROUND_BYTES
+            + (NeutronFlightsPayload.HIT_BYTES + NeutronFlightsPayload.ABOARD_BYTES)
+            + NeutronFlightsPayload.HIT_BYTES;
+        assertEquals(expectedFull, full.wireBytes());
+
+        FriendlyByteBuf fullBuf = new FriendlyByteBuf(Unpooled.buffer());
+        NeutronFlightsPayload.STREAM_CODEC.encode(fullBuf, full);
+        assertTrue(fullBuf.readableBytes() <= full.wireBytes());
+        assertEquals(full, NeutronFlightsPayload.STREAM_CODEC.decode(fullBuf));
+
+        // Budget fits both rounds + shipHitNear (64 B), stops cleanly before groundHitFar (43 B).
+        int budgetForShipHit = expectedFull - 1;
+        NeutronFlightsPayload trimmed = full.within(budgetForShipHit, Vec3.ZERO);
+        assertEquals(List.of(missile, shell), trimmed.rounds());
+        assertEquals(List.of(shipHitNear), trimmed.hits());
+        assertTrue(trimmed.wireBytes() <= budgetForShipHit);
+
+        // Budget fits both rounds + 50 bytes left: nearest hit is aboard a ship (64 B > 50 B), so within() stops cleanly
+        // without adding the farther 43-byte ground hit ahead of it or exceeding the byte budget.
+        int budgetTooSmallForShipHit = NeutronFlightsPayload.HEADER_BYTES + missile.wireBytes() + shell.wireBytes() + 50;
+        NeutronFlightsPayload trimmedNoHits = full.within(budgetTooSmallForShipHit, Vec3.ZERO);
+        assertEquals(List.of(missile, shell), trimmedNoHits.rounds());
+        assertTrue(trimmedNoHits.hits().isEmpty(), "hits loop must break cleanly when nearest ship hit exceeds remaining bytes");
+        assertTrue(trimmedNoHits.wireBytes() <= budgetTooSmallForShipHit);
     }
 }
