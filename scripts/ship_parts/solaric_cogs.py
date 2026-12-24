@@ -267,9 +267,9 @@ def smooth(kind: str, look: str = "") -> Look:
 
 def still_looks() -> dict[str, Look]:
     """What the small parts of a Solaric ship wear as still models: the metals of her hull, which go on over a part as they do over many
-    blocks. The tile of a whole block, squeezed onto a rod or a pipe, makes a busy grid."""
+    blocks. The tile of a whole block, squeezed onto a rod or a pipe, makes a busy grid. The tips of teeth are whole blocks and keep theirs."""
     brass, dark, steel = smooth("forged_brass"), smooth("forged_dark_brass"), smooth("forged_steel", "plain")
-    metal = {"plate": brass, "bright": brass, "forged_brass": brass, "aged": dark, "forged_dark_brass": dark, "steel": steel, "forged_steel plain": steel}
+    metal = {"plate": brass, "bright": brass, "aged": dark, "forged_dark_brass": dark, "steel": steel, "forged_steel plain": steel}
     lit = {"amber": 15, "lantern": 15}
     return {k: Look(v.cube or v.other, lit.get(k, 0)) for k, v in KINDS.items() if v.cube or v.other} | {"oak_dk": Look("minecraft:dark_oak_planks")} | metal
 
