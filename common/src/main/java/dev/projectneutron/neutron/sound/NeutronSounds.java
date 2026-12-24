@@ -79,6 +79,13 @@ public final class NeutronSounds {
         }
     }
 
+    /** A shot of a great gun, from near and from afar. Only clients play them, so Rust has no number for them. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> GREAT_GUN_NEAR = own("weapon.great_gun_near"), GREAT_GUN_FAR = own("weapon.great_gun_far");
+
+    private static DeferredHolder<SoundEvent, SoundEvent> own(String key) {
+        return SOUND_EVENTS.register(key, () -> SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, key)));
+    }
+
     private NeutronSounds() {}
 
     public static void register(IEventBus modEventBus) {

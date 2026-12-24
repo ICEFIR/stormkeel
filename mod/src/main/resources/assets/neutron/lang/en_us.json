@@ -395,5 +395,7 @@
   "neutron.configuration.worldSpeedPercent.tooltip": "How fast trade, wars and Strain move while somebody is on the server, in percent. 0 switches it off.",
   "block.neutron.dark_iron_chain": "Dark Iron Chain",
   "block.neutron.gun_coil": "Gun Coil",
-  "block.neutron.gun_coil_half": "Gun Coil Half"
+  "block.neutron.gun_coil_half": "Gun Coil Half",
+  "subtitles.neutron.weapon.great_gun_near": "Great gun fires",
+  "subtitles.neutron.weapon.great_gun_far": "Great gun rolls in the distance"
 }
