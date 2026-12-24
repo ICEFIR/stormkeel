@@ -381,7 +381,7 @@ def write_tiling_sheet(out_path: Path) -> None:
 LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_lava_set": ("set", 1), "forge_lava_furnace": ("furnace", 40), "forge_lava_blaze": ("furnace", 40),
         **{f"forge_lava_stream_{k}": (k, 40) for k in ("run", "fall", "thread", "flakes")},
         **{f"deep_lava_pool_{x}_{z}": (f"liquid/pool_{x}_{z}", 40) for x in range(4) for z in range(4)},   # the liquid
-        **{f"deep_lava_{way}_{k}": (f"liquid/{way}_{k}", frames) for way, frames in (("run", 128), ("fall", 64)) for k in range(8)}}
+        **{f"deep_lava_{way}_{k}": (f"liquid/{way}_{k}", frames) for way, frames in (("run", 128), ("fall", 64), ("brink", 64)) for k in range(8)}}
 HOTTER = {"forge_lava_furnace": 1, "forge_lava_blaze": 2}   # shades above the picture as drawn
 LAVA_FILES = [f"{name}.png" for name in LAVA] + [f"{name}.png.mcmeta" for name, (_, frames) in LAVA.items() if frames > 1]
 WATER = {"quench_water": ("cooling_water", "rest"), "quench_water_boiling": ("cooling_water", "boiling"), **{f"still_water_{look}": ("still_water", look) for look in ("plain", "faint", "glimmer", "bright", "gold")}}   # moving pictures by texture name: who draws them, and which

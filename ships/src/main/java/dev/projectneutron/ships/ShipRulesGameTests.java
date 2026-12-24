@@ -84,6 +84,14 @@ public final class ShipRulesGameTests {
 
     // --- Movement. ---
 
+    /** The game would put all tests anywhere within 15 million blocks. Far out, ships may fall through the ground, by chance from run to run. */
+    @GameTest(template = "empty")
+    public static void testsStandNearTheMiddleOfTheWorld(GameTestHelper helper) {
+        BlockPos at = helper.absolutePos(BlockPos.ZERO);
+        helper.assertTrue(Math.max(Math.abs(at.getX()), Math.abs(at.getZ())) < 10_000, "tests must stand near the middle of the world, not at " + at);
+        helper.succeed();
+    }
+
     /** A clear cabin below is no way through its ceiling, nor a clear room beyond a wall, not even in creative. */
     @GameTest(template = "empty", timeoutTicks = 200)
     public static void riderNeverPassesThroughFloorOrWall(GameTestHelper helper) {

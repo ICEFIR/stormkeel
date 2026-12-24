@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 import gzip
 from itertools import product
+from math import ceil, floor
 import re
 import struct
 from typing import NamedTuple
@@ -20,6 +21,7 @@ from typing import NamedTuple
 import numpy as np
 
 from block_meshes import PIECES, round_body
+import chains
 from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
@@ -243,7 +245,9 @@ def boxes(state: str) -> list[np.ndarray]:
     elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
         out = [((turns + 2) % 4, flat, (13, 16), flat)]
     elif kin == "chain":
-        out = [(0, *((flat if a == s["axis"] else (7, 9)) for a in "xzy"))]
+        wide = chains.WIDTH.get(plain.removeprefix("neutron:"), 3)   # as wide as it is, to the half pixel
+        thin = (8 - wide / 2, 8 + wide / 2)
+        out = [(0, *((flat if a == s["axis"] else thin) for a in "xzy"))]
     else:
         out = []
     for n, (turn, x, y, z) in enumerate(out):
@@ -255,12 +259,12 @@ def boxes(state: str) -> list[np.ndarray]:
 
 @lru_cache(maxsize=None)
 def patch(state: str, axis: int, side: int) -> np.ndarray:
-    """Which of the 16 x 16 pixels on one side of its cell a block fills; nothing for what cannot carry."""
+    """Which of the 16 x 16 pixels on one side of its cell a block fills, also in part; nothing for what cannot carry."""
     out = np.zeros((16, 16), bool)
     for box in boxes(state):
         if box[axis][side] == 16 * side:
             (a, b), (c, d) = np.delete(box, axis, 0)
-            out[a:b, c:d] = True
+            out[floor(a):ceil(b), floor(c):ceil(d)] = True
     return out
 
 

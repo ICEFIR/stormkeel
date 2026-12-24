@@ -247,6 +247,16 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:dark_iron_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:umber_bronze": {
       "default": {},
       "light": {
@@ -559,7 +569,7 @@
       },
       "light": {
         "filled=false": 0,
-        "filled=true": 15
+        "filled=true": 12
       },
       "tool": "pickaxe",
       "stone_tool": false
@@ -1211,6 +1221,26 @@
       },
       "tool": "pickaxe",
       "stone_tool": false
+    },
+    "neutron:pearl_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:crystal_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
     },
     "neutron:faeglass": {
       "default": {},
@@ -2118,6 +2148,16 @@
       "tool": "axe",
       "stone_tool": false
     },
+    "neutron:studded_steel_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:cream_plaster": {
       "default": {},
       "light": {
@@ -2170,6 +2210,38 @@
       },
       "light": {
         "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:gun_coil": {
+      "default": {
+        "glow": "0",
+        "facing": "up",
+        "along": "z"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 3,
+        "glow=2": 6,
+        "glow=3": 10,
+        "glow=4": 13
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:gun_coil_half": {
+      "default": {
+        "glow": "0",
+        "facing": "up",
+        "along": "z"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 3,
+        "glow=2": 6,
+        "glow=3": 10,
+        "glow=4": 13
       },
       "tool": "pickaxe",
       "stone_tool": true
@@ -2666,6 +2738,16 @@
       ],
       "result": "neutron:riveted_umber_bronze_upright_slab",
       "count": 2
+    },
+    "neutron:dark_iron_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:iron_nugget",
+        "neutron:blackened_iron",
+        "minecraft:iron_nugget"
+      ],
+      "result": "neutron:dark_iron_chain",
+      "count": 4
     },
     "neutron:umber_bronze": {
       "width": 2,
@@ -4194,6 +4276,26 @@
       "result": "neutron:petal_glass_panel",
       "count": 16
     },
+    "neutron:pearl_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:gold_nugget",
+        "neutron:pearl",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:pearl_chain",
+      "count": 4
+    },
+    "neutron:crystal_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:gold_nugget",
+        "neutron:resonant_crystal",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:crystal_chain",
+      "count": 4
+    },
     "neutron:faeglass": {
       "width": 3,
       "grid": [
@@ -5428,6 +5530,16 @@
       "result": "neutron:red_canvas_seam_upright_slab",
       "count": 2
     },
+    "neutron:studded_steel_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:iron_nugget",
+        "neutron:bolted_steel",
+        "minecraft:iron_nugget"
+      ],
+      "result": "neutron:studded_steel_chain",
+      "count": 4
+    },
     "neutron:cream_plaster": {
       "width": 3,
       "grid": [
@@ -5530,6 +5642,27 @@
         "create:waxed_weathered_copper_shingles"
       ],
       "result": "neutron:weathered_copper_shingle_upright_slab",
+      "count": 2
+    },
+    "neutron:gun_coil": {
+      "width": 3,
+      "grid": [
+        "minecraft:copper_ingot",
+        "minecraft:redstone",
+        "minecraft:copper_ingot",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron"
+      ],
+      "result": "neutron:gun_coil",
+      "count": 4
+    },
+    "neutron:gun_coil_half": {
+      "width": 1,
+      "grid": [
+        "neutron:gun_coil"
+      ],
+      "result": "neutron:gun_coil_half",
       "count": 2
     },
     "neutron:clock_face": {

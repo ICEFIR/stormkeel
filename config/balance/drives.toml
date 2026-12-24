@@ -1,0 +1,87 @@
+# What holds a ship up and moves her: the makes of thrusters, lift cores and fins, each for one block.
+# Read by Rust alone and built into the library. A block names its make by `id`. First values, chosen so that a skiff of 300
+# blocks and 450 t with two thrusters, eight lift cores and four jets feels quick; not balanced.
+#
+# aim: "thruster" pushes along its way, "lift" straight up however the ship lies, "rudder" and "fin" need the wind of the way.
+# newtons: at full power; of a rudder or fin at 1 m/s straight against it, growing with the square of the speed
+# back: share of it the other way
+# swing_deg, swing_seconds: how far and how fast a thruster turns its push aside; of a rudder only the time counts
+# seconds: from nothing to full power
+# top_speed: at which it pushes no more, in m/s
+# cruise: share that a control uses; only the hand at the lever gets all
+# cost: how much rather the others are used
+# kw_per_kn: power it takes for its push
+
+[[drive]]
+id = 1
+key = "thruster"
+aim = "thruster"
+newtons = 1.8e6
+back = 0.6
+swing_deg = 20.0
+swing_seconds = 0.2
+seconds = 0.3
+top_speed = 40.0
+cruise = 0.85
+cost = 1.0
+kw_per_kn = 0.5
+
+[[drive]]
+id = 2
+key = "lift_core"
+aim = "lift"
+newtons = 1.1e6
+back = 0.0
+swing_deg = 0.0
+swing_seconds = 0.0
+seconds = 0.3
+top_speed = 30.0
+cruise = 1.0
+cost = 1.0
+kw_per_kn = 0.1
+
+[[drive]]
+id = 3
+key = "steering_jet"
+aim = "thruster"
+newtons = 0.9e6
+back = 1.0
+swing_deg = 0.0
+swing_seconds = 0.0
+seconds = 0.1
+top_speed = 30.0
+cruise = 1.0
+cost = 5.0
+kw_per_kn = 1.0
+
+[[drive]]
+id = 4
+key = "rudder"
+aim = "rudder"
+newtons = 4.5e3
+back = 1.0
+swing_deg = 0.0
+swing_seconds = 0.2
+seconds = 1.0
+top_speed = 30.0
+cruise = 1.0
+cost = 0.5
+kw_per_kn = 0.0
+
+[[drive]]
+id = 5
+key = "fin"
+aim = "fin"
+newtons = 2.7e4
+back = 0.0
+swing_deg = 0.0
+swing_seconds = 0.0
+seconds = 1.0
+top_speed = 30.0
+cruise = 1.0
+cost = 1.0
+kw_per_kn = 0.0
+
+# Power that an automatic control takes for each tonne of the ship, by its generation from 1 to 3.
+[control]
+kw_per_t = [0.05, 0.1, 0.2]
