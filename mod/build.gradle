@@ -57,6 +57,12 @@ repositories {
     }
 }
 
+// Gun and shield, and the simulation behind them. The ship module compiles the same folder, see there for the wall around it.
+sourceSets.main {
+    java.srcDir '../common/src/main/java'
+    resources.srcDir '../common/src/main/resources'
+}
+
 neoForge {
     version = project.neo_version
 

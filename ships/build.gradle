@@ -34,17 +34,23 @@ repositories {
 
 def nativeDir = file('../sim/target/release')
 
-// The loader of the native library is the mod's own, compiled from there and not copied.
-def sharedSources = tasks.register('sharedSources', Sync) {
-    from('../mod/src/main/java') {
-        include 'dev/projectneutron/neutron/sim/NativeSimLoader.java'
-    }
-    into layout.buildDirectory.dir('shared-sources')
+// Gun and shield, and the simulation behind them, are the same in both mods.
+sourceSets.main {
+    java.srcDir '../common/src/main/java'
+    resources.srcDir '../common/src/main/resources'
 }
-sourceSets.main.java.srcDir sharedSources
+
+// The wall: that folder must also compile alone, so that it never reaches into a mod, and not into Sable, which no path here has.
+sourceSets {
+    common {
+        java.srcDirs = ['../common/src/main/java']
+        resources.srcDirs = []
+    }
+}
 
 neoForge {
     version = shared.neo_version
+    addModdingDependenciesTo(sourceSets.common)
 
     runs {
         configureEach {
@@ -87,6 +93,10 @@ dependencies {
     testImplementation platform('org.junit:junit-bom:5.14.5')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+configurations {
+    commonCompileOnly.extendsFrom implementation, compileOnly
 }
 
 /**
@@ -156,5 +166,5 @@ def checkJar = tasks.register('checkJar', JavaExec) {
     }
 }
 tasks.named('check') {
-    dependsOn checkJar
+    dependsOn checkJar, tasks.named('compileCommonJava')
 }
