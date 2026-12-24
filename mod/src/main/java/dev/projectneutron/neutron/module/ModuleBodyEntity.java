@@ -139,18 +139,18 @@ public final class ModuleBodyEntity extends BlockEntity implements BodyOwner {
     }
 
     /**
-     * What a shell meets here: the thickest plate, of the material it shows. Null if none is solid here, or if its keeper is not
-     * loaded: then nobody knows what it is made of.
+     * What a shell meets here: the thickest plate, of the material it shows; of equal ones the one that was set first. Null if none is
+     * solid here, or if its keeper is not loaded: then nobody knows what it is made of.
      */
     @Nullable Armour armour(BlockGetter around) {
         Plate thickest = null;
         for (Map.Entry<Part, Fill> e : fills.parts().entrySet()) {
-            if (e.getValue().solid() != 0 && around.getBlockEntity(e.getKey().owner()) instanceof ModuleBodyEntity keeper
+            if (e.getKey().number() < 0 && e.getValue().solid() != 0 && around.getBlockEntity(e.getKey().owner()) instanceof ModuleBodyEntity keeper
                 && keeper.plates.get(e.getKey().number()) instanceof Plate plate && (thickest == null || plate.step() > thickest.step())) {
                 thickest = plate;
             }
         }
-        return thickest == null ? null : new Armour(Armour.of(thickest.look).material(), thickest.step());
+        return thickest == null ? null : new Armour(Armour.materialOfLook(thickest.look), thickest.step());
     }
 
     /** Whether nothing solid is here and nobody keeps it free. */

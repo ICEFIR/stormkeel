@@ -10,6 +10,7 @@ import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.compat.LoadedTerrain;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.module.Fill;
 import dev.projectneutron.neutron.module.Fills;
@@ -82,6 +83,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Vector3d;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /** Armor plates between two edges: where they may stand, what holds them, and that they are saved, flown and taken away whole. Each test has its own place, high up. */
@@ -345,6 +347,74 @@ public final class PlateGameTests {
                 int left = all(level, at).size();
                 clear(level, at);
                 helper.assertTrue(left == (shot.holds ? 1 : 0), shot + ", but " + left + " plates stand");
+            });
+        }
+        steps.thenSucceed();
+    }
+
+    /** Where a ramp and a deck share a space the thicker one counts, and of equal ones the one that was set first. */
+    @GameTest(template = "empty", batch = "plate_shared_armour")
+    public static void aSharedSpaceIsAsItsThickerPlate(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper);
+        Vector3d[] deck = at(at, 0, 4, 1, 4, 4, 1, 4, 4, -3, 0, 4, -3);
+        Block iron = BuildingBlocks.RIVETED_IRON.get();
+        Block ceramic = BuildingBlocks.WHITE_CERAMIC.get();
+        record Pair(Block ramp, int rampStep, Block deck, int deckStep, int material, int step) {}
+        for (Pair pair : List.of(
+            new Pair(iron, 1, ceramic, 1, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, 1), new Pair(ceramic, 1, iron, 1, NativeSimBridge.MATERIAL_ABLATIVE_CRYSTAL_CERAMIC, 1),
+            new Pair(iron, 0, ceramic, 2, NativeSimBridge.MATERIAL_ABLATIVE_CRYSTAL_CERAMIC, 2), new Pair(iron, 2, ceramic, 0, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, 2)
+        )) {
+            ends(level, at);
+            stone(level, at.offset(0, 3, -4));
+            built(helper, Plates.place(level, at.offset(0, 3, 0), ramp(at), Plate.STEPS[pair.rampStep], pair.ramp.defaultBlockState()), "a ramp, " + pair);
+            built(helper, Plates.place(level, at.offset(0, 3, 0), deck, Plate.STEPS[pair.deckStep], pair.deck.defaultBlockState()), "a deck, " + pair);
+            List<Armour> shared = bodies(level, at).stream().filter(body -> body.fills().parts().values().stream().filter(fill -> fill.solid() != 0).count() > 1)
+                .map(body -> NeutronBlocks.MODULE_BODY.get().armourAt(level, body.getBlockPos())).distinct().toList();
+            helper.assertTrue(shared.equals(List.of(new Armour(pair.material, pair.step))), pair + ", but in the spaces they share a shell finds " + shared);
+            clear(level, at);
+        }
+        helper.succeed();
+    }
+
+    /** A plate whose keeper lies in a chunk that is not loaded is a light hull, for a shell and for the hole of a great gun, and neither loads that chunk. */
+    @GameTest(template = "empty", batch = "plate_keeper_away", timeoutTicks = 1200)
+    public static void aShellLoadsNoKeeper(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0)).north(6000);
+        BlockPos keeper = at.east(400);
+        Supplier<Boolean> loaded = () -> level.getChunkSource().getChunkNow(keeper.getX() >> 4, keeper.getZ() >> 4) != null;
+        GameTestSequence steps = ShieldGameTests.ticking(helper, at, 32);
+        for (int gun = 1; gun <= 2; gun++) {
+            int which = gun;
+            // The great shell gets stuck in bedrock beside it, so only its hole reaches the plate.
+            BlockPos space = at.offset(12, 0, which == 1 ? 0 : 1);
+            BlockPos bedrock = at.offset(12, 0, 0);
+            steps.thenExecute(() -> {
+                helper.assertTrue(!loaded.get(), "the keeper's chunk may not be loaded yet");
+                if (which == 2) {
+                    level.setBlock(bedrock, Blocks.BEDROCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+                level.setBlock(space, NeutronBlocks.MODULE_BODY.get().defaultBlockState(), Block.UPDATE_CLIENTS);
+                BlockEntity body = level.getBlockEntity(space);
+                CompoundTag tag = body.saveWithoutMetadata(level.registryAccess());
+                tag.putLongArray("owners", new long[] {keeper.subtract(space).asLong()});
+                tag.putIntArray("numbers", new int[] {-1});
+                tag.putLongArray("solid", new long[] {-1L});
+                tag.putIntArray("weights", new int[] {4});
+                tag.putLongArray("claimed", new long[] {0L});
+                body.loadWithComponents(tag, level.registryAccess());
+                helper.assertTrue(NeutronBlocks.MODULE_BODY.get().armourAt(new LoadedTerrain(level), space) == null && !loaded.get(), "nobody can know what it is made of");
+                manager.launch(new Launch(level, Vec3.atCenterOf(at), new Vec3(1.0, 0.0, 0.0), which, 1, own -> false, null, () -> true, result -> {}));
+            }).thenExecuteAfter(1, () -> helper.assertTrue(manager.roundsInTheAir() == 1, "it must fly")).thenWaitUntil(() -> {
+                helper.assertTrue(manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks(), "it must have hit");
+            }).thenExecute(() -> {
+                boolean stands = !level.getBlockState(space).isAir();
+                level.setBlock(space, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                level.setBlock(bedrock, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                helper.assertTrue(!loaded.get(), "gun " + which + " has loaded the keeper's chunk");
+                helper.assertTrue(!stands, "a light hull must have gone, gun " + which);
             });
         }
         steps.thenSucceed();
