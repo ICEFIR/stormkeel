@@ -21,8 +21,8 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
- * Ships that Sable moves, for gun and shield. Their blocks are in plots of the world's own level. Shots do not break their
- * blocks and do not push them so far: {@link Ship#shootAway} and {@link Ship#push} do nothing.
+ * Ships that Sable moves, for gun and shield. Their blocks are in plots of the world's own level. Shots do not push them so far:
+ * {@link Ship#push} does nothing.
  */
 public final class SableShips extends Ships {
     private record SableShip(ServerLevel world, long id, ShipPose before, ShipPose now) implements Ship {
@@ -45,9 +45,6 @@ public final class SableShips extends Ships {
         public void eachColumn(Columns visit) {
             SubLevelAdapter.eachColumn(world, id, visit);
         }
-
-        @Override
-        public void shootAway(Collection<BlockPos> hostBlocks) {}
 
         @Override
         public boolean push(Vec3 hostPoint, Vec3 worldImpulse) {
