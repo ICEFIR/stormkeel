@@ -553,6 +553,7 @@ public final class MachineGameTests {
             helper.assertTrue(player.getMainHandItem().is(Items.IRON_CHESTPLATE), "drawn " + up + " higher it gave " + player.getMainHandItem());
         }
         // Whoever is drawn here and is far from where one looks.
+        Awake.land(helper, BlockPos.containing(at.add(0, 0, 40)), 2);   // in land that does not run nobody is found
         ArmorStand far = new ArmorStand(EntityType.ARMOR_STAND, level);
         far.setPos(at.add(0, 0, 40));
         level.addFreshEntity(far);
