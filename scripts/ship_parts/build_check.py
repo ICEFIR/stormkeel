@@ -57,6 +57,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "ladder": (HELD, _FLAT | _DRY),
     "machine_foot": (PARTIAL, _FLAT),
     "fluid": (FLUID, {"level": ("0",)}),
+    "deep_lava": (FLUID, {"level": ("0", "1", "6", "8"), "run": tuple(map(str, range(33)))}),   # a source, a gutter, its last block, a fall; the game counts `run` anew
     "still_water": (FLUID, {"axis": ("z", "x"), "look": ("plain", "faint", "glimmer", "bright", "gold")}),   # it would not run out, but a pond without a wall looks like jelly
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
     "line": (HELD, {"down": ("true", "false")} | dict.fromkeys(("up", *SIDES), _OFF) | _DRY),
@@ -116,8 +117,8 @@ def family(plain: str) -> str:
         return "fluid"
     if plain not in listed():
         raise KeyError(f"{plain} is not in the material table: enter it in KINDS or LINES of block_grid.py and run `python3 scripts/ship_parts/game_blocks.py`; {ASK}")
-    if plain == "neutron:still_water":
-        return "still_water"
+    if plain in ("neutron:deep_lava", "neutron:still_water"):
+        return plain.removeprefix("neutron:")
     if plain in FURNITURE:
         return "cube" if fills_its_cell(plain) else "thing"
     if plain in _FULL:

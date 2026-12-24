@@ -12,14 +12,17 @@ import dev.projectneutron.neutron.client.module.WingGhost;
 import dev.projectneutron.neutron.client.module.WingRenderer;
 import dev.projectneutron.neutron.client.plate.PlateClicks;
 import dev.projectneutron.neutron.client.plate.PlateLook;
+import dev.projectneutron.neutron.module.MachinePeople;
 import dev.projectneutron.neutron.module.Machines;
 import dev.projectneutron.neutron.module.StillModelEntity;
 import dev.projectneutron.neutron.net.NeutronNetworking;
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
@@ -38,6 +41,7 @@ public final class NeutronClientMod {
         CombatClient.register(modEventBus);
         JoinedBlocks.register();
         modEventBus.addListener((RegisterClientExtensionsEvent event) -> event.registerFluidType(StillWaterModel.LIQUID, NeutronBlocks.STILL_WATER_TYPE.get()));
+        modEventBus.addListener((RegisterClientExtensionsEvent event) -> event.registerFluidType(new DeepLavaLook(), NeutronBlocks.DEEP_LAVA_TYPE.get()));
         modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> {
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "line"), LineModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
@@ -66,6 +70,12 @@ public final class NeutronClientMod {
         NeoForge.EVENT_BUS.addListener(WingGhost::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(SolidMesh::onFrame);
         NeoForge.EVENT_BUS.addListener(KeptFaces::onClientTick);
+        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre event) -> {
+            Minecraft game = Minecraft.getInstance();
+            if (game.level != null && !game.isPaused()) {
+                MachinePeople.onClientTick(game.level);
+            }
+        });
         NeutronNetworking.registerMachinesHandler(one -> {
             if (Machines.accept(one)) {
                 MachineModels.join();
