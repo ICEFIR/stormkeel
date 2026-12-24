@@ -779,7 +779,7 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         side, mid = ((3.5 * p, 6.5 * p), (9.5 * p, 12.5 * p)), (6.5 * p, 9.5 * p)
         parts = [((x, mid, (0, 10 * p)), tile) for x in side] + [((mid, y, z), tile) for y in side for z in ((8 * p, 1), (0, 2 * p))] + [((mid, mid, z), tile) for z in ((0, 3 * p), (7 * p, 11 * p), (15 * p, 1))]
     elif (plain := b.kind.partition("[")[0]) in FURNITURE:
-        parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, *(b.kind.partition(f"{word}=")[2].partition(",")[0].rstrip("]") for word in ("facing", "axis")))]
+        parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, parse(b.kind)[1])]
     elif b.kind == "coil":
         parts = [((full, (4 * p, 8 * p), full), "iron_black"), (((3 * p, 13 * p), (p / 2, 4 * p), full), tile)]
     elif b.kind == "coil_up":
