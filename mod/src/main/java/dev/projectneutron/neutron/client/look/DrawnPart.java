@@ -66,6 +66,8 @@ final class DrawnPart {
     private static final float ARM = 8.0f;
     /** So far behind a face, in blocks, is what it belongs to. */
     private static final float INSIDE = 0.12f;
+    /** So far in from its rim, in blocks, a face begins to count. A half block has to be covered half, or a rim on its border would fill the next one all round. */
+    private static final float RIM = 0.25f;
     /** The largest step, in blocks, that cannot jump over a half block. */
     private static final float STEP = 0.35f;
     /** No face of ours is as long as this, in blocks, or has a corner so far from its thing. */
@@ -101,6 +103,9 @@ final class DrawnPart {
     private int row;
     private int rows;
     private int many;
+    /** Where on the face its outermost points lie, from 0 to 0.5. */
+    private float firstRow;
+    private float firstOfRow;
     private final float[] at = new float[12];
     private final Vector3f normal = new Vector3f();
     private long lastKey;
@@ -196,9 +201,9 @@ final class DrawnPart {
                 continue;
             }
             left -= many;
-            float v = (float) row / rows;
+            float v = firstRow + (1.0f - 2.0f * firstRow) * row / rows;
             for (int i = 0; i <= many; i++) {
-                float u = (float) i / many;
+                float u = firstOfRow + (1.0f - 2.0f * firstOfRow) * i / many;
                 if (!mark(half(0, u, v, normal.x), half(1, u, v, normal.y), half(2, u, v, normal.z))) {
                     return noRoom();
                 }
@@ -250,6 +255,8 @@ final class DrawnPart {
         }
         many = (int) Math.ceil(along / STEP) + 1;
         rows = (int) Math.ceil(across / STEP) + 1;
+        firstOfRow = Math.min(0.5f, RIM / Math.max(along, RIM));   // a narrow face counts along its middle
+        firstRow = Math.min(0.5f, RIM / Math.max(across, RIM));
         return true;
     }
 

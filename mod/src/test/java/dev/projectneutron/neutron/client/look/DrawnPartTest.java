@@ -48,14 +48,51 @@ class DrawnPartTest {
             byte[] halves = part.in(SectionPos.of(home).asLong()).halves;
             for (int i = 0; i < 4096; i++) {
                 int x = i & 15, z = i >> 4 & 15, y = i >> 8;
-                boolean whole = y == 4 && x >= 2 && x < 6 && z >= 3 && z < 7, rim = y == 4 && x >= 2 && x <= 6 && z >= 3 && z <= 7;
-                if (whole) {
-                    assertEquals(0b11001100, halves[i] & 255, home + ": " + x + " " + z);
-                } else if (!rim) {
-                    assertEquals(0, halves[i], home + ": " + x + " " + y + " " + z);
+                boolean whole = y == 4 && x >= 2 && x < 6 && z >= 3 && z < 7;
+                assertEquals(whole ? 0b11001100 : 0, halves[i] & 255, home + ": " + x + " " + y + " " + z);
+            }
+        }
+    }
+
+    /** The raised plate on a roof once had a rim of half blocks on top, and that threw a shadow all round it. */
+    @Test
+    void aBoxFillsItsOwnHalfBlocksAndNoneAroundThem() {
+        float[][] sides = {{2, 5, 3, 2, 5, 7, 6, 5, 7, 6, 5, 3}, {2, 4, 3, 2, 5, 3, 6, 5, 3, 6, 4, 3}, {6, 4, 7, 6, 5, 7, 2, 5, 7, 2, 4, 7}, {2, 4, 7, 2, 5, 7, 2, 5, 3, 2, 4, 3}, {6, 4, 3, 6, 5, 3, 6, 5, 7, 6, 4, 7}};
+        Vector3f[] looks = {new Vector3f(0, 1, 0), new Vector3f(0, 0, -1), new Vector3f(0, 0, 1), new Vector3f(-1, 0, 0), new Vector3f(1, 0, 0)};
+        FakeThing box = new FakeThing(BlockPos.ZERO);
+        for (int i = 0; i < sides.length; i++) {
+            box.now.add(new DrawnThing.Piece(new FakeThing.Flat(new Object(), List.of(sides[i]), looks[i]), new Matrix4f()));
+        }
+        DrawnPart part = new DrawnPart(box, room);
+        all(part);
+        byte[] halves = part.in(0).halves;
+        for (int i = 0; i < 4096; i++) {
+            int x = i & 15, z = i >> 4 & 15, y = i >> 8;
+            boolean inside = y == 4 && x >= 2 && x < 6 && z >= 3 && z < 7;
+            assertTrue(inside || halves[i] == 0, x + " " + y + " " + z);
+            if (inside) {
+                assertEquals(0b11001100, halves[i] & 0b11001100, x + " " + y + " " + z);
+            }
+        }
+    }
+
+    @Test
+    void aFaceAndItsMirrorImageFillMirroredHalfBlocks() {
+        DrawnThing.Mesh one = FakeThing.plate(1.3f, 2.1f, 5.7f, 6.9f, 5), other = FakeThing.plate(1.3f, 16 - 6.9f, 5.7f, 16 - 2.1f, 5);
+        DrawnPart left = new DrawnPart(new FakeThing(BlockPos.ZERO).with(one, new Matrix4f()), room), right = new DrawnPart(new FakeThing(BlockPos.ZERO).with(other, new Matrix4f()), room);
+        all(left);
+        all(right);
+        for (int y = 0; y < 32; y++) {
+            for (int z = 0; z < 32; z++) {
+                for (int x = 0; x < 32; x++) {
+                    assertEquals(half(left, x, y, z), half(right, x, y, 31 - z), x + " " + y + " " + z);
                 }
             }
         }
+    }
+
+    private static int half(DrawnPart part, int x, int y, int z) {
+        return part.in(0).halves[(x >> 1) + 16 * ((z >> 1) + 16 * (y >> 1))] >> (x & 1) + 2 * (y & 1) + 4 * (z & 1) & 1;
     }
 
     @Test
