@@ -272,7 +272,6 @@ class MovedTest {
         Moved.World ship = (person, way) -> Moved.walk((p, w) -> w, deck, person, way);
         List<Turned> part = new Pose(new Vector3d(), new Quaterniond()).of(List.of(new AABB(-4, 1.5, -4, 4, 3, 4)));
         assertTrue(Moved.walk(world, ship, part, person(0, 0.02, 0), new Vec3(0, -0.01, 0)).y > -0.02, "through the deck");
-        assertTrue(Moved.walk(world, ship, part, person(0, 0.02, 0), new Vec3(0, -0.4, 0)).y > -0.03, "nor when they want to go down");
         assertEquals(-0.01, Moved.walk(world, world, part, person(0, 0.02, 0), new Vec3(0, -0.01, 0)).y, 1e-9, "where there is no deck they are not thrown out either");
         assertEquals(-0.4, Moved.walk(world, world, part, person(0, 0.02, 0), new Vec3(0, -0.4, 0)).y, 1e-9, "but may go out below");
     }

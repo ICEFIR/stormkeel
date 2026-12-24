@@ -174,12 +174,6 @@ public final class Moved {
                 break;
             }
             at = free;
-            for (Turned box : List.copyOf(in)) {
-                if (!cuts(List.of(box), at)) {
-                    in.remove(box);
-                    boxes.add(box);
-                }
-            }
         }
         Vec3 went = at.getMinPosition().subtract(person.getMinPosition());
         // The game takes the smallest difference for a bump, and that ends a jump.
