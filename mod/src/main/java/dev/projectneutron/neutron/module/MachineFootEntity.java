@@ -177,7 +177,7 @@ public final class MachineFootEntity extends BlockEntity {
         }
         CraneKind is = craneFile().kind();
         double under = new CraneSeat.Sight(this, of, craneFile()).field().top(x - is.shellLong(), x + is.shellLong(), y - is.shellRound(), y + is.shellRound());
-        int id = crane.put(kind, x, y, under + is.shellRound());
+        int id = crane.put(kind, x, y, under + is.lies());
         seat.stirred();
         tell(true);
         return id;
@@ -288,6 +288,9 @@ public final class MachineFootEntity extends BlockEntity {
         if (MachineGuns.FILES.refuses(machine)) {
             return "its file in " + MachineGuns.FILES.folder() + " cannot be used";
         }
+        if (Machines.refusesCrane(machine)) {
+            return "its file in machine_cranes cannot be used";
+        }
         MachineGuns guns = MachineGuns.FILES.of(machine);
         MachineMoves.Sequence asked = moves.sequences().get(sequence);
         String why = run.hinders(moves, sequence, level.getGameTime());
@@ -364,7 +367,7 @@ public final class MachineFootEntity extends BlockEntity {
     private void passed(MachineClock.Fired fired) {
         Machine of = Machines.get(level, machine);
         String mark = fired.mark().name();
-        if (MachineGuns.FILES.refuses(machine)) {
+        if (MachineGuns.FILES.refuses(machine) || Machines.refusesCrane(machine)) {
             spoiled = true;
         }
         if (spoiled) {

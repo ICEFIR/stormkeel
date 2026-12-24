@@ -40,6 +40,9 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     private static final FileToIdConverter MOVES = FileToIdConverter.json("machine_moves"), CRANES = FileToIdConverter.json("machine_cranes");
 
+    /** Stands for a crane's file that cannot be used. That is not the same as having no crane: the guns that it feeds must stand still too. */
+    private static final String REFUSED = "refused";
+
     /** What one side knows. A machine whose moves or whose crane cannot be read is here without them. */
     private record Known(Map<ResourceLocation, Machine> machines, Map<ResourceLocation, MachineMoves> moves, Map<ResourceLocation, MachineCrane> cranes) {
         private static final Known NOTHING = new Known(Map.of(), Map.of(), Map.of());
@@ -68,6 +71,11 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
         return id == null ? null : (level.isClientSide ? client : server).cranes.get(id);
     }
 
+    /** Server only: whether this machine has a crane, but one whose file cannot be used. */
+    static boolean refusesCrane(@Nullable ResourceLocation id) {
+        return id != null && files.containsKey(id) && files.get(id).crane().equals(REFUSED);
+    }
+
     /** What the server has told this client. */
     public static Map<ResourceLocation, Machine> ofClient() {
         return client.machines;
@@ -79,6 +87,10 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     static @Nullable MachineMoves movesOfServer(ResourceLocation id) {
         return server.moves.get(id);
+    }
+
+    static @Nullable MachineCrane craneOfServer(ResourceLocation id) {
+        return server.cranes.get(id);
     }
 
     /** What the server has told this client that they do by themselves. */
@@ -104,7 +116,7 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
             Machine machine = machine(id, text);
             if (machine != null) {
                 MachineMoves does = own.containsKey(id) ? moves(machine, own.get(id)) : null;
-                read.put(id, new Files(text, does != null ? own.get(id) : "", lifts.containsKey(id) && crane(machine, does, lifts.get(id)) != null ? lifts.get(id) : ""));
+                read.put(id, new Files(text, does != null ? own.get(id) : "", !lifts.containsKey(id) ? "" : crane(machine, does, lifts.get(id)) != null ? lifts.get(id) : REFUSED));
             }
         });
         own.keySet().stream().filter(id -> !texts.containsKey(id)).forEach(id -> LOG.error("the moves of {} belong to no machine", id));
@@ -134,8 +146,24 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     @Override
     protected void apply(Map<ResourceLocation, Files> read, ResourceManager from, ProfilerFiller profiler) {
-        server = known(read);
-        files = read;
+        take(read);
+    }
+
+    /**
+     * A machine with a crane is one set: machine, moves and crane. If a reload brings one whose crane cannot be used, all of the old set stays, for
+     * the server and for the players. So a crane never loses its file in the middle of its work.
+     */
+    private static void take(Map<ResourceLocation, Files> read) {
+        Map<ResourceLocation, Files> all = new TreeMap<>(read);
+        files.forEach((id, old) -> {
+            boolean had = !old.crane().isEmpty() && !old.crane().equals(REFUSED);
+            if (had && (!all.containsKey(id) || all.get(id).crane().equals(REFUSED))) {
+                LOG.error("machine {} has a crane and keeps its old files: the new ones cannot be used", id);
+                all.put(id, old);
+            }
+        });
+        server = known(all);
+        files = all;
     }
 
     /** Server only: one more until the next reload, for tests. `moves` may be empty. Players who are here already do not hear of it. */
@@ -146,9 +174,10 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     /** The same for a machine with a crane. */
     public static void learn(ResourceLocation id, String machine, String moves, String crane) {
         Map<ResourceLocation, Files> all = new TreeMap<>(files);
-        all.put(id, new Files(machine, moves, crane));
-        server = known(all);
-        files = all;
+        Machine is = machine(id, machine);
+        boolean good = crane.isEmpty() || is != null && crane(is, moves.isEmpty() ? null : moves(is, moves), crane) != null;
+        all.put(id, new Files(machine, moves, good ? crane : REFUSED));
+        take(all);
     }
 
     public static void onDatapackSync(OnDatapackSyncEvent event) {
@@ -187,7 +216,7 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
             if (own != null) {
                 moves.put(id, own);
             }
-            MachineCrane crane = machine == null || text.crane().isEmpty() ? null : crane(machine, own, text.crane());
+            MachineCrane crane = machine == null || text.crane().isEmpty() || text.crane().equals(REFUSED) ? null : crane(machine, own, text.crane());
             if (crane != null) {
                 cranes.put(id, crane);
             }

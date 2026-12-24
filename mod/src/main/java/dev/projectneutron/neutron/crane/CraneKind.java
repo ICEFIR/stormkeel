@@ -11,6 +11,11 @@ import java.util.List;
  * @param trays      the y of each tray, by grab
  */
 public record CraneKind(CraneShape shape, double shellLong, double shellRound, String ammunition, double x, double above, double tray, List<Double> trays) {
+    /** How high above what it lies on the middle of a shell is: on a cradle, so that the jaws find room under it. */
+    public double lies() {
+        return Math.max(shellRound, shape.feet());
+    }
+
     public CraneKind {
         trays = List.copyOf(trays);
         boolean right = trays.size() == shape.grabs() && x >= shape.near() && x <= shape.far() && above <= shape.high() && tray <= above && tray >= shape.low() && !ammunition.isEmpty();

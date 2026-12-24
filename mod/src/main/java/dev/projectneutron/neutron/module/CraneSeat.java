@@ -6,6 +6,7 @@ import dev.projectneutron.neutron.crane.CraneWork;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -20,6 +21,8 @@ final class CraneSeat {
     private static final int AGAIN = 40;
     /** Ticks in which all columns of the deck are looked at once while the crane is on its way. */
     private static final int ROUND = 100;
+    /** By so much a place may be off and still lie on the edge of a block. */
+    private static final double NEAR = 1e-3;
 
     private CompoundTag written = new CompoundTag();
     private @Nullable MachineCrane file;
@@ -33,8 +36,9 @@ final class CraneSeat {
     /** The crane as this file has it; null if there is none. `now` is the time of the machine. */
     @Nullable CraneWork of(@Nullable MachineCrane is, long now) {
         if (is != file) {
-            if (work != null) {
-                written = awake ? work.save(now) : written;
+            if (work != null && awake) {
+                work.cut(now);
+                written = work.save(now);
             }
             file = is;
             work = is == null ? null : CraneWork.read(is.kind(), written);
@@ -76,11 +80,9 @@ final class CraneSeat {
     boolean tick(MachineFootEntity foot, Machine machine, MachineCrane is, long now, boolean traysFree) {
         CraneWork crane = of(is, now);
         boolean told = crane.tick(now);
-        if (crane.busy()) {
-            if (deck != null && !looks(foot, machine, is) && crane.cut(now)) {
-                deck = null;
-                told = true;
-            }
+        if (crane.busy() && (deck == null || !looks(foot, machine, is)) && crane.cut(now)) {      // nobody has looked at the way of a trip that comes from the world
+            deck = null;
+            told = true;
         }
         if (told) {
             nothing = Long.MIN_VALUE;
@@ -112,19 +114,42 @@ final class CraneSeat {
         return same;
     }
 
-    /** How high it stands on the deck round a foot, block by block, aboard a ship as on the ground. */
+    /** The blocks round a foot, as they lie there: counted from its own, not turned. */
+    interface Blocks {
+        /** How high the block there is, from 0 to a little more than 1; NaN if there is nothing, infinite if nobody knows. */
+        double top(int x, int y, int z);
+    }
+
+    /** The blocks of the level, aboard a ship as on the ground. */
+    static Blocks blocks(MachineFootEntity foot) {
+        LevelSite site = new LevelSite(foot.getLevel());
+        BlockPos from = foot.getBlockPos();
+        return (x, y, z) -> {
+            BlockPos at = from.offset(x, y, z);
+            if (!site.loaded(at)) {
+                return Double.POSITIVE_INFINITY;
+            }
+            VoxelShape solid = site.state(from, at).isAir() ? Shapes.empty() : site.shape(from, at);
+            return solid.isEmpty() ? Double.NaN : solid.max(Direction.Axis.Y);
+        };
+    }
+
+    /** How high it stands in the field of a crane, column by column, whichever way its foot looks. */
     static final class Sight {
-        private final LevelSite site;
+        private final Blocks blocks;
         private final MachineCrane file;
-        private final BlockPos foot;
         private final Matrix4f frame;
         private final CraneField closed;
 
         Sight(MachineFootEntity foot, Machine machine, MachineCrane file) {
-            this.site = new LevelSite(foot.getLevel());
+            this(blocks(foot), file, foot.frame(machine));
+        }
+
+        /** @param frame the way from the machine's origin to the corner of the foot's block */
+        Sight(Blocks blocks, MachineCrane file, Matrix4f frame) {
+            this.blocks = blocks;
             this.file = file;
-            this.foot = foot.getBlockPos();
-            this.frame = foot.frame(machine);
+            this.frame = frame;
             this.closed = file.field(-1000);
         }
 
@@ -136,25 +161,34 @@ final class CraneSeat {
             return out;
         }
 
-        /** The highest block of a column, or what of the machine stands there. Closed where nothing is loaded. */
+        /**
+         * The highest thing in a column of the crane, block or part of the machine. The columns of the crane need not lie on those of the blocks, so all
+         * are looked at that it touches. Closed where nobody knows.
+         */
         double top(int x, int y) {
             CraneShape shape = file.kind().shape();
-            int high = (int) Math.ceil(shape.beam()) + 1, low = (int) Math.floor(shape.low() - shape.feet()) - 1;
-            Vector3f at = frame.transformPosition(file.inMachine(x + 0.5, y + 0.5, high + 0.5));
-            BlockPos.MutableBlockPos block = new BlockPos.MutableBlockPos(foot.getX() + (int) Math.floor(at.x), foot.getY() + (int) Math.floor(at.y), foot.getZ() + (int) Math.floor(at.z));
-            double off = at.y - Math.floor(at.y) - 0.5;         // by how much the crane's zero lies off a block's edge
-            if (!site.loaded(block)) {
-                return Double.POSITIVE_INFINITY;
-            }
-            for (int z = high; z >= low; z--, block.move(Direction.DOWN)) {
-                if (!site.state(foot, block).isAir()) {
-                    VoxelShape solid = site.shape(foot, block);
-                    if (!solid.isEmpty()) {
-                        return Math.max(closed.top(x, y), z - off + solid.max(Direction.Axis.Y));
+            Vector3f a = frame.transformPosition(file.inMachine(x, y, 0)), b = frame.transformPosition(file.inMachine(x + 1, y + 1, 0));
+            double zero = a.y, low = shape.low() - shape.feet() - 1, top = Math.max(closed.top(x, y), low);
+            for (int i = first(a.x, b.x); i <= last(a.x, b.x); i++) {
+                for (int k = first(a.z, b.z); k <= last(a.z, b.z); k++) {
+                    for (int j = (int) Math.ceil(zero + shape.beam()) + 1; j + 2 > zero + top; j--) {
+                        double high = blocks.top(i, j, k);
+                        if (!Double.isNaN(high)) {
+                            top = Math.max(top, j + high - zero);
+                            break;
+                        }
                     }
                 }
             }
-            return Math.max(closed.top(x, y), low - off);
+            return top;
+        }
+
+        private static int first(double a, double b) {
+            return (int) Math.floor(Math.min(a, b) + NEAR);
+        }
+
+        private static int last(double a, double b) {
+            return (int) Math.ceil(Math.max(a, b) - NEAR) - 1;
         }
     }
 }

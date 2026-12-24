@@ -132,6 +132,7 @@ public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm>
             String run = need(feed, "run").getAsString(), mark = need(feed, "emptied").getAsString();
             check(moves != null && moves.sequences().containsKey(run) && moves.sequences().get(run).tells(mark), "no sequence " + run + " has a server mark called " + mark);
             for (MachineMoves.Sequence s : moves.sequences().values()) {
+                check(s.name().equals(run) || !s.tells(mark), s.name() + " has the mark " + mark + " as well, and only " + run + " may empty the trays");
                 check(s.moves().keySet().stream().noneMatch(own::contains), s.name() + " moves a joint of the crane");
             }
             check(moves.needs().stream().noneMatch(need -> own.contains(need.move()) || own.contains(need.joint())), "a need names a joint of the crane, which stands anywhere");

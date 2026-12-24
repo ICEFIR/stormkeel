@@ -1,14 +1,24 @@
 package dev.projectneutron.neutron.module;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import dev.projectneutron.neutron.crane.CraneField;
 import dev.projectneutron.neutron.crane.CranePlanner;
+import dev.projectneutron.neutron.crane.CraneWork;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -62,6 +72,40 @@ class MachineCraneTest {
         assertEquals(0, crane.field(0).top(6, 0));
     }
 
+    /** With the numbers of the example on the page: shells laid straight on a flat deck, as the game lays them. */
+    @Test
+    void itPicksUpFromAFlatDeck() {
+        MachineCrane file = read(MOVES, FILE.replace("[0, 0, 2]", "[0.5, 0, 1.5]"));
+        CraneField deck = new CraneSeat.Sight((x, y, z) -> y < 0 ? 1 : Double.NaN, file, MachineFootEntity.frame(Direction.NORTH, new Vector3f(), new Vector3f())).field();
+        CraneWork crane = new CraneWork(file.kind());
+        for (int y = -4; y <= 4; y += 4) {
+            assertTrue(crane.put("iron", 12, y, deck.top(12.0, 13, y, y + 1) + file.kind().lies()) > 0);
+        }
+        for (int fed = 0, now = 0; fed < 3; now++) {
+            assertTrue(now < 3000, "only " + fed + " came to the tray");
+            crane.tick(now);
+            crane.next(deck, true, now);
+            fed += !crane.busy() && crane.feed(0) != null ? 1 : 0;
+        }
+    }
+
+    @Test
+    void aBadFileLeavesTheOldSetInForce() {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("neutron", "crane_of_a_test");
+        String bad = FILE.replace("\"low\": 0", "\"low\": -2");
+        Machines.learn(id, MACHINE, MOVES, bad);
+        assertTrue(Machines.refusesCrane(id) && Machines.craneOfServer(id) == null);
+        Machines.learn(id, MACHINE, MOVES, FILE);
+        MachineCrane good = Machines.craneOfServer(id);
+        assertFalse(Machines.refusesCrane(id));
+        Machines.learn(id, MACHINE.replace("shell", "egg"), "", bad);
+        assertEquals(good, Machines.craneOfServer(id));
+        assertTrue(Machines.ofServer(id).thing("shell") == 0 && Machines.movesOfServer(id) != null, "machine, moves and crane are one set");
+        assertFalse(Machines.refusesCrane(id));
+        Machines.learn(id, MACHINE, MOVES, FILE.replace("\"long\": 1,", "\"long\": 1.2,"));
+        assertEquals(1.2, Machines.craneOfServer(id).kind().shellLong());
+    }
+
     @Test
     void whatCouldNotWorkIsRefusedByName() {
         refused("no joint that leads", MOVES, FILE.replace("\"crab\"", "\"cog\""));
@@ -74,11 +118,58 @@ class MachineCraneTest {
         refused("server mark", MOVES, FILE.replace("\"taken\"", "\"gone\""));
         refused("server mark", null, FILE);
         refused("the trays need", MOVES, FILE.replace("{\"ram\": 0}", "{\"portal\": 0}"));
+        refused("may empty the trays", MOVES.replace("\"sequences\": {", "\"sequences\": {\"another\": {\"length\": 5, \"steps\": [{\"name\": \"all\", \"start\": 0, \"length\": 5, \"moves\": [{\"joint\": \"ram\", \"from\": 0, \"to\": 0, \"start\": 0, \"length\": 5, \"curve\": \"ease\"}], \"marks\": [{\"name\": \"taken\", \"at\": 2, \"node\": \"ram\", \"server\": true}]}]}, "), FILE);
+        refused("not for ever", MOVES, FILE.replace("\"roll\": 0.5", "\"roll\": 1e-10"));
         refused("moves a joint of the crane", MOVES.replace("\"rest\": {", "\"rest\": {\"jaw\": 0, ").replace("\"moves\": [", "\"moves\": [{\"joint\": \"jaw\", \"from\": 0, \"to\": 1, \"start\": 0, \"length\": 5, \"curve\": \"ease\"}, "), FILE);
         refused("needs a tray", MOVES, FILE.replace("\"places\": [0]", "\"places\": [6]"));
         refused("a closed place", MOVES, FILE.replace("[1, 5, -4, 4, 2]", "[5, 1, -4, 4, 2]"));
         refused("lacks \"speed\"", MOVES, FILE.replace("\"speed\"", "\"haste\""));
         refused("out of range", MOVES, FILE.replace("\"roll\": 0.5", "\"roll\": 1e300"));
+    }
+
+    /**
+     * The deck as the crane sees it, whichever way its foot looks and wherever its zero lies between the blocks, against many single points of it. No
+     * block may be missed; and where the columns lie on those of the blocks, none may be too high either.
+     */
+    @Test
+    void theDeckSeenFromAllSides() {
+        Random chance = new Random(4);
+        for (int round = 0; round < 60; round++) {
+            boolean straight = round % 2 == 0;
+            String zero = straight ? "[0.5, 0, 1.5]" : "[" + .1 * chance.nextInt(10) + ", 0, " + (2 + .1 * chance.nextInt(10)) + "]";
+            MachineCrane crane = read(MOVES, FILE.replace("[0, 0, 2]", zero));
+            Direction ahead = Direction.from2DDataValue(round / 2 % 4);
+            Matrix4f frame = MachineFootEntity.frame(ahead, straight ? new Vector3f() : new Vector3f(.25f * chance.nextInt(4), .5f * chance.nextInt(2), 0), new Vector3f());
+            Map<List<Integer>, Double> world = new HashMap<>();
+            for (int i = 0; i < 260; i++) {
+                world.put(List.of(chance.nextInt(40) - 20, chance.nextInt(12), chance.nextInt(40) - 20), chance.nextInt(3) == 0 ? .5 : 1);
+            }
+            CraneField seen = new CraneSeat.Sight((x, y, z) -> world.getOrDefault(List.of(x, y, z), y < 0 ? 1 : Double.NaN), crane, frame).field();
+            Matrix4f back = new Matrix4f(frame).invertAffine();
+            double[] top = new double[seen.columns()];
+            Arrays.fill(top, -1000);
+            Vector3f nought = crane.inMachine(0, 0, 0);
+            world.forEach((at, high) -> {
+                for (double u = .02; u < 1; u += .06) {
+                    for (double v = .02; v < 1; v += .06) {
+                        Vector3f p = back.transformPosition(new Vector3f((float) (at.get(0) + u), (float) (at.get(1) + high), (float) (at.get(2) + v))).sub(nought);
+                        for (int i = 0; i < top.length; i++) {       // the crane's x is the machine's z, its y the machine's x
+                            if (p.z > seen.x(i) && p.z < seen.x(i) + 1 && p.x > seen.y(i) && p.x < seen.y(i) + 1) {
+                                top[i] = Math.max(top[i], p.y);
+                            }
+                        }
+                    }
+                }
+            });
+            double deck = back.transformPosition(new Vector3f()).sub(nought).y;
+            CraneField closed = crane.field(-1000);
+            for (int i = 0; i < top.length; i++) {
+                double plain = Math.max(Math.max(top[i], deck), closed.top(seen.x(i), seen.y(i))), is = seen.top(seen.x(i), seen.y(i));
+                String where = "round " + round + ", " + ahead + ", column " + seen.x(i) + " " + seen.y(i) + ": seen " + is + ", there " + plain;
+                assertTrue(plain > 11 || is >= plain - 1e-3, where);
+                assertTrue(!straight || plain > 11 || Math.abs(is - plain) < 1e-3, where);
+            }
+        }
     }
 
     private static void refused(String why, String moves, String file) {

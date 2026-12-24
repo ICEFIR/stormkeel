@@ -320,7 +320,11 @@ class CraneSearchTest {
         return a1 > b0 + EPS && b1 > a0 + EPS;
     }
 
-    static double highest(double[][] columns, Collection<Shell> shells, double x0, double x1, double y0, double y1) {
+    private static double highest(double[][] columns, Collection<Shell> shells, double x0, double x1, double y0, double y1) {
+        return highest(columns, shells, SHELL_LONG, SHELL_ROUND, x0, x1, y0, y1);
+    }
+
+    static double highest(double[][] columns, Collection<Shell> shells, double longHalf, double roundHalf, double x0, double x1, double y0, double y1) {
         double top = -1000;
         for (int x = 0; x < LONG; x++) {
             for (int y = -WIDE; y < WIDE; y++) {
@@ -330,8 +334,8 @@ class CraneSearchTest {
             }
         }
         for (Shell s : shells) {
-            if (meet(s.x() - SHELL_LONG, s.x() + SHELL_LONG, x0, x1) && meet(s.y() - SHELL_ROUND, s.y() + SHELL_ROUND, y0, y1)) {
-                top = Math.max(top, s.z() + SHELL_ROUND);
+            if (meet(s.x() - longHalf, s.x() + longHalf, x0, x1) && meet(s.y() - roundHalf, s.y() + roundHalf, y0, y1)) {
+                top = Math.max(top, s.z() + roundHalf);
             }
         }
         return top;

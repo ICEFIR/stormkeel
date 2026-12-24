@@ -1,13 +1,18 @@
 package dev.projectneutron.neutron.crane;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Which shells lie in the field of a crane, and where. They are entries and no bodies: a shell moves only when somebody takes it from the list
@@ -61,8 +66,7 @@ public final class CraneShells {
     }
 
     private boolean add(Shell shell) {
-        if (all.size() >= MOST || shell.kind.isEmpty() || !(Math.abs(shell.x) <= 1000 && Math.abs(shell.y) <= 1000 && Math.abs(shell.z) <= 1000)
-            || all.values().stream().anyMatch(other -> touch(shell, other))) {
+        if (all.size() >= MOST || !sane(shell) || all.values().stream().anyMatch(other -> touch(shell, other))) {
             return false;
         }
         all.put(shell.id, shell);
@@ -93,13 +97,7 @@ public final class CraneShells {
     public CompoundTag save() {
         ListTag list = new ListTag();
         for (Shell shell : all.values()) {
-            CompoundTag tag = new CompoundTag();
-            tag.putInt("id", shell.id);
-            tag.putString("kind", shell.kind);
-            tag.putDouble("x", shell.x);
-            tag.putDouble("y", shell.y);
-            tag.putDouble("z", shell.z);
-            list.add(tag);
+            list.add(write(shell));
         }
         CompoundTag out = new CompoundTag();
         out.put("shells", list);
@@ -107,19 +105,44 @@ public final class CraneShells {
         return out;
     }
 
-    /** Takes what makes sense; of two that lie in one place or have one number the first. */
-    public void load(CompoundTag from) {
+    /**
+     * Takes what makes sense; of two with one number the first. Returns the good ones that find no room, for example because shells of this kind
+     * are longer now than when they were laid down. They are not lost: whoever calls this keeps them.
+     */
+    public List<Shell> load(CompoundTag from) {
         all.clear();
         next = Math.max(1, from.getInt("next"));
+        List<Shell> homeless = new ArrayList<>();
+        Set<Integer> known = new HashSet<>();
         for (Tag one : from.getList("shells", Tag.TAG_COMPOUND)) {
-            CompoundTag tag = (CompoundTag) one;
-            if (!Stream.of("id", "x", "y", "z").allMatch(key -> tag.contains(key, Tag.TAG_ANY_NUMERIC))) {
-                continue;       // read as 0, it would take the place of a real one
-            }
-            Shell shell = new Shell(tag.getInt("id"), tag.getString("kind"), tag.getDouble("x"), tag.getDouble("y"), tag.getDouble("z"));
-            if (shell.id > 0 && shell.id < Integer.MAX_VALUE && !all.containsKey(shell.id) && add(shell)) {
-                next = Math.max(next, shell.id + 1);
+            Shell shell = read((CompoundTag) one);
+            if (shell != null && known.add(shell.id)) {
+                if (!add(shell)) {
+                    homeless.add(shell);
+                }
+                given(List.of(shell.id));
             }
         }
+        return homeless;
+    }
+
+    static CompoundTag write(Shell shell) {
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("id", shell.id);
+        tag.putString("kind", shell.kind);
+        tag.putDouble("x", shell.x);
+        tag.putDouble("y", shell.y);
+        tag.putDouble("z", shell.z);
+        return tag;
+    }
+
+    /** Null if it is damaged. A missing place, read as 0, would take that of a real one. */
+    static @Nullable Shell read(CompoundTag tag) {
+        Shell shell = new Shell(tag.getInt("id"), tag.getString("kind"), tag.getDouble("x"), tag.getDouble("y"), tag.getDouble("z"));
+        return Stream.of("id", "x", "y", "z").allMatch(key -> tag.contains(key, Tag.TAG_ANY_NUMERIC)) && shell.id > 0 && shell.id < Integer.MAX_VALUE && sane(shell) ? shell : null;
+    }
+
+    private static boolean sane(Shell shell) {
+        return !shell.kind.isEmpty() && Math.abs(shell.x) <= 1000 && Math.abs(shell.y) <= 1000 && Math.abs(shell.z) <= 1000;
     }
 }

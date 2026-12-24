@@ -27,6 +27,8 @@ public record CraneShape(int grabs, double near, double far, double side, double
     static final double TOUCH = 1e-6;
     /** Under the jaws there is at least so much room above the deck, so that a load passes over people. */
     static final double PEOPLE = 3;
+    /** Blocks a tick. Slower, and the ticks of a long way could no longer be counted. */
+    static final double SLOWEST = 0.001;
 
     public CraneShape {
         check(grabs >= 1 && grabs <= MOST, "a crane has 1 to " + MOST + " grabs, not " + grabs);
@@ -35,7 +37,7 @@ public record CraneShape(int grabs, double near, double far, double side, double
         check(side >= 0 && 2 * side >= (grabs - 1) * apart, grabs + " grabs do not fit on this beam");
         check(legFrom >= side + wideHalf && legTo >= legFrom && legLong >= 0, "an outer grab would touch a leg");
         check(feet >= 0 && longHalf > 0 && wideHalf > 0 && high - feet >= PEOPLE && low <= high && beam >= high, "the beam is too low");
-        check(roll > 0 && glide > 0 && lift > 0 && ramp >= 1 && jaws >= 1, "a crane needs time and speed");
+        check(roll >= SLOWEST && glide >= SLOWEST && lift >= SLOWEST && ramp >= 1 && ramp <= 1000 && jaws >= 1 && jaws <= 1000, "a crane needs time and speed, but not for ever");
         for (double value : new double[] {near, far, side, apart, high, low, beam, legFrom, legTo, legLong, feet, longHalf, wideHalf, roll, glide, lift, ramp}) {
             check(Math.abs(value) <= 1000, "out of range: " + value);
         }

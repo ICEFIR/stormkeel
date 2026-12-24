@@ -128,7 +128,7 @@ public final class CraneGameTests {
         ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> foot[0] = build(helper, at, new CompoundTag())).thenExecuteAfter(2, () -> {
             helper.assertTrue(foot[0].lay("iron", 12, -4) == 1 && foot[0].lay("iron", 8, 3) == 2 && foot[0].lay("iron", 13, 1) == 3, "three shells lie on deck");
             helper.assertTrue(foot[0].lay("iron", 12, -4) == 0 && foot[0].lay("iron", 3, 2) == 0, "no two in one place, and none in the way of the trays");
-            helper.assertTrue(seen(foot[0], 1).distanceTo(new Vec3(0.5 - 4, 0.5, 1.5 + 12)) < 1e-4, "it lies on the deck: " + seen(foot[0], 1));
+            helper.assertTrue(seen(foot[0], 1).distanceTo(new Vec3(0.5 - 4, 1, 1.5 + 12)) < 1e-4, "it lies on deck, with room for the jaws under it: " + seen(foot[0], 1));
             helper.assertTrue("a tray is empty".equals(foot[0].hinders("ram")), "the ram needs shells: " + foot[0].hinders("ram"));
         }).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2 && !foot[0].crane().busy(), "both trays are filled")).thenExecute(() -> {
             helper.assertTrue(seen(foot[0], foot[0].crane().trays().get(0).id()).distanceTo(new Vec3(0.5 - 2, 2, 1.5 + 3)) < 1e-4, "it lies in its tray");
@@ -162,27 +162,40 @@ public final class CraneGameTests {
         steps.thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2, "it arrives all the same")).thenSucceed();
     }
 
-    /** A file that cannot be used takes the crane away, but no shell: with the next good one everything is there again. */
-    @GameTest(template = "empty", batch = "crane_refused", timeoutTicks = 400)
-    public static void aRefusedFileCostsNoShell(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
+    /** A reload brings a file that cannot be used: the crane keeps its old one and goes on, and nothing is lost. */
+    @GameTest(template = "empty", batch = "crane_refused", timeoutTicks = 2400)
+    public static void aRefusedFileChangesNothing(GameTestHelper helper) {
         BlockPos at = place(helper);
         MachineFootEntity[] foot = new MachineFootEntity[1];
-        CraneTrip.Pose[] left = new CraneTrip.Pose[1];
+        String bad = FILE.replace("\"yoke 1\"", "\"yoke 7\"");
         ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> foot[0] = build(helper, at, new CompoundTag())).thenExecuteAfter(2, () -> {
             foot[0].lay("iron", 12, -4);
             foot[0].lay("iron", 9, 4);
         }).thenExecuteAfter(15, () -> {
-            left[0] = pose(foot[0]);
-            helper.assertTrue(foot[0].crane().busy(), "it is on its way");
-            Machines.learn(CRANE, MACHINE, MOVES, FILE.replace("\"yoke 1\"", "\"yoke 7\""));
-            helper.assertTrue(foot[0].crane() == null, "there is no crane without its file");
-        }).thenExecuteAfter(20, () -> {
-            CompoundTag saved = foot[0].saveWithoutMetadata(level.registryAccess());
-            foot[0].loadCustomOnly(saved, level.registryAccess());
-            learn();
-            helper.assertTrue(numbers(foot[0]).equals(Set.of(1, 2)) && left[0].equals(pose(foot[0])), "it goes on where it was: " + numbers(foot[0]) + " " + pose(foot[0]) + ", not " + left[0]);
-        }).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2, "and brings both")).thenSucceed();
+            CraneTrip.Pose before = pose(foot[0]);
+            Machines.learn(CRANE, MACHINE, MOVES, bad);
+            helper.assertTrue(foot[0].crane().busy() && before.equals(pose(foot[0])) && numbers(foot[0]).equals(Set.of(1, 2)), "it goes on: " + pose(foot[0]));
+        }).thenWaitUntil(() -> helper.assertTrue(foot[0].crane().trays().size() == 2 && !foot[0].crane().busy(), "and brings both")).thenExecute(() -> {
+            helper.assertTrue(foot[0].start("ram"), "the guns get them: " + foot[0].hinders("ram"));
+            Machines.learn(CRANE, MACHINE, MOVES, bad);
+        }).thenExecuteAfter(10, () -> helper.assertTrue(numbers(foot[0]).isEmpty(), "both are in the guns: " + numbers(foot[0]))).thenSucceed();
+    }
+
+    /** A crane whose first file is bad already has no old one to go on with: then its guns stand still too. */
+    @GameTest(template = "empty", batch = "crane_never_good", timeoutTicks = 200)
+    public static void withoutAnyGoodFileNothingRuns(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper);
+        ResourceLocation id = CRANE.withSuffix("_bad");
+        Machines.learn(id, MACHINE, MOVES.replace("gametest_gantry", id.getPath()), FILE.replace("\"yoke 1\"", "\"yoke 7\""));
+        level.setBlockAndUpdate(at, NeutronBlocks.MACHINE_FOOT.get().defaultBlockState());
+        MachineFootEntity foot = (MachineFootEntity) level.getBlockEntity(at);
+        CompoundTag tag = new CompoundTag();
+        tag.putString("machine", id.toString());
+        foot.loadCustomOnly(tag, level.registryAccess());
+        helper.startSequence().thenExecuteAfter(2, () -> {
+            helper.assertTrue(foot.crane() == null && !foot.start("ram") && foot.hinders("ram").contains("machine_cranes"), "it must not run: " + foot.hinders("ram"));
+        }).thenSucceed();
     }
 
     /** Something is built in its way while it rolls: it stops, looks again and goes over it; what is too high closes the way. */
