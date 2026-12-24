@@ -99,6 +99,8 @@ public final class NeutronSimManager {
     private final List<NativeSimBridge.SimEvent> lastTickEvents = new ArrayList<>(64);
 
     private final ShieldSystem shields = new ShieldSystem(this);
+    /** Most blocks that all rounds together break in a tick. */
+    public static final int MOST_BROKEN = FlightSystem.MOST_BROKEN;
     private final FlightSystem flights = new FlightSystem(this);
     private final Map<ResourceKey<Level>, List<NeutronSimEventsPayload.AudioCueDto>> soundsToPlay = new HashMap<>();
     /** What else players are told of in every tick. */
@@ -234,6 +236,11 @@ public final class NeutronSimManager {
 
     public int roundsInTheAir() {
         return flights.inTheAir();
+    }
+
+    /** Whether blocks that rounds have broken still wait for their turn: {@link #MOST_BROKEN} of them go in a tick. */
+    public boolean isBreakingBlocks() {
+        return flights.isBreaking();
     }
 
     /** What the search for bodies in the way of rounds did in the last tick. */
