@@ -45,6 +45,19 @@ public abstract class DeepLava extends LavaFluid {
     /** How far a block of a covered gutter lies from where the lava came in, or 0 in the open. */
     public static final IntegerProperty RUN = IntegerProperty.create("run", 0, REACH);
 
+    /**
+     * So many blocks may all deep lava together look at in one tick while it follows its gutters; whatever has its turn after that waits for the next tick. A hall
+     * never comes near it, a very large field only drains more slowly. The block that reaches it still ends its own turn.
+     */
+    public static final int LOOKS = 32768;
+    /** Ticks after which lava asks again whose way led into ground that is not loaded. */
+    private static final int ASK_AGAIN = 100;
+    /** What `way` says if it found no spring, and if one may lie in ground that is not loaded. */
+    private static final int NONE = REACH + 1, UNKNOWN = REACH + 2;
+    /** Blocks looked at in the tick `looksAt`, only ever touched by the server's own thread. */
+    private static int looks;
+    private static long looksAt;
+
     /** A full gutter, and its last block, from which nothing runs on. */
     private static final int FULL = 7, LAST = 2;
     /** How much the surface falls over the whole reach. */
@@ -101,6 +114,24 @@ public abstract class DeepLava extends LavaFluid {
         return true;
     }
 
+    /** How many blocks all deep lava has looked at in this tick. */
+    public static int looks(Level level) {
+        if (looksAt != level.getGameTime()) {
+            looksAt = level.getGameTime();
+            looks = 0;
+        }
+        return looks;
+    }
+
+    /** What stands at `pos` stays until the ground is loaded in which its spring may lie. */
+    private FluidState stay(Level level, BlockPos pos, BlockState state) {
+        FluidState now = state.getFluidState();
+        if (now.getType().isSame(this)) {
+            level.scheduleTick(pos, now.getType(), ASK_AGAIN);
+        }
+        return now.getType().isSame(this) ? now : Fluids.EMPTY.defaultFluidState();
+    }
+
     /** What belongs at `pos`, by what stands around it. */
     @Override
     protected FluidState getNewLiquid(Level level, BlockPos pos, BlockState state) {
@@ -126,12 +157,19 @@ public abstract class DeepLava extends LavaFluid {
         }
         if (covered && narrow(level, pos, ways)) {
             int run = way(level, pos, state, pos);
+            if (run == UNKNOWN) {
+                return stay(level, pos, state);
+            }
             if (run <= REACH) {
                 return getFlowing(run < REACH ? FULL : LAST, false).setValue(RUN, run);
             }
         } else {
             for (Map.Entry<BlockPos, BlockState> from : gutter.entrySet()) {   // out of a gutter, but not back out of one that only this block feeds
-                if (way(level, from.getKey(), from.getValue(), pos) <= REACH) {
+                int run = way(level, from.getKey(), from.getValue(), pos);
+                if (run == UNKNOWN) {
+                    return stay(level, pos, state);
+                }
+                if (run <= REACH) {
                     most = Math.max(most, from.getValue().getFluidState().getAmount());
                 }
             }
@@ -148,19 +186,27 @@ public abstract class DeepLava extends LavaFluid {
     /**
      * The one rule of a gutter: a block of it holds lava as long as a spring, or the foot of a fall, is at most `REACH` blocks away along the gutter, and `RUN` is the
      * shortest such way. The way is followed block by block, without the block `but`, and never read from the neighbours' numbers, which may be out of date: so
-     * streams that meet keep the smaller number, a ring cannot feed itself, and what has no spring left goes. More than `REACH` means there is none.
+     * streams that meet keep the smaller number, a ring cannot feed itself, and what has no spring left goes. It loads no ground: `NONE` means there is no
+     * spring, `UNKNOWN` that the way went on into ground that is not loaded.
      */
     private static int way(Level level, BlockPos pos, BlockState state, BlockPos but) {
         Set<BlockPos> seen = new HashSet<>(List.of(pos, but));
         Map<BlockPos, BlockState> here = Map.of(pos, state);
+        looks(level);   // a new tick counts anew
+        boolean beyond = false;
         for (int far = 1; far <= REACH && !here.isEmpty(); far++) {
             Map<BlockPos, BlockState> next = new HashMap<>();
             for (Map.Entry<BlockPos, BlockState> from : here.entrySet()) {
                 for (Direction side : Direction.Plane.HORIZONTAL) {
                     BlockPos at = from.getKey().relative(side);
-                    if (at.equals(but)) {
+                    if (seen.contains(at)) {
                         continue;
                     }
+                    if (!SubLevelAdapter.isNeighborLoaded(level, pos, at)) {
+                        beyond = true;
+                        continue;
+                    }
+                    looks++;
                     BlockState there = SubLevelAdapter.getNeighborState(level, pos, at);
                     if (there.getFluidState().getType() instanceof DeepLava && open(level, from.getKey(), from.getValue(), side, there)) {
                         if (feeds(there.getFluidState())) {
@@ -174,12 +220,16 @@ public abstract class DeepLava extends LavaFluid {
             }
             here = next;
         }
-        return REACH + 1;
+        return beyond ? UNKNOWN : NONE;
     }
 
-    /** In a pipe only the lava goes when it no longer comes from above; the game would take the pipe with it. */
+    /** Later, if all of it has looked at enough blocks in this tick. In a pipe only the lava goes when it no longer comes from above; the game would take the pipe with it. */
     @Override
     public void tick(Level level, BlockPos pos, FluidState state) {
+        if (looks(level) >= LOOKS) {
+            level.scheduleTick(pos, state.getType(), 1);
+            return;
+        }
         BlockState there = level.getBlockState(pos);
         if (!(there.getBlock() instanceof HeatGlassPipeBlock)) {
             super.tick(level, pos, state);

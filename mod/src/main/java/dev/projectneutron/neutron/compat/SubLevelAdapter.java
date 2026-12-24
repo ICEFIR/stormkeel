@@ -203,6 +203,12 @@ public final class SubLevelAdapter {
         return getBlockState(level, MAIN_WORLD_SUBLEVEL_ID, neighborPos);
     }
 
+    /** Whether {@link #getNeighborState} finds what stands there without loading terrain. A ship loads none. */
+    public static boolean isNeighborLoaded(Level level, BlockPos levelPos, BlockPos neighborPos) {
+        boolean sameChunk = levelPos.getX() >> 4 == neighborPos.getX() >> 4 && levelPos.getZ() >> 4 == neighborPos.getZ() >> 4;
+        return sameChunk || SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel || level.hasChunkAt(neighborPos);
+    }
+
     /**
      * The same for code that is also given copies of blocks, such as a moving contraption or a section being drawn; those are read as they are.
      * A copy does not say which ship a block belongs to, so at the very edge of a plot a line or pane may be drawn joined to a neighbouring plot.

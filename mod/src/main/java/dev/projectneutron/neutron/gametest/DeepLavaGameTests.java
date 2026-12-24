@@ -347,6 +347,37 @@ public final class DeepLavaGameTests {
         }).thenExecuteAfter(1000, () -> watch[0].empty("with both springs closed")).thenSucceed();
     }
 
+    /** A wide field of crossing gutters, closed at once, is far more than a tick may look at: it takes its time, keeps to the limit and still drains to the last block. */
+    @GameTest(template = "empty", batch = "deep_lava_field", timeoutTicks = 12000)
+    public static void aLargeFieldKeepsToTheLimitOfATick(GameTestHelper helper) {
+        int half = 16;
+        BlockPos middle = new BlockPos(8, 30, 8);
+        Set<BlockPos> all = new LinkedHashSet<>(List.of(middle));
+        for (BlockPos at : BlockPos.betweenClosed(middle.offset(-half, 0, -half), middle.offset(half, 0, half))) {
+            if ((at.getX() - middle.getX()) % 2 == 0 || (at.getZ() - middle.getZ()) % 2 == 0) {
+                all.add(at.immutable());
+            }
+        }
+        cut(helper, List.copyOf(all));
+        int[] most = new int[1];
+        long[] time = {System.nanoTime(), 0};   // when the last tick was, and the longest since the spring was closed
+        helper.onEachTick(() -> {
+            long now = System.nanoTime();
+            most[0] = Math.max(most[0], DeepLava.looks(helper.getLevel()));
+            time[1] = Math.max(time[1], now - time[0]);
+            time[0] = now;
+        });
+        helper.startSequence().thenWaitUntil(() -> all.forEach(cell -> lava(helper, cell))).thenExecute(() -> {
+            most[0] = 0;
+            time[1] = 0;
+            helper.setBlock(middle, Blocks.STONE);
+        }).thenWaitUntil(() -> all.stream().filter(cell -> !cell.equals(middle)).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "it should drain, also at " + cell))).thenExecute(() -> {
+            Neutron.LOGGER.info("deep lava, a large field: at most {} blocks looked at in a tick, the longest tick took {} ms", most[0], time[1] / 1_000_000);
+            helper.assertTrue(most[0] >= DeepLava.LOOKS, "the field should reach the limit, or it proves nothing: " + most[0]);
+            helper.assertTrue(most[0] < 2 * DeepLava.LOOKS, "a tick looked at " + most[0] + " blocks");
+        }).thenSucceed();
+    }
+
     /** On an open floor it covers what the game's own lava covers. */
     @GameTest(template = "empty", batch = "deep_lava_open", timeoutTicks = 600)
     public static void inTheOpenItRunsAsFarAsLava(GameTestHelper helper) {
