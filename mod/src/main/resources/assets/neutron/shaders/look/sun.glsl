@@ -50,9 +50,10 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
     float grey = dot(seen, vec3(0.3, 0.5, 0.2));
     seen = mix(seen, grey * vec3(1.01, 1.0, 1.01), 0.75 * pale * low * (1.0 - night) * (1.0 - lit * lit * reached * strong) * outside);
 
-    // The shade is lit by the blue sky alone. In the evening the sun only brushes a deck, and there it colours little.
-    vec3 day = face(lit, reached, vec3(0.83, 0.89, 0.99), vec3(0.58, 0.65, 0.78), vec3(1.16, 1.09, 0.99));
-    vec3 evening = face(lit, reached, vec3(1.04, 1.05, 1.09), vec3(0.72, 0.73, 0.80), mix(vec3(1.22, 1.12, 0.98), vec3(1.95, 1.28, 0.64), lit * lit));
+    // The shade is lit by the sky alone: blue by day; in the evening rose, and blue where blocks keep the sun off as well.
+    // The low sun only brushes a deck, and there it colours little.
+    vec3 day = face(lit, reached, vec3(0.77, 0.84, 0.96), vec3(0.58, 0.65, 0.78), vec3(1.16, 1.09, 0.99));
+    vec3 evening = face(lit, reached, vec3(1.09, 1.03, 1.06), vec3(0.72, 0.75, 0.83), mix(vec3(1.25, 1.10, 1.00), vec3(1.95, 1.28, 0.64), lit * lit));
     vec3 moon = face(lit, reached, vec3(1.35, 1.50, 1.38), vec3(1.30, 1.46, 1.36), vec3(2.25, 2.50, 2.05));
     // That much green is there to calm the violet the game paints at night; on grey and brass it would show as green.
     float blue = (c.b - c.r) / max(most, 0.001);
@@ -61,6 +62,19 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
     float bright = smoothstep(0.38, 0.65, most);
     float warm = smoothstep(0.22, 0.42, most) * (1.0 - smoothstep(0.0, 0.25, blue));
     moon = mix(mix(moon, vec3(1.05), bright), mix(vec3(1.75, 1.54, 1.30), vec3(1.25, 1.15, 1.0), bright), warm);
+
+    // The game's night leaves little yellow in dim gold, so the moon gives some back.
+    float redder = (c.r - c.g) / max(most, 0.001), yellower = (c.g - c.b) / max(most, 0.001);
+    float dimGold = smoothstep(0.11, 0.13, redder) * (1.0 - smoothstep(0.16, 0.18, redder)) * smoothstep(0.135, 0.16, -blue) * (1.0 - smoothstep(0.23, 0.27, -blue)) * (1.0 - smoothstep(0.25, 0.35, most));
+    moon *= mix(vec3(1.0), vec3(1.04, 0.96, 0.64), dimGold);
+    // Stone beside lava is yellower or greyer than a hull beside a lamp, its dark joints are warmer than any dim hull, and crust is redder.
+    // The game has lit all of them enough.
+    float plain = (1.0 - smoothstep(0.07, 0.09, redder)) * smoothstep(0.02, 0.05, -blue);
+    float joint = smoothstep(0.11, 0.135, -blue) * (1.0 - smoothstep(0.26, 0.30, most)) * (1.0 - smoothstep(0.115, 0.13, redder));
+    float brick = smoothstep(0.03, 0.05, yellower) * smoothstep(0.24, 0.30, most);
+    float stone = max(max(brick, plain), joint) * smoothstep(0.10, 0.15, most) * smoothstep(-0.02, 0.02, redder) * (1.0 - dimGold);
+    float crust = smoothstep(0.0, 0.05, yellower) * smoothstep(0.3, 0.45, redder);
+    moon = mix(mix(moon, vec3(1.05, 1.0, 0.96), stone), vec3(1.0), crust);
 
     vec3 between = mix(vec3(1.0), vec3(1.15, 1.18, 1.15), min(low + night, 1.0));
     vec3 light = mix(between, night > 0.5 ? moon : mix(day, evening, low), strong);
@@ -75,11 +89,13 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
 }
 
 vec3 skyOf(vec3 c, float low, float night) {
-    // In the evening the blue half gets bluer and the warm half glows; the game's own colours say which is which.
-    vec3 evening = mix(vec3(0.8, 0.95, 1.2), vec3(1.65, 1.06, 0.86), smoothstep(-0.16, 0.2, c.r - c.b));
+    // In the evening it runs from blue through rose to gold; the game's own colours say how far down a place is.
+    float down = c.r - c.b;
+    vec3 evening = mix(vec3(0.84, 0.96, 1.10), vec3(1.34, 1.01, 1.04), smoothstep(-0.22, 0.03, down));
+    evening = mix(evening, vec3(1.46, 1.06, 0.90), smoothstep(0.0, 0.17, down));
     vec3 seen = times(c, mix(vec3(1.0), evening, low));
     float pale = 1.0 - fullness(seen);
-    float more = mix(1.5, 0.3, max(low * 0.6, night)) * pale * pale;
+    float more = mix(1.5, 0.3, max(low * 0.9, night)) * pale * pale;
     // By day a calmer blue, and the pale band at the horizon stays paler than the sky above it.
     return fuller(seen, mix(more, 0.55 * pale, (1.0 - low) * (1.0 - night)));
 }
