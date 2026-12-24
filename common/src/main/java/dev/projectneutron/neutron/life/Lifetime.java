@@ -6,8 +6,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
@@ -17,7 +15,7 @@ import java.util.function.IntConsumer;
  * own with {@link #within}.
  *
  * <p>Each belongs to the thread that opened it, and nobody else may keep something in it or end it. So what was made on the render thread
- * is also freed there. What another thread brings is refused all the same, and freed when the lifetime ends.
+ * is also freed there. What another thread has made and brings here is refused, and that thread frees it at once.
  *
  * <p>A check of the compiled classes lets nobody make a buffer, a thread, a native handle or the like except right inside {@link #keep}.
  */
@@ -45,8 +43,6 @@ public final class Lifetime implements AutoCloseable {
     /** In the order of making. */
     private final LinkedHashSet<Kept> all = new LinkedHashSet<>();
     private @Nullable Kept inAround;
-    /** What other threads brought. */
-    private final Queue<Kept> strange = new ConcurrentLinkedQueue<>();
     private volatile boolean closed;
     private volatile boolean over;
 
@@ -62,6 +58,7 @@ public final class Lifetime implements AutoCloseable {
      * @param most so many things are ever in it at once. One more is refused, see {@link #keep}
      */
     public Lifetime within(String name, int most) {
+        mustBeHere(); // or the new one would belong to a thread that the outer one does not know
         Lifetime inner = new Lifetime(name, most, this);
         inner.inAround = put(new Kept(name, inner, inner::close, null));
         return inner;
@@ -69,8 +66,7 @@ public final class Lifetime implements AutoCloseable {
 
     /**
      * @param free called once, when this lifetime ends
-     * @throws IllegalStateException if it has ended or is full: then the thing is freed before that. Or if it belongs to another thread: then that one
-     *                               frees it at the end
+     * @throws IllegalStateException if it has ended, is full or belongs to another thread. The thing is freed before that, so nothing is left of it
      */
     public <T> T keep(T thing, Consumer<? super T> free) {
         put(new Kept(thing.getClass().getSimpleName(), null, () -> free.accept(thing), IS_TEST ? new Throwable("made here") : null));
@@ -84,11 +80,7 @@ public final class Lifetime implements AutoCloseable {
     }
 
     private Kept put(Kept kept) {
-        if (Thread.currentThread() != thread) {
-            strange.add(kept);
-            throw new IllegalStateException(this + belongs() + ": " + kept.what);
-        }
-        String fault = closed ? " has ended" : all.size() >= most ? " may not hold more than " + most : null;
+        String fault = !isHere() ? belongs() : closed ? " has ended" : all.size() >= most ? " may not hold more than " + most : null;
         if (fault != null) {
             IllegalStateException refused = new IllegalStateException(this + fault + ": " + kept.what);
             try {
@@ -106,8 +98,12 @@ public final class Lifetime implements AutoCloseable {
         return " belongs to the thread " + thread.getName() + ", not to " + Thread.currentThread().getName();
     }
 
+    boolean isHere() {
+        return Thread.currentThread() == thread;
+    }
+
     void mustBeHere() {
-        if (Thread.currentThread() != thread) {
+        if (!isHere()) {
             throw new IllegalStateException(this + belongs());
         }
     }
@@ -138,7 +134,6 @@ public final class Lifetime implements AutoCloseable {
             around.all.remove(inAround);
         }
         List<Kept> ends = new ArrayList<>(all.reversed());
-        ends.addAll(strange);
         try {
             each(ends, kept -> {
                 all.remove(kept);

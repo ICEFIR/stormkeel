@@ -32,7 +32,10 @@ public final class LimitedList<T> {
 
     /** Whether it was taken. If not, {@code gone} was told of it at once. */
     public boolean add(T fresh) {
-        life.mustBeHere();
+        if (!life.isHere()) {
+            gone.accept(fresh); // by the thread that made it, as nobody else will know of it
+            life.mustBeHere();
+        }
         T goes = life.isClosed() ? fresh : all.size() >= most ? full.goes(view(), fresh) : null;
         if (goes != fresh) {
             if (goes != null) {

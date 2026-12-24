@@ -218,7 +218,7 @@ final class RawThings {
 
     /** What is closed in the same method, as in a `try` with it in brackets. Whether that happens on every way out is not looked at. */
     private static boolean endsHere(AbstractInsnNode made, ClassNode node, MethodNode method) {
-        return at(method, at -> at instanceof MethodInsnNode end && end.name.equals("close") && end.desc.equals("()V")).anyMatch(end -> comesFrom(made, end, 0, node, method));
+        return at(method, at -> at instanceof MethodInsnNode end && end.getOpcode() != Opcodes.INVOKESTATIC && end.name.equals("close") && end.desc.equals("()V")).anyMatch(end -> comesFrom(made, end, 0, node, method));
     }
 
     private static Stream<AbstractInsnNode> at(MethodNode method, Predicate<AbstractInsnNode> which) {
@@ -279,7 +279,7 @@ final class RawThings {
     /** @param down so many values lie on top of the one that is meant, when `at` is done */
     private static boolean comesFrom(AbstractInsnNode made, AbstractInsnNode at, int down, ClassNode node, MethodNode method) {
         Frame<SourceValue> frame = values(node, method)[method.instructions.indexOf(at)];
-        return frame != null && frame.getStack(frame.getStackSize() - 1 - down).insns.contains(made);
+        return frame != null && frame.getStackSize() > down && frame.getStack(frame.getStackSize() - 1 - down).insns.contains(made);
     }
 
     // --- Fields that outlive a world ---
@@ -330,7 +330,7 @@ final class RawThings {
             } else if (at instanceof InvokeDynamicInsnNode lambda) {
                 boolean isReading = Arrays.stream(lambda.bsmArgs).anyMatch(to -> to instanceof Handle its && isLibrary(its.getOwner()) && !CHANGES.matcher(its.getName()).matches());
                 taken = isReading ? 0 : Type.getArgumentTypes(lambda.desc).length;
-            } else if (at instanceof MethodInsnNode call && (!isLibrary(call.owner) || call.getOpcode() == Opcodes.INVOKESTATIC && FILLS.matcher(call.name).matches())) {
+            } else if (at instanceof MethodInsnNode call && (!isLibrary(call.owner) || call.getOpcode() == Opcodes.INVOKESTATIC && FILLS.matcher(call.name).matches() || call.name.equals("drainTo"))) {
                 taken = Type.getArgumentTypes(call.desc).length;
             } else {
                 continue;

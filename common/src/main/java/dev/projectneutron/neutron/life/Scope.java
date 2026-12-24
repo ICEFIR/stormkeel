@@ -40,7 +40,7 @@ public enum Scope implements Supplier<Lifetime> {
     /** Frees all that is in it. Whoever asks for it meanwhile gets the one that is ending, which takes nothing more. */
     public void end() {
         Lifetime ends = open;
-        if (ends != null) {
+        if (ends != null && !ends.isOver()) {
             ends.close(); // and as long as that takes, nothing that is freed can begin a new one by asking
         }
     }

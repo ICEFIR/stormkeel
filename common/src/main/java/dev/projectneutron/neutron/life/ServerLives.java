@@ -97,7 +97,9 @@ public final class ServerLives {
             try {
                 life.close();
             } finally {
-                from.remove(key);
+                if (life.isOver()) { // else somebody asked for the end while it is ending already
+                    from.remove(key);
+                }
             }
         }
     }
@@ -106,7 +108,7 @@ public final class ServerLives {
     public static void ends(Runnable end) {
         try {
             end.run();
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             Neutron.LOGGER.error("Something could not be freed", e);
         }
     }

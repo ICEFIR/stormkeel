@@ -36,7 +36,10 @@ public final class LimitedMap<K, V> {
 
     /** Whether it was taken. If not, {@code gone} was told of it at once. */
     public boolean put(K key, V value) {
-        life.mustBeHere();
+        if (!life.isHere()) {
+            gone.accept(value); // by the thread that made it, as nobody else will know of it
+            life.mustBeHere();
+        }
         V goes;
         if (life.isClosed()) {
             goes = value;

@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.function.IntSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,6 +68,10 @@ class RawThingsTest {
         public void close() {}
     }
 
+    static final class Batch {
+        static void close() {}
+    }
+
     static final class Hum extends AbstractSoundInstance {
         Hum(SoundEvent sound) {
             super(sound, SoundSource.BLOCKS, SoundInstance.createUnseededRandom());
@@ -82,6 +87,11 @@ class RawThingsTest {
             Handle ended = new Handle();
             Handle left = new Handle();
             ended.close();
+        }
+
+        void besides() {
+            Handle current = Handle.open();
+            Batch.close();
         }
 
         void asKey(LimitedMap<Handle, String> names) {
@@ -121,6 +131,7 @@ class RawThingsTest {
         static final Map<String, Integer> GROWS = new HashMap<>();
         static final Keeper<Holder> KEEPER = new Keeper<>(Scope.SERVER, "holders", 8, Holder::new);
         private static final List<String> GIVEN = new ArrayList<>();
+        private static final List<String> DRAINED = new ArrayList<>();
         private static final List<String> FILLS = new ArrayList<>();
         private static final IntArrayFIFOQueue QUEUE = new IntArrayFIFOQueue();
         private static final List<String> READ = new ArrayList<>(List.of("a"));
@@ -146,6 +157,10 @@ class RawThingsTest {
 
         static void all(String... names) {
             Collections.addAll(FILLS, names);
+        }
+
+        static void drain(BlockingQueue<String> incoming) {
+            incoming.drainTo(DRAINED);
         }
 
         static void queue(int next) {
@@ -201,7 +216,7 @@ class RawThingsTest {
     @Test
     void whatHasToBeClosedOrLoopsIsFoundToo() {
         assertEquals(Set.of("RawThingsTest$Forgetful.new -> RawThingsTest$Handle.new", "RawThingsTest$Forgetful.new -> RawThingsTest$Handle.open", "RawThingsTest$Forgetful.hum -> RawThingsTest$Hum.new",
-            "RawThingsTest$Forgetful.one -> RawThingsTest$Handle.new", "RawThingsTest$Forgetful.asKey -> RawThingsTest$Handle.new"),
+            "RawThingsTest$Forgetful.one -> RawThingsTest$Handle.new", "RawThingsTest$Forgetful.besides -> RawThingsTest$Handle.open", "RawThingsTest$Forgetful.asKey -> RawThingsTest$Handle.new"),
             faults(Forgetful.class, Handle.class, Hum.class));
         assertEquals(Set.of(), faults(Careful.class, Handle.class, Hum.class));
     }
@@ -214,7 +229,7 @@ class RawThingsTest {
     @Test
     void whatOutlivesAWorldMayNotGrow() {
         assertEquals(Set.of(
-            "RawThingsTest$Lasting.GROWS -> static Map", "RawThingsTest$Lasting.GIVEN -> static List", "RawThingsTest$Lasting.FILLS -> static List", "RawThingsTest$Lasting.QUEUE -> static IntArrayFIFOQueue", "RawThingsTest$Lasting.world -> static Level", "RawThingsTest$Holder.bare -> growing List"
+            "RawThingsTest$Lasting.GROWS -> static Map", "RawThingsTest$Lasting.GIVEN -> static List", "RawThingsTest$Lasting.FILLS -> static List", "RawThingsTest$Lasting.DRAINED -> static List", "RawThingsTest$Lasting.QUEUE -> static IntArrayFIFOQueue", "RawThingsTest$Lasting.world -> static Level", "RawThingsTest$Holder.bare -> growing List"
         ), faults(Lasting.class, Holder.class, Short.class));
     }
 }

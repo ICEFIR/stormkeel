@@ -115,16 +115,17 @@ class LifetimeTest {
             thrown.add(assertThrows(IllegalStateException.class, world::close).getClass());
             thrown.add(assertThrows(IllegalStateException.class, () -> keep(world, "b")).getClass());
             thrown.add(assertThrows(IllegalStateException.class, () -> list.add("c")).getClass());
+            thrown.add(assertThrows(IllegalStateException.class, () -> world.within("e", 1)).getClass());
             thrown.add(assertThrows(IllegalStateException.class, () -> map.put("d", "d")).getClass());
         });
         other.start();
         other.join();
-        assertEquals(4, thrown.size());
+        assertEquals(5, thrown.size());
         assertEquals(0, list.size() + map.size());
-        assertEquals(List.of(), freed, "the other thread may not free it either");
+        assertEquals(List.of("b", "c", "d"), freed, "whoever made them frees them at once");
         assertFalse(world.isClosed());
         world.close();
-        assertEquals(List.of("a", "b"), freed);
+        assertEquals(List.of("b", "c", "d", "a"), freed);
     }
 
     @Test
@@ -173,6 +174,18 @@ class LifetimeTest {
         server.close();
         assertNotSame(server, Scope.SERVER.get());
         assertFalse(Scope.SERVER.get().isClosed());
+    }
+
+    @Test
+    void aServerThatOpenedNothingEndsQuietly() throws InterruptedException {
+        List<Throwable> thrown = new ArrayList<>();
+        Scope.SERVER.get();
+        Scope.SERVER.end();
+        Thread next = new Thread(Scope.SERVER::end);
+        next.setUncaughtExceptionHandler((thread, e) -> thrown.add(e));
+        next.start();
+        next.join();
+        assertEquals(List.of(), thrown);
     }
 
     @Test
