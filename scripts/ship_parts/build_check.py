@@ -336,6 +336,7 @@ class Placed:
     loose: list[tuple[str, BlockMesh]] = field(default_factory=list)   # drawn, but placed by nobody
     wrong: list[str] = field(default_factory=list)                     # where the drawing and the blocks part ways
     effects: dict[str, BlockMesh] = field(default_factory=dict)        # fire, smoke and light, by the node that draws it
+    glow: dict[Cell, int] = field(default_factory=dict)                # light without a lamp, in cells that are free
     planned: int = 0                                                   # floors and walls inside that nobody has placed yet
     cap: int = CAP
     feet: dict[Cell, tuple[str, tuple[float, float, float]]] = field(default_factory=dict)   # which machine a foot carries, and how far it stands off
@@ -597,8 +598,8 @@ def whole(m: Matter) -> int:
 
 
 def count(ship: Placed) -> tuple[int, int]:
-    """How many blocks of a ship stand, unseen and planned ones too, and how many move. Whoever asks for her limit asks here."""
-    return len(ship.blocks) + len(ship.stills) + ship.planned, sum(len(m.blocks) for m in ship.moving) + sum(len(m.states) for m in ship.machines)
+    """How many blocks of a ship stand, unseen ones, lights and planned ones too, and how many move. Whoever asks for her limit asks here."""
+    return len(ship.blocks) + len(ship.stills) + len(ship.glow) + ship.planned, sum(len(m.blocks) for m in ship.moving) + sum(len(m.states) for m in ship.machines)
 
 
 def check(ship: Placed) -> Report:
@@ -793,6 +794,10 @@ def structure(ship: Placed) -> bytes:
     if taken := [c for c in stills if c in at]:
         raise ValueError(f"the block for the still models at {taken[0]} has no room there: {at[taken[0]][0]}")
     at |= dict.fromkeys(stills, (STILL, STILL, {"facing": "north"}))
+    glow = {(x, z, -y - 1): ("minecraft:light", "", {"level": str(level), "waterlogged": "false"}) for (x, y, z), level in ship.glow.items()}
+    if taken := [c for c in glow if c in at]:
+        raise ValueError(f"a light has no room at {taken[0]}: {at[taken[0]][0]}")
+    at |= glow
     low = [min(c[a] for c in at) for a in range(3)]
     text = lambda s: struct.pack(">H", len(s.encode())) + s.encode()
     named = lambda kind, name, body: bytes([kind]) + text(name) + body

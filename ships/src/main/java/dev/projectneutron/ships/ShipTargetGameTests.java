@@ -1,5 +1,6 @@
 package dev.projectneutron.ships;
 
+import dev.projectneutron.neutron.gametest.Awake;
 import dev.projectneutron.neutron.ship.EngineFault;
 import dev.projectneutron.neutron.ship.EngineWorld;
 import java.util.ArrayList;
@@ -46,7 +47,13 @@ public final class ShipTargetGameTests {
 
     static ServerShip ship(GameTestHelper helper, int lane, Vec3i size) {
         Vec3 at = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 120, -2200 - 120 * lane);
+        loadLand(helper, at, Math.max(size.getX(), size.getZ()) / 2 + 40);
         return ServerShips.get().create(helper.getLevel().dimension(), at, size);
+    }
+
+    /** A ship waits for land that is not loaded yet, and that takes as long as it takes. What counts ticks needs it at once. It goes with the test. */
+    static void loadLand(GameTestHelper helper, Vec3 around, int reach) {
+        Awake.land(helper, BlockPos.containing(around), reach);
     }
 
     static void fill(ServerShip ship, BlockPos from, BlockPos to, Block block) {
@@ -56,6 +63,11 @@ public final class ShipTargetGameTests {
     static void launch(GameTestHelper helper, ServerShip ship, Course course) {
         String refused = ServerShips.get().launch(ship, course);
         helper.assertTrue(refused == null, "launch: " + refused);
+    }
+
+    /** A large one is read first. */
+    private static void flies(GameTestHelper helper, ServerShip ship) {
+        helper.assertTrue(ServerShips.get().fleet(ship.world).carries(ship), "still being read");
     }
 
     static ShipsForWeapons.Ship target(ServerShip ship) {
@@ -80,6 +92,7 @@ public final class ShipTargetGameTests {
     }
 
     static void agree(GameTestHelper helper, ServerShip ship, int blocks) {
+        flies(helper, ship);
         Set<BlockPos> level = hullInLevel(ship);
         Set<BlockPos> engine;
         try {
@@ -415,11 +428,15 @@ public final class ShipTargetGameTests {
             launch(helper, ship, HOVER);
         }
         Vec3 before = other.pose().position();
-        for (int i = 0; i < 40 * EngineWorld.MAX_COMMANDS; i++) {
-            target(busy).push(Vec3.atLowerCornerOf(busy.origin).add(4, 1, 4), new Vec3(0, i % 2 == 0 ? 1 : -1, 0));
-        }
-        helper.assertTrue(target(other).push(Vec3.atLowerCornerOf(other.origin).add(4, 1, 4), new Vec3(5.0E6, 0, 0)), "push");
         helper.startSequence()
+            .thenWaitUntil(() -> flies(helper, busy))
+            .thenWaitUntil(() -> flies(helper, other))
+            .thenExecute(() -> {
+                for (int i = 0; i < 40 * EngineWorld.MAX_COMMANDS; i++) {
+                    target(busy).push(Vec3.atLowerCornerOf(busy.origin).add(4, 1, 4), new Vec3(0, i % 2 == 0 ? 1 : -1, 0));
+                }
+                helper.assertTrue(target(other).push(Vec3.atLowerCornerOf(other.origin).add(4, 1, 4), new Vec3(5.0E6, 0, 0)), "push");
+            })
             .thenIdle(20)
             .thenExecute(() -> {
                 helper.assertTrue(other.pose().position().x > before.x + 0.5, "it must have been pushed, is at " + other.pose().position() + " and was at " + before);
@@ -457,6 +474,7 @@ public final class ShipTargetGameTests {
         launch(helper, ship, HOVER);
         long[] took = new long[1];
         helper.startSequence()
+            .thenWaitUntil(() -> flies(helper, ship))
             .thenIdle(5)
             .thenExecute(() -> {
                 long start = System.nanoTime();
@@ -489,6 +507,7 @@ public final class ShipTargetGameTests {
         helper.startSequence()
             .thenIdle(5)
             .thenExecute(() -> target(ship).shootAway(hit))
+            .thenWaitUntil(() -> flies(helper, ship))
             .thenIdle(10) // All ships together share what the engine takes in a tick.
             .thenExecute(() -> {
                 int left = hullInLevel(ship).size();
