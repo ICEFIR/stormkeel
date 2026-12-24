@@ -37,6 +37,8 @@ import dev.projectneutron.neutron.block.WoodCarvingBlock;
 import dev.projectneutron.neutron.block.line.LightBandBlock;
 import dev.projectneutron.neutron.block.line.ConduitBlock;
 import dev.projectneutron.neutron.block.line.SurfaceLine;
+import dev.projectneutron.neutron.block.UprightPaneBlock;
+import dev.projectneutron.neutron.block.WedgeBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
@@ -124,6 +126,7 @@ public final class BuildingBlockGameTests {
         "brass_window_pane",
         "chalk_marks",
         "clearglass",
+        "clearglass_upright_diagonal",
         "crew_cloth",
         "crimson_canvas",
         "crimson_canvas_slab",
@@ -184,6 +187,7 @@ public final class BuildingBlockGameTests {
         Map.entry("amberglass", 6),
         Map.entry("amberglass_pane", 6),
         Map.entry("blossom_lamp", 15),
+        Map.entry("brass_lantern", 15),
         Map.entry("brass_window", 13),
         Map.entry("brass_window_pane", 13),
         Map.entry("crystal_window", 7),
@@ -1062,6 +1066,83 @@ public final class BuildingBlockGameTests {
             }
         });
         helper.succeed();
+    }
+
+    /** The upright wedge goes into the corner of its two walls, lets nothing through them, and stays the same body after any turn and mirror. */
+    @GameTest(template = "empty")
+    public static void wedgesFillTheNotchesOfADiagonalWall(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(2, 1, 2), above = floor.above(), pos = helper.absolutePos(above);
+        BlockGetter level = helper.getLevel();
+        for (String name : List.of("dark_iron_wedge", "dark_bronze_wedge", "hewn_stone_wedge", "dark_hewn_stone_wedge")) {
+            Block block = named(name);
+            Map.of(180f, Direction.NORTH, -90f, Direction.EAST, 0f, Direction.SOUTH, 90f, Direction.WEST).forEach((yaw, facing) -> {
+                Direction other = facing.getClockWise();
+                BlockState state = block.defaultBlockState().setValue(WedgeBlock.FACING, facing);
+                helper.setBlock(floor, Blocks.STONE);
+                BlockState placed = click(helper, block, floor, Direction.UP, new Vec3(0.5, 1, 0.5), yaw + 45);
+                helper.assertTrue(placed.equals(state), "in the open it turns its long side to the player: " + state + ", got " + placed);
+                helper.setBlock(above, Blocks.AIR);
+                helper.setBlock(above.relative(facing), Blocks.STONE);
+                helper.setBlock(above.relative(other), Blocks.STONE);
+                placed = click(helper, block, floor, Direction.UP, new Vec3(0.5, 1, 0.5), yaw + 225);
+                helper.assertTrue(placed.equals(state), "it goes into the corner of two walls: " + state + ", got " + placed);
+                for (BlockPos cell : List.of(above, above.relative(facing), above.relative(other))) {
+                    helper.setBlock(cell, Blocks.AIR);
+                }
+                for (WedgeBlock.Part part : WedgeBlock.Part.values()) {
+                    BlockState cut = state.setValue(WedgeBlock.HALF, part);
+                    VoxelShape body = cut.getCollisionShape(level, pos), cover = cut.getOcclusionShape(level, pos);
+                    for (int i = 0; i < 512; i++) {
+                        double x = (i % 16 + 0.5) / 16 - 0.5, z = (i / 16 % 16 + 0.5) / 16 - 0.5, y = i < 256 ? 0.25 : 0.75;
+                        double inside = x * (facing.getStepX() + other.getStepX()) + z * (facing.getStepZ() + other.getStepZ());
+                        boolean high = part == WedgeBlock.Part.FULL || part == WedgeBlock.Part.LOWER == y < 0.5;
+                        Vec3 at = new Vec3(x + 0.5, y, z + 0.5);
+                        helper.assertTrue(high && Math.abs(inside) < 0.14 || holds(body, at) == (high && inside > 0), cut + ": body at " + at);
+                        helper.assertTrue(holds(cover, at) ? high && inside > -0.01 : !high || inside < 0.14, cut + ": cover at " + at);
+                    }
+                    for (Direction side : Direction.values()) {
+                        helper.assertTrue(Block.isFaceFull(cover, side) == (part == WedgeBlock.Part.FULL && (side == facing || side == other)), cut + " closes its two walls whole, and not or but " + side);
+                        helper.assertTrue(cut.isFaceSturdy(level, pos, side) == (part == WedgeBlock.Part.FULL && (side == facing || side == other)), cut + " holds what stands against its two walls, and not or but " + side);
+                    }
+                }
+                turnsLikeItsWalls(helper, state);
+            });
+        }
+        helper.succeed();
+    }
+
+    /** Clear glass from corner to corner goes on where the next pane of a diagonal wall stands, from both sides alike. */
+    @GameTest(template = "empty")
+    public static void uprightPanesFormOneDiagonalWindow(GameTestHelper helper) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            BlockState state = named("clearglass_upright_diagonal").defaultBlockState().setValue(UprightPaneBlock.FACING, facing);
+            Vec3i wall = facing.getNormal().offset(facing.getClockWise().getNormal());
+            for (Direction right : Direction.Plane.HORIZONTAL) {
+                BlockPos next = UprightPaneBlock.beside(state, BlockPos.ZERO, right);
+                helper.assertTrue(next.distManhattan(BlockPos.ZERO) == 2 && next.getX() * wall.getX() + next.getZ() * wall.getZ() == 0, state + " goes on along its own line, not to " + next);
+                helper.assertTrue(next.getX() * right.getStepX() + next.getZ() * right.getStepZ() == 1, state + " goes on to the " + right + ", not to " + next);
+                helper.assertTrue(UprightPaneBlock.beside(state, next, right.getOpposite()).equals(BlockPos.ZERO), state + " comes back from " + next);
+            }
+            for (Direction other : Direction.Plane.HORIZONTAL) {
+                helper.assertTrue(UprightPaneBlock.joins(state, state.setValue(UprightPaneBlock.FACING, other)) == (other.getAxis() == facing.getAxis()), state + " beside one facing " + other);
+            }
+            turnsLikeItsWalls(helper, state);
+        }
+        helper.succeed();
+    }
+
+    /** The two walls of a wedge, the one it faces and the next one clockwise, are the same two after a turn or in a mirror. */
+    private static void turnsLikeItsWalls(GameTestHelper helper, BlockState state) {
+        Direction facing = state.getValue(WedgeBlock.FACING);
+        Set<Direction> walls = Set.of(facing, facing.getClockWise());
+        for (Rotation rotation : Rotation.values()) {
+            Direction now = state.rotate(helper.getLevel(), BlockPos.ZERO, rotation).getValue(WedgeBlock.FACING);
+            helper.assertTrue(walls.stream().map(rotation::rotate).collect(Collectors.toSet()).equals(Set.of(now, now.getClockWise())), state + " after " + rotation);
+        }
+        for (Mirror mirror : Mirror.values()) {
+            Direction now = state.mirror(mirror).getValue(WedgeBlock.FACING);
+            helper.assertTrue(walls.stream().map(mirror::mirror).collect(Collectors.toSet()).equals(Set.of(now, now.getClockWise())), state + " in a mirror " + mirror);
+        }
     }
 
     private static boolean holds(VoxelShape shape, Vec3 at) {

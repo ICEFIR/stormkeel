@@ -397,7 +397,7 @@ public final class MissileNestGameTests {
             helper.assertTrue(inTheAir() == 0, "missile must not launch against an unloaded target chunk");
             helper.assertTrue(level.getChunkSource().getChunkNow(farChunkX, farChunkZ) == null, "targeting must never load the far chunk");
             // Part B: load a distant target chunk briefly to launch, then unforce it mid-flight while gap chunks stay unloaded.
-            level.setChunkForced(midChunkX, midChunkZ, true);
+            Awake.hold(level, midChunkX, midChunkZ, true);
         }).thenWaitUntil(() -> {
             helper.assertTrue(level.getChunkSource().getChunkNow(midChunkX, midChunkZ) != null, "mid target chunk must load when forced");
         }).thenExecute(() -> {
@@ -407,7 +407,7 @@ public final class MissileNestGameTests {
             helper.assertTrue(launcher.fire(null), "nest must fire once mid target chunk is loaded");
         }).thenExecuteAfter(1, () -> {
             helper.assertTrue(inTheAir() == 1, "missile must be airborne before target chunk unloads");
-            level.setChunkForced(midChunkX, midChunkZ, false);
+            Awake.hold(level, midChunkX, midChunkZ, false);
         }).thenWaitUntil(() -> landed(helper)).thenExecuteAfter(1, () -> {
             helper.assertTrue(gapLoaded.get().isEmpty(), "flying missile must never load intermediate unloaded chunks: " + gapLoaded.get());
             helper.assertTrue(level.getChunkSource().getChunkNow(farChunkX, farChunkZ) == null, "far target chunk must stay unloaded");

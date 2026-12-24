@@ -296,6 +296,11 @@ public final class Machines extends SimplePreparableReloadListener<Machines.Whol
         return all != null;
     }
 
+    /** The server has stopped, and its last save is done. The next world brings files of its own. */
+    public static void forgetServer() {
+        exchange(new Whole(Known.NOTHING, ServerFiles.Checked.nothing(), ServerFiles.Checked.nothing(), List.of()), false);
+    }
+
     /** The player leaves the server. */
     public static void forget() {
         client = Known.NOTHING;

@@ -76,6 +76,7 @@ public final class NeutronMod {
             Machines.listeners().forEach(event::addListener);
         });
         NeoForge.EVENT_BUS.addListener(Machines::onDatapackSync);
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Machines.forgetServer());
         NeoForge.EVENT_BUS.addListener(MachineFeet::onChunkUnload);
         NeoForge.EVENT_BUS.addListener(MachineFeet::onServerStopping);
         NeoForge.EVENT_BUS.addListener(MachineFeet::onLevelUnload);

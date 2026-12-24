@@ -3,13 +3,14 @@ package dev.projectneutron.neutron.client.module;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.client.ShipLight;
 import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.module.WingPattern.Stuff;
 import dev.projectneutron.neutron.compat.ShaderPacks;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.Wing;
-import dev.projectneutron.neutron.module.WingShape;
 import dev.projectneutron.neutron.module.WingShape.Pose;
+import dev.projectneutron.neutron.module.WingShape;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -29,6 +30,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
@@ -97,15 +99,10 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
         return places;
     }
 
-    /** The brightest of these places: a single one may lie in shade or in a solid block. */
-    private static int light(ModuleFootEntity foot, Quaternionf turn, Vector3d from, float reach) {
-        int block = 0, sky = 0;
-        for (BlockPos at : around(turn, from, reach)) {
-            int here = LevelRenderer.getLightColor(foot.getLevel(), at);
-            block = Math.max(block, LightTexture.block(here));
-            sky = Math.max(sky, LightTexture.sky(here));
-        }
-        return LightTexture.pack(block, sky);
+    /** The brightest of the places round a piece: a single one may lie in shade or in a solid block. `half`: how far along it its middle is. */
+    private static int light(ShipLight.Around around, Quaternionf turn, Vector3d from, float reach, float half) {
+        Vector3f middle = turn.transform(new Vector3f(0, half, 0));
+        return around.light(around(turn, from, reach), new Vec3(from.x + middle.x, from.y + middle.y, from.z + middle.z));
     }
 
     /** One stiff piece of a wing: how it is turned, where it turns from the foot's corner, and the light on it. */
@@ -117,14 +114,15 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
     private static List<Piece> pieces(ModuleFootEntity foot, double opened) {
         Vector3d corner = new Vector3d(foot.getBlockPos().getX(), foot.getBlockPos().getY(), foot.getBlockPos().getZ());
         Quaternionf still = new Quaternionf(WingShape.frame(foot.wing().out(), foot.wing().pose().roll()));
+        ShipLight.Around around = ShipLight.Around.of(foot.getLevel(), foot.getBlockPos());
         List<Piece> pieces = new ArrayList<>(3);
-        pieces.add(new Piece(DRUM, still, new Vector3f(0.5f, 0.5f, 0.5f), light(foot, new Quaternionf(still).rotateX((float) Math.PI / 2), new Vector3d(corner).add(0.5, 0.5, 0.5), 4)));
+        pieces.add(new Piece(DRUM, still, new Vector3f(0.5f, 0.5f, 0.5f), light(around, new Quaternionf(still).rotateX((float) Math.PI / 2), new Vector3d(corner).add(0.5, 0.5, 0.5), 4, 1.5f)));
         for (boolean lower : new boolean[] {false, true}) {
             int rows = foot.wing().rows(lower);
             if (rows > 0) {
                 Quaternionf turn = new Quaternionf(WingShape.turn(foot.wing().out(), foot.wing().pose(), lower, opened));
                 Vector3d hinge = WingShape.hinge(foot.wing().out(), foot.wing().pose(), lower).add(0.5, 0.5, 0.5);
-                pieces.add(new Piece(blade(rows, foot.wing().tip(lower)), turn, new Vector3f((float) hinge.x, (float) hinge.y, (float) hinge.z), light(foot, turn, hinge.add(corner), rows)));
+                pieces.add(new Piece(blade(rows, foot.wing().tip(lower)), turn, new Vector3f((float) hinge.x, (float) hinge.y, (float) hinge.z), light(around, turn, hinge.add(corner), rows, (rows + (foot.wing().tip(lower) ? 2 : 1)) / 2f)));
             }
         }
         return pieces;

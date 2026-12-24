@@ -9,6 +9,7 @@ import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
 import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.net.ShieldSync;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import net.minecraft.ReportedException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.NbtException;
@@ -29,6 +30,7 @@ import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -53,6 +55,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.IntConsumer;
 import java.util.function.LongPredicate;
 import java.util.function.Supplier;
 import java.util.zip.ZipException;
@@ -99,6 +102,8 @@ public final class NeutronSimManager {
     private final List<NativeSimBridge.SimEvent> lastTickEvents = new ArrayList<>(64);
 
     private final ShieldSystem shields = new ShieldSystem(this);
+    /** Most blocks that all rounds together break in a tick. */
+    public static final int MOST_BROKEN = FlightSystem.MOST_BROKEN;
     private final FlightSystem flights = new FlightSystem(this);
     private final Map<ResourceKey<Level>, List<NeutronSimEventsPayload.AudioCueDto>> soundsToPlay = new HashMap<>();
     /** What else players are told of in every tick. */
@@ -236,6 +241,11 @@ public final class NeutronSimManager {
         return flights.inTheAir();
     }
 
+    /** Whether blocks that rounds have broken still wait for their turn: {@link #MOST_BROKEN} of them go in a tick. */
+    public boolean isBreakingBlocks() {
+        return flights.isBreaking();
+    }
+
     /** What the search for bodies in the way of rounds did in the last tick. */
     public FlightWork lastFlightWork() {
         return flights.lastWork();
@@ -303,6 +313,8 @@ public final class NeutronSimManager {
                 );
             }
         }
+        // What runsNormally says here is still about the tick before: the game looks at it only after this event.
+        boolean runs = !server.tickRateManager().isFrozen() || server.tickRateManager().isSteppingForward();
         bridge.begin();
         try {
             long start = System.nanoTime();
@@ -310,13 +322,13 @@ public final class NeutronSimManager {
             shields.queueChanges(bridge);
             shields.queueShots(bridge, serverTickCounter);
             shields.addWork(System.nanoTime() - start);
-            flights.queue(bridge, server.tickRateManager().runsNormally());
+            flights.queue(bridge, runs);
             stepAndDispatch(server.overworld(), FIXED_TICK_DT, 0);
             shields.endBatch();
         } finally {
             bridge.end();
         }
-        flights.carryOut();
+        flights.carryOut(runs);
     }
 
     /** More than one slab holds. What is queued goes off without passing time, and the order stays. */
@@ -345,9 +357,35 @@ public final class NeutronSimManager {
     }
 
     public void onChunkUnload(ChunkEvent.Unload event) {
-        if (event.getLevel() instanceof ServerLevel) {
+        if (event.getLevel() instanceof ServerLevel level) {
             shields.beforeSaving(event.getChunk());
+            flights.forget(level, event.getChunk().getPos());
         }
+    }
+
+    public void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            flights.forget(level, null);
+        }
+    }
+
+    /** Another block stands there now, also if it looks the same as the one before the last. */
+    public void onBlockReplaced(ServerLevel level, BlockPos pos) {
+        flights.replaced(level, pos);
+    }
+
+    /** The shields that stand and have this place in the world inside, by number, as after the last step. */
+    void shieldsRound(ServerLevel level, Vec3 at, IntConsumer visitor) {
+        shields.round(level, at, serverTickCounter, visitor);
+    }
+
+    /**
+     * Whether a shield that stands keeps a blow at one place of the world from another, as after the last step.
+     *
+     * @param cameThrough what {@link #shieldsRound} said of the place of the blow when it came
+     */
+    boolean isSheltered(ServerLevel level, Vec3 blow, Vec3 place, IntSet cameThrough) {
+        return shields.covers(level, blow, place, cameThrough, serverTickCounter);
     }
 
     public void onServerStopping(ServerStoppingEvent event) {
@@ -860,10 +898,14 @@ public final class NeutronSimManager {
     /** Forget everything of this server. In single player the next world starts in the same process. */
     void close() {
         if (bridge != null) {
-            NativeSimBridge.WorldState state = bridge.worldState();
-            Neutron.LOGGER.info(
-                "Simulation ends at tick {} with {} ships, hash {}", state.tick(), state.ships(), Long.toHexString(state.hash())
-            );
+            try {
+                NativeSimBridge.WorldState state = bridge.worldState();
+                Neutron.LOGGER.info(
+                    "Simulation ends at tick {} with {} ships, hash {}", state.tick(), state.ships(), Long.toHexString(state.hash())
+                );
+            } catch (RuntimeException e) { // only words for the log: all else has to end all the same
+                Neutron.LOGGER.warn("The simulation cannot say how it ends", e);
+            }
         }
         closeBridge();
         lastSummary = NO_SUMMARY;
