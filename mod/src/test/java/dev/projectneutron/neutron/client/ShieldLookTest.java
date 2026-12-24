@@ -103,6 +103,12 @@ class ShieldLookTest {
             assertEquals(0.4f, look.whole(FAE, 0.4f, end - 0.1f), "and a sheet that it passes");
             assertFalse(look.isSeen(FAE, end + 0.01f));
         }
+        ShieldLook weak = new ShieldLook(FULL, false, 0);
+        for (int i = 0; i < 9; i++) {
+            weak.hit(new Vector3f(i == 2 ? 1 : 0, 0, i == 2 ? 0 : 1), i == 2 ? 0.1f : 0.9f, i == 2, 1);
+        }
+        weak.strength(BROKEN, 1);
+        assertEquals(new Vector3f(1, 0, 0), weak.towards(0), "also a light one, among many heavier ones");
         ShieldLook look = new ShieldLook(FULL, false, 0);
         look.hit(new Vector3f(1, 0, 0), 1.0f, true, 1);
         look.strength(BROKEN, 1);

@@ -76,8 +76,8 @@ final class SheetLook {
     /** Many small ones never take the place of a heavy one that is still seen. */
     void hit(Hit hit, ShieldSheets sheets, float now) {
         if (blows.size() == HITS) {
-            Blow least = Collections.min(blows, Comparator.comparingDouble(blow -> ShieldWave.worth(blow.heavy, now - blow.at)));
-            if (!hit.broke() && ShieldWave.worth(least.heavy, now - least.at) > ShieldWave.worth(hit.blow(), 0.0f)) {
+            Blow least = Collections.min(blows, Comparator.comparingDouble(blow -> ShieldWave.worth(blow.heavy, now - blow.at, blow.broke)));
+            if (ShieldWave.worth(least.heavy, now - least.at, least.broke) > ShieldWave.worth(hit.blow(), 0.0f, hit.broke())) {
                 return;
             }
             blows.remove(least);

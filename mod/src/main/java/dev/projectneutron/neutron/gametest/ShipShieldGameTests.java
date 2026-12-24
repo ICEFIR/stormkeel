@@ -386,7 +386,11 @@ public final class ShipShieldGameTests {
             arrows.add(shootAt(level, ship[0], gap[0].add(-2.0, 0.0, 0.0), near[0]));
         }).thenWaitUntil(() -> helper.assertTrue(arrows.size() == 2 && arrows.get(1).isRemoved() && strength(level, ship[0]) < before[0] - 0.02f, "a sheet must stop the arrow that comes at it")).thenExecute(() -> {
             before[0] = strength(level, ship[0]);
-            Vec3 muzzle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship[0].getPlot().getCenterBlock()).add(gap[0])).add(0.0, 0.0, 75.0);
+            // She falls, so it aims at where she will be: both fall the same way from now on. 100 mm fly 6.8 blocks in a tick, from the next one on.
+            Vec3 place = Vec3.atCenterOf(BlockPos.ZERO).add(gap[0]);
+            SubLevelAdapter.Motion motion = SubLevelAdapter.motionOf(level, SubLevelAdapter.anchorOf(level, ship[0].getPlot().getCenterBlock()).subLevelId());
+            Vec3 inATick = motion.worldAt(place, 1.0).subtract(motion.worldAt(place, 0.0));
+            Vec3 muzzle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship[0].getPlot().getCenterBlock()).add(gap[0])).add(inATick.scale(1.0 + 75.0 / 6.8)).add(0.0, 0.0, 75.0);
             manager.launch(new Launch(level, muzzle, new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
         }).thenWaitUntil(() -> {
             client.replay();

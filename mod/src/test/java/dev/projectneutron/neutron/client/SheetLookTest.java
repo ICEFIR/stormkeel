@@ -82,6 +82,11 @@ class SheetLookTest {
             look.hit(Hit.on(7, body, 20, SHEETS.all().get(20).middle(), 0.3f), SHEETS, 1.1f + 0.05f * i);
         }
         float comes = 1.0f + away / ShieldWave.speed(1.0f);
+        SheetLook weak = new SheetLook(0.0f);
+        for (int i = 0; i < 9; i++) {
+            weak.hit(Hit.on(7, body, i, SHEETS.all().get(i).middle(), i == 2 ? 0.1f : 0.9f).breaking(i == 2), SHEETS, 1.0f);
+        }
+        assertTrue(weak.lit(2, 1.2f) > 0.0f && weak.stillRuns(1.2f) && !weak.stillRuns(1.01f + ShieldWave.lasts(0.1f)), "the one that broke it stays, however light");
         ShieldLook broken = new ShieldLook(32, false, 0.0f);
         broken.sheets.hit(Hit.on(7, body, ONE, sheet.middle(), 1.0f).breaking(true), SHEETS, 1.0f);
         broken.strength(NeutronShieldsPayload.STEP_BROKEN, 1.0f);

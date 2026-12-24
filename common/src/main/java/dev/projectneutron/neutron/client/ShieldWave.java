@@ -24,10 +24,10 @@ final class ShieldWave {
 
     private ShieldWave() {}
 
-    /** Which of too many hits is not shown: the one with the least of this. A heavy one stays as long as its wave runs. */
-    static float worth(float blow, float age) {
+    /** Which of too many hits is not shown: the one with the least of this. A heavy one stays as long as its wave runs, and so does the one that broke the shield. */
+    static float worth(float blow, float age, boolean broke) {
         float left = Math.max(0.0f, 1.0f - age / lasts(blow));
-        return left == 0.0f ? 0.0f : blow >= HEAVY ? 1.0f + blow + 0.01f * left : (0.35f + 0.65f * blow) * left;
+        return left == 0.0f ? 0.0f : broke ? 3.0f + left : blow >= HEAVY ? 1.0f + blow + 0.01f * left : (0.35f + 0.65f * blow) * left;
     }
 
     /** So many blocks the second front runs behind the first. */

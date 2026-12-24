@@ -21,9 +21,9 @@ final class ShieldLook {
     private enum Phase { UP, WAKING, FADING, BREAKING, DOWN }
 
     /** Which way from the middle, how heavy, from 0 to 1, and since when. */
-    private record Blow(Vector3f towards, float heavy, float at) {
+    private record Blow(Vector3f towards, float heavy, float at, boolean broke) {
         float worth(float now) {
-            return ShieldWave.worth(heavy, now - at);
+            return ShieldWave.worth(heavy, now - at, broke);
         }
     }
 
@@ -71,10 +71,10 @@ final class ShieldLook {
     /** Many small ones never take the place of a heavy one that is still seen. */
     void hit(Vector3f fromMiddle, float heavy, boolean broke, float now) {
         if (fromMiddle.lengthSquared() > 1.0e-6f) {
-            Blow blow = new Blow(fromMiddle.normalize(new Vector3f()), heavy, now);
+            Blow blow = new Blow(fromMiddle.normalize(new Vector3f()), heavy, now, broke);
             if (blows.size() == HITS) {
                 Blow least = Collections.min(blows, Comparator.comparingDouble(other -> other.worth(now)));
-                if (!broke && least.worth(now) > blow.worth(now)) {
+                if (least.worth(now) > blow.worth(now)) {
                     return;
                 }
                 blows.remove(least);

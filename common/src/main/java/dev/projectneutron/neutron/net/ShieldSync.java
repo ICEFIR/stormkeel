@@ -115,6 +115,7 @@ public final class ShieldSync {
             known.remove(id);
             left[0] -= NeutronShieldsPayload.GONE_BYTES;
         }
+        Int2ObjectMap<List<Push>> moving = new Int2ObjectOpenHashMap<>(); // asked for once
         List<Dome> placed = new ArrayList<>();
         for (IntIterator it = unplaced.iterator(); it.hasNext(); it.remove()) {
             Dome dome = now.apply(it.nextInt());
@@ -126,7 +127,7 @@ public final class ShieldSync {
                 known.put(dome.id(), dome);
                 // With its place all its sheets are at rest again for the player, so all that are not have to be told.
                 pushes.values().removeIf(push -> push.id() == dome.id());
-                pushedNow.apply(dome.id()).forEach(this::pushed);
+                moving.computeIfAbsent(dome.id(), pushedNow::apply).forEach(this::pushed);
                 untold.remove(dome.id());
                 left[0] -= dome.wireBytes();
             }
@@ -134,7 +135,6 @@ public final class ShieldSync {
         tell(told, left, now, false);
         pushes.values().removeIf(push -> !known.containsKey(push.id()));
         List<Push> pushed = new ArrayList<>();
-        Int2ObjectMap<List<Push>> moving = new Int2ObjectOpenHashMap<>();
         for (var it = pushes.values().iterator(); it.hasNext() && left[0] >= NeutronShieldsPayload.PUSH_BYTES && pushed.size() < NeutronShieldsPayload.MAX_HITS; it.remove()) {
             Push push = it.next();
             pushed.add(asItIs(push, moving.computeIfAbsent(push.id(), pushedNow::apply)));
