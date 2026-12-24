@@ -17,47 +17,81 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Comparator;
 import java.util.List;
 
 /**
  * Fire, smoke, thunder and shake of a gun that has fired. All of it follows one number, the strength of the shot: 1 for a bore of
- * {@link #WRITTEN_FOR}, and less for a smaller gun.
+ * 800 mm, and less for a smaller gun.
  */
 final class MuzzleBlast {
-    /** The bore, in blocks, for which the numbers below are written. */
-    private static final float WRITTEN_FOR = 0.8f;
     /** From this bore on, in blocks, a gun sounds like a great one. */
     static final float GREAT = 0.3f;
-    /** Even the smallest gun is heard this many blocks away. */
-    static final double HEARD = 64.0;
     /** From the first of these to the second the near sound of a great gun goes over into the one from afar. */
     static final double ONLY_NEAR = 64.0, ONLY_FAR = 120.0;
-    /** More shots than this in one tick share the smoke and thunder of so many. */
+    /** So many shots of one tick are heard and shake the picture, and more than this share the smoke of so many. */
     private static final int WHOLE = 12;
     /** Blocks in a tick, which are 343 in a second. */
     private static final double SPEED_OF_SOUND = 17.15;
 
     private MuzzleBlast() {}
 
-    /** The share of each if so many guns fire in one tick. */
-    static float part(long fired) {
-        return Math.min(1.0f, (float) WHOLE / Math.max(1L, fired));
+    /** How much of a shot reaches the viewer: its strength, less with the distance, and nothing where it is not heard. */
+    static double felt(GunTuning.Bore bore, double distance) {
+        return bore.strength() * loud(bore, distance);
     }
 
-    static float strength(GunTuning.Bore bore) {
-        return bore.caliber() / WRITTEN_FOR;
+    /** Whether the shot that is felt so much is one of those that are heard: near and strong ones come first, others only if there is room. */
+    static boolean isHeard(double felt, int stronger) {
+        return felt > 0.0 && stronger < WHOLE;
+    }
+
+    /**
+     * How much of its smoke each shot of one tick makes. Only shots felt at least half as much count against it: so guns of one battery share
+     * alike, and a crowd of small or distant ones takes nothing from a great gun near by.
+     *
+     * @param felt the strongest first
+     */
+    static float part(double[] felt, int shot) {
+        int against = shot + 1;
+        while (against < felt.length && felt[against] >= felt[shot] / 2.0) {
+            against++;
+        }
+        return Math.min(1.0f, (float) WHOLE / against);
+    }
+
+    /** All shots of one tick. */
+    static void show(ClientLevel level, List<NeutronFlightsPayload.Round> shots) {
+        if (shots.isEmpty()) {
+            return;
+        }
+        Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        List<NeutronFlightsPayload.Round> sorted = shots.stream().sorted(Comparator.comparingDouble(shot -> -felt(shot, eye))).toList();
+        double[] felt = sorted.stream().mapToDouble(shot -> felt(shot, eye)).toArray();
+        for (int i = 0; i < felt.length; i++) {
+            NeutronFlightsPayload.Round shot = sorted.get(i);
+            show(level, muzzle(shot), shot.speed().normalize(), GunTuning.bore(shot.gun()), part(felt, i), isHeard(felt[i], i));
+        }
+    }
+
+    private static double felt(NeutronFlightsPayload.Round shot, Vec3 eye) {
+        return felt(GunTuning.bore(shot.gun()), muzzle(shot).distanceTo(eye));
+    }
+
+    private static Vec3 muzzle(NeutronFlightsPayload.Round shot) {
+        return shot.at().add(shot.speed().normalize().scale(ShellRenderer.BARREL));
     }
 
     /** False for a missile, for a round that flies already, and for a make of gun that is not known here. */
     static boolean isShot(NeutronFlightsPayload.Round round) {
-        return !round.isMissile() && round.reason() == NeutronFlightsPayload.LAUNCHED && strength(GunTuning.bore(round.gun())) > 0.0f;
+        return !round.isMissile() && round.reason() == NeutronFlightsPayload.LAUNCHED && GunTuning.bore(round.gun()).strength() > 0.0f;
     }
 
-    static void show(ClientLevel level, Vec3 muzzle, Vec3 way, GunTuning.Bore bore, float part) {
-        float strength = strength(bore);
+    private static void show(ClientLevel level, Vec3 muzzle, Vec3 way, GunTuning.Bore bore, float part, boolean heard) {
+        float strength = bore.strength();
         double distance = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceTo(muzzle);
-        if (level.random.nextFloat() < part) {
-            thunder(muzzle, distance, bore.caliber(), strength);
+        if (heard) {
+            thunder(muzzle, distance, bore);
             CameraShake.add(strength, distance, late(distance));
         }
         int lit = Math.round(2.0f * strength);      // ticks; none for a small gun
@@ -172,10 +206,10 @@ final class MuzzleBlast {
      * Minecraft lets a sound fade out over a few blocks, so how loud it is here is worked out by ourselves. Several guns of one battery are not made
      * one: their own sounds add up to the salvo.
      */
-    private static void thunder(Vec3 muzzle, double distance, float caliber, float strength) {
-        double loud = loud(distance, strength);
+    private static void thunder(Vec3 muzzle, double distance, GunTuning.Bore bore) {
+        double loud = loud(bore, distance);
         int late = late(distance);
-        if (caliber < GREAT) {
+        if (bore.caliber() < GREAT) {
             sound(NeutronSounds.bySoundId(NativeSimBridge.SOUND_LEVIATHAN_CANNON), muzzle, 0.7 * loud, 1.45f, late);
             return;
         }
@@ -192,13 +226,9 @@ final class MuzzleBlast {
         }
     }
 
-    /** So many blocks away a shot is heard: at least {@link #HEARD}, and never where nobody is told of it, so no sound breaks off. */
-    static double heard(float strength) {
-        return HEARD + (NeutronFlightsPayload.HEARD_FROM - HEARD) * Math.min(1.0f, strength);
-    }
-
-    static double loud(double distance, float strength) {
-        return Math.max(0.0, 1.0 - distance / heard(strength));
+    /** 1 at the gun, and 0 from where nobody is told of the shot any more, so no sound breaks off. */
+    static double loud(GunTuning.Bore bore, double distance) {
+        return Math.max(0.0, 1.0 - distance / bore.heard());
     }
 
     /** How far the near sound has gone over into the far one: 0 not yet, 1 altogether. It begins and ends softly. */

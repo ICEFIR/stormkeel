@@ -29,6 +29,18 @@ public record GunTuning(int id, float turnPerTick, float traverse, float lowest,
     /** Of any make of gun: how wide it is and how long the barrel, in blocks. */
     public record Bore(float caliber, float length) {
         private static final Bore NONE = new Bore(0.0f, 0.0f);
+        /** Every gun is heard this many blocks away, and one of strength 1 so many. */
+        public static final double LEAST_HEARD = 64.0, MOST_HEARD = 512.0;
+
+        /** The one number that fire, smoke, light, shake and thunder follow: 1 for a bore of 800 mm, 0 for an unknown make. */
+        public float strength() {
+            return caliber / 0.8f;
+        }
+
+        /** So many blocks away one hears it. */
+        public double heard() {
+            return LEAST_HEARD + (MOST_HEARD - LEAST_HEARD) * Math.min(1.0f, strength());
+        }
     }
 
     private static final Map<Integer, Bore> BORES =

@@ -5,7 +5,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
-import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.net.ShellFlight;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -30,8 +29,10 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -40,10 +41,10 @@ import java.util.Map;
  * Only the client's main thread touches this.
  */
 final class ShellRenderer {
+    /** From where a shell starts to the end of the barrel, in blocks. */
+    static final double BARREL = 1.6;
     private static final ModelResourceLocation MODEL =
         ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "block/shell_in_flight"));
-    /** From where a shell starts to the end of the barrel, in blocks. */
-    private static final double BARREL = 1.6;
     /** Longer than this no word takes, so what waits for one was forgotten. */
     private static final int MOST_WAIT = 40;
     private static final int MOST_TICKS = 1200;
@@ -119,20 +120,23 @@ final class ShellRenderer {
             }
         }
         Vec3 viewer = viewerEye();
-        long fired = payload.rounds().stream().filter(MuzzleBlast::isShot).count();
+        List<NeutronFlightsPayload.Round> shots = new ArrayList<>();
         for (NeutronFlightsPayload.Round round : payload.rounds()) {
             if (round.isMissile() && ClientMissileTracker.isMissileOutOfRange(round.at(), viewer)) {
                 SHELLS.remove(round.id());
                 continue;
             }
+            if (MuzzleBlast.isShot(round)) {
+                shots.add(round);
+                if (viewer != null && !round.at().closerThan(viewer, NeutronFlightsPayload.SEEN_FROM)) {
+                    continue;      // only to be heard: nobody would tell what becomes of the shell
+                }
+            }
             Shell shell = SHELLS.get(round.id());
             if (shell == null) {
                 ClientMissileTracker.makeRoom(SHELLS, s -> s.at, viewer);
                 SHELLS.put(round.id(), new Shell(round.at(), round.speed(), round.isMissile(), round.isBurning()));
-                if (MuzzleBlast.isShot(round)) {
-                    Vec3 way = round.speed().normalize();
-                    MuzzleBlast.show(level, round.at().add(way.scale(BARREL)), way, GunTuning.bore(round.gun()), MuzzleBlast.part(fired));
-                } else if (round.isMissile() && round.reason() == NeutronFlightsPayload.LAUNCHED) {
+                if (round.isMissile() && round.reason() == NeutronFlightsPayload.LAUNCHED) {
                     MissileRenderer.coldLaunch(level, round.at(), round.speed());
                 }
             } else {
@@ -142,6 +146,7 @@ final class ShellRenderer {
                 shell.quietTicks = 0;
             }
         }
+        MuzzleBlast.show(level, shots);
     }
 
     private static @Nullable Vec3 viewerEye() {
