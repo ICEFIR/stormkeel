@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:hewn_stone"
+  },
+  "result": {
+    "id": "neutron:hewn_stone_upright_slab",
+    "count": 2
+  }
+}

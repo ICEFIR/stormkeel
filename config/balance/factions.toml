@@ -302,7 +302,7 @@ reason = "{ilora_hawk} calls the open port careless and threatens it with sancti
 between = ["ilora_hawk", "minor_forest"]
 kind = "hostile"
 start = -350
-reason = "{minor_forest} stayed on the ground when the islands rose, and never forgave the court's pride."
+reason = "{minor_forest} stayed on the ground when the islands rose, and resent the court's ceremonies."
 
 [[tie]]
 between = ["ilora_trader", "minor_forest"]

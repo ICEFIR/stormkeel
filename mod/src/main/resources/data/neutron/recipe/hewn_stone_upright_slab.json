@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X",
+    "X",
+    "X"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:hewn_stone"
+    }
+  },
+  "result": {
+    "id": "neutron:hewn_stone_upright_slab",
+    "count": 6
+  }
+}
