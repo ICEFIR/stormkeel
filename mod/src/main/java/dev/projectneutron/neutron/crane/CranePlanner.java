@@ -18,12 +18,8 @@ import java.util.Set;
  * looks for no way round. What is in the way, {@link CraneDeck} says.
  */
 public final class CranePlanner {
-    /** What a grab shall do at a place. @param shell the number of the one it goes down to; 0 if there is none */
-    public record Task(double y, double z, Work work, int shell) {
-        public static Task take(Shell shell) {
-            return new Task(shell.y(), shell.z(), Work.TAKE, shell.id());
-        }
-    }
+    /** Where a grab goes. @param open whether it opens its jaws there; else it keeps them as they are */
+    public record Place(double y, double z, boolean open) {}
 
     /** The next stop, or why there is none, for the one who looks at the crane. Exactly one of the two is null. */
     public record Found(Stop stop, String wrong) {
@@ -37,31 +33,69 @@ public final class CranePlanner {
     private CranePlanner() {}
 
     /**
-     * The stop at which these grabs do their work together, all others making room.
+     * The stop at which these grabs take these shells together, all others making room. Only the numbers are said: where a shell lies the deck
+     * knows, so nobody can send a grab beside it. A shell that does not lie there, or not in one line with the others, is out of reach.
      *
-     * @param gone  the shells of the list that hang in a grab by then
-     * @param from  as {@link CraneShape#holds} wants it. A grab that is to take something must be open.
-     * @param tasks by the number of the grab
+     * @param gone   the shells of the list that hang in a grab by then
+     * @param from   as {@link CraneShape#holds} wants it. The grabs that are to take something must be open.
+     * @param shells by the number of the grab, that of the shell
      */
-    public static Found stop(CraneDeck deck, Set<Integer> gone, Pose from, double x, Map<Integer, Task> tasks) {
-        CraneShape shape = deck.shape();
-        if (!shape.holds(from)) {
-            throw new IllegalArgumentException("a crane cannot stand like this: " + from);
-        }
-        Map<Integer, Double> wishes = new HashMap<>();
-        for (Map.Entry<Integer, Task> one : tasks.entrySet()) {
-            Task task = one.getValue();
+    public static Found take(CraneDeck deck, Set<Integer> gone, Pose from, Map<Integer, Integer> shells) {
+        check(deck.shape(), from);
+        Map<Integer, Grab> grabs = new HashMap<>();
+        double x = Double.NaN;
+        for (Map.Entry<Integer, Integer> one : shells.entrySet()) {
+            Shell shell = gone.contains(one.getValue()) ? null : deck.shells().get(one.getValue());
+            if (shell == null || !grabs.isEmpty() && shell.x() != x) {
+                return Found.no(OUT_OF_REACH);
+            }
+            x = shell.x();
             Set<Integer> besides = new HashSet<>(gone);
-            besides.add(task.shell);
-            String wrong = deck.hinders(one.getKey(), x, task.y, task.z, besides);
+            besides.add(shell.id());
+            String wrong = deck.hinders(one.getKey(), x, shell.y(), shell.z(), besides);
             if (wrong != null) {
                 return Found.no(wrong);
             }
-            if (task.work == Work.TAKE && from.grabs().get(one.getKey()).shut() != 0) {
+            if (from.grabs().get(one.getKey()).shut() != 0) {
                 throw new IllegalArgumentException("grab " + one.getKey() + " is not open and cannot take anything");
             }
-            wishes.put(one.getKey(), task.y);
+            grabs.put(one.getKey(), new Grab(shell.y(), shell.z(), Work.TAKE));
         }
+        return stop(deck, gone, from, x, grabs);
+    }
+
+    /**
+     * The stop at which these grabs go down to these places, all others making room. Every shell that lies there is in the way.
+     *
+     * @param gone   the shells of the list that hang in a grab by then
+     * @param from   as {@link CraneShape#holds} wants it
+     * @param places by the number of the grab
+     */
+    public static Found go(CraneDeck deck, Set<Integer> gone, Pose from, double x, Map<Integer, Place> places) {
+        check(deck.shape(), from);
+        Map<Integer, Grab> grabs = new HashMap<>();
+        for (Map.Entry<Integer, Place> one : places.entrySet()) {
+            Place place = one.getValue();
+            String wrong = deck.hinders(one.getKey(), x, place.y, place.z, gone);
+            if (wrong != null) {
+                return Found.no(wrong);
+            }
+            grabs.put(one.getKey(), new Grab(place.y, place.z, place.open ? Work.SET : Work.WAIT));
+        }
+        return stop(deck, gone, from, x, grabs);
+    }
+
+    private static void check(CraneShape shape, Pose from) {
+        if (!shape.holds(from)) {
+            throw new IllegalArgumentException("a crane cannot stand like this: " + from);
+        }
+    }
+
+    /** Every grab with work has a free way down. What is left is the way there. */
+    private static Found stop(CraneDeck deck, Set<Integer> gone, Pose from, double x, Map<Integer, Grab> work) {
+        CraneShape shape = deck.shape();
+        Map<Integer, Double> wishes = new HashMap<>();
+        work.forEach((grab, place) -> wishes.put(grab, place.y()));
         double[] now = from.grabs().stream().mapToDouble(Hang::y).toArray(), ys = room(shape, now, wishes);
         if (ys == null) {
             return Found.no(TOO_CLOSE);
@@ -73,8 +107,7 @@ public final class CranePlanner {
         List<Grab> grabs = new ArrayList<>();
         for (int g = 0; g < shape.grabs(); g++) {
             most = Math.max(most, deck.under(from.x(), x, now[g], ys[g], gone));
-            Task task = tasks.get(g);
-            grabs.add(task == null ? new Grab(ys[g], 0, Work.NOTHING) : new Grab(ys[g], task.z, task.work));
+            grabs.add(work.containsKey(g) ? new Grab(ys[g], work.get(g).z(), work.get(g).work()) : new Grab(ys[g], 0, Work.NOTHING));
         }
         return new Found(new Stop(x, Math.max(most + CraneShape.GAP, CraneShape.PEOPLE) + shape.feet(), grabs), null);
     }

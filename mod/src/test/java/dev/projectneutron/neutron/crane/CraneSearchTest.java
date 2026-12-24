@@ -41,7 +41,8 @@ class CraneSearchTest {
     @Test
     void aFewHundredTrips() {
         Count count = search(1, 400);
-        for (String what : List.of("fetched", "wrong orders", "started loaded", "more than one stop", "a goal was covered", "way closed", "not all grabs filled", "came home over shells")) {
+        for (String what : List.of("fetched", "wrong orders", "started loaded", "more than one stop", "a goal was covered", "way closed", "not all grabs filled",
+            "came home over shells", "takes carried out", "takes refused", "ways carried out", "ways refused")) {
             assertTrue(count.all.getOrDefault(what, 0) >= 15, what + " came too seldom: " + count.all);
         }
     }
@@ -51,7 +52,14 @@ class CraneSearchTest {
         Count count = new Count();
         for (long seed = first; seed < first + trips; seed++) {
             try {
-                one(make(new Random(seed * 7919)), count);
+                Random chance = new Random(seed * 7919);
+                Case c = make(chance);
+                one(c, count);
+                if (!c.wrong) {
+                    for (int i = 0; i < 4; i++) {
+                        order(c, chance, count);
+                    }
+                }
             } catch (RuntimeException | AssertionError wrong) {
                 throw new AssertionError("trip " + seed + ": " + wrong, wrong);
             }
@@ -157,15 +165,20 @@ class CraneSearchTest {
         }
     }
 
-    // ---------- one of them
-
-    private static void one(Case c, Count count) {
+    private static CraneField field(Case c) {
         CraneField field = new CraneField(0, -WIDE, LONG, WIDE);
         for (int x = 0; x < LONG; x++) {
             for (int y = -WIDE; y < WIDE; y++) {
                 field.set(x, y, c.columns[x][y + WIDE]);
             }
         }
+        return field;
+    }
+
+    // ---------- one of them
+
+    private static void one(Case c, Count count) {
+        CraneField field = field(c);
         CraneFetch fetch;
         try {
             fetch = plan(c, field);
@@ -181,7 +194,15 @@ class CraneSearchTest {
             return;
         }
         check(fetch.took().size() == most, "fetches " + fetch.took() + ", but there is a way to fetch " + most);
-        walk(c, fetch, count);
+        fetch.took().values().forEach(id -> check(c.shells.get(id).kind().equals("iron"), "fetches another kind"));
+        boolean[] full = new boolean[c.shape.grabs()];
+        c.holding.forEach(grab -> full[grab] = true);
+        Pose end = walk(c, fetch.trip(), fetch.took(), Set.of(), full, count);
+        for (int g = 0; g < c.shape.grabs(); g++) {
+            boolean loaded = c.holding.contains(g) || fetch.took().containsKey(g);
+            Hang at = end.grabs().get(g);
+            check(full[g] == loaded && (!loaded || end.x() == c.goal.x() && at.y() == c.goal.y().get(g) && at.z() == c.goal.z() && at.shut() == 1), "grab " + g + " ends at " + at);
+        }
         count.add("fetched", most > 0);
         count.add("started loaded", !c.holding.isEmpty());
         count.add("more than one stop", fetch.trip().stops().size() > 2);
@@ -190,6 +211,101 @@ class CraneSearchTest {
 
     private static CraneFetch plan(Case c, CraneField field) {
         return CraneFetch.plan(new CraneDeck(c.shape, field, c.shells), c.from, c.holding, c.goal, "iron");
+    }
+
+    /** One order as somebody at the levers gives it, right or wrong. The checker says beforehand whether it can be carried out. */
+    private static void order(Case c, Random chance, Count count) {
+        CraneDeck deck = new CraneDeck(c.shape, field(c), c.shells);
+        List<Integer> ids = c.shells.all().stream().map(Shell::id).toList();
+        Set<Integer> gone = new HashSet<>();
+        ids.stream().filter(id -> chance.nextInt(6) == 0).forEach(gone::add);
+        if (chance.nextInt(2) == 0) {
+            Map<Integer, Integer> take = new TreeMap<>();
+            Shell first = ids.isEmpty() ? null : c.shells.get(ids.get(chance.nextInt(ids.size())));
+            for (int g = 0; g < c.shape.grabs(); g++) {
+                int grab = g;
+                List<Shell> line = first == null ? List.of() : c.shells.all().stream().filter(s -> s.x() == first.x() && reaches(c, grab, s.y())).toList();
+                if (chance.nextInt(8) == 0) {
+                    take.put(g, chance.nextInt(12));                                    // any number, perhaps of no shell at all
+                } else if (!line.isEmpty() && chance.nextInt(2) == 0) {
+                    take.put(g, line.get(chance.nextInt(line.size())).id());
+                }
+            }
+            if (chance.nextInt(12) == 0) {
+                take.put(chance.nextInt(2) == 0 ? -1 : c.shape.grabs(), 1);
+            }
+            Map<Integer, Double> ys = new TreeMap<>();
+            boolean right = !take.isEmpty(), shut = false;
+            double x = Double.NaN;
+            for (Map.Entry<Integer, Integer> one : take.entrySet()) {
+                Shell s = gone.contains(one.getValue()) ? null : c.shells.get(one.getValue());
+                right &= s != null && (Double.isNaN(x) || x == s.x()) && reaches(c, one.getKey(), s.y()) && s.x() >= 8 && s.x() <= 50 && s.z() <= 26
+                    && highest(c.columns, left(c, gone, s.id()), s.x() - 3, s.x() + 3, s.y() - 3, s.y() + 3) <= s.z() - 2 + EPS;
+                if (right) {
+                    x = s.x();
+                    ys.put(one.getKey(), s.y());
+                    shut |= c.from.grabs().get(one.getKey()).shut() != 0;
+                }
+            }
+            right = right && together(c, ys) && rolls(c, c.from.x(), x);
+            CranePlanner.Found found;
+            try {
+                found = CranePlanner.take(deck, gone, c.from, take);
+            } catch (IllegalArgumentException refused) {
+                check(shut, "refused " + take + ": " + refused);
+                count.add("takes refused", true);
+                return;
+            }
+            check(!shut || !right, "a shut grab shall take something: " + take);
+            count.add("takes " + end(c, found, right, take, gone, "take " + take, count), true);
+        } else {
+            Map<Integer, CranePlanner.Place> go = new TreeMap<>();
+            Map<Integer, Double> ys = new TreeMap<>();
+            double x = chance.nextInt(15) == 0 ? 51 : 8 + chance.nextInt(43);
+            boolean right = true;
+            for (int g = 0; g < c.shape.grabs(); g++) {
+                if (chance.nextInt(2) == 0) {
+                    double y = Math.max(-15, Math.min(15, Math.round(c.from.grabs().get(g).y()) - 4 + chance.nextInt(9))), z = 2 + .5 * chance.nextInt(34);
+                    go.put(g, new CranePlanner.Place(y, z, chance.nextInt(2) == 0));
+                    ys.put(g, y);
+                    right &= reaches(c, g, y) && highest(c.columns, left(c, gone, 0), x - 3, x + 3, y - 3, y + 3) <= z - 2 + EPS;
+                }
+            }
+            right = right && x <= 50 && together(c, ys) && rolls(c, c.from.x(), x);
+            count.add("ways " + end(c, CranePlanner.go(deck, gone, c.from, x, go), right, Map.of(), gone, "go to " + x + " " + go, count), true);
+        }
+    }
+
+    private static String end(Case c, CranePlanner.Found found, boolean right, Map<Integer, Integer> take, Set<Integer> gone, String order, Count count) {
+        check(right == (found.stop() != null), order + " can" + (right ? "" : "not") + " be carried out, the planner says " + found);
+        if (!right) {
+            return "refused";
+        }
+        boolean[] full = new boolean[c.shape.grabs()];
+        for (int g = 0; g < full.length; g++) {
+            full[g] = c.from.grabs().get(g).shut() != 0;
+        }
+        Pose end = walk(c, new CraneTrip(c.shape, c.from, List.of(found.stop())), take, gone, full, count);
+        for (Map.Entry<Integer, Integer> one : take.entrySet()) {
+            Shell s = c.shells.get(one.getValue());
+            Hang at = end.grabs().get(one.getKey());
+            check(end.x() == s.x() && at.y() == s.y() && at.z() == s.z() && at.shut() == 1, order + " ends at " + end);
+        }
+        return "carried out";
+    }
+
+    private static List<Shell> left(Case c, Set<Integer> gone, int but) {
+        return c.shells.all().stream().filter(s -> !gone.contains(s.id()) && s.id() != but).toList();
+    }
+
+    private static boolean reaches(Case c, int grab, double y) {
+        return grab >= 0 && grab < c.shape.grabs() && y + c.shape.side() >= grab * c.shape.apart() - EPS && c.shape.side() - y >= (c.shape.grabs() - 1 - grab) * c.shape.apart() - EPS;
+    }
+
+    /** Whether there is room for these grabs, and for the others between them. */
+    private static boolean together(Case c, Map<Integer, Double> ys) {
+
+            return ys.entrySet().stream().allMatch(a -> ys.entrySet().stream().allMatch(b -> b.getKey() <= a.getKey() || b.getValue() - a.getValue() >= (b.getKey() - a.getKey()) * c.shape.apart() - EPS));
     }
 
     // ---------- the slow checker
@@ -222,15 +338,13 @@ class CraneSearchTest {
     }
 
     /** From the first pose to the last, in small steps, against everything. */
-    private static void walk(Case c, CraneFetch fetch, Count count) {
-        List<Shell> lying = new ArrayList<>(c.shells.all());
-        boolean[] full = new boolean[c.shape.grabs()];
-        c.holding.forEach(grab -> full[grab] = true);
-        Pose before = fetch.trip().at(0);
+    private static Pose walk(Case c, CraneTrip trip, Map<Integer, Integer> took, Set<Integer> gone, boolean[] full, Count count) {
+        List<Shell> lying = new ArrayList<>(c.shells.all().stream().filter(s -> !gone.contains(s.id())).toList());
+        Pose before = trip.at(0);
         check(before.equals(c.from), "begins elsewhere: " + before);
         boolean over = false;
-        for (double tick = 0; tick <= fetch.trip().length() + 1; tick += STEP) {
-            Pose now = fetch.trip().at(tick);
+        for (double tick = 0; tick <= trip.length() + 1; tick += STEP) {
+            Pose now = trip.at(tick);
             check(Math.abs(now.x() - before.x()) <= STEP * c.shape.roll() + EPS, "the portal jumps at " + tick);
             for (int g = 0; g < c.shape.grabs(); g++) {
                 Hang a = before.grabs().get(g), b = now.grabs().get(g);
@@ -239,14 +353,14 @@ class CraneSearchTest {
                 check(a.shut() == b.shut() || now.x() == before.x() && a.y() == b.y() && a.z() == b.z(), who + " moves its jaws on the way");
                 check(Math.abs(b.y()) <= c.shape.side() + EPS && b.z() <= c.shape.high() + EPS && (g == 0
                     || b.y() - now.grabs().get(g - 1).y() >= c.shape.apart() - EPS), who + " leaves its place");
-                Integer mine = full[g] ? null : fetch.took().get(g);
+                Integer mine = full[g] ? null : took.get(g);
                 List<Shell> inTheWay = lying.stream().filter(s -> mine == null || s.id() != mine || s.x() != now.x() || s.y() != b.y()).toList();     // its own only from right above
                 double top = highest(c.columns, inTheWay, now.x() - 3, now.x() + 3, b.y() - 3, b.y() + 3);
                 check(top <= b.z() - 2 + EPS, who + " touches something " + top + " high");
                 over |= full[g] && highest(new double[LONG][2 * WIDE], lying, now.x() - 3, now.x() + 3, b.y() - 3, b.y() + 3) > 0;
                 if (!full[g] && a.shut() == 0 && b.shut() > 0) {
                     Shell shell = lying.stream().filter(s -> mine != null && s.id() == mine).findFirst().orElseThrow(() -> new AssertionError(who + " takes what is not there"));
-                    check(shell.x() == now.x() && shell.y() == b.y() && shell.z() == b.z() && shell.kind().equals("iron"), who + " takes " + shell);
+                    check(shell.x() == now.x() && shell.y() == b.y() && shell.z() == b.z(), who + " takes " + shell);
                     lying.remove(shell);
                     full[g] = true;
                 }
@@ -259,12 +373,8 @@ class CraneSearchTest {
             }
             before = now;
         }
-        for (int g = 0; g < c.shape.grabs(); g++) {
-            boolean loaded = c.holding.contains(g) || fetch.took().containsKey(g);
-            Hang end = before.grabs().get(g);
-            check(full[g] == loaded && (!loaded || before.x() == c.goal.x() && end.y() == c.goal.y().get(g) && end.z() == c.goal.z() && end.shut() == 1), "grab " + g + " ends at " + end);
-        }
         count.add("came home over shells", over);
+        return before;
     }
 
     /** How many shells can be fetched, by trying all ways to share them out; -1 if there is nothing to bring or what is held cannot be brought. */
@@ -283,8 +393,7 @@ class CraneSearchTest {
             }
             List<Integer> mine = new ArrayList<>();
             for (Shell s : covered || closed ? List.<Shell>of() : c.shells.all()) {
-                int g = goal.getKey(), after = c.shape.grabs() - 1 - g;
-                boolean reach = s.x() >= 8 && s.x() <= 50 && s.y() + c.shape.side() >= g * c.shape.apart() - EPS && c.shape.side() - s.y() >= after * c.shape.apart() - EPS && s.z() <= 26;
+                boolean reach = s.x() >= 8 && s.x() <= 50 && reaches(c, goal.getKey(), s.y()) && s.z() <= 26;
                 List<Shell> others = c.shells.all().stream().filter(o -> o != s).toList();
                 if (reach && s.kind().equals("iron") && highest(c.columns, others, s.x() - 3, s.x() + 3, s.y() - 3, s.y() + 3) <= s.z() - 2 + EPS && rolls(c, c.from.x(), s.x())) {
                     mine.add(s.id());

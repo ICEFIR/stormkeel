@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.projectneutron.neutron.crane.CranePlanner.Found;
-import dev.projectneutron.neutron.crane.CranePlanner.Task;
+import dev.projectneutron.neutron.crane.CranePlanner.Place;
 import dev.projectneutron.neutron.crane.CraneTrip.Hang;
 import dev.projectneutron.neutron.crane.CraneTrip.Pose;
 import dev.projectneutron.neutron.crane.CraneTrip.Stop;
@@ -100,7 +100,7 @@ class CranePlannerTest {
     }
 
     private static Found one(Deck deck, Pose from, double x, int grab, double y, double z) {
-        return CranePlanner.stop(deck.deck(), Set.of(), from, x, Map.of(grab, new Task(y, z, Work.TAKE, 0)));
+        return CranePlanner.go(deck.deck(), Set.of(), from, x, Map.of(grab, new Place(y, z, false)));
     }
 
     @Test
@@ -117,15 +117,14 @@ class CranePlannerTest {
             deck.block(36, 44, -16, 16, -9);        // an open store
             Pose pose = CranePlanner.parked(SHAPE, 8 + chance.nextInt(43));
             for (int stop = 0; stop < 3; stop++) {   // from place to place, now and then from the middle of a way
-                Map<Integer, Task> tasks = new HashMap<>();
+                Map<Integer, Place> tasks = new HashMap<>();
                 double x = 8 + chance.nextInt(43);
                 for (int g = 0; g < 3; g++) {
                     if (chance.nextInt(2) == 0) {
-                        tasks.put(g, new Task(-15 + 7 * g + chance.nextInt(17), chance.nextInt(3) == 0 ? -7 : 2 + chance.nextInt(8),
-                            pose.grabs().get(g).shut() == 0 ? Work.values()[1 + chance.nextInt(3)] : Work.SET, 0));
+                        tasks.put(g, new Place(-15 + 7 * g + chance.nextInt(17), chance.nextInt(3) == 0 ? -7 : 2 + chance.nextInt(8), chance.nextInt(2) == 0));
                     }
                 }
-                Found found = CranePlanner.stop(deck.deck(), Set.of(), pose, x, tasks);
+                Found found = CranePlanner.go(deck.deck(), Set.of(), pose, x, tasks);
                 if (found.stop() == null || tasks.isEmpty()) {
                     continue;
                 }
@@ -133,7 +132,7 @@ class CranePlannerTest {
                 clean(deck, trip);
                 pose = trip.at(trip.length());
                 assertEquals(x, pose.x());
-                for (Map.Entry<Integer, Task> task : tasks.entrySet()) {
+                for (Map.Entry<Integer, Place> task : tasks.entrySet()) {
                     assertEquals(task.getValue().y(), pose.grabs().get(task.getKey()).y());
                     assertEquals(task.getValue().z(), pose.grabs().get(task.getKey()).z());
                 }
@@ -175,9 +174,9 @@ class CranePlannerTest {
         assertEquals(CranePlanner.COVERED, one(deck, from, 20, 2, 9, 3).wrong());
         assertEquals(CranePlanner.COVERED, one(deck, from, 30, 1, 0, -7).wrong());      // no hatch there
         assertEquals(CranePlanner.TOO_CLOSE,
-            CranePlanner.stop(deck.deck(), Set.of(), from, 30, Map.of(0, new Task(-2, 3, Work.TAKE, 0), 1, new Task(4, 3, Work.TAKE, 0))).wrong());
+            CranePlanner.go(deck.deck(), Set.of(), from, 30, Map.of(0, new Place(-2, 3, false), 1, new Place(4, 3, false))).wrong());
         assertEquals(CranePlanner.TOO_CLOSE,
-            CranePlanner.stop(deck.deck(), Set.of(), from, 30, Map.of(0, new Task(-1, 3, Work.TAKE, 0), 2, new Task(12, 3, Work.TAKE, 0))).wrong());      // no room for the one between
+            CranePlanner.go(deck.deck(), Set.of(), from, 30, Map.of(0, new Place(-1, 3, false), 2, new Place(12, 3, false))).wrong());      // no room for the one between
         deck.set(14, 0, 24);
         assertEquals(CranePlanner.BLOCKED, one(deck, from, 30, 1, 0, 3).wrong());
         deck.set(14, 0, 0);
@@ -200,7 +199,7 @@ class CranePlannerTest {
         Deck deck = new Deck();
         deck.shells.put("iron", 32, 0, 3);
         Pose low = new Pose(8, List.of(new Hang(-7, 26, 0), new Hang(0, 3, 0), new Hang(7, 26, 0)));
-        Stop stop = CranePlanner.stop(deck.deck(), Set.of(), low, 32, Map.of(1, Task.take(deck.shells.all().iterator().next()))).stop();
+        Stop stop = CranePlanner.take(deck.deck(), Set.of(), low, Map.of(1, 1)).stop();
         assertEquals(4 + CraneShape.GAP + SHAPE.feet(), stop.clear());
     }
 
@@ -208,12 +207,12 @@ class CranePlannerTest {
     void whatOnlyRoundingPutsTooNearIsStillAllowed() {
         Deck deck = new Deck();
         Pose from = CranePlanner.parked(SHAPE, 8);
-        Found found = CranePlanner.stop(deck.deck(), Set.of(), from, 22, Map.of(0, new Task(-7.1, 3, Work.WAIT, 0), 1, new Task(-.1, 3, Work.WAIT, 0)));
+        Found found = CranePlanner.go(deck.deck(), Set.of(), from, 22, Map.of(0, new Place(-7.1, 3, false), 1, new Place(-.1, 3, false)));
         assertEquals(-7.1, found.stop().grabs().get(0).y());
         assertEquals(-.1, found.stop().grabs().get(1).y());
         clean(deck, trip(from, found.stop()));
         assertEquals(CranePlanner.TOO_CLOSE,
-            CranePlanner.stop(deck.deck(), Set.of(), from, 22, Map.of(0, new Task(-7.1, 3, Work.WAIT, 0), 1, new Task(-.101, 3, Work.WAIT, 0))).wrong());
+            CranePlanner.go(deck.deck(), Set.of(), from, 22, Map.of(0, new Place(-7.1, 3, false), 1, new Place(-.101, 3, false))).wrong());
     }
 
     @Test
@@ -225,7 +224,26 @@ class CranePlannerTest {
             assertThrows(IllegalArgumentException.class, () -> one(deck, wrong, 20, 1, 0, 3), wrong.toString());
             assertThrows(IllegalArgumentException.class, () -> trip(wrong), wrong.toString());
         }
-        assertThrows(IllegalArgumentException.class, () -> one(deck, new Pose(8, List.of(left, new Hang(0, 26, .5), right)), 20, 1, 0, 3));
+        deck.shells.put("iron", 20, 0, 3);
+        assertThrows(IllegalArgumentException.class, () -> CranePlanner.take(deck.deck(), Set.of(), new Pose(8, List.of(left, new Hang(0, 26, .5), right)), Map.of(1, 1)));
+    }
+
+    @Test
+    void whereAShellLiesOnlyTheDeckSays() {
+        Deck deck = new Deck();
+        Pose from = CranePlanner.parked(SHAPE, 8);
+        deck.shells.put("iron", 32, 0, 3);
+        deck.shells.put("iron", 34, 12, 3);
+        Stop stop = CranePlanner.take(deck.deck(), Set.of(), from, Map.of(1, 1)).stop();
+        assertEquals(32, stop.x());
+        assertEquals(new CraneTrip.Grab(0, 3, Work.TAKE), stop.grabs().get(1));
+        assertEquals(CranePlanner.COVERED, one(deck, from, 32, 1, 2, 3).wrong());                                      // nobody can come down beside it
+        assertEquals(CranePlanner.OUT_OF_REACH, CranePlanner.take(deck.deck(), Set.of(), from, Map.of(1, 7)).wrong());          // there is no such shell
+        assertEquals(CranePlanner.OUT_OF_REACH, CranePlanner.take(deck.deck(), Set.of(1), from, Map.of(1, 1)).wrong());         // it hangs in a grab
+        assertEquals(CranePlanner.OUT_OF_REACH, CranePlanner.take(deck.deck(), Set.of(), from, Map.of(0, 2)).wrong());          // that is another grab's
+        assertEquals(CranePlanner.OUT_OF_REACH, CranePlanner.take(deck.deck(), Set.of(), from, Map.of(1, 1, 2, 2)).wrong());    // not in one line
+        assertEquals(CranePlanner.TOO_CLOSE, CranePlanner.take(deck.deck(), Set.of(), from, Map.of(0, 1, 1, 1)).wrong());       // one shell for two
+        assertEquals(CranePlanner.OUT_OF_REACH, CranePlanner.take(deck.deck(), Set.of(), from, Map.of(-1, 1)).wrong());
     }
 
     @Test

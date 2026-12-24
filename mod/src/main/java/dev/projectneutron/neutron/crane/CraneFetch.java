@@ -1,11 +1,10 @@
 package dev.projectneutron.neutron.crane;
 
-import dev.projectneutron.neutron.crane.CranePlanner.Task;
+import dev.projectneutron.neutron.crane.CranePlanner.Place;
 import dev.projectneutron.neutron.crane.CraneShells.Shell;
 import dev.projectneutron.neutron.crane.CraneTrip.Hang;
 import dev.projectneutron.neutron.crane.CraneTrip.Pose;
 import dev.projectneutron.neutron.crane.CraneTrip.Stop;
-import dev.projectneutron.neutron.crane.CraneTrip.Work;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -20,8 +19,10 @@ import java.util.TreeSet;
  * One trip that fetches a shell for each of some grabs, each from wherever one lies, and brings all of them to one line behind the guns.
  *
  * <p>It brings as many as there is any way to bring of those that lie free when it begins. A grab gets only what lies in its own part of the beam,
- * see {@link CraneShape#from}. The portal stops where it can fill the most grabs at once without losing one for that; of two such places it takes
- * the one it reaches sooner.
+ * see {@link CraneShape#from}.
+ *
+ * <p>Promised are two things: nothing is touched, and no way would bring more. That several shells are taken at one stop is only a preference:
+ * of the choices it looks at, it takes the one that fills the most grabs, and then the one it reaches sooner. There may be a trip with fewer stops.
  *
  * @param took by grab, the number of the shell it takes
  */
@@ -52,7 +53,7 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
                 if (here.isEmpty()) {
                     continue;
                 }
-                CraneTrip next = new CraneTrip(deck.shape(), pose, List.of(stop(deck, took, pose, x, here)));
+                CraneTrip next = new CraneTrip(deck.shape(), pose, List.of(stop(deck, took, pose, here)));
                 if (best == null || here.size() > best.size() || here.size() == best.size() && next.length() < way.length()) {
                     best = here;
                     way = next;
@@ -69,13 +70,13 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
         if (took.isEmpty() && holding.isEmpty()) {
             return null;
         }
-        Map<Integer, Task> bring = new HashMap<>();
+        Map<Integer, Place> bring = new HashMap<>();
         goal.y.forEach((grab, y) -> {
             if (took.containsKey(grab) || holding.contains(grab)) {
-                bring.put(grab, new Task(y, goal.z, Work.WAIT, 0));
+                bring.put(grab, new Place(y, goal.z, false));
             }
         });
-        stops.add(sure(CranePlanner.stop(deck, Set.copyOf(took.values()), pose, goal.x, bring)));
+        stops.add(sure(CranePlanner.go(deck, Set.copyOf(took.values()), pose, goal.x, bring)));
         return new CraneFetch(new CraneTrip(deck.shape(), from, stops), took);
     }
 
@@ -134,7 +135,7 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
         return false;
     }
 
-    /** What to take at this x: the best choice there is, if the rest of the trip then still finds as many as it can; else what `all` has there, which may be nothing. */
+    /** What to take at this x: the most that go together, if the rest of the trip then still finds as many as it can; else what `all` has there, which may be nothing. */
     private static Map<Integer, Shell> together(CraneShape shape, double x, Map<Integer, List<Shell>> can, Map<Integer, Shell> all, Goal goal) {
         Map<Integer, List<Shell>> here = new TreeMap<>(), rest = new TreeMap<>(can), sure = new TreeMap<>();
         can.forEach((grab, shells) -> here.put(grab, shells.stream().filter(shell -> shell.x() == x).toList()));
@@ -148,10 +149,10 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
         return most(shape, sure, goal);
     }
 
-    private static Stop stop(CraneDeck deck, Map<Integer, Integer> took, Pose pose, double x, Map<Integer, Shell> each) {
-        Map<Integer, Task> tasks = new HashMap<>();
-        each.forEach((grab, shell) -> tasks.put(grab, Task.take(shell)));
-        return sure(CranePlanner.stop(deck, Set.copyOf(took.values()), pose, x, tasks));
+    private static Stop stop(CraneDeck deck, Map<Integer, Integer> took, Pose pose, Map<Integer, Shell> each) {
+        Map<Integer, Integer> ids = new HashMap<>();
+        each.forEach((grab, shell) -> ids.put(grab, shell.id()));
+        return sure(CranePlanner.take(deck, Set.copyOf(took.values()), pose, ids));
     }
 
     private static Stop sure(CranePlanner.Found found) {

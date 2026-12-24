@@ -40,6 +40,11 @@ public final class CraneShells {
         return Collections.unmodifiableCollection(all.values());
     }
 
+    /** The one with this number; null if none lies there. */
+    public Shell get(int id) {
+        return all.get(id);
+    }
+
     /** Lies there from now on. Returns its number, or 0 if there is no room for it or all numbers are given. What stands on the deck is not asked here. */
     public int put(String kind, double x, double y, double z) {
         return next < Integer.MAX_VALUE && add(new Shell(next, kind, x, y, z)) ? next++ : 0;
