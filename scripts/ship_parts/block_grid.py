@@ -72,6 +72,7 @@ KINDS: dict[str, Kind] = {
     "paving": Kind("wall", "neutron:holdstone"),
     "base": _family("base", "create:cut_scoria", "create:cut_scoria"),
     "gilt": Kind("gilt", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
+    "shell": Kind("gilt", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),  # the bright brass of a shell: no ship turns it dark, so that one can follow it from the store to the breech
     "gilt_dk": Kind("gilt_dk", "neutron:riveted_bronze"),
     "umber_riv": Kind("umber_riv", "neutron:riveted_umber_bronze", "neutron:riveted_umber_bronze_slab", "neutron:riveted_umber_bronze_stairs", half="neutron:riveted_umber_bronze_upright_slab"),
     "rust": Kind("rust", "create:weathered_iron_block"),

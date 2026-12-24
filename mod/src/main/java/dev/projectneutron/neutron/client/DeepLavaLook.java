@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.DeepLava;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
@@ -11,7 +13,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
 
 /**
- * The pictures of {@link dev.projectneutron.neutron.block.DeepLava}. The game draws the liquid itself; this says which picture lies on which block, so that a
+ * The pictures of {@link DeepLava}. The game draws the liquid itself; this says which picture lies on which block, so that a
  * pool shows sixteen different ones and a stream goes on from block to block for eight. `scripts/ship_parts/forge_lava.py` draws them.
  */
 final class DeepLavaLook implements IClientFluidTypeExtensions {
@@ -58,6 +60,7 @@ final class DeepLavaLook implements IClientFluidTypeExtensions {
 
     @Override
     public ResourceLocation getFlowingTexture(FluidState state, BlockAndTintGetter level, BlockPos pos) {
-        return state.getValue(FlowingFluid.FALLING) ? FALL[Math.floorMod(-pos.getY(), PLACES)] : RUN[along(pos, state.getFlow(level, pos))];
+        boolean falls = state.getValue(FlowingFluid.FALLING) || SubLevelAdapter.getNeighborState(level, pos, pos.below()).getFluidState().getType() instanceof DeepLava;   // or pours over an edge
+        return falls ? FALL[Math.floorMod(-pos.getY(), PLACES)] : RUN[along(pos, state.getFlow(level, pos))];
     }
 }
