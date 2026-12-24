@@ -28,6 +28,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -444,13 +445,15 @@ public final class MachineGameTests {
             whenOver(helper, () -> level.getServer().getPlayerList().remove(late[0]));
             late[0].setNoGravity(true);
             late[0].setPos(Vec3.atCenterOf(foot.getBlockPos()).add(0, 12, 0));
-            // The game shows somebody when one of the two gets into another section, and only once their chunk was sent.
-        }).thenExecuteAfter(10, () -> late[0].setPos(late[0].position().add(0, 16, 0))).thenExecuteFor(20, () -> {
+            // The game shows somebody when one of the two gets into another section, and only once their chunk was sent; and it sends no more chunks before the last ones have come.
+        }).thenExecuteFor(20, () -> late[0].connection.chunkSender.onChunkBatchReceivedByClient(64)).thenExecute(() -> late[0].setPos(late[0].position().add(0, 16, 0))).thenExecuteFor(20, () -> {
             List<MachineRiders.One> news = ridersTold(late[0]);
             helper.assertTrue(news.stream().mapToInt(MachineRiders.One::bytes).sum() <= MachineRiders.SHARE, news.size() + " at once are too many");
             news.stream().map(MachineRiders.One::who).filter(riders::contains).forEach(heard::add);
         }).thenExecute(() -> {
-            helper.assertTrue(new HashSet<>(heard).equals(riders), "of " + riders.size() + " only " + new HashSet<>(heard).size() + " were told");
+            long ride = level.getEntitiesOfClass(ArmorStand.class, late[0].getBoundingBox().inflate(40), one -> riders.contains(one.getId()) && MachineRiders.now(one) != null).size();
+            helper.assertTrue(ride == riders.size(), "only " + ride + " ride");
+            helper.assertTrue(new HashSet<>(heard).equals(riders), "chunk still to be sent: " + late[0].connection.chunkSender.isPending(new ChunkPos(foot.getBlockPos()).toLong()) + "; of " + riders.size() + " only " + new HashSet<>(heard).size() + " were told");
             helper.assertTrue(heard.size() == riders.size(), "each once, not " + heard.size() + " in all");
         }).thenSucceed();
     }
