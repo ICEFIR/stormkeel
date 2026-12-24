@@ -50,10 +50,20 @@ class ShipLightTest {
     /** A thread that builds a mesh knows which chunks were there, and asks nothing else of the world. */
     @Test
     void aMeshIsLitByWhatWasThereWhenItWasAskedFor() {
-        ShipLight.Chunks chunks = new ShipLight.Chunks(true, Set.of(new ChunkPos(0, 0), new ChunkPos(1, 0)));
-        assertEquals(DAY, chunks.brightest(at -> DARK, List.of(BESIDE)), "no chunk there");
-        assertEquals(DARK, chunks.brightest(at -> DARK, List.of(ABOARD, ABOARD.east(15))), "the next chunk is there, and dark");
-        assertEquals(DARK, new ShipLight.Chunks(false, chunks.there()).brightest(at -> DARK, List.of(BESIDE)), "no sky");
+        ShipLight.Chunks chunks = new ShipLight.Chunks(true, new ChunkPos(0, 0), Set.of(new ChunkPos(0, 0), new ChunkPos(1, 0)));
+        assertEquals(DAY, chunks.brightest(at -> DARK, List.of(BESIDE), ABOARD), "no chunk there");
+        assertEquals(DARK, chunks.brightest(at -> DARK, List.of(ABOARD, ABOARD.east(15)), ABOARD), "the next chunk is there, and dark");
+        assertEquals(DARK, new ShipLight.Chunks(false, chunks.middle(), chunks.there()).brightest(at -> DARK, List.of(BESIDE), ABOARD), "no sky");
+    }
+
+    /** A thin plate may be held by a block more than a chunk away from the middle of its edge. Whether a chunk is there nobody has asked, so it is not taken for open sky. */
+    @Test
+    void whereNobodyHasLookedIsNotTheSky() {
+        ShipLight.Chunks chunks = new ShipLight.Chunks(true, new ChunkPos(0, 0), Set.of(new ChunkPos(0, 0), new ChunkPos(1, 0)));
+        BlockPos home = new BlockPos(15, 0, 0), next = new BlockPos(31, 1, 0), far = new BlockPos(32, 1, 0);
+        int dim = LightTexture.pack(0, 4);
+        assertEquals(DARK, chunks.brightest(at -> DARK, List.of(next, far), home), "the last of its places lies two chunks on");
+        assertEquals(dim, chunks.brightest(at -> at.equals(home) ? dim : DAY, List.of(far, far.east()), home), "all do: then the light of the block that holds it");
     }
 
     /** Where a world has no sky, there is none to light a ship. */

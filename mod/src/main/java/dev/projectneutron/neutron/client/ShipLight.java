@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.compat.ShaderPacks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import java.util.List;
 import java.util.Set;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
@@ -46,19 +47,20 @@ public final class ShipLight {
 
     /**
      * What a thread that builds the mesh of a section has to know of the world itself, asked before on the client's own: whether there is a
-     * sky, and which chunks are there, of the section's own and those beside it.
+     * sky, and which chunks are there, of the section's own and those beside it. Farther out nobody has looked, and that thread cannot.
      */
-    public record Chunks(boolean sky, Set<ChunkPos> there) {
+    public record Chunks(boolean sky, ChunkPos middle, Set<ChunkPos> there) {
         public static Chunks round(Level level, BlockPos section) {
-            return new Chunks(level.dimensionType().hasSkyLight(), ChunkPos.rangeClosed(new ChunkPos(section), 1).filter(at -> !level.getChunk(at.x, at.z).isEmpty()).collect(Collectors.toUnmodifiableSet()));
+            return new Chunks(level.dimensionType().hasSkyLight(), new ChunkPos(section), ChunkPos.rangeClosed(new ChunkPos(section), 1).filter(at -> !level.getChunk(at.x, at.z).isEmpty()).collect(Collectors.toUnmodifiableSet()));
         }
 
-        /** The brightest of these places, with the light from what that thread was given to read. */
-        public int brightest(BlockAndTintGetter region, Iterable<BlockPos> places) {
-            return brightest(at -> LevelRenderer.getLightColor(region, at), places);
+        /** The brightest of these places, with the light from what that thread was given to read. Those too far out do not count; if all are, `home` does. */
+        public int brightest(BlockAndTintGetter region, List<BlockPos> places, BlockPos home) {
+            return brightest(at -> LevelRenderer.getLightColor(region, at), places, home);
         }
 
-        int brightest(ToIntFunction<BlockPos> light, Iterable<BlockPos> places) {
+        public int brightest(ToIntFunction<BlockPos> light, List<BlockPos> places, BlockPos home) {
+            List<BlockPos> near = places.stream().filter(at -> new ChunkPos(at).getChessboardDistance(middle) <= 1).toList();
             return ShipLight.brightest(new Places() {
                 @Override
                 public boolean there(BlockPos at) {
@@ -69,7 +71,7 @@ public final class ShipLight {
                 public int light(BlockPos at) {
                     return light.applyAsInt(at);
                 }
-            }, sky, places);
+            }, sky, near.isEmpty() ? List.of(home) : near);
         }
     }
 

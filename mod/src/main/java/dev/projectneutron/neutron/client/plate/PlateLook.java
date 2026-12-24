@@ -66,7 +66,7 @@ public final class PlateLook {
                 continue;   // another section draws it
             }
             float shade = (float) Math.min(1, n.x * n.x * 0.6 + n.y * n.y * (3 + n.y) / 4 + n.z * n.z * 0.8);   // the game's brightness, between its values for the six directions
-            int light = light(chunks, region, middle, n), count = each.at().length;
+            int light = chunks.brightest(region, before(middle, n), home), count = each.at().length;
             TextureAtlasSprite sprite = each.skin() == PlateMesh.Skin.EDGE ? edge : face;
             for (int k = 1; k + 1 < count; k += 2) {
                 for (int i : new int[] {0, k, k + 1, Math.min(k + 2, count - 1)}) {
@@ -94,12 +94,12 @@ public final class PlateLook {
         return Math.clamp(x, 0.004f, 0.996f);
     }
 
-    /** The brightest of three places before a face: one of them may lie inside a block that the plate runs into. */
-    private static int light(ShipLight.Chunks chunks, BlockAndTintGetter region, Vector3d middle, Vector3d normal) {
+    /** Three places before the middle of a face, the brightest of which lights it: one of them may lie inside a block that the plate runs into. */
+    static List<BlockPos> before(Vector3d middle, Vector3d normal) {
         List<BlockPos> places = new ArrayList<>(3);
         for (double off : new double[] {0.1, 0.6, 1.1}) {
             places.add(BlockPos.containing(middle.x + off * normal.x, middle.y + off * normal.y, middle.z + off * normal.z));
         }
-        return chunks.brightest(region, places);
+        return places;
     }
 }
