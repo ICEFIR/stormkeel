@@ -82,7 +82,7 @@ public class HeatGlassBlock extends TransparentBlock {
     public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
         if (!level.isClientSide) {
-            ForgeWindow.lay(level, pos, state);
+            ForgeWindow.placed(level, pos, state);
         }
     }
 
@@ -90,7 +90,7 @@ public class HeatGlassBlock extends TransparentBlock {
     public boolean onDestroyedByPlayer(BlockState state, Level level, BlockPos pos, Player player, boolean willHarvest, FluidState fluid) {
         boolean gone = super.onDestroyedByPlayer(state, level, pos, player, willHarvest, fluid);
         if (gone && !level.isClientSide) {
-            ForgeWindow.layBeside(level, pos, state);
+            ForgeWindow.broken(level, pos, state);
         }
         return gone;
     }

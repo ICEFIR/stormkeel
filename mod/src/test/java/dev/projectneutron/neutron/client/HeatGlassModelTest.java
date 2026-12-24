@@ -3,9 +3,17 @@ package dev.projectneutron.neutron.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.projectneutron.neutron.client.HeatGlassModel.Face;
 import dev.projectneutron.neutron.client.HeatGlassModel.Skin;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.DoubleStream;
 import org.junit.jupiter.api.Test;
 
 class HeatGlassModelTest {
@@ -94,5 +102,27 @@ class HeatGlassModelTest {
                 }
             }
         }
+    }
+
+    /** `scripts/heat_glass.py` writes the file from the faces it draws for pictures, and a Python test holds that against it. */
+    @Test
+    void theShipToolsDrawTheSameFaces() throws IOException {
+        JsonObject wanted;
+        try (InputStreamReader in = new InputStreamReader(HeatGlassModelTest.class.getResourceAsStream("/heat_glass_faces.json"), StandardCharsets.UTF_8)) {
+            wanted = JsonParser.parseReader(in).getAsJsonObject();
+        }
+        assertEquals(16, wanted.size());
+        for (int bits = 0; bits < 16; bits++) {
+            List<String> theirs = new ArrayList<>();
+            wanted.getAsJsonArray(String.valueOf(bits)).forEach(e -> theirs.add(e.getAsString()));
+            assertEquals(theirs, HeatGlassModel.faces(on(bits), 2, 0, 0, true, true).stream().map(HeatGlassModelTest::text).sorted().toList(), "sides " + bits);
+        }
+    }
+
+    private static String text(Face f) {
+        String ways = "xyz", skin = f.skin() == Skin.GLASS ? "glass" : f.skin() == Skin.DEPTH ? "particle" : "frame";
+        String box = DoubleStream.of(f.x0(), f.y0(), f.z0(), f.x1(), f.y1(), f.z1()).mapToObj(v -> v == (int) v ? String.valueOf((int) v) : String.valueOf(v)).collect(Collectors.joining(" "));
+        String hidden = f.hidden() < 0 ? "-" : (f.hidden() % 2 == 1 ? "+" : "-") + ways.charAt(f.hidden() / 2);
+        return skin + " " + (f.far() ? "+" : "-") + ways.charAt(f.axis()) + " " + box + " " + hidden + (f.skin() == Skin.GLASS ? " " + f.u() + " " + f.v() : "");
     }
 }

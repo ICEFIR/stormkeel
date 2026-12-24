@@ -429,24 +429,17 @@ class Blocks:
 
     def _windows(self) -> dict[Cell, dict[str, str]]:
         """What the state of heat glass and of the frames round it says, by the rule in `forge_windows`, as when a player lays the window."""
+        walls: dict[tuple[bool, int], dict[forge_windows.At, Cell]] = {}
+        for (x, y, z), b in self.cells.items():
+            if b.kind in PANES or b.kind == "forge_frame":   # as seen from the front of its wall: to the right is east, or south where one looks from west to east
+                side = b.facing in (EAST, WEST)
+                walls.setdefault((side, x if side else y), {})[-y if side else x, -z] = (x, y, z)
         out: dict[Cell, dict[str, str]] = {}
-        def flat(cell: Cell, b: Block) -> tuple[Callable[[forge_windows.At], Cell], Callable[[forge_windows.At], bool]]:
-            """Where a place in the wall of a block is, counted from that block, and whether there is glass."""
-            dx, dy = (0, -1) if b.facing in (EAST, WEST) else (1, 0)   # to the right: east, or south where one looks from west to east
-            at = lambda p: (cell[0] + p[0] * dx, cell[1] + p[0] * dy, cell[2] - p[1])
-            return at, lambda p: (n := self._at(at(p))).kind in PANES and (n.facing - b.facing) % 2 == 0
-        for cell, b in self.cells.items():
-            if b.kind in PANES and cell not in out:
-                at, glass = flat(cell, b)
-                cells = forge_windows.opening((0, 0), lambda p: glass(p) and self._at(at(p)).kind == b.kind)
-                for p, pane in forge_windows.panes(cells).items():
-                    out[at(p)] = {k: str(v).lower() for k, v in pane._asdict().items()}
-                for p in forge_windows.around(cells):
-                    if self._at(at(p)).kind == "forge_frame" and (self._at(at(p)).facing - b.facing) % 2 == 0:
-                        side = forge_windows.way(p, glass)
-                        dx, dy = forge_windows.WAYS[side]
-                        if (p[0] + dx, p[1] + dy) in cells:   # else it belongs to the window on its other side
-                            out[at(p)] = {"opening": side, "plate": forge_windows.plate(p, side, cells)}
+        for wall in walls.values():
+            kind = {at: self.cells[cell].kind for at, cell in wall.items()}
+            panes, beams = forge_windows.lay({at: k for at, k in kind.items() if k in PANES}, {at for at, k in kind.items() if k not in PANES})
+            out |= {wall[at]: {k: str(v).lower() for k, v in pane._asdict().items()} for at, pane in panes.items()}
+            out |= {wall[at]: {"opening": side, "plate": plate} for at, (side, plate) in beams.items()}
         return out
 
     def _at(self, cell: Cell) -> Block:

@@ -64,7 +64,16 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
      * An upright or level face in sixteenths: `x` to the right, `y` up, `z` towards the front, which is south or west. It looks along `axis`,
      * 0 to 2 for these three, to the larger numbers if `far`. For glass, `u` and `v` are the quarter of a block in the sheet it shows, from right to left if `turned`.
      */
-    record Face(Skin skin, int axis, boolean far, double x0, double y0, double z0, double x1, double y1, double z1, int u, int v, boolean turned) {}
+    record Face(Skin skin, int axis, boolean far, double x0, double y0, double z0, double x1, double y1, double z1, int u, int v, boolean turned) {
+        /** The side on which something solid hides it: twice the axis, and one more towards the larger numbers. -1 for a face within the block. */
+        int hidden() {
+            if (axis != 2 && z1 - z0 == SHEET) {   // the edge of a plate goes with the plate, else it shows as a dark line through the glass
+                return z0 == 0 ? 4 : 5;
+            }
+            boolean outside = axis == 2 ? skin != Skin.AMBER : (axis == 0 ? x0 : y0) == (far ? 16 : 0);
+            return outside ? 2 * axis + (far ? 1 : 0) : -1;
+        }
+    }
 
     /** How far bars stand from the faces of the block, and the glass from there. */
     static final double BAR = 0.5, SHEET = 2.5;
@@ -180,11 +189,9 @@ public record HeatGlassModel(boolean kindled) implements IUnbakedGeometry<HeatGl
             for (Face face : faces(on, state == null ? 0 : state.getValue(HeatGlassBlock.GLEAM), look.place % 2, look.place / 2, state != null && state.getValue(HeatGlassBlock.TURNED), kindled)) {
                 if ((face.skin == Skin.GLASS) == look.clear) {
                     Direction out = face.far ? ways[face.axis] : ways[face.axis].getOpposite();
-                    double at = face.axis == 0 ? face.x0 : face.axis == 1 ? face.y0 : face.z0;
-                    boolean outside = face.axis == 2 ? face.skin != Skin.AMBER : at == (face.far ? 16 : 0);
-                    boolean thin = face.axis != 2 && face.z1 - face.z0 == SHEET;   // the edge of a plate goes with the plate, else it shows as a dark line through the glass
-                    Direction hidden = thin ? face.z0 == 0 ? ways[2].getOpposite() : ways[2] : out;
-                    quads.computeIfAbsent(outside || thin ? Optional.of(hidden) : Optional.empty(), k -> new ArrayList<>()).add(quad(face, ways, out));
+                    int hidden = face.hidden();
+                    Optional<Direction> side = hidden < 0 ? Optional.empty() : Optional.of(hidden % 2 == 1 ? ways[hidden / 2] : ways[hidden / 2].getOpposite());
+                    quads.computeIfAbsent(side, k -> new ArrayList<>()).add(quad(face, ways, out));
                 }
             }
             return quads;

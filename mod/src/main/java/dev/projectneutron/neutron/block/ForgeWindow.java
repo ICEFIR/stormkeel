@@ -136,36 +136,107 @@ final class ForgeWindow {
         return out;
     }
 
-    /** A wall of the world about one of its blocks. It reads every block once. */
-    private static final class Wall {
-        private final Level level;
-        private final BlockPos start;
-        private final Direction.Axis axis;
-        private final Map<Cell, BlockState> read = new HashMap<>();
+    /** A wall about one of its blocks, which is at `HERE`. */
+    interface Wall {
+        /** The kind of glass there, or nothing. */
+        @Nullable Object glass(Cell at);
 
-        Wall(Level level, BlockPos start, Direction.Axis axis) {
-            this.level = level;
-            this.start = start;
-            this.axis = axis;
+        boolean frame(Cell at);
+
+        void set(Cell at, Pane pane);
+
+        void set(Cell at, Beam beam);
+    }
+
+    static final Cell HERE = new Cell(0, 0);
+    /** A frame that has no glass yet lies as under a window. */
+    private static final Beam NEW = new Beam(Opening.UP, Plate.FIRST);
+
+    private static @Nullable Set<Cell> opening(Wall wall, Cell from) {
+        Object kind = wall.glass(from);
+        return opening(from, at -> kind.equals(wall.glass(at)));
+    }
+
+    /** Cuts the opening that a block of glass belongs to into panes, and turns the frame round it. A larger one than may be stays as it is. */
+    static Set<Cell> lay(Wall wall, Cell from) {
+        Set<Cell> cells = opening(wall, from);
+        if (cells == null) {
+            return Set.of();
+        }
+        panes(cells).forEach(wall::set);
+        for (Cell at : around(cells)) {
+            if (wall.frame(at)) {
+                Opening way = way(at, cell -> wall.glass(cell) != null);
+                if (way != null && cells.contains(at.to(way.across, -way.up))) {   // else it belongs to the window on its other side
+                    wall.set(at, new Beam(way, plate(at, way, cells)));
+                }
+            }
+        }
+        return cells;
+    }
+
+    /** What changes when the glass at `HERE` is gone: the openings beside it, and frames that lay to it and now turn to another window, or to none. */
+    static void layBeside(Wall wall) {
+        Set<Cell> done = new HashSet<>();
+        for (Cell at : new Cell[] {HERE.to(1, 0), HERE.to(-1, 0), HERE.to(0, 1), HERE.to(0, -1)}) {
+            if (!done.contains(at) && wall.glass(at) != null) {
+                done.addAll(lay(wall, at));
+            }
+        }
+        for (Cell at : around(Set.of(HERE))) {
+            if (wall.frame(at)) {
+                wall.set(at, beam(wall, at));
+            }
+        }
+    }
+
+    /** How a frame lies to the glass beside it. */
+    static Beam beam(Wall wall, Cell at) {
+        Opening way = way(at, cell -> wall.glass(cell) != null);
+        if (way == null) {
+            return NEW;
+        }
+        Set<Cell> cells = opening(wall, at.to(way.across, -way.up));
+        return cells == null ? new Beam(way, Plate.FIRST) : new Beam(way, plate(at, way, cells));
+    }
+
+    /** A wall of the world. It reads every block once. */
+    private record Placed(Level level, BlockPos start, Direction.Axis axis, Map<Cell, BlockState> read) implements Wall {
+        Placed(Level level, BlockPos start, Direction.Axis axis) {
+            this(level, start, axis, new HashMap<>());
         }
 
-        BlockPos pos(Cell at) {
+        private BlockPos pos(Cell at) {
             return start.relative(HeatGlassBlock.right(axis), at.x).below(at.y);
         }
 
-        BlockState get(Cell at) {
+        private BlockState get(Cell at) {
             return read.computeIfAbsent(at, cell -> SubLevelAdapter.getNeighborState(level, start, pos(cell)));
         }
 
-        boolean glass(Cell at) {
-            return get(at).getBlock() instanceof HeatGlassBlock && get(at).getValue(HeatGlassBlock.AXIS) == axis;
+        @Override
+        public @Nullable Object glass(Cell at) {
+            BlockState state = get(at);
+            return state.getBlock() instanceof HeatGlassBlock && state.getValue(HeatGlassBlock.AXIS) == axis ? state.getBlock() : null;
         }
 
-        @Nullable Set<Cell> opening(Cell from, Block glass) {
-            return ForgeWindow.opening(from, at -> glass(at) && get(at).is(glass));
+        @Override
+        public boolean frame(Cell at) {
+            BlockState state = get(at);
+            return state.getBlock() instanceof ForgeFrameBlock && state.getValue(ForgeFrameBlock.AXIS) == axis;
         }
 
-        void set(Cell at, BlockState now) {
+        @Override
+        public void set(Cell at, Pane pane) {
+            set(at, HeatGlassBlock.with(get(at), pane));
+        }
+
+        @Override
+        public void set(Cell at, Beam beam) {
+            set(at, ForgeFrameBlock.with(get(at), beam));
+        }
+
+        private void set(Cell at, BlockState now) {
             if (now != get(at)) {
                 level.setBlock(pos(at), now, QUIET);
                 read.put(at, now);
@@ -173,56 +244,24 @@ final class ForgeWindow {
         }
     }
 
-    private static final Cell HERE = new Cell(0, 0);
-
     /** Whether glass may be put there without making an opening larger than one may be. */
     static boolean fits(Level level, BlockPos pos, BlockState glass) {
-        return new Wall(level, pos, glass.getValue(HeatGlassBlock.AXIS)).opening(HERE, glass.getBlock()) != null;
+        Wall wall = new Placed(level, pos, glass.getValue(HeatGlassBlock.AXIS));
+        return opening(HERE, at -> glass.getBlock().equals(wall.glass(at))) != null;
     }
 
-    /** Cuts the opening that a block of glass belongs to into panes, and turns the frame round it. */
-    static void lay(Level level, BlockPos pos, BlockState glass) {
-        Wall wall = new Wall(level, pos, glass.getValue(HeatGlassBlock.AXIS));
-        lay(wall, HERE, glass.getBlock());
+    /** Glass was placed there by hand. */
+    static void placed(Level level, BlockPos pos, BlockState glass) {
+        lay(new Placed(level, pos, glass.getValue(HeatGlassBlock.AXIS)), HERE);
     }
 
-    private static Set<Cell> lay(Wall wall, Cell from, Block glass) {
-        Set<Cell> cells = wall.opening(from, glass);
-        if (cells == null) {
-            return Set.of();
-        }
-        panes(cells).forEach((at, pane) -> wall.set(at, HeatGlassBlock.with(wall.get(at), pane)));
-        for (Cell at : around(cells)) {
-            if (wall.get(at).getBlock() instanceof ForgeFrameBlock && wall.get(at).getValue(ForgeFrameBlock.AXIS) == wall.axis) {
-                Opening way = way(at, wall::glass);
-                if (way != null && cells.contains(at.to(way.across, -way.up))) {   // else it belongs to the window on its other side
-                    wall.set(at, ForgeFrameBlock.with(wall.get(at), new Beam(way, plate(at, way, cells))));
-                }
-            }
-        }
-        return cells;
+    /** Glass was broken there by hand. */
+    static void broken(Level level, BlockPos pos, BlockState glass) {
+        layBeside(new Placed(level, pos, glass.getValue(HeatGlassBlock.AXIS)));
     }
 
-    /** The same for what is left on each side of a block that is gone. */
-    static void layBeside(Level level, BlockPos pos, BlockState gone) {
-        Wall wall = new Wall(level, pos, gone.getValue(HeatGlassBlock.AXIS));
-        Set<Cell> done = new HashSet<>();
-        for (Cell at : new Cell[] {HERE.to(1, 0), HERE.to(-1, 0), HERE.to(0, 1), HERE.to(0, -1)}) {
-            if (!done.contains(at) && wall.glass(at)) {
-                done.addAll(lay(wall, at, wall.get(at).getBlock()));
-            }
-        }
-    }
-
-    /** How a frame lies to the glass beside it, or nothing if there is none. */
-    static @Nullable Beam beam(Level level, BlockPos pos, Direction.Axis axis) {
-        Wall wall = new Wall(level, pos, axis);
-        Opening way = way(HERE, wall::glass);
-        if (way == null) {
-            return null;
-        }
-        Cell glass = HERE.to(way.across, -way.up);
-        Set<Cell> cells = wall.opening(glass, wall.get(glass).getBlock());
-        return new Beam(way, cells == null ? Plate.FIRST : plate(HERE, way, cells));
+    /** How a frame would lie there. */
+    static Beam beam(Level level, BlockPos pos, Direction.Axis axis) {
+        return beam(new Placed(level, pos, axis), HERE);
     }
 }

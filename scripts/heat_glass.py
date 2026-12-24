@@ -8,6 +8,9 @@ Nothing here is light: no glow and no shine of a fire is painted in, only what t
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 
 BLOCK, TILE = 32, 2                  # pixels of a block, and blocks after which the waves in the glass repeat
@@ -142,18 +145,26 @@ def pictures() -> dict[str, np.ndarray]:
 
 
 def elements(state: dict[str, str], kindled: bool) -> list[dict[str, object]]:
-    """The faces of a block of glass as boxes without thickness, for pictures made by the tools; `HeatGlassModel.faces` has the same for the game. The front is south."""
+    """The faces of a block of glass as boxes without thickness, for pictures made by the tools. `HeatGlassModel.faces` has the same for the game, and
+    a test holds both against `mod/src/test/resources/heat_glass_faces.json`. The front is south."""
     ends = [state[k] != "true" for k in ("left", "right", "up", "down")]
     gleam, turned, out = int(state["gleam"]), state["turned"] == "true", []
 
-    def face(side: str, low: tuple[float, ...], high: tuple[float, ...], texture: str, uv: tuple[float, ...], **more: object) -> None:
-        out.append({"from": list(low), "to": list(high), "faces": {side: {"texture": f"#{texture}", "uv": list(uv)}}} | more)
+    def face(side: str, low: tuple[float, ...], high: tuple[float, ...], texture: str, uv: tuple[float, ...], hidden: str = "", **more: object) -> None:
+        """`hidden` is the side on which something solid hides it."""
+        out.append({"from": list(low), "to": list(high), "faces": {side: {"texture": f"#{texture}", "uv": list(uv)} | ({"cullface": hidden} if hidden else {})}} | more)
 
-    def flat(low: tuple[float, float], high: tuple[float, float], z: float, texture: str, uv: tuple[float, float, float, float], **more: object) -> None:
+    def flat(low: tuple[float, float], high: tuple[float, float], z: float, texture: str, uv: tuple[float, float, float, float], outside: bool = True, **more: object) -> None:
         """The same on the front and the back; on the back it runs from right to left."""
         u0, v0, u1, v1 = uv
-        face("south", (*low, 16 - z), (*high, 16 - z), texture, uv, **more)
-        face("north", (*low, z), (*high, z), texture, (u1, v0, u0, v1), **more)
+        face("south", (*low, 16 - z), (*high, 16 - z), texture, uv, "south" if outside else "", **more)
+        face("north", (*low, z), (*high, z), texture, (u1, v0, u0, v1), "north" if outside else "", **more)
+
+    def depth(axis: int, at: float, far: bool, span: tuple[float, float], z: tuple[float, float], hidden: str = "") -> None:
+        """The depth of the metal: a face that looks along `axis`, to the larger numbers if `far`."""
+        side = (("west", "east"), ("down", "up"))[axis][far]
+        low, high = ((at, span[0], z[0]), (at, span[1], z[1])) if axis == 0 else ((span[0], at, z[0]), (span[1], at, z[1]))
+        face(side, low, high, "particle", (z[0], 16 - span[1], z[1], 16 - span[0]) if axis == 0 else (span[0], z[0], span[1], z[1]), hidden)
 
     def part(low: tuple[float, float], high: tuple[float, float], column: int, row: int) -> tuple[float, float, float, float]:
         """Its piece of one of the four pictures on the sheet of the bars."""
@@ -165,15 +176,14 @@ def elements(state: dict[str, str], kindled: bool) -> list[dict[str, object]]:
             u, row = 4 * gleam + (3 - h if turned else h), 4 * kind + v
             flat((8 * h, 8 - 8 * v), (8 + 8 * h, 16 - 8 * v), 2.5, "glass", (u + turned, row, u + 1 - turned, row + 1))
     if kindled:
-        flat((0, 0), (16, 16), 8, "frame", part((0, 0), (16, 16), 1, 1), shade=False)
+        flat((0, 0), (16, 16), 8, "frame", part((0, 0), (16, 16), 1, 1), False, shade=False)
     for side, end in enumerate(ends):
         if end:
             low, high = [((0, 0), (4, 16)), ((12, 0), (16, 16)), ((0, 12), (16, 16)), ((0, 0), (16, 4))][side]
             flat(low, high, 0.5, "frame", part(low, high, 0, side // 2))
-            name, axis, at = [("east", 0, 4), ("west", 0, 12), ("down", 1, 12), ("up", 1, 4)][side]
-            box = [[0, 0, 0.5], [16, 16, 15.5]]
-            box[0][axis] = box[1][axis] = at
-            face(name, box[0], box[1], "particle", (0.5, 0, 15.5, 16) if axis == 0 else (0, 0.5, 16, 15.5))
+            axis, larger = side // 2, side in (1, 2)
+            depth(axis, 12 if larger else 4, not larger, (0, 16), (0.5, 15.5))                                    # the side that looks into the pane
+            depth(axis, 16 if larger else 0, larger, (0, 16), (0, 16), ("west", "east", "up", "down")[side])      # and the one at the edge of the block
     wide, high = (5 if ends[i] and ends[i + 1] else 8 for i in (0, 2))
     for h in (0, 1):
         for v in (0, 1):
@@ -181,4 +191,26 @@ def elements(state: dict[str, str], kindled: bool) -> list[dict[str, object]]:
                 low = (0 if h == 0 else 16 - wide, 16 - high if v == 0 else 0)
                 top = (low[0] + wide, low[1] + high)
                 flat(low, top, 0, "frame", part(low, top, 1, 0))
+                for z, hidden in (((0, 2.5), "north"), ((13.5, 16), "south")):   # its thin edges, in front of the glass on both sides
+                    depth(0, top[0] if h == 0 else low[0], h == 0, (low[1], top[1]), z, hidden)
+                    depth(1, top[1] if v == 1 else low[1], v == 1, (low[0], top[0]), z, hidden)
     return out
+
+
+FACES = Path(__file__).resolve().parents[1] / "mod/src/test/resources/heat_glass_faces.json"
+
+
+def face_examples() -> dict[str, list[str]]:
+    """The faces of a turned, kindled block with the second part of a gleam, for every set of sides on which its pane goes on. Each is written as
+    texture, the way it looks, its box and the side that hides it; glass with its quarter of the sheet."""
+    ways = {"west": "-x", "east": "+x", "down": "-y", "up": "+y", "north": "-z", "south": "+z"}
+    out = {}
+    for bits in range(16):
+        on = {k: str(bool(bits >> i & 1)).lower() for i, k in enumerate(("left", "right", "up", "down"))}
+        out[str(bits)] = sorted(f"{f['texture'][1:]} {ways[side]} {' '.join(f'{c:g}' for c in (*e['from'], *e['to']))} {ways.get(f.get('cullface'), '-')}" + (f" {min(f['uv'][::2]):g} {f['uv'][1]:g}" if f["texture"] == "#glass" else "")
+                                for e in elements(on | {"gleam": "2", "turned": "true"}, True) for side, f in e["faces"].items())
+    return out
+
+
+if __name__ == "__main__":
+    FACES.write_text("{\n" + ",\n".join(f'"{k}": {json.dumps(v)}' for k, v in face_examples().items()) + "\n}\n")

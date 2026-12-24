@@ -1,5 +1,5 @@
 """The one rule for windows of heat glass and the frame round them. `ForgeWindow.java` has the same, and both are held against
-`mod/src/test/resources/forge_windows.json`, which `python3 scripts/ship_parts/forge_windows.py` writes.
+`mod/src/test/resources/forge_windows.json`, also for walls out of which blocks are broken. The file is written by `python3 scripts/ship_parts/forge_windows.py`.
 
 An opening is all glass of one kind that touches side by side in one wall. The box round it is cut into as few columns and rows as will do,
 none wider than four blocks and as even as can be, the longer ones first. So bars run straight through, whatever outline it has. A wall is
@@ -78,26 +78,58 @@ def plate(at: At, side: str, cells: Iterable[At]) -> str:
     return "first" if "_" in side or (at[axis] - min(c[axis] for c in cells)) % 2 == 0 else "second"
 
 
-def around(cells: set[At]) -> list[At]:
-    """The cells round an opening, corners too."""
-    return sorted({(x + dx, y + dy) for x, y in cells for dx, dy in WAYS.values()} - cells)
+def lay(glass: dict[At, str], frames: set[At]) -> tuple[dict[At, Pane], dict[At, tuple[str, str]]]:
+    """A whole wall: the panes of its glass, given by kind, and side and plate of its frames. A frame without glass lies as a new one does."""
+    out: dict[At, Pane] = {}
+    home: dict[At, set[At]] = {}
+    for at, kind in glass.items():
+        if at not in home:
+            cells = opening(at, lambda p, kind=kind: glass.get(p) == kind)
+            home |= dict.fromkeys(cells, cells)
+            out |= panes(cells)
+    beams = {}
+    for at in frames:
+        side = way(at, glass.__contains__)
+        dx, dy = WAYS[side or "up"]
+        beams[at] = (side, plate(at, side, home[at[0] + dx, at[1] + dy])) if side else ("up", "first")
+    return out, beams
 
 
-def example(rows: list[str]) -> dict[str, object]:
-    """One drawing with what the rule makes of it. It has one opening."""
-    cells = {(x, y) for y, row in enumerate(rows) for x, c in enumerate(row) if c == "#"}
-    found = opening(min(cells), cells.__contains__)
-    assert found == cells, rows
-    frame = {at: way(at, cells.__contains__) for at in around(cells)}
-    return {"window": rows, "panes": {f"{x},{y}": "".join(k if on else "-" for k, on in zip("lrud", p)) + str(p.gleam) for (x, y), p in sorted(panes(cells).items())},
-            "frame": {f"{x},{y}": f"{side} {plate((x, y), side, cells)}" for (x, y), side in frame.items()}}
+def read(rows: list[str]) -> tuple[dict[At, str], set[At]]:
+    """A drawing: `#` and `+` are two kinds of glass, `F` is frame."""
+    cells = {(x, y): c for y, row in enumerate(rows) for x, c in enumerate(row)}
+    return {at: c for at, c in cells.items() if c in "#+"}, {at for at, c in cells.items() if c == "F"}
+
+
+def states(glass: dict[At, str], frames: set[At]) -> dict[str, str]:
+    laid, beams = lay(glass, frames)
+    return {f"{x},{y}": "".join(k if on else "-" for k, on in zip("lrud", p)) + str(p.gleam) for (x, y), p in sorted(laid.items())} | {f"{x},{y}": " ".join(b) for (x, y), b in sorted(beams.items())}
+
+
+def example(rows: list[str], broken: bool) -> dict[str, object]:
+    """One wall with the state of every block, and if `broken` what is different in it once each block of glass is gone, one at a time."""
+    glass, frames = read(rows)
+    whole = states(glass, frames)
+    out: dict[str, object] = {"wall": rows, "states": whole}
+    if broken:
+        out["without"] = {f"{x},{y}": {k: v for k, v in states({p: c for p, c in glass.items() if p != (x, y)}, frames).items() if whole[k] != v} for x, y in sorted(glass)}
+    return out
+
+
+def framed(rows: list[str]) -> list[str]:
+    glass, _ = read(rows)
+    wide = max(map(len, rows))
+    ring = {(x + dx, y + dy) for x, y in glass for dx, dy in WAYS.values()} - glass.keys()
+    return ["".join(glass.get((x, y), "F" if (x, y) in ring else " ") for x in range(-1, wide + 1)) for y in range(-1, len(rows) + 1)]
 
 
 def examples() -> list[dict[str, object]]:
     full = lambda wide, high: ["#" * wide] * high
     stepped = [" " * k + "#" * (12 - 2 * k) + " " * k for k in (3, 2, 1, 1, 0, 0, 0, 0)]
-    return [example(rows) for rows in (full(1, 1), full(7, 1), full(1, 6), full(3, 2), full(3, 6), full(28, 20), full(36, 1), full(LONGEST, 2), stepped, ["##  ##", "######", "## ###"], ["###", "# #", "###"])]
+    large = [full(28, 20), full(36, 1), full(LONGEST, 2), stepped]
+    small = [full(1, 1), full(7, 1), full(1, 6), full(3, 2), full(3, 6), full(5, 5), ["##  ##", "######", "## ###"], ["###", "# #", "###"], ["#", " ", "#"], ["## ##"], ["# #", "   ", "# #"], ["##++", "##++"], ["## +", "   +", "+++ "]]   # windows that share a beam or a corner, and two kinds side by side
+    return [example(framed(rows), False) for rows in large] + [example(framed(rows), True) for rows in small]
 
 
 if __name__ == "__main__":
-    EXAMPLES.write_text("[\n" + ",\n".join(json.dumps(e) for e in examples()) + "\n]\n")
+    EXAMPLES.write_text("[\n" + ",\n".join(json.dumps(e, separators=(",", ":")) for e in examples()) + "\n]\n")

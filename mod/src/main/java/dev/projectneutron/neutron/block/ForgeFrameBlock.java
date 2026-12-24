@@ -7,7 +7,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
@@ -88,23 +87,15 @@ public class ForgeFrameBlock extends Block {
         return state.setValue(OPENING, beam.opening()).setValue(PLATE, beam.plate());
     }
 
-    /** Turns to the glass beside it, see `ForgeWindow`. Without any it goes on with the frame it is put against, until glass is laid there. */
+    /** Stands in the same wall as the glass or frame it is put against, and turns to its glass, see `ForgeWindow`. */
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
-        Level level = context.getLevel();
         BlockPos pos = context.getClickedPos();
         Direction face = context.getClickedFace();
-        BlockState on = SubLevelAdapter.getNeighborState(level, pos, pos.relative(face.getOpposite()));
-        BlockState state = defaultBlockState().setValue(AXIS, context.getHorizontalDirection().getAxis());
-        if (on.is(this) && face.getAxis() != on.getValue(AXIS)) {
-            Opening opening = on.getValue(OPENING);
-            boolean along = !opening.corner() && (opening.across == 0) == face.getAxis().isHorizontal();
-            state = along ? on.setValue(PLATE, on.getValue(PLATE).other()) : state.setValue(AXIS, on.getValue(AXIS));
-        } else if (on.getBlock() instanceof HeatGlassBlock && face.getAxis() != on.getValue(HeatGlassBlock.AXIS)) {
-            state = state.setValue(AXIS, on.getValue(HeatGlassBlock.AXIS));
-        }
-        ForgeWindow.Beam beam = ForgeWindow.beam(level, pos, state.getValue(AXIS));
-        return beam == null ? state : with(state, beam);
+        BlockState on = SubLevelAdapter.getNeighborState(context.getLevel(), pos, pos.relative(face.getOpposite()));
+        boolean same = (on.is(this) || on.getBlock() instanceof HeatGlassBlock) && face.getAxis() != on.getValue(AXIS);
+        Direction.Axis axis = same ? on.getValue(AXIS) : context.getHorizontalDirection().getAxis();
+        return with(defaultBlockState().setValue(AXIS, axis), ForgeWindow.beam(context.getLevel(), pos, axis));
     }
 
     @Override

@@ -63,6 +63,12 @@ class HeatGlass(unittest.TestCase):
         """`ForgeWindowTest` holds the Java rule against this file."""
         self.assertEqual(json.loads(forge_windows.EXAMPLES.read_text()), forge_windows.examples(), "run `python3 scripts/ship_parts/forge_windows.py`")
 
+    def test_the_game_draws_the_same_faces(self) -> None:
+        """`HeatGlassModelTest` holds the client's model against this file."""
+        self.assertEqual(json.loads(hg.FACES.read_text()), hg.face_examples(), "run `python3 scripts/heat_glass.py`")
+        alone = {"gleam": "0", "turned": "false"} | dict.fromkeys(("left", "right", "up", "down"), "false")
+        self.assertEqual([48, 50], [len(hg.elements(alone, kindled)) for kindled in (False, True)])
+
     def test_a_larger_opening_is_refused(self) -> None:
         for wide, high in ((65, 1), (1, 65)):
             with self.assertRaisesRegex(ValueError, "64 blocks"):
