@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.client.module.MachineFaces.Face;
+import dev.projectneutron.neutron.compat.ShaderPacks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.StillLimits;
 import dev.projectneutron.neutron.module.StillModelEntity;
@@ -29,11 +30,13 @@ import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.AddSectionGeometryEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
 
@@ -42,7 +45,7 @@ import org.slf4j.Logger;
  * the graphics card, drawn by its {@link StillModelRenderer}, however far it reaches and whatever lies in the chunk sections there. Each
  * face has the light of its own place. That is looked at again when the game makes one of these sections anew, as it does when light or
  * blocks change there, and when the light at some places round the keeper is another. The light in the blocks of a ship does not know where
- * she is; so in a hall her models are no brighter by the sky than the hall.
+ * she is; so in a hall no face of her models is brighter by the sky than its place in the hall.
  */
 public final class StillModels extends SimplePreparableReloadListener<Map<ResourceLocation, Map<String, List<Face>>>> {
     private static final Logger LOG = LogUtils.getLogger();
@@ -60,7 +63,6 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
         /** Another one means that the mesh is made anew. */
         Object look = new Object();
         private int[] light;
-        private int hall = 15;
         private boolean asked;
 
         private Lie(StillModelEntity keeper, List<Face> faces) {
@@ -85,24 +87,37 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
             }
         }
 
-        private void look(Level level) {
-            int[] now = Arrays.stream(watched).mapToInt(at -> LevelRenderer.getLightColor(level, at)).toArray();
-            int around = hall(level);
-            if (asked || around != hall || light != null && !Arrays.equals(light, now)) {
+        private void look(StillModelEntity keeper) {
+            Level level = keeper.getLevel();
+            Around around = Around.of(keeper);
+            int[] now = Arrays.stream(watched).mapToInt(at -> around.dim(LevelRenderer.getLightColor(level, at), Vec3.atCenterOf(at))).toArray();
+            if (asked || light != null && !Arrays.equals(light, now)) {
                 look = new Object();
             }
             asked = false;
             light = now;
-            hall = around;
+        }
+    }
+
+    /**
+     * The world round a ship as her models meet it now. `ship` is null on the ground, where a place knows its own light, and with a shader
+     * pack, which does not darken the blocks of a ship either.
+     */
+    private record Around(Level level, BlockPos home, SubLevelAdapter.@Nullable View ship) {
+        static Around of(StillModelEntity keeper) {
+            Level level = keeper.getLevel();
+            BlockPos home = keeper.getBlockPos();
+            return new Around(level, home, ShaderPacks.inUse() || SubLevelAdapter.shipAt(level, home) == null ? null : SubLevelAdapter.viewOf(level, home));
         }
 
-        /** The brightest that the sky is in the world where these models are seen, 15 for those on the ground: their own places say it. */
-        private int hall(Level level) {
-            if (SubLevelAdapter.shipAt(level, watched[0]) == null) {
-                return 15;
+        /** The light of a place aboard, its sky no brighter than in the world there. */
+        int dim(int light, Vec3 at) {
+            if (ship == null) {
+                return light;
             }
-            return Arrays.stream(watched).map(at -> BlockPos.containing(SubLevelAdapter.viewOf(level, at).corner()))
-                .mapToInt(at -> level.isLoaded(at) ? level.getBrightness(LightLayer.SKY, at) : 15).max().orElse(15);
+            Vector3d off = ship.turn().transform(new Vector3d(at.x - home.getX(), at.y - home.getY(), at.z - home.getZ()));
+            BlockPos there = BlockPos.containing(ship.corner().x + off.x, ship.corner().y + off.y, ship.corner().z + off.z);
+            return level.isLoaded(there) ? LightTexture.pack(LightTexture.block(light), Math.min(LightTexture.sky(light), level.getBrightness(LightLayer.SKY, there))) : light;
         }
     }
 
@@ -151,15 +166,16 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
     public static void onClientTick(ClientTickEvent.Post event) {
         Level level = Minecraft.getInstance().level;
-        if (level == null || level.getGameTime() % LOOK_AGAIN != 0) {
+        if (level == null) {
             return;
         }
         for (StillModelEntity keeper : List.copyOf(LIES.keySet())) {
             if (keeper.getLevel() != level) {   // a player who goes to another dimension leaves a world whole: nobody removes its blocks
                 drop(keeper);
+            } else if (Math.floorMod(level.getGameTime() + keeper.getBlockPos().hashCode(), LOOK_AGAIN) == 0) {   // not all of a ship in one tick
+                LIES.get(keeper).look(keeper);
             }
         }
-        LIES.values().forEach(lie -> lie.look(level));
     }
 
     /** The game makes a section anew: a block or the light has changed there. */
@@ -219,14 +235,14 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
     /** Writes faces with the light that is at their places now. */
     static void write(StillModelEntity keeper, List<Face> faces, PoseStack.Pose pose, VertexConsumer out) {
-        int hall = LIES.get(keeper).hall;
+        Around around = Around.of(keeper);
         for (Face f : faces) {
-            MachineRenderer.write(List.of(f), MachineRenderer::shade, light(keeper.getLevel(), keeper.getBlockPos(), f, hall), pose, out, MachineRenderer::sprite);
+            MachineRenderer.write(List.of(f), MachineRenderer::shade, light(around, f), pose, out, MachineRenderer::sprite);
         }
     }
 
     /** The brightest of three places before a face, as one of them may lie in a block. */
-    private static int light(Level level, BlockPos home, Face f, int hall) {
+    private static int light(Around around, Face f) {
         float x = 0, y = 0, z = 0;
         for (int i = 0; i < 12; i += 3) {
             x += f.at()[i] / 4;
@@ -235,10 +251,10 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
         }
         int block = 0, sky = 0;
         for (float way : new float[] {0.1f, 0.6f, 1.1f}) {
-            int here = LevelRenderer.getLightColor(level, home.offset((int) Math.floor(x + way * f.normal().x), (int) Math.floor(y + way * f.normal().y), (int) Math.floor(z + way * f.normal().z)));
+            int here = LevelRenderer.getLightColor(around.level, around.home.offset((int) Math.floor(x + way * f.normal().x), (int) Math.floor(y + way * f.normal().y), (int) Math.floor(z + way * f.normal().z)));
             block = Math.max(block, LightTexture.block(here));
             sky = Math.max(sky, LightTexture.sky(here));
         }
-        return LightTexture.pack(block, Math.min(sky, hall));
+        return around.dim(LightTexture.pack(block, sky), Vec3.atLowerCornerOf(around.home).add(x + 0.6 * f.normal().x, y + 0.6 * f.normal().y, z + 0.6 * f.normal().z));
     }
 }
