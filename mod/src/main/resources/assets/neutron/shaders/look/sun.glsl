@@ -21,7 +21,7 @@ vec3 times(vec3 c, vec3 by) {
 float golden(vec3 c) {
     float most = max(c.r, max(c.g, c.b)) + 0.001;
     float redder = (c.r - c.g) / most;
-    return smoothstep(0.08, 0.24, (min(c.r, c.g) - c.b) / most) * smoothstep(0.0, 0.08, redder) * (1.0 - smoothstep(0.25, 0.45, redder));
+    return smoothstep(0.07, 0.19, (min(c.r, c.g) - c.b) / most) * smoothstep(0.0, 0.08, redder) * (1.0 - smoothstep(0.25, 0.45, redder));
 }
 
 // How much a surface seems to be in the light when only its colour is known: the bright ones are.
@@ -47,9 +47,11 @@ vec3 inLight(vec3 c, float lit, float low, float night, float open, float shines
 
     vec3 shade = mix(mix(vec3(0.95, 0.98, 1.03), vec3(1.1), low), vec3(1.08, 1.12, 1.08), night);
     vec3 sun = night > 0.5 ? vec3(1.16, 1.24, 1.24) : mix(vec3(1.16, 1.1, 1.0), vec3(1.7, 1.18, 0.6), low);
-    // Metal takes less of the sun than white does, and gets deeper and redder instead of brighter.
-    vec3 metal = mix(vec3(1.0), vec3(0.93, 0.84, 0.74), gold * (1.0 - night));
-    return times(seen, mix(vec3(1.0), shade * metal * mix(vec3(1.0), sun, turned * (1.0 - 0.6 * gold)), reached));
+    seen = times(seen, mix(vec3(1.0), shade * mix(vec3(1.0), sun, turned), reached));
+
+    // Gold keeps the colour the game gives it; the evening sun only warms it a little, without making it brighter.
+    vec3 metal = c * mix(vec3(1.0), vec3(1.0, 0.96, 0.88), turned * low * (1.0 - night) * reached);
+    return mix(seen, metal, gold * (1.0 - shines));
 }
 
 vec3 skyOf(vec3 c, float low, float night) {
