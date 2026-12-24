@@ -32,6 +32,13 @@ final class MuzzleBlastTest {
     }
 
     @Test
+    void whoStandsNearIsShakenAsStronglyAsTheShotIs() {
+        assertEquals(CameraShake.degrees(1.0f, 0.0) / 8.0, CameraShake.degrees(0.125f, 0.0), 1e-9, "a deck gun beside a great one");
+        assertEquals(CameraShake.degrees(1.0f, 0.0) / 2.0, CameraShake.degrees(1.0f, 30.0), 1e-9);
+        assertTrue(CameraShake.degrees(1.0f, 0.0) < 2.0, "never so much that one loses the horizon");
+    }
+
+    @Test
     void smokeStaysWholeAndThenFallsApart() {
         assertEquals(0, GunSmoke.step(0, 100));
         assertEquals(0, GunSmoke.step(55, 100));

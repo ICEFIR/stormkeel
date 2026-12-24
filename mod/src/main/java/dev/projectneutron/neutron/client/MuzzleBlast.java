@@ -8,7 +8,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -18,12 +17,15 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** Flash, smoke and thunder at the mouth of a gun that has fired, as big as its bore. */
+/**
+ * Fire, smoke, thunder and shake of a gun that has fired. All of it follows one number, the strength of the shot: 1 for a bore of
+ * {@link #WRITTEN_FOR}, and less for a smaller gun.
+ */
 final class MuzzleBlast {
-    /** From this bore on, in blocks, a gun throws heavy smoke that rolls and stays. */
-    static final float GREAT = 0.3f;
-    /** The bore for which the numbers below are written. */
+    /** The bore, in blocks, for which the numbers below are written. */
     private static final float WRITTEN_FOR = 0.8f;
+    /** From this bore on, in blocks, a gun sounds like a great one. */
+    static final float GREAT = 0.3f;
     /** It is heard this many blocks away for each block of its bore. */
     private static final float HEARD = 640.0f;
     /** From the first of these to the second the near sound of a great gun goes over into the one from afar. */
@@ -41,58 +43,87 @@ final class MuzzleBlast {
     }
 
     static void show(ClientLevel level, Vec3 muzzle, Vec3 way, GunTuning.Bore bore, float part) {
-        float caliber = bore.caliber();
+        float strength = bore.caliber() / WRITTEN_FOR;
+        double distance = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceTo(muzzle);
         if (level.random.nextFloat() < part) {
-            thunder(muzzle, caliber);
+            thunder(muzzle, distance, bore.caliber());
+            CameraShake.add(strength, distance, late(distance));
         }
-        level.addAlwaysVisibleParticle(ParticleTypes.FLASH, true, muzzle.x, muzzle.y, muzzle.z, 0.0, 0.0, 0.0);
-        if (caliber >= GREAT) {
-            great(level, muzzle, way, caliber / WRITTEN_FOR, part);
-            return;
+        int lit = Math.round(2.0f * strength);      // ticks; none for a small gun
+        if (lit > 0 && distance < LIGHTS * strength) {
+            level.setSkyFlashTime(lit);      // as lightning does, so that barrel, deck and smoke are lit
         }
-        Impacts.burst(level, ParticleTypes.FLAME, muzzle, way, Impacts.count(level, 24, part), 0.45, 0.1, 1.0f);
-        Impacts.burst(level, ParticleTypes.LAVA, muzzle, way, Impacts.count(level, 4, part), 0.2, 0.1, 1.0f);
-        Impacts.burst(level, ParticleTypes.LARGE_SMOKE, muzzle, way, Impacts.count(level, 16, part), 0.25, 0.08, 1.0f);
-        Impacts.burst(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, muzzle, way, Impacts.count(level, 8, part), 0.12, 0.03, 1.0f);
+        blast(level, muzzle, way, strength, part);
     }
 
+    /** So far away, in blocks, a shot of strength 1 lights what one sees. */
+    private static final double LIGHTS = 160.0;
+
     /**
-     * One kind of piece in the blast of a great gun, for a bore of {@link #WRITTEN_FOR}; lengths and speeds grow with the bore. `least` and `more`:
-     * at least so much, and up to so much more by chance.
+     * One kind of piece in the blast, for strength 1. Lengths, speeds and sizes go with the strength. `least` and `more`: at least so much, and up to
+     * so much more by chance.
      *
      * @param count  so many of them
+     * @param ahead  blocks before the mouth where it is born; the farther out, the smaller it is
      * @param along  blocks a tick along the bore
      * @param aside  blocks a tick to the side, as a spread around 0; for a ring, at least that
      * @param born   size at birth, from the middle to the edge, and `grown`: at the end
      * @param life   ticks
-     * @param cools  ticks until fire has become smoke; {@link #NEVER}: it goes out as fire
+     * @param cools  ticks until fire has become smoke; {@link GunSmoke#FIRE}: it goes out as fire, {@link GunSmoke#CORE}: as the white heart of it
      */
-    private record Piece(int count, Range along, Range aside, boolean ring, float born, Range grown, Range life, Range cools) {}
+    private record Piece(int count, Range ahead, Range along, Range aside, boolean ring, float born, Range grown, Range life, Range cools) {}
 
     private record Range(double least, double more) {
+        double at(double share) {
+            return least + more * share;
+        }
+
         double any(RandomSource random) {
-            return least + more * random.nextDouble();
+            return at(random.nextDouble());
         }
     }
 
-    private static final Range NEVER = new Range(1000, 0);
+    private static final Range NONE = new Range(0, 0), FIRE = new Range(GunSmoke.FIRE, 0), CORE = new Range(GunSmoke.CORE, 0);
     /** What all have in common, brake, rise and roll, stands in {@link GunSmoke}. */
-    private static final List<Piece> GREAT_BLAST = List.of(
-        new Piece(5, new Range(0.3, 0), new Range(0.15, 0), false, 2.4f, new Range(5.0, 0), new Range(4, 3), NEVER),               // the ball of fire at the mouth
-        new Piece(34, new Range(0.6, 3.9), new Range(0.24, 0), false, 1.1f, new Range(1.6, 1.4), new Range(5, 5), NEVER),          // the tongue that shoots out of it
-        new Piece(90, new Range(0.2, 3.6), new Range(0.25, 0), false, 1.3f, new Range(3.0, 1.8), new Range(100, 100), new Range(3, 5)),   // smoke that is thrown far out
-        new Piece(36, new Range(0.35, 0), new Range(0.5, 0.7), true, 1.2f, new Range(2.6, 1.4), new Range(80, 80), new Range(2, 3))       // and to all sides
+    private static final List<Piece> BLAST = List.of(
+        new Piece(26, new Range(0, 15), new Range(0.4, 1.0), new Range(0.1, 0), false, 1.8f, new Range(2.4, 0.8), new Range(4, 3), CORE),        // the white heart of the fire
+        new Piece(50, new Range(0, 22), new Range(0.5, 1.8), new Range(0.26, 0), false, 1.7f, new Range(2.8, 1.6), new Range(6, 5), FIRE),       // the tongue around it, three to four barrels wide out
+        new Piece(8, NONE, new Range(0.4, 0), new Range(0.3, 0), false, 2.6f, new Range(5.5, 0), new Range(5, 3), FIRE),                         // the ball at the mouth
+        new Piece(90, NONE, new Range(0.2, 3.6), new Range(0.25, 0), false, 1.3f, new Range(3.0, 1.8), new Range(100, 100), new Range(4, 6)),    // smoke that is thrown far out
+        new Piece(36, NONE, new Range(0.35, 0), new Range(0.5, 0.7), true, 1.2f, new Range(2.6, 1.4), new Range(80, 80), new Range(3, 4))        // and to all sides
     );
+    /** Longer than this, in ticks, only smoke lives, and that of a weaker shot is gone sooner. */
+    private static final int SMOKE = 20;
 
-    private static void great(ClientLevel level, Vec3 muzzle, Vec3 way, float size, float part) {
+    private static void blast(ClientLevel level, Vec3 muzzle, Vec3 way, float strength, float part) {
         RandomSource random = level.random;
-        for (Piece piece : GREAT_BLAST) {
-            for (int i = puffs(level, piece.count, part); i > 0; i--) {
+        Vec3 sky = sky(level), sun = sun(level);
+        for (Piece piece : BLAST) {
+            for (int i = puffs(level, piece.count, part * Math.min(1.0f, 0.25f + 0.75f * strength)); i > 0; i--) {
+                double out = random.nextDouble(), life = piece.life.any(random);
+                float size = strength * (piece.ahead.more > 0 ? 1.0f - 0.55f * (float) out : 1.0f);
                 Vec3 side = aside(random, way);
-                side = (piece.ring ? side.normalize() : side).scale(piece.aside.any(random));
-                puff(muzzle, way.scale(piece.along.any(random)).add(side).scale(size), size, piece.born, (float) piece.grown.any(random), (int) piece.life.any(random), (int) piece.cools.any(random));
+                Vec3 speed = way.scale(piece.along.any(random)).add((piece.ring ? side.normalize() : side).scale(piece.aside.any(random)));
+                Vec3 at = muzzle.add(way.scale(piece.ahead.at(out) * strength));
+                if (!(Minecraft.getInstance().particleEngine.createParticle(NeutronParticles.GUN_SMOKE.get(), at.x, at.y, at.z, speed.x * strength, speed.y * strength, speed.z * strength) instanceof GunSmoke puff)) {
+                    continue;
+                }
+                puff.become(piece.born * size, (float) piece.grown.any(random) * size, (int) (life > SMOKE ? life * Math.min(1.0f, 0.3f + 0.7f * strength) : life), (int) piece.cools.any(random),
+                    sky.scale(1.0 + 0.3 * side.normalize().dot(sun)));      // the side of the cloud towards the sun is lighter
             }
         }
+    }
+
+    /** What the sky adds to the grey of smoke: nothing by day, the colour of the sunrise when there is one. */
+    private static Vec3 sky(ClientLevel level) {
+        float[] glow = level.effects().getSunriseColor(level.getTimeOfDay(1.0f), 1.0f);
+        return glow == null ? new Vec3(1.0, 1.0, 1.0) : new Vec3(1.0, 1.0, 1.0).lerp(new Vec3(0.4 + glow[0], 0.4 + glow[1], 0.4 + glow[2]), 0.6 * glow[3]);
+    }
+
+    /** The way to the sun, or away from the moon at night. */
+    private static Vec3 sun(ClientLevel level) {
+        double turn = level.getSunAngle(1.0f);
+        return new Vec3(-Math.sin(turn), Math.cos(turn), 0.0);
     }
 
     private static int puffs(ClientLevel level, int all, float part) {
@@ -105,20 +136,13 @@ final class MuzzleBlast {
         return any.subtract(way.scale(any.dot(way)));
     }
 
-    private static void puff(Vec3 at, Vec3 speed, float size, float from, float to, int lifetime, int hot) {
-        if (Minecraft.getInstance().particleEngine.createParticle(NeutronParticles.GUN_SMOKE.get(), at.x, at.y, at.z, speed.x, speed.y, speed.z) instanceof GunSmoke puff) {
-            puff.become(from * size, to * size, lifetime, hot);
-        }
-    }
-
     // --- Thunder ---
 
     /**
      * Minecraft lets a sound fade out over a few blocks, so how loud it is here is worked out by ourselves. Several guns of one battery are not made
      * one: their own sounds add up to the salvo.
      */
-    private static void thunder(Vec3 muzzle, float caliber) {
-        double distance = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceTo(muzzle);
+    private static void thunder(Vec3 muzzle, double distance, float caliber) {
         double loud = 1.0 - distance / (HEARD * caliber);
         int late = late(distance);
         if (caliber < GREAT) {
