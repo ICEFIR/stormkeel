@@ -167,7 +167,7 @@ public final class ShieldSheets {
     }
 
     /** After which share of a straight way something comes from outside through one that is pushed so far, or infinity. As in Rust, which decides. */
-    double entry(Vec3 from, Vec3 to, Vec2[] pushes) {
+    public double entry(Vec3 from, Vec3 to, Vec2[] pushes) {
         double first = Double.POSITIVE_INFINITY;
         for (int i = 0; i < all.size(); i++) {
             Sheet sheet = all.get(i);
