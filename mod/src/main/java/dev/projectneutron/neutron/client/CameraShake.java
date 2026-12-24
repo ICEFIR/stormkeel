@@ -2,7 +2,6 @@ package dev.projectneutron.neutron.client;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 
@@ -36,9 +35,12 @@ final class CameraShake {
     }
 
     static void onTick(ClientTickEvent.Post event) {
-        if (Minecraft.getInstance().isPaused()) {
-            return;
+        if (!Minecraft.getInstance().isPaused()) {
+            tick();
         }
+    }
+
+    static void tick() {
         ticks++;
         before = now;
         now = now * FADES < NOTHING ? 0.0 : now * FADES;
@@ -61,7 +63,12 @@ final class CameraShake {
         }
     }
 
-    static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+    static double now() {
+        return now;
+    }
+
+    /** The world it came from is gone. */
+    static void forget() {
         COMING.clear();
         before = now = 0.0;
     }

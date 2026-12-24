@@ -1,9 +1,14 @@
 package dev.projectneutron.neutron.client;
 
+import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.sim.GunTuning;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
+import java.util.stream.Stream;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -36,6 +41,70 @@ final class MuzzleBlastTest {
         assertEquals(CameraShake.degrees(1.0f, 0.0) / 8.0, CameraShake.degrees(0.125f, 0.0), 1e-9, "a deck gun beside a great one");
         assertEquals(CameraShake.degrees(1.0f, 0.0) / 2.0, CameraShake.degrees(1.0f, 30.0), 1e-9);
         assertTrue(CameraShake.degrees(1.0f, 0.0) < 2.0, "never so much that one loses the horizon");
+    }
+
+    @Test
+    void theFireIsAsLargeAsItShouldBe() {
+        double tongue = MuzzleBlast.reach(MuzzleBlast.TONGUE), ball = MuzzleBlast.breadth(MuzzleBlast.BALL), smoke = MuzzleBlast.reach(MuzzleBlast.SMOKE_AHEAD);
+        assertTrue(tongue >= 25.0 && tongue <= 30.0, "tongue " + tongue);
+        assertEquals(21.0, ball, 2.0, "three times a barrel that is seven wide");
+        assertTrue(smoke >= 33.0 && smoke <= 42.0, "smoke " + smoke);
+    }
+
+    @Test
+    void nothingIsLeftOfAWorldThatIsGone() {
+        ShellRenderer.forget();
+        CameraShake.add(1.0f, 0.0, 0);
+        CameraShake.tick();
+        assertTrue(CameraShake.now() > 0.0);
+        CameraShake.add(1.0f, 100.0, 3);
+        GunSmoke.flash(Vec3.ZERO, 20.0, 100);
+        assertTrue(GunSmoke.lit(Vec3.ZERO, 50, 100) > 0.0f);
+
+        ShellRenderer.forget();
+        assertEquals(0.0, CameraShake.now());
+        assertEquals(0.0f, GunSmoke.lit(Vec3.ZERO, 50, 100));
+        for (int i = 0; i < 10; i++) {
+            CameraShake.tick();
+            assertEquals(0.0, CameraShake.now(), "a blow that was still on its way");
+        }
+    }
+
+    @Test
+    void aFlashMakesRoomAsSoonAsItIsOut() {
+        ShellRenderer.forget();
+        for (int i = 0; i < 16; i++) {
+            GunSmoke.flash(Vec3.ZERO, 20.0, 100);
+        }
+        Vec3 elsewhere = new Vec3(500.0, 0.0, 0.0);
+        GunSmoke.flash(elsewhere, 20.0, 103);
+        assertEquals(0.0f, GunSmoke.lit(elsewhere, 50, 103), "all places are taken as long as they glow");
+        GunSmoke.flash(elsewhere, 20.0, 104);
+        assertEquals(1.0f, GunSmoke.lit(elsewhere, 50, 104));
+        ShellRenderer.forget();
+    }
+
+    @Test
+    void anUnknownGunTakesNothingFromTheOthers() {
+        long shots = Stream.concat(Stream.of(round(NeutronFlightsPayload.LAUNCHED, GunTuning.GREAT_GUN.id()), round(NeutronFlightsPayload.LAUNCHED | NeutronFlightsPayload.MISSILE, 0)),
+            Stream.generate(() -> round(NeutronFlightsPayload.LAUNCHED, 250)).limit(100)).filter(MuzzleBlast::isShot).count();
+        assertEquals(1, shots);
+        assertEquals(1.0f, MuzzleBlast.part(shots));
+        assertFalse(MuzzleBlast.isShot(round(NeutronFlightsPayload.WHY_MASK, GunTuning.GREAT_GUN.id())), "it flies already");
+    }
+
+    private static NeutronFlightsPayload.Round round(int why, int gun) {
+        return new NeutronFlightsPayload.Round(1, why, Vec3.ZERO, new Vec3(1.0, 0.0, 0.0), gun);
+    }
+
+    @Test
+    void theThunderEndsWhereRoundsAreNoLongerToldOf() {
+        assertEquals(1.0, MuzzleBlast.loud(0.0, 1.0f));
+        double inside = MuzzleBlast.loud(NeutronFlightsPayload.SEEN_FROM - 1.0, 1.0f);
+        assertTrue(inside > 0.0 && inside < 0.01);
+        assertEquals(0.0, MuzzleBlast.loud(NeutronFlightsPayload.SEEN_FROM, 1.0f));
+        assertEquals(0.0, MuzzleBlast.loud(NeutronFlightsPayload.SEEN_FROM, 2.0f), "nor is a larger gun cut off");
+        assertEquals(0.0, MuzzleBlast.loud(NeutronFlightsPayload.SEEN_FROM / 8.0, 0.125f));
     }
 
     @Test

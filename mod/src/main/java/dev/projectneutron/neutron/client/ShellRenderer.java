@@ -92,9 +92,16 @@ final class ShellRenderer {
     }
 
     static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        forget();
+        level = null;
+    }
+
+    /** All that belongs to a world that is gone. */
+    static void forget() {
         SHELLS.clear();
         Impacts.clear();
-        level = null;
+        GunSmoke.forget();
+        CameraShake.forget();
     }
 
     static void accept(NeutronFlightsPayload payload) {
@@ -112,7 +119,7 @@ final class ShellRenderer {
             }
         }
         Vec3 viewer = viewerEye();
-        long fired = payload.rounds().stream().filter(round -> !round.isMissile() && round.reason() == NeutronFlightsPayload.LAUNCHED).count();
+        long fired = payload.rounds().stream().filter(MuzzleBlast::isShot).count();
         for (NeutronFlightsPayload.Round round : payload.rounds()) {
             if (round.isMissile() && ClientMissileTracker.isMissileOutOfRange(round.at(), viewer)) {
                 SHELLS.remove(round.id());
@@ -122,13 +129,11 @@ final class ShellRenderer {
             if (shell == null) {
                 ClientMissileTracker.makeRoom(SHELLS, s -> s.at, viewer);
                 SHELLS.put(round.id(), new Shell(round.at(), round.speed(), round.isMissile(), round.isBurning()));
-                if (round.reason() == NeutronFlightsPayload.LAUNCHED) {
-                    if (round.isMissile()) {
-                        MissileRenderer.coldLaunch(level, round.at(), round.speed());
-                    } else {
-                        Vec3 way = round.speed().normalize();
-                        MuzzleBlast.show(level, round.at().add(way.scale(BARREL)), way, GunTuning.bore(round.gun()), MuzzleBlast.part(fired));
-                    }
+                if (MuzzleBlast.isShot(round)) {
+                    Vec3 way = round.speed().normalize();
+                    MuzzleBlast.show(level, round.at().add(way.scale(BARREL)), way, GunTuning.bore(round.gun()), MuzzleBlast.part(fired));
+                } else if (round.isMissile() && round.reason() == NeutronFlightsPayload.LAUNCHED) {
+                    MissileRenderer.coldLaunch(level, round.at(), round.speed());
                 }
             } else {
                 shell.told = round.at();
@@ -147,8 +152,7 @@ final class ShellRenderer {
     private static void forgetOtherWorlds() {
         ClientLevel now = Minecraft.getInstance().level;
         if (level != now) {
-            SHELLS.clear();
-            Impacts.clear();
+            forget();
             level = now;
         }
     }

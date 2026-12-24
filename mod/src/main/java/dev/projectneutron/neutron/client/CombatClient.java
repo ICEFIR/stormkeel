@@ -20,11 +20,10 @@ public final class CombatClient {
         NeoForge.EVENT_BUS.addListener(DeckGunRenderer::onAttackKey);
         ShellRenderer.register(modEventBus);
         modEventBus.addListener(GunSmoke::register);
-        NeoForge.EVENT_BUS.addListener(CameraShake::onTick);
         NeoForge.EVENT_BUS.addListener(CameraShake::onAngles);
-        NeoForge.EVENT_BUS.addListener(CameraShake::onClientLoggingOut);
         CombatNetworking.registerFlightsHandler(ShellRenderer::accept);
         NeoForge.EVENT_BUS.addListener(ShellRenderer::onTick);
+        NeoForge.EVENT_BUS.addListener(CameraShake::onTick);      // behind it, because it forgets worlds that are gone
         NeoForge.EVENT_BUS.addListener(ShellRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(ShellRenderer::onClientLoggingOut);
     }

@@ -43,20 +43,25 @@ final class GunSmoke extends TextureSheetParticle {
     private static final int GLOWS = 4;   // ticks
     private static final Deque<Flash> FLASHES = new ArrayDeque<>();
 
-    static void flash(ClientLevel level, Vec3 at, double reach) {
-        long now = level.getGameTime();
-        FLASHES.removeIf(old -> now - old.tick > GLOWS || now < old.tick);
+    static void flash(Vec3 at, double reach, long now) {
+        FLASHES.removeIf(old -> now - old.tick >= GLOWS || now < old.tick);
         if (FLASHES.size() < 16) {
             FLASHES.add(new Flash(at, reach, now));
         }
     }
 
-    private float litNow() {
+    /** The world they shone in is gone. */
+    static void forget() {
+        FLASHES.clear();
+    }
+
+    /** How brightly the flashes light a puff that is {@code age} ticks old, 0 to 1. */
+    static float lit(Vec3 place, int age, long now) {
         float most = 0.0f;
         for (Flash flash : FLASHES) {
-            long since = level.getGameTime() - flash.tick;
+            long since = now - flash.tick;
             if (since >= 0 && since < GLOWS && age > since) {      // not on what the same shot has thrown out
-                double near = 1.0 - flash.at.distanceTo(new Vec3(x, y, z)) / flash.reach;
+                double near = 1.0 - flash.at.distanceTo(place) / flash.reach;
                 most = Math.max(most, (float) near * (1.0f - (float) since / GLOWS));
             }
         }
@@ -102,10 +107,15 @@ final class GunSmoke extends TextureSheetParticle {
         look();
     }
 
+    /** So far, in blocks, the air lets a puff come in so many ticks. */
+    static double way(double speed, int ticks) {
+        return speed * (1.0 - Math.pow(BRAKE, ticks)) / (1.0 - BRAKE);
+    }
+
     private void look() {
         quadSize = size(age);
         setSpriteAt(step(age, lifetime));
-        lit = FLASHES.isEmpty() ? 0.0f : litNow();
+        lit = FLASHES.isEmpty() ? 0.0f : lit(new Vec3(x, y, z), age, level.getGameTime());
         float cooled = Math.min(1.0f, (float) age / Math.min(hot, lifetime)) * (hot == CORE ? 0.3f : 1.0f);
         if (cooled < 0.5f) {
             setColor(1.0f, Mth.lerp(cooled * 2.0f, 0.97f, 0.66f), Mth.lerp(cooled * 2.0f, 0.82f, 0.2f));
