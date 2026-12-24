@@ -49,8 +49,9 @@ fn share(w: &WorldSim, id: u32) -> f32 {
 }
 
 /// Tag, shield and flags of every hit.
+/// Of each hit the shot, the shield, and whether it bounced or broke it; not how heavy it was.
 fn hits(events: &[RawEvent]) -> Vec<(u32, u32, u32)> {
-    events.iter().filter(|e| e.opcode == EVT_SHIELD_HIT).map(|e| (e.tag_or_bloc, e.primary_u64 as u32, (e.primary_u64 >> 32) as u32)).collect()
+    events.iter().filter(|e| e.opcode == EVT_SHIELD_HIT).map(|e| (e.tag_or_bloc, e.primary_u64 as u32, (e.primary_u64 >> 32) as u32 & 0xFF)).collect()
 }
 
 fn steps(events: &[RawEvent]) -> Vec<(u32, u32)> {
@@ -667,6 +668,21 @@ fn a_hit_says_which_sheet_even_if_that_was_pushed_away() {
     let (from, to) = (GAP_FAR - Vec3::Z * 60.0, GAP_FAR - Vec3::Z * 80.0);
     assert_eq!(sheet_of(&run(&mut w, 0.0, &shot(4, AP, 1.0, &[(SHIP, from, to)]))), Some(told[0].0));
     assert_eq!(sheet_of(&run(&mut dwarven_ship(), 0.0, &shot(4, AP, 1.0, &[(SHIP, from, to)]))), None);
+}
+
+/// For the eye: it grows with the damage, and neither the shield nor what is left of it matters.
+#[test]
+fn a_hit_says_how_heavy_it_was() {
+    let mut w = one_shield();
+    let mut heavy = |damage: f32| {
+        run(&mut w, 0.0, &[RawCommand::shield_restore(1, 1.0, 0.0, 0.0, false)]);
+        let events = run(&mut w, 0.0, &shot(4, AP, damage, &[(1, at(20.0), at(0.0))]));
+        events.iter().find(|e| e.opcode == EVT_SHIELD_HIT).map(|e| (e.primary_u64 >> 48) as u32 & 0xFF).unwrap()
+    };
+    let all = [5.0, 28.0, 60.0, 420.0, 1600.0, 1e6].map(&mut heavy);
+    assert!(all.is_sorted_by(|a, b| a < b), "{all:?}");
+    assert_eq!((all[0], all[5]), (0, 255));
+    assert!((40..60).contains(&all[1]) && (80..95).contains(&all[2]) && all[4] > 230, "an arrow, a gun of 100 mm and one of 800: {all:?}");
 }
 
 #[test]
