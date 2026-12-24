@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
+import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.net.ShellFlight;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -102,7 +103,7 @@ final class ShellRenderer {
                 SHELLS.put(round.id(), new Shell(round.at(), round.speed()));
                 if (round.why() == NeutronFlightsPayload.LAUNCHED) {
                     Vec3 way = round.speed().normalize();
-                    MuzzleBlast.show(level, round.at().add(way.scale(BARREL)), way, round.caliber(), MuzzleBlast.part(fired));
+                    MuzzleBlast.show(level, round.at().add(way.scale(BARREL)), way, GunTuning.bore(round.gun()), MuzzleBlast.part(fired));
                 }
             } else {
                 shell.told = round.at();

@@ -1,14 +1,17 @@
 package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.NeutronParticles;
+import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sound.NeutronSounds;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
 
@@ -20,8 +23,10 @@ final class MuzzleBlast {
     private static final float WRITTEN_FOR = 0.8f;
     /** It is heard this many blocks away for each block of its bore. */
     private static final float HEARD = 640.0f;
-    /** From here on only the roll of it arrives. */
-    static final double FAR = 120.0;
+    /** From the first of these to the second its crack goes over into the roll that is all one hears from afar. */
+    static final double ROLLS_FROM = 80.0, ONLY_ROLLS = 140.0;
+    /** Of the loudest there is: three guns together must not be cut off. */
+    private static final float LOUD = 0.7f;
     /** More shots than this in one tick share the smoke and thunder of so many. */
     private static final int WHOLE = 12;
     /** Blocks in a tick. */
@@ -34,9 +39,10 @@ final class MuzzleBlast {
         return Math.min(1.0f, (float) WHOLE / Math.max(1L, fired));
     }
 
-    static void show(ClientLevel level, Vec3 muzzle, Vec3 way, float caliber, float part) {
+    static void show(ClientLevel level, Vec3 muzzle, Vec3 way, GunTuning.Bore bore, float part) {
+        float caliber = bore.caliber();
         if (level.random.nextFloat() < part) {
-            thunder(level, muzzle, caliber);
+            thunder(level.random, muzzle, caliber);
         }
         level.addAlwaysVisibleParticle(ParticleTypes.FLASH, true, muzzle.x, muzzle.y, muzzle.z, 0.0, 0.0, 0.0);
         if (caliber >= GREAT) {
@@ -88,27 +94,28 @@ final class MuzzleBlast {
 
     // --- Thunder ---
 
-    private static void thunder(ClientLevel level, Vec3 muzzle, float caliber) {
-        Minecraft mc = Minecraft.getInstance();
-        double distance = mc.gameRenderer.getMainCamera().getPosition().distanceTo(muzzle);
-        SoundEvent sound = NeutronSounds.bySoundId(soundAt(distance, caliber));
-        if (sound == null || distance > HEARD * caliber) {
-            return;
-        }
+    /** Minecraft lets a sound fade out over a few blocks, so how loud it is here is worked out by ourselves. */
+    private static void thunder(RandomSource random, Vec3 muzzle, float caliber) {
+        double distance = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceTo(muzzle);
+        double loud = LOUD * (1.0 - distance / (HEARD * caliber)), far = caliber >= GREAT ? far(distance) : 0.0;
         // Several guns of one battery are not one sound played over itself.
-        float pitch = (caliber >= GREAT ? 1.0f : 1.45f) * (0.96f + 0.08f * level.random.nextFloat());
-        mc.getSoundManager().playDelayed(new SimpleSoundInstance(
-            sound, SoundSource.BLOCKS, volume(caliber), pitch, RandomSource.create(level.random.nextLong()), muzzle.x, muzzle.y, muzzle.z
-        ), late(distance));
+        float pitch = (caliber >= GREAT ? 1.0f : 1.45f) * (0.96f + 0.08f * random.nextFloat());
+        sound(NativeSimBridge.SOUND_LEVIATHAN_CANNON, muzzle, loud * (1.0 - far), pitch, late(distance));
+        sound(NativeSimBridge.SOUND_LEVIATHAN_DISTANT, muzzle, loud * far, pitch, late(distance));
     }
 
-    static int soundAt(double distance, float caliber) {
-        return caliber >= GREAT && distance > FAR ? NativeSimBridge.SOUND_LEVIATHAN_DISTANT : NativeSimBridge.SOUND_LEVIATHAN_CANNON;
+    private static void sound(int id, Vec3 at, double loud, float pitch, int late) {
+        SoundEvent sound = NeutronSounds.bySoundId(id);
+        if (sound != null && loud > 0.01) {
+            Minecraft.getInstance().getSoundManager().playDelayed(new SimpleSoundInstance(
+                sound.getLocation(), SoundSource.BLOCKS, (float) loud, pitch, SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.NONE, at.x, at.y, at.z, false
+            ), late);
+        }
     }
 
-    /** The game lets a sound of volume 1 fade out over 16 blocks, and a louder one that much farther. */
-    static float volume(float caliber) {
-        return HEARD * caliber / 16.0f;
+    /** How much of the sound is the roll from afar. */
+    static double far(double distance) {
+        return Mth.clamp((distance - ROLLS_FROM) / (ONLY_ROLLS - ROLLS_FROM), 0.0, 1.0);
     }
 
     static int late(double distance) {

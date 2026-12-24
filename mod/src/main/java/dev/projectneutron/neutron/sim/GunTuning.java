@@ -26,12 +26,17 @@ public record GunTuning(int id, float turnPerTick, float traverse, float lowest,
     /** One of the Leviathan's three. */
     public static final GunTuning GREAT_GUN = read("great_gun_800_old");
 
-    private static final Map<Integer, Float> CALIBERS =
-        guns().stream().collect(Collectors.toMap(gun -> (int) number(gun, "id"), gun -> number(gun, "caliber_mm") / 1000.0f));
+    /** Of any make of gun: how wide it is and how long the barrel, in blocks. */
+    public record Bore(float caliber, float length) {
+        private static final Bore NONE = new Bore(0.0f, 0.0f);
+    }
 
-    /** How wide the bore of a make of gun is, in blocks; 0 if there is no such make. */
-    public static float caliber(int id) {
-        return CALIBERS.getOrDefault(id, 0.0f);
+    private static final Map<Integer, Bore> BORES =
+        guns().stream().collect(Collectors.toMap(gun -> (int) number(gun, "id"), gun -> new Bore(number(gun, "caliber_mm") / 1000.0f, number(gun, "barrel_length"))));
+
+    /** Both are 0 if there is no such make. */
+    public static Bore bore(int id) {
+        return BORES.getOrDefault(id, Bore.NONE);
     }
 
     private static GunTuning read(String key) {

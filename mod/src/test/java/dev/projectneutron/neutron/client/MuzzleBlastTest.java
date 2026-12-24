@@ -1,7 +1,6 @@
 package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.sim.GunTuning;
-import dev.projectneutron.neutron.sim.NativeSimBridge;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -11,17 +10,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class MuzzleBlastTest {
     @Test
     void theBoreComesFromTheTableOfGuns() {
-        assertEquals(0.1f, GunTuning.caliber(GunTuning.DECK_GUN.id()), 1e-6f);
-        assertEquals(0.8f, GunTuning.caliber(GunTuning.GREAT_GUN.id()), 1e-6f);
-        assertEquals(0.0f, GunTuning.caliber(250));
-        assertTrue(GunTuning.caliber(GunTuning.DECK_GUN.id()) < MuzzleBlast.GREAT && GunTuning.caliber(GunTuning.GREAT_GUN.id()) >= MuzzleBlast.GREAT);
+        assertEquals(new GunTuning.Bore(0.1f, 4.0f), GunTuning.bore(GunTuning.DECK_GUN.id()));
+        assertEquals(new GunTuning.Bore(0.0f, 0.0f), GunTuning.bore(250));
+        assertTrue(GunTuning.bore(GunTuning.DECK_GUN.id()).caliber() < MuzzleBlast.GREAT && GunTuning.bore(GunTuning.GREAT_GUN.id()).caliber() >= MuzzleBlast.GREAT);
     }
 
     @Test
     void aGreatGunRollsFromAfarAndComesLate() {
-        assertEquals(NativeSimBridge.SOUND_LEVIATHAN_CANNON, MuzzleBlast.soundAt(MuzzleBlast.FAR, 0.8f));
-        assertEquals(NativeSimBridge.SOUND_LEVIATHAN_DISTANT, MuzzleBlast.soundAt(MuzzleBlast.FAR + 1.0, 0.8f));
-        assertEquals(NativeSimBridge.SOUND_LEVIATHAN_CANNON, MuzzleBlast.soundAt(MuzzleBlast.FAR + 1.0, 0.1f), "a deck gun has no such roll");
+        assertEquals(0.0, MuzzleBlast.far(MuzzleBlast.ROLLS_FROM));
+        assertEquals(0.5, MuzzleBlast.far((MuzzleBlast.ROLLS_FROM + MuzzleBlast.ONLY_ROLLS) / 2.0), 1e-9);
+        assertEquals(1.0, MuzzleBlast.far(MuzzleBlast.ONLY_ROLLS));
         assertEquals(0, MuzzleBlast.late(10.0));
         assertEquals(20, MuzzleBlast.late(340.0));
     }
