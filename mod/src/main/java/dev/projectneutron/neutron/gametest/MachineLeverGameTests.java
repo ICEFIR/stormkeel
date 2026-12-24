@@ -41,7 +41,7 @@ public final class MachineLeverGameTests {
           "load": {"length": 40, "steps": [
             {"name": "out", "start": 0, "length": 20, "moves": [{"joint": "ram", "from": 0, "to": 2, "start": 0, "length": 20, "curve": "ease"}]},
             {"name": "on", "start": 20, "length": 20, "wait": "word", "moves": [{"joint": "ram", "from": 2, "to": 5, "start": 0, "length": 20, "curve": "ease"}]}]},
-          "return": {"length": 10, "steps": [{"name": "back", "start": 0, "length": 10, "moves": [{"joint": "ram", "from": 5, "to": 0, "start": 0, "length": 10, "curve": "ease"}]}]}}}""";
+          "return": {"after": "load", "length": 10, "steps": [{"name": "back", "start": 0, "length": 10, "moves": [{"joint": "ram", "from": 5, "to": 0, "start": 0, "length": 10, "curve": "ease"}]}]}}}""";
 
     private MachineLeverGameTests() {}
 
@@ -52,7 +52,9 @@ public final class MachineLeverGameTests {
     }
 
     private static MachineFootEntity foot(ServerLevel level, BlockPos at) {
-        Machines.learn(ID, MACHINE, MOVES);
+        if (!Machines.learn(ID, MACHINE, MOVES, "", true)) {
+            throw new IllegalStateException("the file of this test is refused");
+        }
         level.setBlockAndUpdate(at, NeutronBlocks.MACHINE_FOOT.get().defaultBlockState());
         MachineFootEntity foot = (MachineFootEntity) level.getBlockEntity(at);
         CompoundTag tag = new CompoundTag();
