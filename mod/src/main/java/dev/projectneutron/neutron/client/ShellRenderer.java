@@ -158,8 +158,9 @@ final class ShellRenderer {
     static void onTick(ClientTickEvent.Post event) {
         forgetOtherWorlds();
         if (level != null && !Minecraft.getInstance().isPaused() && level.tickRateManager().runsNormally()) {
-            SHELLS.values().removeIf(shell -> !fly(shell));
+            // Age existing effects BEFORE flying rounds so newly spawned bursts/trails render at age 0 on their first frame.
             MissileHitEffects.tick();
+            SHELLS.values().removeIf(shell -> !fly(shell));
             Impacts.show(level);
         }
     }
@@ -229,7 +230,8 @@ final class ShellRenderer {
                     }
                     MissileRenderer.burst(level, burstAt, faceNormal);
                 }
-                return true;
+                // Hand off immediately so the finished missile does not render its old body/ribbon over the burst & lingering trail.
+                return false;
             }
             if (!shell.burns && shell.toldBurns) {
                 MissileRenderer.ignite(level, base, shell.toldSpeed);
