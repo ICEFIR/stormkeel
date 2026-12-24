@@ -176,6 +176,10 @@
     "neutron:bolted_steel",
     "neutron:dark_brass_strake",
     "neutron:dark_iron_ladder",
-    "neutron:pearl_ladder"
+    "neutron:pearl_ladder",
+    "neutron:firelit_holdstone",
+    "neutron:firelit_holdstone_bricks",
+    "neutron:emberlit_holdstone",
+    "neutron:emberlit_holdstone_bricks"
   ]
 }

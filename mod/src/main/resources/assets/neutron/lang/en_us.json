@@ -355,5 +355,9 @@
   "block.neutron.pearl_tiles_stairs": "Pearl Tiles Stairs",
   "block.neutron.pearl_tiles_slab": "Pearl Tiles Slab",
   "block.neutron.dark_iron_ladder": "Dark Iron Ladder",
-  "block.neutron.pearl_ladder": "Pearl Ladder"
+  "block.neutron.pearl_ladder": "Pearl Ladder",
+  "block.neutron.firelit_holdstone": "Firelit Holdstone",
+  "block.neutron.firelit_holdstone_bricks": "Firelit Holdstone Bricks",
+  "block.neutron.emberlit_holdstone": "Emberlit Holdstone",
+  "block.neutron.emberlit_holdstone_bricks": "Emberlit Holdstone Bricks"
 }

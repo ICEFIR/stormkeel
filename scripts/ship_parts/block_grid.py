@@ -56,6 +56,7 @@ def _forge_lava(look: Look) -> str:
 KINDS: dict[str, Kind] = {
     "brick": _family("wall", "neutron:holdstone_brick"),  # our own taupe stone
     "worn": Kind("wall", "neutron:holdstone_bricks"),
+    **{f"{look} {kind}": Kind(tile, f"neutron:{look}_{stone}") for look in ("firelit", "emberlit") for kind, tile, stone in (("ashlar", "rib", "holdstone"), ("brick", "wall", "holdstone_bricks"))},   # the same stone near a great fire
     "ashlar": _family("rib", "neutron:holdstone_brick", "neutron:holdstone"),
     "carved": Kind("rib", "neutron:holdstone_pillar"),
     "tile": _family("base", "create:cut_scoria", "create:cut_scoria"),
@@ -76,6 +77,7 @@ KINDS: dict[str, Kind] = {
     "hull_lt": _family("hull_lt", "minecraft:deepslate_tile")._replace(half="neutron:deepslate_tile_upright_slab"),
     "shade": Kind("bore", "minecraft:blackstone"),
     "pane": Kind("window", "neutron:hearth_window"),
+    "hearth": Kind("window", "neutron:hearth_window"),   # the same as a wall that shines: no room behind it turns it into glass
     "lantern_glass": Kind("window", "neutron:lantern_glass[facing=?]"),   # burns towards its facing, clear from the other side; a picture shows the back of its fire there
     "basalt": _family("basalt", "minecraft:polished_blackstone_brick"),
     "sea": Kind("basalt_dk", "minecraft:polished_deepslate", "minecraft:polished_deepslate_slab"),   # on maps
@@ -103,6 +105,7 @@ KINDS: dict[str, Kind] = {
     "lava": Kind("lava", "minecraft:magma_block"),
     **{name: Kind(name, _forge_lava(look)) for name, look in LOOKS.items()},
     "crack": Kind("crack", "neutron:ember_seam[facing=down]"),      # a dark plate with one glowing line along its foot
+    "crack_up": Kind("crack", "neutron:ember_seam[facing=up]"),  # and along its head
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine
     "ember": Kind("ember", "neutron:ember_line[glow=dull]"),
     "honey": Kind("honey", "neutron:honeyglass"),

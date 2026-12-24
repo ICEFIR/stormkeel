@@ -76,6 +76,8 @@ BLOCKS: tuple[Material, ...] = (
     Material("umber_bronze", "Umber Bronze", (*FAMILY, "upright_slab"), _r(4, "BB", "BB", B=f"{NS}:riveted_umber_bronze"), stone_tool=True, cut_from="riveted_umber_bronze"),
     Material("holdstone", "Holdstone", ("block",), _r(4, "TD", "DT", T="tuff", D="dripstone_block")),
     Material("holdstone_bricks", "Holdstone Bricks", (*FAMILY, "wall"), _r(4, "HH", "HH", H=f"{NS}:holdstone"), cut_from="holdstone"),
+    *(Material(f"{look}_{stone}", f"{look.title()} {title}", ("block",), _r(8, "HHH", "HMH", "HHH", H=f"{NS}:{below}{stone}", M="magma_block"), "glimmer", shine=shine)   # stone near a great fire, in two steps
+      for look, shine, below in (("firelit", 3, ""), ("emberlit", 6, "firelit_")) for stone, title in (("holdstone", "Holdstone"), ("holdstone_bricks", "Holdstone Bricks"))),
     Material("holdstone_pillar", "Holdstone Pillar", ("block",), _r(2, "H", "H", H=f"{NS}:holdstone"), "column", "holdstone_pillar_end", cut_from="holdstone"),
     Material("honeyglass", "Honeyglass", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True, light=8),
     Material("quenchglass", "Quenchglass", ("block", "pane"), _r(8, "GCG", "GWG", "GCG", G="glass", C="copper_ingot", W="water_bucket"), "tank", "quenchglass_end", "bronze_trim", True, pane_face="quenchglass_glass"),
@@ -314,6 +316,10 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"variants": {f"facing={f}": _use(m.id, x, y) for f, (x, y) in turns.items()}}, {m.id: _seam_model(m)}
     if m.cube == "heat":
         return {"variants": {f"heat={h}": _use(f"{m.id}_{h}") for h in range(4)}}, {f"{m.id}_{h}": _model("cube_all", {"all": f"{m.id}_{h}"}) for h in range(4)}
+    if m.cube == "glimmer":   # never quite dark, though it lights nothing
+        faces = {f: {"texture": "#all", "cullface": f} for f in ("down", "up", *_SIDES)}
+        glow = {"neoforge_data": {"block_light": m.shine, "sky_light": 0, "ambient_occlusion": True}}
+        return {"variants": {"": _use(m.id)}}, {m.id: {"parent": "minecraft:block/block", "textures": {"all": _tex(m.id), "particle": _tex(m.id)}, "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": faces} | glow]}}
     if m.cube == "temper":
         return {"variants": {f"temper={t}": _use(f"{m.id}_{t}") for t in TEMPERS}}, {f"{m.id}_{t}": _model("cube_all", {"all": f"{m.id}_{t}"}) for t in TEMPERS}
     if m.cube == "strake":   # a plank's ends are open; where one ends stands a block with a joint

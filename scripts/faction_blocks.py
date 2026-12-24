@@ -260,6 +260,14 @@ def holdstone_bricks() -> Tile:
     return solid(g, "holdstone", STONE)
 
 
+FIRE = {"firelit": (1.22, 0.98, 0.74), "emberlit": (1.40, 0.99, 0.62)}   # what the light of a great fire does to a stone beside it
+
+
+def by_fire(stone: Tile, look: str) -> Tile:
+    """The same stone near a great fire."""
+    return Tile(stone.rows, {k: (*(min(255, round(v * f)) for v, f in zip(ink, FIRE[look])), *ink[3:]) for k, ink in stone.inks.items()})
+
+
 def holdstone_pillar() -> Tile:
     """Two ribs running up the tile, with a deep groove beside each."""
     g = Grid("c")
@@ -1364,6 +1372,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "hearth_window": hearth_window,
         "holdstone": holdstone,
         "holdstone_bricks": holdstone_bricks,
+        **{f"{look}_{name}": (lambda draw=draw, look=look: by_fire(draw(), look)) for look in FIRE for name, draw in (("holdstone", holdstone), ("holdstone_bricks", holdstone_bricks))},
         "holdstone_pillar": holdstone_pillar,
         "holdstone_pillar_end": holdstone_pillar_end,
         "honeyglass": honeyglass,

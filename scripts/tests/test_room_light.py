@@ -109,6 +109,7 @@ class RoomLight(unittest.TestCase):
             "crust",
             "foot",
             "framed",
+            "glimmer",
             "heat",
             "hoop",
             "inlay",

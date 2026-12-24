@@ -329,6 +329,38 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:firelit_holdstone": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:firelit_holdstone_bricks": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:emberlit_holdstone": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:emberlit_holdstone_bricks": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:holdstone_pillar": {
       "default": {
         "axis": "y"
@@ -2546,6 +2578,70 @@
       ],
       "result": "neutron:holdstone_brick_wall",
       "count": 1
+    },
+    "neutron:firelit_holdstone": {
+      "width": 3,
+      "grid": [
+        "neutron:holdstone",
+        "neutron:holdstone",
+        "neutron:holdstone",
+        "neutron:holdstone",
+        "minecraft:magma_block",
+        "neutron:holdstone",
+        "neutron:holdstone",
+        "neutron:holdstone",
+        "neutron:holdstone"
+      ],
+      "result": "neutron:firelit_holdstone",
+      "count": 8
+    },
+    "neutron:firelit_holdstone_bricks": {
+      "width": 3,
+      "grid": [
+        "neutron:holdstone_bricks",
+        "neutron:holdstone_bricks",
+        "neutron:holdstone_bricks",
+        "neutron:holdstone_bricks",
+        "minecraft:magma_block",
+        "neutron:holdstone_bricks",
+        "neutron:holdstone_bricks",
+        "neutron:holdstone_bricks",
+        "neutron:holdstone_bricks"
+      ],
+      "result": "neutron:firelit_holdstone_bricks",
+      "count": 8
+    },
+    "neutron:emberlit_holdstone": {
+      "width": 3,
+      "grid": [
+        "neutron:firelit_holdstone",
+        "neutron:firelit_holdstone",
+        "neutron:firelit_holdstone",
+        "neutron:firelit_holdstone",
+        "minecraft:magma_block",
+        "neutron:firelit_holdstone",
+        "neutron:firelit_holdstone",
+        "neutron:firelit_holdstone",
+        "neutron:firelit_holdstone"
+      ],
+      "result": "neutron:emberlit_holdstone",
+      "count": 8
+    },
+    "neutron:emberlit_holdstone_bricks": {
+      "width": 3,
+      "grid": [
+        "neutron:firelit_holdstone_bricks",
+        "neutron:firelit_holdstone_bricks",
+        "neutron:firelit_holdstone_bricks",
+        "neutron:firelit_holdstone_bricks",
+        "minecraft:magma_block",
+        "neutron:firelit_holdstone_bricks",
+        "neutron:firelit_holdstone_bricks",
+        "neutron:firelit_holdstone_bricks",
+        "neutron:firelit_holdstone_bricks"
+      ],
+      "result": "neutron:emberlit_holdstone_bricks",
+      "count": 8
     },
     "neutron:holdstone_pillar": {
       "width": 1,
