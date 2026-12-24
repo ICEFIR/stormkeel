@@ -24,7 +24,10 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Deque;
+import java.util.List;
 
 /**
  * Draws a 6.3-block placeholder Starling missile from its reported position, velocity, and motor state, with
@@ -170,7 +173,7 @@ public final class MissileRenderer {
         // World-space curved ribbon trail showing the exact launch + ignition + turn arc
         if (!trail.isEmpty()) {
             Vec3 currentTail = worldPos.add(heading.scale(Z_SHIFT));
-            ribbon(Glow.in(buffers), pose.last(), eye, trail, currentTail);
+            ribbon(Glow.in(buffers), pose.last(), eye, trailTo(trail, currentTail, burns));
         }
     }
 
@@ -227,38 +230,47 @@ public final class MissileRenderer {
         out.addVertex(pose, dx, dy, dz).setColor(cr, cg, cb, 1.0f).setUv(u0, v0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
     }
 
+    /**
+     * The places of a trail in this frame, the oldest first. While the motor burns, the newest one kept is where the missile will be at
+     * the end of the tick, so in between it lies ahead of the missile: the trail ends at the missile instead, and never turns back.
+     */
+    static List<Vec3> trailTo(Collection<Vec3> kept, Vec3 tail, boolean burns) {
+        List<Vec3> points = new ArrayList<>(kept);
+        if (burns && !points.isEmpty()) {
+            points.removeLast();
+        }
+        points.add(tail);
+        for (int i = points.size() - 1; i > 0; i--) {
+            if (points.get(i).distanceToSqr(points.get(i - 1)) < 1e-6) {
+                points.remove(i - 1); // two in one place have no direction
+            }
+        }
+        return points;
+    }
+
     /** Camera-facing curved ribbon along the missile's burning trajectory. */
-    private static void ribbon(Glow glow, PoseStack.Pose pose, Vec3 eye, Deque<Vec3> history, Vec3 currentTail) {
-        int n = history.size() + 1;
+    private static void ribbon(Glow glow, PoseStack.Pose pose, Vec3 eye, List<Vec3> pts) {
+        int n = pts.size();
         if (n < 2) {
             return;
         }
-        Vec3[] pts = new Vec3[n];
-        int idx = 0;
-        for (Vec3 p : history) {
-            pts[idx++] = p;
-        }
-        pts[idx] = currentTail;
 
         // What a point looks like depends on that point alone, so that no edge shows where two pieces meet.
         float[][] sides = new float[n][], colours = new float[n][];
         for (int i = 0; i < n; i++) {
-            Vec3 way = pts[Math.min(i + 1, n - 1)].subtract(pts[Math.max(i - 1, 0)]), side = way.cross(eye.subtract(pts[i]));
+            Vec3 way = pts.get(Math.min(i + 1, n - 1)).subtract(pts.get(Math.max(i - 1, 0))), side = way.cross(eye.subtract(pts.get(i)));
             if (side.lengthSqr() < 1e-8) {
                 side = Math.abs(way.y) > 0.9 * way.length() ? new Vec3(1.0, 0.0, 0.0) : way.cross(new Vec3(0.0, 1.0, 0.0));
             }
             float t = (float) i / (n - 1);
             side = side.normalize().scale((0.06f + 0.24f * t) * (glow.solid() ? Math.max(0.1f, t) : 1.0f));
-            Vec3 at = pts[i].subtract(eye);
+            Vec3 at = pts.get(i).subtract(eye);
             sides[i] = new float[] {(float) (at.x - side.x), (float) (at.y - side.y), (float) (at.z - side.z), (float) (at.x + side.x), (float) (at.y + side.y), (float) (at.z + side.z)};
             colours[i] = new float[] {lerp(0.55f, 1.00f, t), lerp(0.82f, 0.94f, t), lerp(1.0f, 0.78f, t), 0.72f * t * t};
         }
         for (int i = 0; i < n - 1; i++) {
-            if (pts[i + 1].distanceToSqr(pts[i]) < 1e-6) {
-                continue;
-            }
             float[] a = sides[i], b = sides[i + 1];
-            Vec3 facing = eye.subtract(pts[i]).normalize();
+            Vec3 facing = eye.subtract(pts.get(i)).normalize();
             glow.side(pose, new float[] {a[0], a[1], a[2], a[3], a[4], a[5], b[3], b[4], b[5], b[0], b[1], b[2]}, colours[i], colours[i + 1], (float) facing.x, (float) facing.y, (float) facing.z);
         }
     }

@@ -50,12 +50,22 @@ record Glow(VertexConsumer out, @Nullable TextureAtlasSprite white) {
 
     /** Four sides along -z that get thinner: from {@code wide} to each side at {@code z} to a share {@code tip} of it. */
     void jet(PoseStack.Pose pose, float wide, float z, float length, float tip, float[] begins, float[] ends) {
-        float[][] corners = {{-wide, -wide}, {wide, -wide}, {wide, wide}, {-wide, wide}};
-        float thin = solid() ? Math.min(tip, 0.08f) : tip;
         for (int i = 0; i < 4; i++) {
-            float[] a = corners[i], b = corners[(i + 1) % 4];
-            side(pose, new float[] {a[0], a[1], z, b[0], b[1], z, b[0] * thin, b[1] * thin, z - length, a[0] * thin, a[1] * thin, z - length}, begins, ends,
-                (a[0] + b[0]) / (2 * wide), (a[1] + b[1]) / (2 * wide), 0);
+            float[] out = jetOut(i);
+            side(pose, jetSide(i, wide, z, length, tip, solid()), begins, ends, out[0], out[1], 0);
         }
+    }
+
+    /** The way one of the four sides of a jet faces, x and y. */
+    static float[] jetOut(int side) {
+        return new float[] {side == 1 ? 1 : side == 3 ? -1 : 0, side == 0 ? -1 : side == 2 ? 1 : 0};
+    }
+
+    /** The corners of one side, as {@link #side} takes them. A solid surface is seen only from where its corners go round against the clock: from outside. */
+    static float[] jetSide(int side, float wide, float z, float length, float tip, boolean solid) {
+        float[][] corners = {{-wide, -wide}, {wide, -wide}, {wide, wide}, {-wide, wide}};
+        float[] a = corners[solid ? (side + 1) % 4 : side], b = corners[solid ? side : (side + 1) % 4];
+        float thin = solid ? Math.min(tip, 0.08f) : tip;
+        return new float[] {a[0], a[1], z, b[0], b[1], z, b[0] * thin, b[1] * thin, z - length, a[0] * thin, a[1] * thin, z - length};
     }
 }
