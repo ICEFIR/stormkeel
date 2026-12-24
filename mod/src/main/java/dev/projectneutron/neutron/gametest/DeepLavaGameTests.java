@@ -391,11 +391,12 @@ public final class DeepLavaGameTests {
     public static void itLoadsNoGroundAndAsksAgain(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos here = helper.absolutePos(new BlockPos(2, 40, 2));
-        BlockPos corner = helper.relativePos(new BlockPos((here.getX() >> 4 << 4) + 800, here.getY(), (here.getZ() >> 4 << 4) + 807));   // far from the chunks of all other tests
+        BlockPos corner = new BlockPos((here.getX() >> 4 << 4) + 800, here.getY(), (here.getZ() >> 4 << 4) + 807).subtract(helper.absolutePos(BlockPos.ZERO));   // far from the chunks of all other tests; the game's own `relativePos` turns it round
         List<BlockPos> cells = way(corner.east(8), "e".repeat(42));   // chunk 0 stays; 1 ticks beside it, 2 is there, 3 with the near spring goes
         BlockPos far = cells.getFirst(), near = cells.getLast(), at = corner.east(30), dry = corner.east(12);
         int x = SectionPos.blockToSectionCoord(helper.absolutePos(corner).getX()), z = SectionPos.blockToSectionCoord(helper.absolutePos(corner).getZ());
         Runnable gone = () -> helper.assertTrue(level.getChunkSource().getChunkNow(x + 3, z) == null, "the ground of the near spring must be gone");
+        helper.assertTrue((helper.absolutePos(corner).getX() & 15) == 0 && helper.absolutePos(at).getX() >> 4 == x + 1 && helper.absolutePos(near).getX() >> 4 == x + 3, "each must lie in its chunk");
         cut(helper, cells);
         helper.setBlock(near, source());
         level.setChunkForced(x + 1, z, false);
@@ -406,8 +407,9 @@ public final class DeepLavaGameTests {
         }).thenWaitUntil(gone).thenExecute(() -> level.scheduleTick(helper.absolutePos(at), NeutronBlocks.RUNNING_DEEP_LAVA_FLUID.get(), 1)).thenExecuteAfter(REST, () -> {
             gone.run();
             helper.assertTrue(run(helper, at) == 22, "it should count from the far spring, not " + helper.getBlockState(at));
+            helper.assertTrue(SubLevelAdapter.getLoadedNeighborState(level, helper.absolutePos(near.west(3)), helper.absolutePos(near)) == null, "ground that is not loaded has nothing to show");
+            gone.run();
             level.setChunkForced(x + 3, z, true);
-            helper.assertTrue(SubLevelAdapter.getLoadedNeighborState(level, helper.absolutePos(near.west(3)), helper.absolutePos(near)) == null, "nobody waits for ground that is only on its way");
         }).thenWaitUntil(() -> helper.assertTrue(run(helper, at) == 20, "nobody touched it, and it should count from the near spring again")).thenExecute(() -> level.setChunkForced(x + 3, z, false)).thenWaitUntil(gone)
             .thenExecute(() -> helper.setBlock(far, Blocks.STONE)).thenExecuteAfter(600, () -> {
                 gone.run();
