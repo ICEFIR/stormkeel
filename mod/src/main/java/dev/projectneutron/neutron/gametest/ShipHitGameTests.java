@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.gametest;
 
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.compat.ShipPose;
 import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -9,11 +10,13 @@ import dev.projectneutron.neutron.net.ShellFlight;
 import dev.projectneutron.neutron.sim.Launch;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -40,6 +43,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.Consumer;
+import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 
 /** Shells against the blocks of ships in the air. */
 @GameTestHolder(Neutron.MOD_ID)
@@ -51,7 +55,7 @@ public final class ShipHitGameTests {
 
     private ShipHitGameTests() {}
 
-    /** A box of planks in the air that is held at its height, and what is still there of it. */
+    /** A box of one kind of block in the air that is held at its height, and what is still there of it. */
     private static final class Target {
         final ServerLevel level;
         final ServerSubLevel ship;
@@ -67,10 +71,14 @@ public final class ShipHitGameTests {
         ShipPose after;
 
         Target(GameTestHelper helper, BlockPos dock, int x, int y, int z) {
+            this(helper, dock, x, y, z, Blocks.OAK_PLANKS);
+        }
+
+        Target(GameTestHelper helper, BlockPos dock, int x, int y, int z, Block of) {
             level = helper.getLevel();
             BlockPos low = dock.offset(-x, -y, -z), high = dock.offset(x, y, z);
             List<BlockPos> all = BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).toList();
-            all.forEach(at -> level.setBlock(at, Blocks.OAK_PLANKS.defaultBlockState(), Block.UPDATE_CLIENTS));
+            all.forEach(at -> level.setBlock(at, of.defaultBlockState(), Block.UPDATE_CLIENTS));
             ship = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, dock, all, new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
             home = ship.getPlot().getCenterBlock();
             all.forEach(at -> stands.add(home.offset(at.subtract(dock))));
@@ -269,6 +277,26 @@ public final class ShipHitGameTests {
         }).thenSucceed();
     }
 
+    /** Armour counts in the air as on the ground: riveted iron stops a shell, worked stone lets it through one block. */
+    @GameTest(template = "empty", batch = "ship_hit_armour", timeoutTicks = 400)
+    public static void theHullOfAShipHoldsAsItsMaterial(GameTestHelper helper) {
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 160, 0));
+        Target[] target = new Target[1];
+        GameTestSequence steps = ShieldGameTests.ticking(helper, dock, 32);
+        for (Map.Entry<Block, Integer> hull : Map.<Block, Integer>of(BuildingBlocks.RIVETED_IRON.get(), 0, BuildingBlocks.HOLDSTONE_BRICKS.get(), 1).entrySet()) {
+            steps.thenExecute(() -> target[0] = new Target(helper, dock, 3, 2, 3, hull.getKey())).thenExecuteAfter(3, () -> {
+                Vec3 aim = target[0].now().now().toWorld(Vec3.atCenterOf(target[0].home)).add(target[0].way());
+                manager.launch(new Launch(target[0].level, aim.add(0.0, 0.0, 8.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
+            }).thenExecuteFor(10, () -> target[0].hold()).thenExecute(() -> {
+                Set<BlockPos> gone = target[0].gone();
+                SubLevelContainer.getContainer(target[0].level).removeSubLevel(target[0].ship, SubLevelRemovalReason.REMOVED);
+                helper.assertTrue(manager.roundsInTheAir() == 0 && gone.size() == hull.getValue(), hull + ", but gone are " + gone);
+            });
+        }
+        steps.thenSucceed();
+    }
+
     /** A ship of one block, and three shells at it: the first takes all of her, and the others find nothing. */
     @GameTest(template = "empty", batch = "ship_hit_last", timeoutTicks = 400)
     public static void aShellTakesTheLastBlockOfAShip(GameTestHelper helper) {
@@ -302,28 +330,28 @@ public final class ShipHitGameTests {
         };
         Runnable volley = () -> {
             Vec3 middle = target[0].now().now().toWorld(Vec3.atCenterOf(target[0].home));
-            for (int y = -8; y < 8; y++) {
-                for (int x = -8; x < 8; x++) {
+            for (int y = -12; y < 12; y++) {
+                for (int x = -12; x < 12; x++) {
                     manager.launch(new Launch(level, middle.add(x + 0.5, y + 0.5, 16.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
                 }
             }
         };
-        ShieldGameTests.ticking(helper, dock, 48).thenExecute(() -> target[0] = new Target(helper, dock, 9, 9, 2)).thenExecuteAfter(3, () -> {
+        ShieldGameTests.ticking(helper, dock, 48).thenExecute(() -> target[0] = new Target(helper, dock, 13, 13, 2)).thenExecuteAfter(3, () -> {
             NeoForge.EVENT_BUS.addListener(protection);
             volley.run();
         }).thenExecuteFor(20, () -> target[0].hold()).thenExecute(() -> {
             NeoForge.EVENT_BUS.unregister(protection);
             int gone = target[0].gone().size();
-            helper.assertTrue(manager.roundsInTheAir() == 0 && asked[0] >= 200 && gone == 0, "a protected ship must stop them all: " + manager.roundsInTheAir() + " fly, " + asked[0] + " asked, " + gone + " gone");
+            helper.assertTrue(manager.roundsInTheAir() == 0 && asked[0] >= 500 && gone == 0, "a protected ship must stop them all: " + manager.roundsInTheAir() + " fly, " + asked[0] + " asked, " + gone + " gone");
             volley.run();
         }).thenExecuteFor(30, () -> {
             target[0].hold();
             goneByTick.add(target[0].gone().size());
         }).thenExecute(() -> {
             int all = goneByTick.stream().mapToInt(n -> n).sum();
-            Neutron.LOGGER.info("256 shells at a ship broke {} blocks, by tick {}", all, goneByTick.stream().filter(n -> n > 0).toList());
+            Neutron.LOGGER.info("576 shells at a ship broke {} blocks, by tick {}", all, goneByTick.stream().filter(n -> n > 0).toList());
             helper.assertTrue(manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks(), "all must be over");
-            helper.assertTrue(all >= 400 && goneByTick.stream().allMatch(n -> n <= NeutronSimManager.MOST_BROKEN), "each breaks two blocks, and never too many in a tick: " + goneByTick);
+            helper.assertTrue(all >= 1000 && goneByTick.contains(NeutronSimManager.MOST_BROKEN) && goneByTick.stream().allMatch(n -> n <= NeutronSimManager.MOST_BROKEN), "each breaks two blocks, and as many as may go in a tick but never more: " + goneByTick);
         }).thenSucceed();
     }
 }
