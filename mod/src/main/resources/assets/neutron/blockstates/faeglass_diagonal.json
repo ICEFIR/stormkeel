@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "neutron:block/faeglass_diagonal"
+    },
+    "facing=east": {
+      "model": "neutron:block/faeglass_diagonal",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "neutron:block/faeglass_diagonal",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "neutron:block/faeglass_diagonal",
+      "y": 270
+    }
+  }
+}

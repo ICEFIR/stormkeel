@@ -15,6 +15,8 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+apply from: '../native-library.gradle'
+
 repositories {
     mavenCentral()
     maven {
@@ -30,10 +32,30 @@ repositories {
     }
 }
 
+def nativeDir = file('../sim/target/release')
+
+// Gun and shield, and the simulation behind them, are the same in both mods.
+sourceSets.main {
+    java.srcDir '../common/src/main/java'
+    resources.srcDir '../common/src/main/resources'
+}
+
+// The wall: that folder must also compile alone, so that it never reaches into a mod, and not into Sable, which no path here has.
+sourceSets {
+    common {
+        java.srcDirs = ['../common/src/main/java']
+        resources.srcDirs = []
+    }
+}
+
 neoForge {
     version = shared.neo_version
+    addModdingDependenciesTo(sourceSets.common)
 
     runs {
+        configureEach {
+            systemProperty 'neutron.native.dir', nativeDir.absolutePath
+        }
         client {
             client()
         }
@@ -44,6 +66,7 @@ neoForge {
         gameTestServer {
             type = 'gameTestServer'
             systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
+            systemProperty 'neutron.ship.testFaults', 'true' // One test lets the engine fail on purpose.
         }
     }
 
@@ -51,6 +74,11 @@ neoForge {
         "${mod_id}" {
             sourceSet(sourceSets.main)
         }
+    }
+
+    unitTest {
+        enable()
+        testedMod = mods."${mod_id}"
     }
 }
 
@@ -61,6 +89,14 @@ dependencies {
     implementation "com.tterrag.registrate:Registrate:${shared.registrate_version}"
     compileOnly "dev.engine-room.flywheel:flywheel-neoforge-api-${shared.minecraft_version}:${shared.flywheel_version}"
     runtimeOnly "dev.engine-room.flywheel:flywheel-neoforge-${shared.minecraft_version}:${shared.flywheel_version}"
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+configurations {
+    commonCompileOnly.extendsFrom implementation, compileOnly
 }
 
 /**
@@ -108,4 +144,27 @@ tasks.withType(ProcessResources).configureEach {
     filesMatching('META-INF/neoforge.mods.toml') {
         expand values
     }
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    systemProperty 'neutron.native.dir', nativeDir.absolutePath
+}
+
+// The finished jar must be able to fly by itself, without the folder that development runs take the library from.
+def checkJar = tasks.register('checkJar', JavaExec) {
+    group = 'verification'
+    description = 'Starts the ship engine from the finished jar alone.'
+    def jar = tasks.named('jar', Jar)
+    dependsOn jar
+    classpath = files(jar.flatMap { it.archiveFile }) + sourceSets.test.output + configurations.runtimeClasspath
+    mainClass = 'dev.projectneutron.ships.JarCheck'
+    args jar.flatMap { it.archiveFile }.get().asFile.absolutePath
+    systemProperty 'java.io.tmpdir', temporaryDir.absolutePath // Unpacked anew, not found in the cache of an earlier build.
+    doFirst {
+        delete new File(temporaryDir, 'project-neutron-natives')
+    }
+}
+tasks.named('check') {
+    dependsOn checkJar, tasks.named('compileCommonJava')
 }

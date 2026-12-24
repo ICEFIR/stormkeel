@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/crystal_blade_shoulder.obj",
+  "textures": {
+    "gold": "neutron:block/gold_plain",
+    "heart": "neutron:block/crystal_blade_shoulder",
+    "particle": "neutron:block/ceramic_plain",
+    "clear": "neutron:block/crystal_blade_shoulder"
+  },
+  "render_type": "minecraft:translucent"
+}

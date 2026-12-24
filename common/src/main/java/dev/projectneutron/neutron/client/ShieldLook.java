@@ -1,0 +1,102 @@
+package dev.projectneutron.neutron.client;
+
+import dev.projectneutron.neutron.net.NeutronShieldsPayload;
+import org.joml.Vector3f;
+
+/** What one shield is doing: it wakes, stands, was hit, grows weak, fades or breaks. How that looks is up to {@link ShieldLight}. */
+final class ShieldLook {
+    /** Seconds that fading and the trace of a hit take. How long it wakes and breaks is in its {@link ShieldStyle}. */
+    static final float FADES = 1.5f;
+    static final float GLOWS = 1.1f;
+    /** So many hits are seen at once: the newest. */
+    static final int HITS = 2;
+
+    private enum Phase { UP, WAKING, FADING, BREAKING, DOWN }
+
+    /** The newest first. The way from the middle, and since when. */
+    private final Vector3f[] towards = {new Vector3f(0, 1, 0), new Vector3f(0, 1, 0)};
+    private final float[] hitAt = {Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
+    private Phase phase;
+    private float since;
+    private float strength;
+
+    ShieldLook(int step, boolean wakes, float now) {
+        phase = step == 0 || step == NeutronShieldsPayload.STEP_BROKEN ? Phase.DOWN : wakes ? Phase.WAKING : Phase.UP;
+        since = now;
+        strength = phase == Phase.DOWN ? 0.0f : share(step);
+    }
+
+    private static float share(int step) {
+        return Math.min(1.0f, (float) step / NeutronShieldsPayload.STRENGTH_STEPS);
+    }
+
+    void strength(int step, float now) {
+        boolean stood = stands();
+        if (step == 0 || step == NeutronShieldsPayload.STEP_BROKEN) {
+            if (stood) {
+                phase = step == 0 ? Phase.FADING : Phase.BREAKING;
+                since = now;
+            }
+            return; // it goes with the look it had
+        }
+        strength = share(step);
+        if (!stood) {
+            phase = Phase.WAKING;
+            since = now;
+        }
+    }
+
+    void hit(Vector3f fromMiddle, float now) {
+        if (fromMiddle.lengthSquared() > 1.0e-6f) {
+            towards[1].set(towards[0]);
+            hitAt[1] = hitAt[0];
+            fromMiddle.normalize(towards[0]);
+            hitAt[0] = now;
+        }
+    }
+
+    boolean stands() {
+        return phase == Phase.UP || phase == Phase.WAKING;
+    }
+
+    /** Whether there is anything to draw. */
+    boolean isSeen(ShieldStyle style, float now) {
+        float age = now - since;
+        if (phase == Phase.WAKING && age >= style.wakes()) {
+            phase = Phase.UP;
+        } else if (phase == Phase.FADING && age >= FADES || phase == Phase.BREAKING && age >= style.breaks()) {
+            phase = Phase.DOWN;
+        }
+        return phase != Phase.DOWN;
+    }
+
+    /** From 0 to 1. */
+    float woken(ShieldStyle style, float now) {
+        return phase == Phase.WAKING ? Math.min(1.0f, (now - since) / style.wakes()) : 1.0f;
+    }
+
+    /** From 0 to 1, or -1 if it is whole. */
+    float broken(ShieldStyle style, float now) {
+        return phase == Phase.BREAKING ? Math.min(1.0f, (now - since) / style.breaks()) : -1.0f;
+    }
+
+    float strength() {
+        return strength;
+    }
+
+    /** How bright it is altogether: a weak one flickers slowly, and one without power goes out. */
+    float light(float now) {
+        float slow = 0.5f + 0.5f * (float) (Math.sin(5.1 * now) * Math.sin(2.3 * now + 1.0));
+        float left = phase == Phase.FADING ? Math.max(0.0f, 1.0f - (now - since) / FADES) : 1.0f;
+        return left * (1.0f - 0.45f * (1.0f - strength) * slow);
+    }
+
+    Vector3f towards(int hit) {
+        return towards[hit];
+    }
+
+    /** From 0 to 1; 1 is over. */
+    float age(int hit, float now) {
+        return Math.clamp((now - hitAt[hit]) / GLOWS, 0.0f, 1.0f);
+    }
+}

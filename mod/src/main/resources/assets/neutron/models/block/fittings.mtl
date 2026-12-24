@@ -2,6 +2,14 @@ newmtl white
 Ka 0 0 0
 Kd 1 1 1
 map_Kd #white
+newmtl pearl
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #pearl
+newmtl floor
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #floor
 newmtl gold
 Ka 0 0 0
 Kd 1 1 1
@@ -18,6 +26,10 @@ newmtl crystal
 Ka 0.6667 0.6667 0.6667
 Kd 1 1 1
 map_Kd #crystal
+newmtl clear
+Ka 0.9333 0.9333 0.9333
+Kd 1 1 1
+map_Kd #clear
 newmtl heart
 Ka 1 1 1
 Kd 1 1 1

@@ -2,8 +2,11 @@ package dev.projectneutron.neutron.module;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.item.NeutronItems;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -67,7 +70,7 @@ public final class LevelSite extends Site {
 
     @Override
     BodyWork work() {
-        return BodyWork.of(level);
+        return BodyWork.of((ServerLevel) level);   // a client does no work and knows nothing of it
     }
 
     @Override
@@ -94,6 +97,29 @@ public final class LevelSite extends Site {
         }
         VoxelShape shape = state.getCollisionShape(level, at);
         return !state.getFluidState().isEmpty() ? Shapes.block() : shape.isEmpty() ? state.getShape(level, at) : shape;
+    }
+
+    @Override
+    VoxelShape wall(BlockPos from, BlockPos at) {
+        BlockState state = level.isLoaded(at) ? state(from, at) : Blocks.AIR.defaultBlockState();
+        return state.is(NeutronBlocks.MODULE_BODY.get()) ? Shapes.empty() : state.getCollisionShape(level, at);
+    }
+
+    @Override
+    @Nullable PlateKeeper keeper(BlockPos from, BlockPos at) {
+        return level.isLoaded(at) && state(from, at).is(NeutronBlocks.MODULE_BODY.get()) && level.getBlockEntity(at) instanceof ModuleBodyEntity body ? body.plates() : null;
+    }
+
+    @Override
+    void lookAtPlates(BlockPos keeper, int ticks) {
+        level.scheduleTick(keeper, NeutronBlocks.MODULE_BODY.get(), ticks);
+    }
+
+    @Override
+    void dropPlates(BlockPos at, int count) {
+        for (int left = count, most = new ItemStack(NeutronItems.ARMOR_PLATE.get()).getMaxStackSize(); left > 0; left -= most) {
+            Block.popResource(level, at, new ItemStack(NeutronItems.ARMOR_PLATE.get(), Math.min(left, most)));
+        }
     }
 
     @Override

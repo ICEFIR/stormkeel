@@ -76,6 +76,7 @@ def _refuse_strangers(ship: Ship) -> None:
     names, shaped = {n.name for n in ship.nodes}, {n.name for n in ship.nodes if n.mesh}
     for what, said, there in (("meshes that no node draws", {*ship.meshes, *ship.built, *ship.machines}, used), ("meshes that do not exist", used, set(ship.meshes)),
                               ("moving parts that do not exist", ship.moving, set(ship.parts)), ("nodes that hang on two others, but do not exist", ship.hung.keys(), shaped),
+                              ("joints that keep apart, but do not exist", {name for pair in ship.apart for name in pair}, {n.name for n in ship.nodes if n.travel}),
                               ("loads, or what they lie on, that are not drawn", {name for pair in ship.loads.items() for name in pair}, shaped),
                               ("pins and eyes that are not drawn", {name for pin in ship.pins for name in pin[:2]}, shaped)):
         if strange := sorted(said - there):
@@ -106,6 +107,8 @@ def placed(ship: Ship, data: dict, name: str) -> Placed:
             here.place(g, over=True)   # one part may be let into another, which `merged` has looked at
             owner |= dict.fromkeys(g.cells, part)
     out.blocks = [(whole(c), state, owner[c]) for c, state in here.states().items()] + [(whole(c), state, "line") for c, state in ship.lines.items()]
+    out.feet = {whole(c): v for c, v in getattr(ship, "feet", {}).items()}
+    out.carried = {part: whole(foot) for part, foot in getattr(ship, "carried", {}).items()}
     looks, world = {whole(c): s for c, s in rest.states().items()}, world_matrices(ship.nodes, {})
     bodies = Bodies(ship.nodes, ship.built, ship.hung)
     moving: dict[str, Moving] = {}

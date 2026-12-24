@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "neutron:riveted_iron",
+    "neutron:riveted_bronze",
+    "neutron:blackened_iron",
+    "neutron:aged_bronze",
+    "neutron:white_ceramic",
+    "neutron:gilded_ceramic",
+    "neutron:gold_trim",
+    "neutron:dusk_plate",
+    "neutron:dusk_rib",
+    "neutron:vermilion_lacquer",
+    "neutron:brass_plate"
+  ]
+}

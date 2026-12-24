@@ -1,3 +1,8 @@
+# The same line ends on every system. Windows would otherwise check out CRLF, and files that are built into the native
+# library (config/balance) would differ from those on Linux.
+*           text=auto eol=lf
+*.bat       -text
+
 # Selective Git LFS (Cloudflare R2 public-read / auth-write Worker via .lfsconfig).
 #
 # ONLY heavy studio/authoring, 3D model, HDR, raw audio, and video binaries go to R2 LFS ($0 egress, anonymous public pull).
@@ -43,3 +48,11 @@
 *.bin       filter=lfs diff=lfs merge=lfs -text
 *.zip       filter=lfs diff=lfs merge=lfs -text
 *.7z        filter=lfs diff=lfs merge=lfs -text
+
+# Lists that every new block adds to. `scripts/merge_lists.py` says how Git merges them entry by entry.
+mod/src/main/resources/assets/neutron/lang/*.json merge=lists
+mod/src/main/resources/data/*/tags/**/*.json merge=lists
+mod/src/main/resources/data/neutron/building_blocks.json merge=lists
+assets-src/building_blocks.json merge=lists
+scripts/ship_parts/game_blocks.json merge=lists
+scripts/tests/joins_by_the_game.json merge=lists

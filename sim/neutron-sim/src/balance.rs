@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::economy::Commodity;
+use crate::cannon::CaliberTier;
 use crate::factions::{FactionsConfig, EMBEDDED_FACTIONS};
 use crate::great_works::WorksConfig;
 
@@ -179,8 +180,46 @@ pub struct ShieldTypeSpec {
     pub beam_reflect_prob: f32,
 }
 
+/// How every shield recharges, fades and breaks.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShieldRules {
+    pub quiet_seconds: f32,
+    pub break_seconds: f32,
+    pub return_share: f32,
+    pub fade_share_per_sec: f32,
+    pub max_bonus: f32,
+    pub ground_reach: f32,
+}
+
+/// What only the game needs. Java reads the same file; it is checked here with the rest.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MinecraftShieldRules {
+    pub per_half_heart: f32,
+    pub full_speed_rpm: f32,
+    pub stress_per_rpm: f32,
+    pub bounce_speed: f32,
+    pub blast_per_block: f32,
+    pub small_fireball: f32,
+    pub large_fireball: f32,
+    pub wither_skull: f32,
+    pub wind_charge: f32,
+    pub other_fireball: f32,
+}
+
+/// The shield of one maker before its crystal changes it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShieldMakerSpec {
+    pub radius: f32,
+    pub strength: f32,
+    pub recharge_per_sec: f32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShieldsConfig {
+    pub rules: ShieldRules,
+    pub projector: ShieldMakerSpec,
+    pub fiorwing: ShieldMakerSpec,
+    pub minecraft: MinecraftShieldRules,
     pub shield_type: Vec<ShieldTypeSpec>,
 }
 
@@ -201,6 +240,39 @@ pub struct ShellSpec {
     pub ammo_cost_mult: f32,
 }
 
+/// What one shot of a gun does. Its recoil follows from caliber and barrel, see `cannon.rs`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GunSpec {
+    pub id: u8,
+    pub key: String,
+    pub name: String,
+    /// One of the calibers in `cannon.rs`.
+    pub caliber_mm: f32,
+    /// In blocks, with the muzzle.
+    pub barrel_length: u32,
+    /// In blocks per second.
+    pub muzzle_speed: f32,
+    pub penetration: f32,
+    /// Of one round.
+    pub damage: f32,
+    /// What it takes to shoot the round down.
+    pub shell_hull: f32,
+    // How it turns and loads is the game's business; here it is only checked.
+    pub turn_deg_per_s: f32,
+    /// To each side.
+    pub traverse_deg: f32,
+    pub lowest_deg: f32,
+    pub highest_deg: f32,
+    pub reload_seconds: f32,
+}
+
+impl GunSpec {
+    pub fn caliber(&self) -> Option<CaliberTier> {
+        use CaliberTier::*;
+        [Light100mm, Cruiser203mm, Battleship380mm, Dreadnought460mm, Leviathan800mm].into_iter().find(|c| c.caliber_mm() as f32 == self.caliber_mm)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MissileWarheadSpec {
     pub id: u8,
@@ -213,6 +285,53 @@ pub struct MissileWarheadSpec {
     pub top_attack_slope_reduction_deg: f32,
     pub is_tandem: bool,
     pub interceptable: f32,
+}
+
+/// One missile that steers itself, see `homing.rs`. Blocks and seconds.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MissileSpec {
+    pub id: u8,
+    pub key: String,
+    pub name: String,
+    /// The key of its warhead.
+    pub warhead: String,
+    pub caliber_mm: f32,
+    pub penetration: f32,
+    pub damage: f32,
+    /// What it takes to shoot it down.
+    pub hull: f32,
+    /// Out of the nest, before its motor burns.
+    pub launch_speed: f32,
+    pub eject_seconds: f32,
+    pub burn_seconds: f32,
+    /// Speed it gains in a second.
+    pub thrust: f32,
+    pub top_speed: f32,
+    /// Its hardest turn, as the push to the side.
+    pub turn: f32,
+    pub arm_seconds: f32,
+    /// It bursts if it passes its target so close.
+    pub fuse_radius: f32,
+    /// From one launch of a salvo to the next. The launcher keeps this rhythm; here it is only checked.
+    pub ripple_seconds: f32,
+}
+
+impl MissileSpec {
+    /// Every value lies where flying with it works.
+    fn check(&self, check_f32: impl Fn(&str, f32, f32, f32) -> Result<(), String>) -> Result<(), String> {
+        let one_tick = crate::flights::TICK_SECONDS;
+        if !self.eject_seconds.is_finite() || self.eject_seconds < one_tick {
+            return Err(format!("missile {} eject_seconds ({}) must be at least one tick ({one_tick} s)", self.key, self.eject_seconds));
+        }
+        let ranges = [
+            ("caliber_mm", self.caliber_mm, 10.0, 3000.0), ("penetration", self.penetration, 1.0, 1e5), ("damage", self.damage, 1.0, 1e5),
+            ("hull", self.hull, 1.0, 1e5), ("launch_speed", self.launch_speed, 1.0, 200.0), ("eject_seconds", self.eject_seconds, one_tick, 5.0),
+            ("burn_seconds", self.burn_seconds, 0.1, 55.0), ("thrust", self.thrust, 1.0, 1e4), ("top_speed", self.top_speed, 1.0, 1000.0),
+            ("turn", self.turn, 1.0, 1e4), ("arm_seconds", self.arm_seconds, 0.0, 10.0), ("fuse_radius", self.fuse_radius, 0.0, 16.0),
+            ("ripple_seconds", self.ripple_seconds, 0.05, 60.0),
+        ];
+        ranges.into_iter().try_for_each(|(name, v, least, most)| check_f32(&format!("missile {} {name}", self.key), v, least, most))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,10 +354,24 @@ pub struct TorpedoSpec {
     pub shield_drain_aura: f32,
 }
 
+/// What holds for every gun and every round in the air.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FlightRules {
+    /// Share of speed, damage and penetration that is left after a bounce.
+    pub bounce_keeps: f32,
+    /// A round with less damage than this has stopped.
+    pub spent_damage: f32,
+    /// How many times harder a shot pushes its gun than `cannon.rs` works out.
+    pub recoil: f32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MunitionsConfig {
+    pub flight: FlightRules,
+    pub gun: Vec<GunSpec>,
     pub shell: Vec<ShellSpec>,
     pub missile_warhead: Vec<MissileWarheadSpec>,
+    pub missile: Vec<MissileSpec>,
     pub torpedo: Vec<TorpedoSpec>,
 }
 
@@ -454,6 +587,33 @@ impl BalanceConfig {
         if self.shields.shield_type.is_empty() {
             return Err("shields.toml must define at least one shield_type".into());
         }
+        let rules = &self.shields.rules;
+        check_f32("shield rules.quiet_seconds", rules.quiet_seconds, 0.0, 60.0)?;
+        check_f32("shield rules.break_seconds", rules.break_seconds, 0.0, 120.0)?;
+        check_f32("shield rules.fade_share_per_sec", rules.fade_share_per_sec, 0.0, 1.0)?;
+        check_f32("shield rules.max_bonus", rules.max_bonus, 0.0, 10.0)?;
+        check_f32("shield rules.ground_reach", rules.ground_reach, 1.0, 128.0)?;
+        check_f32("shield rules.return_share", rules.return_share, 0.0, 1.0)?;
+        let game = &self.shields.minecraft;
+        for (name, value, low, high) in [
+            ("per_half_heart", game.per_half_heart, 0.01, 1_000.0),
+            ("full_speed_rpm", game.full_speed_rpm, 1.0, 256.0),
+            ("stress_per_rpm", game.stress_per_rpm, 0.0, 1_024.0),
+            ("bounce_speed", game.bounce_speed, 0.0, 1.0),
+            ("blast_per_block", game.blast_per_block, 0.0, 1_000.0),
+            ("small_fireball", game.small_fireball, 0.0, 1_000.0),
+            ("large_fireball", game.large_fireball, 0.0, 1_000.0),
+            ("wither_skull", game.wither_skull, 0.0, 1_000.0),
+            ("wind_charge", game.wind_charge, 0.0, 1_000.0),
+            ("other_fireball", game.other_fireball, 0.0, 1_000.0),
+        ] {
+            check_f32(&format!("shield minecraft.{name}"), value, low, high)?;
+        }
+        for (name, maker) in [("projector", &self.shields.projector), ("fiorwing", &self.shields.fiorwing)] {
+            check_f32(&format!("shield {name}.radius"), maker.radius, 1.0, 64.0)?;
+            check_f32(&format!("shield {name}.strength"), maker.strength, 1.0, 1_000_000.0)?;
+            check_f32(&format!("shield {name}.recharge_per_sec"), maker.recharge_per_sec, 0.0, 100_000.0)?;
+        }
         let mut seen_shield_ids = [false; 16];
         let mut seen_shield_keys = std::collections::HashSet::new();
         for sh in &self.shields.shield_type {
@@ -477,6 +637,29 @@ impl BalanceConfig {
         }
 
         // Validate munitions.toml
+        check_f32("flight bounce_keeps", self.munitions.flight.bounce_keeps, 0.0, 1.0)?;
+        check_f32("flight spent_damage", self.munitions.flight.spent_damage, 0.0, 100_000.0)?;
+        check_f32("flight recoil", self.munitions.flight.recoil, 0.0, 1000.0)?;
+        let guns = &self.munitions.gun;
+        for (i, gun) in guns.iter().enumerate() {
+            if gun.caliber().is_none() || guns[..i].iter().any(|g| g.id == gun.id) || !(1..=128).contains(&gun.barrel_length) {
+                return Err(format!("munitions.toml gun {}: an id of its own, a known caliber and a barrel of 1 to 128 blocks", gun.key));
+            }
+            for (name, v) in [("muzzle_speed", gun.muzzle_speed), ("penetration", gun.penetration), ("damage", gun.damage), ("shell_hull", gun.shell_hull)] {
+                check_f32(&format!("gun {} {name}", gun.key), v, 1.0, 100_000.0)?;
+            }
+            let turns = [("turn_deg_per_s", gun.turn_deg_per_s, 0.1, 3600.0), ("traverse_deg", gun.traverse_deg, 0.0, 180.0), ("reload_seconds", gun.reload_seconds, 0.0, 600.0)];
+            for (name, v, least, most) in turns.into_iter().chain([("lowest_deg", gun.lowest_deg, -90.0, 90.0), ("highest_deg", gun.highest_deg, gun.lowest_deg, 90.0)]) {
+                check_f32(&format!("gun {} {name}", gun.key), v, least, most)?;
+            }
+        }
+        let missiles = &self.munitions.missile;
+        for (i, missile) in missiles.iter().enumerate() {
+            missile.check(check_f32)?;
+            if missiles[..i].iter().any(|m| m.id == missile.id || m.key == missile.key) || self.warhead_of(missile).is_none() {
+                return Err(format!("munitions.toml missile {}: an id and key of its own, and a warhead that is in the table", missile.key));
+            }
+        }
         if self.munitions.shell.is_empty()
             || self.munitions.missile_warhead.is_empty()
             || self.munitions.torpedo.is_empty()
@@ -688,6 +871,14 @@ impl BalanceConfig {
 
     pub fn find_shell(&self, key: &str) -> Option<&ShellSpec> {
         self.munitions.shell.iter().find(|s| s.key == key)
+    }
+
+    pub fn find_missile(&self, id: u8) -> Option<&MissileSpec> {
+        self.munitions.missile.iter().find(|m| m.id == id)
+    }
+
+    pub fn warhead_of(&self, missile: &MissileSpec) -> Option<&MissileWarheadSpec> {
+        self.munitions.missile_warhead.iter().find(|w| w.key == missile.warhead)
     }
 
     pub fn find_shell_by_id(&self, id: u8) -> Option<&ShellSpec> {

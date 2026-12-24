@@ -17,8 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Client-only 3D world-space renderer for Stormkeel's active Energy Shield Domes,
- * Animated Blueprint Drydock Wireframes, and Interpolated Trajectory Actors (`Dist.CLIENT` only).
+ * Client-only 3D world-space renderer for Animated Blueprint Drydock Wireframes and Interpolated Trajectory Actors (`Dist.CLIENT` only).
  *
  * Uses NeoForge `RenderLevelStageEvent` (`AFTER_TRANSLUCENT_BLOCKS`) with thread-safe bounded
  * snapshot state, camera-relative vertices, and lazy `RenderType.lines()` acquisition
@@ -28,7 +27,6 @@ public final class NeutronClientRenderer {
     private record ActorSnapshot(long subLevelId, float x, float y, float z, float vx, float vy, float vz) {}
 
     private static final Object STATE_LOCK = new Object();
-    private static final List<NeutronBattleSnapshotPayload.ShieldDomeDto> ACTIVE_SHIELDS = new ArrayList<>();
     private static final List<NeutronBattleSnapshotPayload.DrydockHoloDto> ACTIVE_DRYDOCKS = new ArrayList<>();
     private static final ClientTrajectoryInterpolator INTERPOLATOR = new ClientTrajectoryInterpolator();
 
@@ -39,14 +37,7 @@ public final class NeutronClientRenderer {
     public static void applyBattleSnapshot(NeutronBattleSnapshotPayload payload) {
         synchronized (STATE_LOCK) {
             if (payload.replaceExisting()) {
-                ACTIVE_SHIELDS.clear();
                 ACTIVE_DRYDOCKS.clear();
-            }
-            for (NeutronBattleSnapshotPayload.ShieldDomeDto d : payload.shieldDomes()) {
-                if (ACTIVE_SHIELDS.size() >= NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES) {
-                    ACTIVE_SHIELDS.remove(0);
-                }
-                ACTIVE_SHIELDS.add(d);
             }
             for (NeutronBattleSnapshotPayload.DrydockHoloDto h : payload.drydockHolos()) {
                 if (ACTIVE_DRYDOCKS.size() >= NeutronBattleSnapshotPayload.MAX_DRYDOCK_HOLOS) {
@@ -75,12 +66,6 @@ public final class NeutronClientRenderer {
         }
     }
 
-    public static int activeShieldCount() {
-        synchronized (STATE_LOCK) {
-            return ACTIVE_SHIELDS.size();
-        }
-    }
-
     public static int activeDrydockCount() {
         synchronized (STATE_LOCK) {
             return ACTIVE_DRYDOCKS.size();
@@ -95,12 +80,10 @@ public final class NeutronClientRenderer {
 
     public static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         synchronized (STATE_LOCK) {
-            ACTIVE_SHIELDS.clear();
             ACTIVE_DRYDOCKS.clear();
             INTERPOLATOR.clear();
             lastFrameNanos = 0L;
         }
-        SubLevelAdapter.clearClientShipIds();
     }
 
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
@@ -113,7 +96,6 @@ public final class NeutronClientRenderer {
             return;
         }
 
-        List<NeutronBattleSnapshotPayload.ShieldDomeDto> shieldsCopy;
         List<NeutronBattleSnapshotPayload.DrydockHoloDto> drydocksCopy;
         List<ActorSnapshot> actorSnapshots;
 
@@ -125,10 +107,9 @@ public final class NeutronClientRenderer {
             }
             lastFrameNanos = now;
 
-            if (ACTIVE_SHIELDS.isEmpty() && ACTIVE_DRYDOCKS.isEmpty() && INTERPOLATOR.activeCount() == 0) {
+            if (ACTIVE_DRYDOCKS.isEmpty() && INTERPOLATOR.activeCount() == 0) {
                 return;
             }
-            shieldsCopy = ACTIVE_SHIELDS.isEmpty() ? List.of() : new ArrayList<>(ACTIVE_SHIELDS);
             drydocksCopy = ACTIVE_DRYDOCKS.isEmpty() ? List.of() : new ArrayList<>(ACTIVE_DRYDOCKS);
             if (INTERPOLATOR.activeCount() == 0) {
                 actorSnapshots = List.of();
@@ -149,18 +130,6 @@ public final class NeutronClientRenderer {
         float timeSec = (level.getGameTime() + event.getPartialTick().getGameTimeDeltaPartialTick(false)) * 0.05f;
 
         VertexConsumer lines = null;
-        for (NeutronBattleSnapshotPayload.ShieldDomeDto dome : shieldsCopy) {
-            Vec3 center = SubLevelAdapter.toWorldPos(level, dome.subLevelId(), new Vec3(dome.x(), dome.y(), dome.z()));
-            if (center == null || center.distanceToSqr(cam) > 256.0 * 256.0) {
-                continue;
-            }
-            if (lines == null) {
-                lines = bufferSource.getBuffer(RenderType.lines());
-            }
-            float[] rgba = colorForShieldType(dome.shieldType(), dome.integrityFrac(), timeSec);
-            drawHexShieldCage(lines, mat, center, cam, dome.radius(), rgba);
-        }
-
         for (NeutronBattleSnapshotPayload.DrydockHoloDto holo : drydocksCopy) {
             Vec3 origin = SubLevelAdapter.toWorldPos(level, holo.subLevelId(), new Vec3(holo.x(), holo.y(), holo.z()));
             if (origin == null || origin.distanceToSqr(cam) > 256.0 * 256.0) {
@@ -193,70 +162,12 @@ public final class NeutronClientRenderer {
         }
     }
 
-    private static float[] colorForShieldType(int shieldType, float integrityFrac, float timeSec) {
-        float pulse = 0.72f + 0.20f * (float) Math.sin(timeSec * 3.0f);
-        float alpha = Math.max(0.20f, Math.min(0.95f, (0.35f + 0.55f * integrityFrac) * pulse));
-        return switch (shieldType) {
-            case 1 -> new float[]{1.00f, 0.80f, 0.22f, alpha};
-            case 2 -> new float[]{0.76f, 0.32f, 1.00f, alpha};
-            case 3 -> new float[]{1.00f, 0.54f, 0.16f, alpha};
-            case 4 -> new float[]{0.20f, 0.92f, 0.52f, alpha};
-            default -> new float[]{0.22f, 0.88f, 1.00f, alpha};
-        };
-    }
-
     private static float[] colorForEmpire(int empireStyle) {
         return switch (empireStyle) {
             case 1 -> new float[]{1.00f, 0.62f, 0.18f, 0.85f};
             case 2 -> new float[]{0.32f, 0.94f, 1.00f, 0.85f};
             default -> new float[]{0.96f, 0.82f, 0.36f, 0.85f};
         };
-    }
-
-    static void drawHexShieldCage(
-        VertexConsumer vc,
-        Matrix4f mat,
-        Vec3 center,
-        Vec3 cam,
-        float radius,
-        float[] rgba
-    ) {
-        Vec3 rel = center.subtract(cam);
-        float cx = (float) rel.x;
-        float cy = (float) rel.y;
-        float cz = (float) rel.z;
-        int rings = 5;
-        int segs = 12;
-        for (int r = 1; r < rings; r++) {
-            float phi = (float) (Math.PI * r / rings - Math.PI * 0.5);
-            float y = cy + radius * (float) Math.sin(phi);
-            float ringR = radius * (float) Math.cos(phi);
-            for (int s = 0; s < segs; s++) {
-                float a0 = (float) (2.0 * Math.PI * s / segs);
-                float a1 = (float) (2.0 * Math.PI * ((s + 1) % segs) / segs);
-                emitLine(
-                    vc, mat,
-                    cx + ringR * (float) Math.cos(a0), y, cz + ringR * (float) Math.sin(a0),
-                    cx + ringR * (float) Math.cos(a1), y, cz + ringR * (float) Math.sin(a1),
-                    rgba
-                );
-            }
-        }
-        for (int s = 0; s < segs; s += 2) {
-            float a = (float) (2.0 * Math.PI * s / segs);
-            float ca = (float) Math.cos(a);
-            float sa = (float) Math.sin(a);
-            for (int r = 0; r < rings; r++) {
-                float phi0 = (float) (Math.PI * r / rings - Math.PI * 0.5);
-                float phi1 = (float) (Math.PI * (r + 1) / rings - Math.PI * 0.5);
-                emitLine(
-                    vc, mat,
-                    cx + radius * (float) Math.cos(phi0) * ca, cy + radius * (float) Math.sin(phi0), cz + radius * (float) Math.cos(phi0) * sa,
-                    cx + radius * (float) Math.cos(phi1) * ca, cy + radius * (float) Math.sin(phi1), cz + radius * (float) Math.cos(phi1) * sa,
-                    rgba
-                );
-            }
-        }
     }
 
     private static void drawDrydockWireframe(

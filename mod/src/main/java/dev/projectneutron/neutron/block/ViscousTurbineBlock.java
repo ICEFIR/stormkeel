@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.block;
 
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.core.BlockPos;
@@ -44,15 +44,18 @@ public final class ViscousTurbineBlock extends Block implements EntityBlock {
         if (!(level instanceof ServerLevel serverLevel)) {
             return InteractionResult.PASS;
         }
-        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(serverLevel, pos);
-        if (!(SubLevelAdapter.getBlockEntity(serverLevel, anchor) instanceof ViscousTurbineBlockEntity turbine)) {
+        if (!(level.getBlockEntity(pos) instanceof ViscousTurbineBlockEntity turbine)) {
+            return InteractionResult.PASS;
+        }
+        Ships.Spot anchor = Ships.get().spotOf(serverLevel, turbine);
+        if (anchor == null) {
             return InteractionResult.PASS;
         }
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.allowPlayerInteraction(player.getUUID(), NeutronSimManager.BLOCK_INTERACT_COOLDOWN_TICKS)) {
             return InteractionResult.CONSUME;
         }
-        BlockPos local = anchor.localPos();
+        BlockPos local = anchor.block();
         boolean closed = turbine.toggleValve();
 
         if (mgr.isRunning()) {
@@ -63,7 +66,7 @@ public final class ViscousTurbineBlock extends Block implements EntityBlock {
                     NativeSimBridge.SOUND_VALVE_CRANK,
                     NativeSimBridge.AUDIO_PRIORITY_P0_CRITICAL,
                     1,
-                    anchor.subLevelId(),
+                    anchor.ship(),
                     local.getX() + 0.5f, local.getY() + 0.5f, local.getZ() + 0.5f,
                     1.0f, closed ? 0.90f : 1.12f, 0.0f, 0
                 )

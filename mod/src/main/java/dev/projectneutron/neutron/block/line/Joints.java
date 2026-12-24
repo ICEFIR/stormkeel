@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.block.line;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.line.LineBlock.Strand;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
@@ -139,7 +139,7 @@ public final class Joints {
         double height = 1.5 - strand.surface().at(port.toward);   // just above the surface, where the line is
         BlockPos space = height < 0 ? port.space.relative(port.toward).relative(strand.face()) : port.space.relative(port.toward);
         BlockState state = SubLevelAdapter.getNeighborState(level, port.space, space);
-        if (!state.is(TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, family + "_ends")))) {
+        if (!state.is(TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, family + "_ends")))) {
             return null;
         }
         Vec3 at = new Vec3(0.5, 0.5, 0.5).relative(strand.face().getOpposite(), (height < 0 ? height + 16 : height) / 16 - 0.5);

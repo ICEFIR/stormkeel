@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "curtain=none": {
+      "model": "neutron:block/sash_window_none"
+    },
+    "curtain=white": {
+      "model": "neutron:block/sash_window_white"
+    },
+    "curtain=red": {
+      "model": "neutron:block/sash_window_red"
+    },
+    "curtain=blue": {
+      "model": "neutron:block/sash_window_blue"
+    }
+  }
+}

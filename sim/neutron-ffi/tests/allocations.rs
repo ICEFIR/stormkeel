@@ -5,6 +5,11 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use neutron_ffi::ships::*;
+use neutron_ffi::{create_world_inner, destroy_world_inner, shield_batch_buffers, MIRROR_ROOM};
+use neutron_sim::abi::{RawCommand, RawEvent};
+
+mod ship_bytes;
+use ship_bytes::*;
 
 struct Counting;
 
@@ -38,9 +43,12 @@ fn one_block(id: u64, at: [f64; 3]) -> Vec<u8> {
     let mut ship = SHIP_ABI.to_le_bytes().to_vec();
     ship.extend_from_slice(&[0; 4]);
     ship.extend_from_slice(&id.to_le_bytes());
+    ship.extend_from_slice(&[0; 8]);
     put(&mut ship, &at);
     put(&mut ship, &[0.0, 0.0, 0.0, 1.0]);
     put(&mut ship, &[0.0; 6]);
+    ship.extend_from_slice(&SHIP_ABI.to_le_bytes());
+    ship.extend_from_slice(&[0; 4]);
     ship.extend_from_slice(&1u32.to_le_bytes());
     ship.extend_from_slice(&1u32.to_le_bytes());
     ship.extend_from_slice(&900u32.to_le_bytes());
@@ -53,7 +61,7 @@ fn one_block(id: u64, at: [f64; 3]) -> Vec<u8> {
 
 #[test]
 fn a_warm_tick_through_the_bridge_allocates_nothing() {
-    let world = create(1, 0, 0);
+    let world = create(1, 0, 0, false);
     let mut input = SHIP_ABI.to_le_bytes().to_vec();
     input.extend_from_slice(&(MAX_SHIPS as u32).to_le_bytes());
     input.extend_from_slice(&[0; 24]);
@@ -109,7 +117,7 @@ impl News {
 /// one for the cells near a block, its own or a neighbour's.
 #[test]
 fn news_about_the_ground_takes_memory_only_for_new_ground() {
-    let world = create(1, 0, 8);
+    let world = create(1, 0, 8, false);
     let input = [&SHIP_ABI.to_le_bytes()[..], &[0; 28]].concat();
     let mut out = vec![0; RESULT_BYTES];
     let mut takes = |news: &News| {
@@ -179,7 +187,7 @@ fn news_about_the_ground_takes_memory_only_for_new_ground() {
 /// Each ship has its own copy of the ground, which follows.
 #[test]
 fn news_beside_a_ship_at_rest_takes_no_memory() {
-    let world = create(1, 0, 1);
+    let world = create(1, 0, 1, false);
     let input = [&SHIP_ABI.to_le_bytes()[..], &[0; 28]].concat();
     let mut out = vec![0; RESULT_BYTES];
     // A floor of four blocks, and the ship on it.
@@ -217,16 +225,36 @@ fn news_beside_a_ship_at_rest_takes_no_memory() {
     close(world).unwrap();
 }
 
+/// D-062: explosions ask shields outside the one call per tick, so asking has to be next to free.
+#[test]
+fn an_explosion_at_shields_allocates_nothing() {
+    let world = create_world_inner();
+    let slab = |cmds: &[RawCommand]| cmds.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>();
+    let (mut facts, mut mirror) = (vec![0; 64 * RawEvent::SIZE], vec![0; MIRROR_ROOM]);
+    let place: Vec<_> = (1..=16).flat_map(|id| [RawCommand::shield_place(id, 1, false, [0; 3], 0), RawCommand::shield_restore(id, 1.0, 0.0, 0.0, false)]).collect();
+    let mut blast = vec![RawCommand::blast(1, 8.0, 0.01, 0)];
+    blast.extend((1..=16).map(|id| RawCommand::blast_at(id, glam::Vec3::new(9.5, 0.5, 0.5))));
+    let (place, blast) = (slab(&place), slab(&blast));
+    shield_batch_buffers(world, &place, &mut facts, &mut mirror);
+    shield_batch_buffers(world, &blast, &mut facts, &mut mirror);
+    let before = COUNT.get();
+    for _ in 0..1000 {
+        assert_eq!(shield_batch_buffers(world, &blast, &mut facts, &mut mirror), 16);
+    }
+    assert_eq!(COUNT.get(), before);
+    destroy_world_inner(world);
+}
+
 /// A petal of 660 blocks that goes and comes takes no memory once that has happened before.
 #[test]
 fn a_petal_that_opens_and_closes_takes_no_memory() {
-    let world = create(1, 0, 0);
+    let world = create(1, 0, 0, false);
     let deck = (0..60 * 30).map(|i| [i % 60, 0, i / 60]);
     let petal: Vec<_> = (0..660).map(|i| [10 + i % 33, 1 + i / 33, 15]).collect();
     let blocks: Vec<_> = deck.chain(petal.iter().copied()).collect();
     let mut ship = one_block(1, [0.0; 3]);
-    ship.truncate(INSERT_HEADER + MATERIAL_BYTES);
-    ship[INSERT_HEADER - 4..INSERT_HEADER].copy_from_slice(&(blocks.len() as u32).to_le_bytes());
+    ship.truncate(SHIP_HEADER + MATERIAL_BYTES);
+    ship[SHIP_HEADER - 4..SHIP_HEADER].copy_from_slice(&(blocks.len() as u32).to_le_bytes());
     let sets = |cells: &[[i32; 3]], material: u32| -> Vec<u8> {
         let set = |c: &[i32; 3]| [c[0] as u32, c[1] as u32, c[2] as u32, material];
         cells
@@ -237,7 +265,7 @@ fn a_petal_that_opens_and_closes_takes_no_memory() {
     };
     ship.extend(sets(&blocks, 1));
     // Some of the deck are plates that hang on it.
-    ship[4..8].copy_from_slice(&2u32.to_le_bytes());
+    ship[JOIN_BYTES + 4..][..4].copy_from_slice(&2u32.to_le_bytes());
     for (key, first) in [(3u64, 0u32), (4, 1700)] {
         ship.extend_from_slice(&key.to_le_bytes());
         let numbers = [30, 0, 2, first, 49, 0];

@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.client.mixin;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.AlertScreen;
@@ -29,7 +29,10 @@ abstract class WorldOpenFlowsMixin {
     private void neutron$checkSimulation(LevelStorageSource.LevelStorageAccess world, Runnable back, CallbackInfo info) {
         NeutronSimManager.Refused refused = NeutronSimManager.check(world);
         if (refused != null) {
-            NeutronMod.LOGGER.error("World {} is not opened", world.getLevelId(), refused);
+            Neutron.LOGGER.error("World {} is not opened", world.getLevelId(), refused);
+            if (Boolean.getBoolean("neutron.endIfRefused")) {
+                System.exit(1); // nobody sits before the screen; an error thrown here the game takes for a broken resource pack, and goes on
+            }
             Component message = Component.translatable("neutron.world_refused.message", refused.fileIn(minecraft.gameDirectory.toPath()), refused.reason.text());
             minecraft.setScreen(new AlertScreen(back, Component.translatable("neutron.world_refused.title"), message));
             info.cancel();

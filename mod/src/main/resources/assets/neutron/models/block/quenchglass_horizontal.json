@@ -1,8 +1,18 @@
 {
-  "parent": "minecraft:block/cube_column_horizontal",
-  "render_type": "minecraft:translucent",
+  "parent": "minecraft:block/block",
+  "loader": "neutron:tank",
+  "blocks": 8,
   "textures": {
-    "end": "neutron:block/quenchglass_end",
-    "side": "neutron:block/quenchglass"
+    "water": "neutron:block/quench_water",
+    "side": "neutron:block/quenchglass",
+    "particle": "neutron:block/quenchglass"
+  },
+  "shape": {
+    "parent": "minecraft:block/cube_column_horizontal",
+    "render_type": "minecraft:translucent",
+    "textures": {
+      "end": "neutron:block/quenchglass_end",
+      "side": "neutron:block/quenchglass_glass"
+    }
   }
 }

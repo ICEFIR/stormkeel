@@ -1,6 +1,5 @@
 package dev.projectneutron.neutron.block;
 
-import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -40,19 +39,19 @@ public final class ViscousTurbineBlockEntity extends BlockEntity {
     public void setDrydockHolo(DrydockHolo holo) {
         drydockHolo = holo;
         setChanged();
-        NeutronSimManager.getInstance().trackTurbine(this);
+        Turbines.add(this);
     }
 
     @Override
     public void onLoad() {
         super.onLoad();
-        NeutronSimManager.getInstance().trackTurbine(this);
+        Turbines.add(this);
     }
 
     @Override
     public void setRemoved() {
         super.setRemoved();
-        NeutronSimManager.getInstance().untrackTurbine(this);
+        Turbines.remove(this);
     }
 
     @Override

@@ -12,6 +12,8 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+apply from: '../native-library.gradle'
+
 repositories {
     mavenCentral()
     maven {
@@ -53,6 +55,12 @@ repositories {
             includeGroup "maven.modrinth"
         }
     }
+}
+
+// Gun and shield, and the simulation behind them. The ship module compiles the same folder, see there for the wall around it.
+sourceSets.main {
+    java.srcDir '../common/src/main/java'
+    resources.srcDir '../common/src/main/resources'
 }
 
 neoForge {
@@ -126,17 +134,10 @@ tasks.withType(ProcessResources).configureEach {
         expand replaceProperties
     }
 
-    // Bundle host-built Rust native library into META-INF/natives/<platform>/ when available.
-    def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
-    def osArch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
-    def archTag = (osArch == 'amd64' || osArch == 'x86_64') ? 'x86_64' : ((osArch == 'aarch64' || osArch == 'arm64') ? 'aarch64' : osArch)
-    def platformDir = osName.contains('win') ? "windows-${archTag}" : (osName.contains('mac') ? "macos-${archTag}" : "linux-${archTag}")
-    def nativeLibFile = osName.contains('win') ? 'neutron_ffi.dll' : (osName.contains('mac') ? 'libneutron_ffi.dylib' : 'libneutron_ffi.so')
-    def releaseNative = rootProject.file("../sim/target/release/${nativeLibFile}")
-    if (releaseNative.exists()) {
-        from(releaseNative) {
-            into "META-INF/natives/${platformDir}"
-        }
+    // The numbers of shields and guns that the game itself needs. Rust has the same files built in.
+    from(rootProject.file('../config/balance')) {
+        include 'shields.toml', 'munitions.toml'
+        into 'neutron/balance'
     }
 }
 
@@ -149,6 +150,9 @@ tasks.named('test', Test) {
     // Allow local dev & CI unit tests to load the host-built Rust FFI cdylib directly.
     def nativeDir = rootProject.file('../sim/target/release')
     systemProperty 'neutron.native.dir', nativeDir.absolutePath
-    // More rounds of the wings' random test: -PwingSeeds=1000:2000
+    systemProperty 'neutron.plate.rules', rootProject.file('../scripts/tests/plate_rules.json').absolutePath
+    // More rounds of the random tests of wings and plates: -PwingSeeds=1000:2000
     systemProperty 'neutron.wing.seeds', findProperty('wingSeeds') ?: '0:24'
+    systemProperty 'neutron.window.groups', findProperty('windowGroups') ?: '1000'   // -PwindowGroups=1000000 searches long, on `windowThreads` threads
+    systemProperty 'neutron.window.threads', findProperty('windowThreads') ?: '1'
 }

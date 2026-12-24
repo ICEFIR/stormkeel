@@ -9,12 +9,14 @@ import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import com.simibubi.create.content.contraptions.Contraption;
 import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.line.ConduitBlock;
-import dev.projectneutron.neutron.block.line.Joints;
 import dev.projectneutron.neutron.block.line.Joints.Arm;
+import dev.projectneutron.neutron.block.line.Joints;
+import dev.projectneutron.neutron.block.line.LightBandBlock;
 import dev.projectneutron.neutron.block.line.LineBlock;
+import dev.projectneutron.neutron.block.line.SurfaceLine;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
@@ -28,6 +30,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -44,6 +47,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
@@ -66,7 +70,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
 /** Lines that join by themselves: where they join, that they hold on, and that a ship carries them along whole. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class LineGameTests {
     private static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
@@ -137,6 +141,61 @@ public final class LineGameTests {
                 String got = joints(helper.getLevel(), helper.absolutePos(at(e.getKey())), d -> d), wanted = wanted(e.getValue().getAsJsonObject());
                 helper.assertTrue(got.equals(wanted), test.get("name").getAsString() + ", at " + e.getKey() + ": wanted " + wanted + ", got " + got);
             });
+        }
+        clear(helper);
+        helper.succeed();
+    }
+
+    /** Yellow dye makes a band gold and blue dye makes it blue again, for one dye each time; its glow, how it lies and its water stay. */
+    @GameTest(template = "empty", batch = "lines")
+    public static void bandsTakeTheirColorFromDye(GameTestHelper helper) {
+        BlockPos space = new BlockPos(2, 2, 2), pos = helper.absolutePos(space);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.SOUTH, pos, false);
+        BlockState wall = BuildingBlocks.BLUE_LIGHT_BAND.get().defaultBlockState().setValue(SurfaceLine.FACES.get(Direction.DOWN), false).setValue(SurfaceLine.FACES.get(Direction.NORTH), true);
+        BlockState half = BuildingBlocks.BLUE_LIGHT_BAND_HALF.get().defaultBlockState().setValue(SurfaceLine.Half.FACE, Direction.NORTH).setValue(SurfaceLine.Half.SIDE, Direction.UP);
+        clear(helper);
+        helper.setBlock(space.north(), Blocks.STONE);
+        for (BlockState placed : List.of(wall, BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get().withPropertiesOf(wall), BuildingBlocks.BARE_BLUE_LIGHT_BAND.get().withPropertiesOf(wall), half)) {
+            BlockState blue = placed.setValue(LightBandBlock.GLOW, 3).setValue(SurfaceLine.WATERLOGGED, true), gold = blue.setValue(LightBandBlock.COLOR, LightBandBlock.Tint.GOLD);
+            helper.getLevel().setBlock(pos, blue, QUIET);
+            ItemStack yellow = new ItemStack(Items.YELLOW_DYE, 3), back = new ItemStack(Items.BLUE_DYE, 3), red = new ItemStack(Items.RED_DYE, 3);
+            for (var step : List.of(Map.entry(red, blue), Map.entry(back, blue), Map.entry(yellow, gold), Map.entry(yellow, gold), Map.entry(back, blue))) {
+                player.setItemInHand(InteractionHand.MAIN_HAND, step.getKey());
+                helper.getBlockState(space).useItemOn(step.getKey(), helper.getLevel(), player, InteractionHand.MAIN_HAND, hit);
+                helper.assertTrue(helper.getBlockState(space) == step.getValue(), step.getKey() + " on " + placed + " gave " + helper.getBlockState(space));
+            }
+            helper.assertTrue(yellow.getCount() == 2 && back.getCount() == 2 && red.getCount() == 3, "one dye for each change, none for nothing: " + yellow + ", " + back + ", " + red);
+        }
+        clear(helper);
+        helper.succeed();
+    }
+
+    /** A sneaking player with an empty hand steps a blue band through all its levels and round again; how it lies and its water stay. */
+    @GameTest(template = "empty", batch = "lines")
+    public static void blueBandsAreSetByHand(GameTestHelper helper) {
+        BlockPos space = new BlockPos(2, 2, 2), pos = helper.absolutePos(space);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.SOUTH, pos, false);
+        BlockState wall = BuildingBlocks.BLUE_LIGHT_BAND.get().defaultBlockState().setValue(SurfaceLine.FACES.get(Direction.DOWN), false).setValue(SurfaceLine.FACES.get(Direction.NORTH), true);
+        BlockState half = BuildingBlocks.BLUE_LIGHT_BAND_HALF.get().defaultBlockState().setValue(SurfaceLine.Half.FACE, Direction.NORTH).setValue(SurfaceLine.Half.SIDE, Direction.UP);
+        clear(helper);
+        helper.setBlock(space.north(), Blocks.STONE);
+        for (BlockState placed : List.of(wall, BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get().withPropertiesOf(wall), BuildingBlocks.BARE_BLUE_LIGHT_BAND.get().withPropertiesOf(wall), half)) {
+            for (boolean wet : new boolean[] {false, true}) {
+                BlockState start = placed.setValue(SurfaceLine.WATERLOGGED, wet);
+                helper.getLevel().setBlock(pos, start, QUIET);
+                for (int step = 0; step <= 6; step++) {
+                    int level = (5 + step) % 6;
+                    BlockState now = helper.getBlockState(space);
+                    helper.assertTrue(now == start.setValue(LightBandBlock.GLOW, level) && now.getLightEmission() == 2 * level, "after " + step + " clicks wanted level " + level + " of " + start + ", got " + now + " with light " + now.getLightEmission());
+                    player.setShiftKeyDown(false);
+                    now.useWithoutItem(helper.getLevel(), player, hit);
+                    helper.assertTrue(helper.getBlockState(space) == now, "a plain click must change nothing");
+                    player.setShiftKeyDown(true);
+                    now.useWithoutItem(helper.getLevel(), player, hit);
+                }
+            }
         }
         clear(helper);
         helper.succeed();
@@ -240,7 +299,7 @@ public final class LineGameTests {
     @GameTest(template = "empty", batch = "lines")
     public static void theLastLineDropsAndLeavesItsWater(GameTestHelper helper) {
         BlockPos pos = new BlockPos(2, 2, 2);
-        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get())) {
+        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.LIGHT_BAND.get(), BuildingBlocks.LIGHT_BAND_HALF.get(), BuildingBlocks.BLUE_LIGHT_BAND.get(), BuildingBlocks.BLUE_LIGHT_BAND_HALF.get(), BuildingBlocks.BARE_BLUE_LIGHT_BAND.get(), BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get())) {
             for (boolean wet : new boolean[] {false, true}) {
                 helper.setBlock(pos.below(), Blocks.STONE);
                 helper.setBlock(pos, line.defaultBlockState().setValue(ConduitBlock.WATERLOGGED, wet));
@@ -478,8 +537,8 @@ public final class LineGameTests {
     @GameTest(template = "empty", batch = "lines")
     public static void linesTurnWithTheirBlocksAboutEveryAxis(GameTestHelper helper) {
         List<BlockState> states = new ArrayList<>();
-        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get())) {
-            line.getStateDefinition().getPossibleStates().stream().filter(s -> !s.hasProperty(ConduitBlock.Half.FACE) || s.getValue(ConduitBlock.Half.FACE).getAxis() != s.getValue(ConduitBlock.Half.SIDE).getAxis()).forEach(states::add);
+        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.LIGHT_BAND.get(), BuildingBlocks.LIGHT_BAND_HALF.get(), BuildingBlocks.BLUE_LIGHT_BAND.get(), BuildingBlocks.BLUE_LIGHT_BAND_HALF.get(), BuildingBlocks.BARE_BLUE_LIGHT_BAND.get(), BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get())) {
+            line.getStateDefinition().getPossibleStates().forEach(states::add);
         }
         for (Direction.Axis axis : Direction.Axis.values()) {
             for (Rotation rotation : Rotation.values()) {
@@ -492,7 +551,11 @@ public final class LineGameTests {
                             wanted = state.hasProperty(ConduitBlock.Half.FACE) ? wanted : wanted.setValue(ConduitBlock.FACES.get(turn.apply(way)), state.getValue(ConduitBlock.FACES.get(way)));
                         }
                         if (state.hasProperty(ConduitBlock.Half.FACE)) {
-                            wanted = state.setValue(ConduitBlock.Half.FACE, turn.apply(state.getValue(ConduitBlock.Half.FACE))).setValue(ConduitBlock.Half.SIDE, turn.apply(state.getValue(ConduitBlock.Half.SIDE)));
+                            BlockState proper = SurfaceLine.Half.proper(state);   // one with its side against its own face turns as what it is taken for
+                            Direction face = proper.getValue(ConduitBlock.Half.FACE), side = turn.apply(proper.getValue(ConduitBlock.Half.SIDE)), one = turn.apply(face);
+                            Direction other = turn.apply(face.getClockWise(proper.getValue(ConduitBlock.Half.SIDE).getAxis()));
+                            boolean swapped = state.getValue(ConduitBlock.Half.CORNER) && one.getClockWise(side.getAxis()) != other;   // the same two walls, counted from the other one
+                            wanted = state.setValue(ConduitBlock.Half.FACE, swapped ? other : one).setValue(ConduitBlock.Half.SIDE, side);
                         }
                         BlockState got = transform.apply(state);
                         helper.assertTrue(got.equals(wanted), state + " turned by " + rotation + " about " + axis + ", " + mirror + ": wanted " + wanted + ", got " + got);
@@ -523,12 +586,52 @@ public final class LineGameTests {
         }
         helper.setBlock(space, Blocks.AIR);
         click(helper, half, space.north(), Direction.SOUTH, new Vec3(0.5, 0.9, 1));
-        helper.assertTrue(helper.getBlockState(space).equals(half.defaultBlockState().setValue(ConduitBlock.Half.FACE, Direction.NORTH).setValue(ConduitBlock.Half.SIDE, Direction.UP)), "high on a wall, got " + helper.getBlockState(space));
+        BlockState high = half.defaultBlockState().setValue(ConduitBlock.Half.FACE, Direction.NORTH).setValue(ConduitBlock.Half.SIDE, Direction.UP);
+        helper.assertTrue(helper.getBlockState(space).equals(high), "high on a wall, got " + helper.getBlockState(space));
+        for (float pitch : new float[] {-40, 40}) {   // right in the middle the look decides, not chance: up or down on a wall
+            helper.setBlock(space, Blocks.AIR);
+            click(helper, half, space.north(), Direction.SOUTH, new Vec3(0.5, 0.5, 1), Direction.NORTH.toYRot(), pitch);
+            Direction toward = pitch < 0 ? Direction.UP : Direction.DOWN;
+            helper.assertTrue(helper.getBlockState(space).equals(high.setValue(ConduitBlock.Half.SIDE, toward)), "in the middle of a wall, looking " + toward + ", got " + helper.getBlockState(space));
+        }
+        for (Direction look : Direction.Plane.HORIZONTAL) {   // and ahead on a floor
+            helper.setBlock(space, Blocks.AIR);
+            click(helper, half, floor, Direction.UP, new Vec3(0.5, 1, 0.5), look.toYRot(), 60);
+            helper.assertTrue(helper.getBlockState(space).equals(half.defaultBlockState().setValue(ConduitBlock.Half.SIDE, look)), "in the middle of the floor, looking " + look + ", got " + helper.getBlockState(space));
+        }
+        for (Direction wall : List.of(Direction.EAST, Direction.WEST)) {   // an old one with its side against its own wall goes round the corner along the floor, where it was drawn, not up to the ceiling
+            helper.setBlock(space, half.defaultBlockState().setValue(ConduitBlock.Half.FACE, Direction.NORTH).setValue(ConduitBlock.Half.SIDE, Direction.NORTH));
+            helper.setBlock(space.relative(wall), Blocks.STONE);
+            helper.setBlock(space.above(), Blocks.STONE);
+            click(helper, half, space.relative(wall), wall.getOpposite(), new Vec3(wall == Direction.EAST ? 0 : 1, 0.5, 0.5));
+            BlockState got = helper.getBlockState(space);
+            Set<Direction> faces = Set.copyOf(((SurfaceLine) half).strands(helper.getLevel(), helper.absolutePos(space), got).stream().map(LineBlock.Strand::face).toList());
+            helper.assertTrue(faces.equals(Set.of(Direction.NORTH, wall)) && got.getValue(ConduitBlock.Half.SIDE) == Direction.DOWN, "an old one round the corner to the " + wall + ", got " + got + " on " + faces);
+            helper.setBlock(space.relative(wall), Blocks.AIR);
+            helper.setBlock(space.above(), Blocks.AIR);
+            drops(helper, half);
+        }
+        for (Direction wall : List.of(Direction.EAST, Direction.WEST)) {   // a click on the next wall takes it round the inner corner; it gives both back
+            helper.setBlock(space, high);
+            helper.setBlock(space.relative(wall), Blocks.STONE);
+            click(helper, half, space.relative(wall), wall.getOpposite(), new Vec3(wall == Direction.EAST ? 0 : 1, 0.2, 0.5));
+            BlockState corner = high.setValue(ConduitBlock.Half.CORNER, true).setValue(ConduitBlock.Half.FACE, wall == Direction.EAST ? Direction.NORTH : Direction.WEST);
+            helper.assertTrue(helper.getBlockState(space).equals(corner), "round the corner to the " + wall + ", got " + helper.getBlockState(space));
+            helper.setBlock(space.relative(wall), Blocks.AIR);
+            helper.assertTrue(helper.getBlockState(space).equals(high) && drops(helper, half) == 1, "without that wall one half stays and one drops: " + helper.getBlockState(space));
+        }
         helper.succeed();
     }
 
     private static void click(GameTestHelper helper, Block block, BlockPos clicked, Direction face, Vec3 at) {
+        click(helper, block, clicked, face, at, 0, 0);
+    }
+
+    private static void click(GameTestHelper helper, Block block, BlockPos clicked, Direction face, Vec3 at, float yaw, float pitch) {
         Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        player.setYRot(yaw);
+        player.setYHeadRot(yaw);   // the game asks the head where somebody looks
+        player.setXRot(pitch);
         ItemStack stack = new ItemStack(block);
         player.setItemInHand(InteractionHand.MAIN_HAND, stack);
         BlockPos pos = helper.absolutePos(clicked);

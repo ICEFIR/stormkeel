@@ -1,0 +1,16 @@
+newmtl egg
+Ka 0 0 0
+Kd 1 1 1
+map_Kd made:block/egg
+newmtl glass
+Ka 0 0 0
+Kd 1 1 1
+map_Kd made:block/glass
+newmtl iron
+Ka 0 0 0
+Kd 1 1 1
+map_Kd made:block/iron
+newmtl lamp_light_15
+Ka 1 1 1
+Kd 1 1 1
+map_Kd made:block/lamp

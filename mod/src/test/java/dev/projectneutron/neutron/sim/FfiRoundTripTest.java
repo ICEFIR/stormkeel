@@ -1,5 +1,12 @@
 package dev.projectneutron.neutron.sim;
 
+import java.util.List;
+import java.util.Set;
+import java.util.Map;
+import java.util.HashMap;
+import dev.projectneutron.neutron.net.ShellFlight;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -7,6 +14,7 @@ import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -549,13 +557,8 @@ class FfiRoundTripTest {
     }
 
     @Test
-    void typedEnergyFieldsSubBlockPlatesEraReactiveAndTandemCounterplayOverJni() {
+    void subBlockPlatesEraReactiveAndTandemCounterplayOverJni() {
         try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
-            assertFalse(bridge.queueEvalTypedShieldHit(1, 99, NativeSimBridge.DMG_KINETIC_AP, 0, 500f, 500f, 0f, 100f, -1));
-            assertFalse(bridge.queueEvalTypedShieldHit(1, 0, NativeSimBridge.DMG_KINETIC_AP, 0, 500f, 0f, 0f, 100f, -1));
-            assertFalse(bridge.queueEvalTypedShieldHit(1, 0, NativeSimBridge.DMG_KINETIC_AP, 0, -1f, 500f, 0f, 100f, -1));
-            assertFalse(bridge.queueEvalTypedShieldHit(1, 0, NativeSimBridge.DMG_KINETIC_AP, 0, 500f, 500f, 95f, 100f, -1));
-            assertFalse(bridge.queueEvalTypedShieldHit(1, 0, NativeSimBridge.DMG_KINETIC_AP, 0, 500f, 500f, 0f, -5f, -1));
             assertFalse(bridge.queueEvalArmorPlateImpact(
                 1, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, NativeSimBridge.DMG_KINETIC_AP, 1,
                 99, 15, true, false, false, 0f, 380f, 64f, 100f, -1
@@ -587,29 +590,6 @@ class FfiRoundTripTest {
                 NativeSimBridge.PLATE_FULL, 0, true, false, false,
                 0.0f, 120.0f, 40.0f, 80.0f, 0
             ));
-            // 4) Golden Kinetic Deflector Field bounces 60-deg AP shell; Prism Refractor reflects 40-deg Beam; Blast Dampener halves HE!
-            assertTrue(bridge.queueEvalTypedShieldHit(
-                204, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR, NativeSimBridge.DMG_KINETIC_AP, 2,
-                1000.0f, 1000.0f, 60.0f, 200.0f, 0
-            ));
-            assertTrue(bridge.queueEvalTypedShieldHit(
-                208, NativeSimBridge.SHIELD_TYPE_PRISM_REFRACTOR, NativeSimBridge.DMG_ENERGY_BEAM, 2,
-                1000.0f, 1000.0f, 40.0f, 200.0f, 0
-            ));
-            assertTrue(bridge.queueEvalTypedShieldHit(
-                209, NativeSimBridge.SHIELD_TYPE_BLAST_DAMPENER, NativeSimBridge.DMG_EXPLOSIVE_HE, 1,
-                1000.0f, 1000.0f, 0.0f, 200.0f, 0
-            ));
-            // 5) Emerald Faraday Ward survives EMP pulse that overloads Balanced Hex!
-            assertTrue(bridge.queueEvalTypedShieldHit(
-                205, NativeSimBridge.SHIELD_TYPE_FARADAY_WARD, NativeSimBridge.DMG_EMP_PULSE, 0,
-                500.0f, 500.0f, 0.0f, 250.0f, 0
-            ));
-            assertTrue(bridge.queueEvalTypedShieldHit(
-                206, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX, NativeSimBridge.DMG_EMP_PULSE, 0,
-                500.0f, 500.0f, 0.0f, 250.0f, 0
-            ));
-
             NativeSimBridge.StepSummary step = bridge.stepTick(1L, 0.05f, 0);
             assertEquals(NativeSimBridge.STATUS_OK, step.statusCode());
             assertEquals(0, step.nanSanitizedCount());
@@ -620,12 +600,6 @@ class FfiRoundTripTest {
             boolean sawBreachedPass = false;
             boolean sawEraVfx = false;
             boolean sawEraAudio = false;
-            boolean sawKineticDeflect = false;
-            boolean sawPrismReflect = false;
-            boolean sawBlastDampen = false;
-            boolean sawFaradaySurvive = false;
-            boolean sawHexOverload = false;
-            boolean sawShatterAudio = false;
 
             for (int i = 0; i < bridge.lastEventCount(); i++) {
                 NativeSimBridge.SimEvent ev = bridge.readEvent(i);
@@ -653,34 +627,6 @@ class FfiRoundTripTest {
                             sawBreachedPass = true;
                         }
                     }
-                } else if (ev.opcode() == NativeSimBridge.EVT_SHIELD_HIT_RESULT) {
-                    switch (ev.tagOrBloc()) {
-                        case 204 -> {
-                            assertTrue(ev.shieldAbsorbed() && ev.shieldDeflected() && !ev.shieldOverloaded());
-                            assertTrue(ev.shieldDamageApplied() < 30.0f);
-                            sawKineticDeflect = true;
-                        }
-                        case 208 -> {
-                            assertTrue(ev.shieldAbsorbed() && ev.shieldReflected() && !ev.shieldOverloaded());
-                            assertTrue(ev.shieldDamageApplied() < 70.0f);
-                            sawPrismReflect = true;
-                        }
-                        case 209 -> {
-                            assertTrue(ev.shieldAbsorbed() && !ev.shieldOverloaded());
-                            assertEquals(90.0f, ev.shieldDamageApplied(), 1.0f);
-                            sawBlastDampen = true;
-                        }
-                        case 205 -> {
-                            assertTrue(ev.shieldAbsorbed() && !ev.shieldOverloaded());
-                            assertTrue(ev.shieldRemainingIntegrity() > 400.0f);
-                            sawFaradaySurvive = true;
-                        }
-                        case 206 -> {
-                            assertTrue(ev.shieldAbsorbed() && ev.shieldOverloaded());
-                            assertEquals(0.0f, ev.shieldRemainingIntegrity(), 0.001f);
-                            sawHexOverload = true;
-                        }
-                    }
                 } else if (ev.opcode() == NativeSimBridge.EVT_VFX_EMIT
                     && ev.vfxKind() == NativeSimBridge.VFX_ERA_COUNTER_BLAST
                     && ev.primaryU64() == shipSub) {
@@ -688,8 +634,6 @@ class FfiRoundTripTest {
                 } else if (ev.opcode() == NativeSimBridge.EVT_AUDIO_EMIT && ev.primaryU64() == shipSub) {
                     if (ev.audioSoundId() == NativeSimBridge.SOUND_ERA_DETONATE) {
                         sawEraAudio = true;
-                    } else if (ev.audioSoundId() == NativeSimBridge.SOUND_SHIELD_OVERLOAD_SHATTER) {
-                        sawShatterAudio = true;
                     }
                 }
             }
@@ -700,12 +644,144 @@ class FfiRoundTripTest {
             assertTrue(sawBreachedPass, "breached durability=0 plate must pass damage cleanly without triggering ERA");
             assertTrue(sawEraVfx, "ERA detonation must emit EraCounterBlast VFX with full 64-bit subLevelId");
             assertTrue(sawEraAudio, "ERA detonation must emit EraDetonate audio with full 64-bit subLevelId");
-            assertTrue(sawKineticDeflect, "Golden Kinetic Deflector must bounce 60-deg AP shell");
-            assertTrue(sawPrismReflect, "Violet Prism Refractor must reflect oblique Spell-Prism beam");
-            assertTrue(sawBlastDampen, "Amber Blast Dampener must halve HE blast damage");
-            assertTrue(sawFaradaySurvive, "Emerald Faraday Ward must survive EMP pulse");
-            assertTrue(sawHexOverload && sawShatterAudio, "Balanced Hex must overload on EMP & emit P0 shatter audio");
         }
+    }
+
+    @Test
+    void shieldsTakeHitsAndTellTheirStateOverJni() {
+        try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
+            BlockPos block = new BlockPos(20_000_001, 2, -19_999_997);
+            Vec3 center = Vec3.atCenterOf(block);
+            ShieldCommands out = bridge.shields();
+            int room = out.room();
+            out.clearAll();
+            out.place(7, 5, true, block, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR);
+            out.restore(7, 0.5f, 1.0f, 1.5f, 0.0f, false);
+            out.power(7, 1.0f);
+            out.helper(8, 5, true, BlockPos.ZERO, 0.5f);
+            // Along the edge of the dome, so that gold makes it bounce.
+            out.shot(11, NativeSimBridge.DMG_KINETIC_AP, 10.0f, 1.0f);
+            out.path(7, new Vec3(-20.0, 7.0, 0.0), new Vec3(20.0, 7.0, 0.0));
+            assertEquals(room - 7, out.room());
+            assertEquals(-1, bridge.mirrorIndex(7));
+            NativeSimBridge.StepSummary step = bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+            assertEquals(0, step.nanSanitizedCount());
+            assertEquals(1, step.activeShields());
+
+            NativeSimBridge.SimEvent hit = bridge.readEvent(0);
+            assertEquals(NativeSimBridge.EVT_SHIELD_HIT, hit.opcode(), "what was decided comes first");
+            assertEquals(11, hit.tagOrBloc());
+            assertEquals(7, hit.shieldId());
+            assertTrue(hit.shieldBounced());
+            assertEquals(7.5f, hit.posY(), 0.001f);
+            assertEquals(0.5f - Math.sqrt(7.5 * 7.5 - 49.0) / 40.0, hit.shieldHitTime(), 0.0001f);
+            int at = bridge.mirrorIndex(7);
+            assertEquals(570.0f, bridge.mirrorFullStrength(at));
+            assertEquals(280.0f, bridge.mirrorStrength(at));
+            assertEquals(3.0f, bridge.mirrorQuietSeconds(at));
+            assertFalse(bridge.mirrorBroken(at));
+
+            // An explosion beside it, by the narrow way.
+            ShieldCommands now = bridge.shieldsNow();
+            now.blast(12, 8.0f, 1.0e6f);
+            now.blastAt(7, new Vec3(0.0, 0.0, 8.5));
+            assertEquals(1, bridge.sendShieldsNow());
+            assertEquals(NativeSimBridge.EVT_SHIELD_HIT, bridge.factOpcode(0));
+            assertEquals(12, bridge.factTag(0));
+            assertEquals(7, bridge.factShield(0));
+            assertEquals(NativeSimBridge.SHIELD_BROKE, bridge.factFlags(0));
+            assertEquals(8.0f, bridge.factZ(0), 0.001f);
+            assertTrue(bridge.mirrorBroken(at));
+            assertEquals(6.0f, bridge.mirrorBrokenSeconds(at));
+            assertEquals(0, bridge.sendShieldsNow(), "nothing is asked twice");
+
+            now.remove(7);
+            bridge.sendShieldsNow();
+            assertEquals(-1, bridge.mirrorIndex(7));
+        }
+    }
+
+    /** One round, far out and below zero: where it is told, what it is told to have found, and what it does with it. */
+    @Test
+    void aRoundFliesAndBreaksABlockOverJni() {
+        try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
+            FlightCommands out = new FlightCommands(bridge.shields());
+            Vec3 muzzle = new Vec3(-20_000_000.75, -3.25, 29_999_000.5);
+            out.launch(9, 4, muzzle, new Vec3(-2.0, 0.0, 0.0), 1, 1);
+            out.launch(10, 4, muzzle, new Vec3(-2.0, 0.0, 0.0), 77, 1);
+            assertEquals(1, bridge.stepTick(1L, 0.05f, 0).nanSanitizedCount(), "only the gun that does not exist is refused");
+            NativeSimBridge.SimEvent launched = bridge.readEvent(0);
+            assertEquals(NativeSimBridge.EVT_LAUNCHED, launched.opcode());
+            assertEquals(9, launched.tagOrBloc());
+            assertTrue(launched.posX() > 0.0f, "the gun is pushed");
+            float speed = -launched.posY();
+            assertTrue(speed > 50.0f, "it flies with " + speed);
+            assertEquals(-1, (int) bridge.readEvent(1).primaryU64());
+            NativeSimBridge.SimEvent at = bridge.readEvent(2);
+            NativeSimBridge.SimEvent way = bridge.readEvent(3);
+            assertEquals(NativeSimBridge.EVT_FLIGHT, at.opcode());
+            assertEquals(NativeSimBridge.EVT_FLIGHT_WAY, way.opcode());
+            assertEquals(launched.primaryU64(), at.primaryU64());
+            assertEquals(new BlockPos(-20_000_001, -4, 29_999_000), new BlockPos(at.a(), at.b(), at.c()));
+            assertEquals(0.25f, Float.intBitsToFloat((int) way.primaryU64()));
+            assertEquals(0.75f, Float.intBitsToFloat((int) (way.primaryU64() >>> 32)));
+            assertEquals(0.5f, way.posX());
+            assertEquals(-speed * 0.05f, way.posY(), 0.001f);
+            assertEquals(1 << 16 | 1 << 8 | 1, at.d(), "gun, shell, and that it has not left the gun");
+
+            int slot = (int) at.primaryU64();
+            int generation = (int) (at.primaryU64() >>> 32);
+            BlockPos block = new BlockPos(-20_000_004, -4, 29_999_000);
+            out.look(slot, generation, 1.0, false);
+            out.block(4, block, new Armour(Armour.LIGHT_HULL, Armour.FULL_PLATE), false, new Vec3(1.0, 0.0, 0.0), 0.5);
+            out.block(4, block.west(), new Armour(2, Armour.FULL_PLATE), false, new Vec3(1.0, 0.0, 0.0), 0.625);
+            out.body(31, 0.25);
+            assertEquals(0, bridge.stepTick(2L, 0.05f, 0).nanSanitizedCount());
+            NativeSimBridge.SimEvent body = bridge.readEvent(0);
+            assertEquals(NativeSimBridge.EVT_BODY_HIT, body.opcode());
+            assertEquals(31, body.tagOrBloc());
+            NativeSimBridge.SimEvent broken = bridge.readEvent(1);
+            assertEquals(NativeSimBridge.EVT_BLOCK_BROKEN, broken.opcode());
+            assertEquals(4, broken.tagOrBloc());
+            assertEquals(at.primaryU64(), broken.primaryU64());
+            assertEquals(block, new BlockPos(broken.a(), broken.b(), broken.c()));
+            assertEquals(NativeSimBridge.EVT_FLIGHT_OVER, bridge.readEvent(2).opcode());
+            assertEquals(3, bridge.lastEventCount(), "nothing flies any more");
+        }
+    }
+
+    /** What a client flies without being told must be what Rust flies. */
+    @Test
+    void aClientFliesAShellAsRustDoes() {
+        try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
+            FlightCommands out = new FlightCommands(bridge.shields());
+            out.launch(9, 1, new Vec3(1_000_000.5, 200.0, -7.25), new Vec3(3.0, 1.0, -2.0), 1, 1);
+            Vec3 at = null;
+            Vec3 speed = null;
+            for (int tick = 1; tick <= 200; tick++) {
+                bridge.stepTick(tick, 0.05f, 0);
+                NativeSimBridge.SimEvent place = bridge.readEvent(bridge.lastEventCount() - 2);
+                NativeSimBridge.SimEvent way = bridge.readEvent(bridge.lastEventCount() - 1);
+                assertEquals(NativeSimBridge.EVT_FLIGHT_WAY, way.opcode());
+                Vec3 told = new Vec3(
+                    place.a() + (double) Float.intBitsToFloat((int) way.primaryU64()), place.b() + (double) Float.intBitsToFloat((int) (way.primaryU64() >>> 32)), place.c() + (double) way.posX()
+                );
+                if (at == null) {
+                    at = told;
+                    speed = ShellFlight.speed(new Vec3(way.posY(), way.posZ(), Float.intBitsToFloat(way.d())));
+                }
+                assertEquals(0.0, at.distanceTo(told), 0.02, "after " + tick + " ticks");
+                at = at.add(ShellFlight.way(speed));
+                speed = ShellFlight.after(speed);
+                out.look((int) place.primaryU64(), (int) (place.primaryU64() >>> 32), 1.0, false);
+            }
+        }
+    }
+
+    @Test
+    void theGameReadsTheNumbersRustHas() {
+        ShieldTuning tuning = ShieldTuning.SHIPPED;
+        assertTrue(tuning.radius(ShieldSource.Maker.PROJECTOR) > 0.0f && tuning.fullSpeedRpm() > 0.0f && tuning.stressPerRpm() > 0.0f && tuning.blastPerBlock() > 0.0f);
     }
 
     @Test
@@ -991,6 +1067,92 @@ class FfiRoundTripTest {
                 }
             }
             assertTrue(saw150msHit && saw500msBlocked);
+        }
+    }
+
+    /** One batch holds four commands here, and the nearest of nine shields stands last in the line. */
+    @Test
+    void aShotPastMoreShieldsThanABatchHoldsStillMeetsTheNearest() {
+        try (NativeSimBridge bridge = new NativeSimBridge(NativeSimBridge.INPUT_HEADER_SIZE + 4 * NativeSimBridge.COMMAND_SIZE, 8192)) {
+            ShieldCommands out = bridge.shields();
+            assertEquals(4, out.room());
+            for (int id = 1; id <= 9; id++) {
+                out.place(id, 1, false, BlockPos.ZERO, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR);
+                out.restore(id, 1.0f, 1.0f, 0.0f, 0.0f, false);
+                bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+            }
+            out.shot(0, NativeSimBridge.DMG_KINETIC_AP, 10.0f, 1.0f);
+            for (int id = 9; id >= 1; id--) {
+                if (out.room() == 1) {
+                    out.hold();
+                    bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+                    assertEquals(0, bridge.lastEventCount(), "nobody pays before all are known");
+                }
+                out.path(id, new Vec3(-20.0 - id, 0.0, 0.0), new Vec3(4.0 - id, 0.0, 0.0));
+            }
+            bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+            assertEquals(NativeSimBridge.EVT_SHIELD_HIT, bridge.readEvent(0).opcode());
+            assertEquals(1, bridge.readEvent(0).shieldId());
+            while (out.room() > 0) {
+                out.power(1, 1.0f);
+            }
+            assertThrows(IllegalStateException.class, () -> out.remove(1), "a command about a shield is never lost in silence");
+        }
+    }
+
+    /** What is left of a shield is saved to the last digit. A detour over the share made 20.000002 of 20. */
+    @Test
+    void aSavedShieldComesBackToTheLastDigit() {
+        try (NativeSimBridge bridge = new NativeSimBridge(4096, 4096)) {
+            ShieldCommands out = bridge.shieldsNow();
+            out.place(7, 1, false, BlockPos.ZERO, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            for (float left : new float[] {20.0f, 0.1f, 33.333f, 599.99994f}) {
+                out.restore(7, left, 600.0f, 0.0f, 0.0f, false);
+                bridge.sendShieldsNow();
+                int at = bridge.mirrorIndex(7);
+                assertEquals(left, bridge.mirrorStrength(at));
+                assertEquals(600.0f, bridge.mirrorFullStrength(at));
+            }
+        }
+    }
+
+    @Test
+    void onlyItsOwnThreadUsesTheSimulationAndOnlyOnceAtATime() throws InterruptedException {
+        try (NativeSimBridge bridge = new NativeSimBridge(4096, 4096)) {
+            ShieldCommands now = bridge.shieldsNow();
+            now.place(7, 1, false, BlockPos.ZERO, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            now.restore(7, 0.5f, 1.0f, 0.0f, 0.0f, false);
+            bridge.sendShieldsNow();
+            now.blast(1, 8.0f, 5.0f);
+
+            List<Runnable> uses = List.of(
+                bridge::begin, bridge::shields, bridge::shieldsNow, bridge::sendShieldsNow, () -> bridge.mirrorIndex(7),
+                () -> bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY), bridge::close
+            );
+            int[] refused = {0};
+            Thread other = new Thread(() -> {
+                for (Runnable use : uses) {
+                    try {
+                        use.run();
+                    } catch (IllegalStateException e) {
+                        refused[0]++;
+                    }
+                }
+            });
+            other.start();
+            other.join();
+            assertEquals(uses.size(), refused[0]);
+
+            bridge.begin();
+            assertThrows(IllegalStateException.class, bridge::begin, "a second use inside the first");
+            bridge.end();
+            bridge.begin();
+            bridge.end();
+
+            // Neither has touched what was queued or known.
+            now.blastAt(7, new Vec3(0.0, 0.0, 8.5));
+            assertEquals(300.0f, bridge.mirrorStrength(bridge.mirrorIndex(7)));
+            assertEquals(1, bridge.sendShieldsNow());
         }
     }
 }

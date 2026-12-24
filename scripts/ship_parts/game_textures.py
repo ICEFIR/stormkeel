@@ -10,6 +10,7 @@ saves, as `scripts/preview_real_textures.py` does.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
+import io
 import json
 import os
 from pathlib import Path
@@ -23,13 +24,48 @@ from ship_parts.game_blocks import parse
 from ship_parts.game_mesh import MeshFace, faces
 from ship_parts.pictures import refuse_pointer
 
+COMPOSITE = "neoforge:composite"
 LINE = "neutron:line"  # thin lines join their neighbours; `lines` draws them
+THIN = "neutron:thin_window"  # thin panes that join; `panes` draws them
+PICTURE, RIMMED = "neutron:picture", "neutron:rimmed"
+HEAT_GLASS = "neutron:heat_glass"  # panes with their bars; `heat_glass.elements` has their faces
+POND = "neutron:still_water"  # `block_models` draws its surface
 RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "resources"
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
 TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
 # How strongly a block's own light shows. Ours go by material, with the inks of its tile that shine, and only in states that give light.
-GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "amberglass": (0.3, "opq"), "honeyglass": (0.35, "hijk"), "quenchglass": (0.15, "hijk"), "petal_glass": (0.3, "uvwx"),
-        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "forge_lava": (0.9, ""), "forge_lava_stream": (0.9, ""), "cut_crystal": (0.5, ""), "crystal_spire": (0.5, ""), "crystal_conduit": (0.5, ""), "crystal_conduit_half": (0.5, ""), "rune_plate": (0.9, "z"), "rune_inlay": (0.3, "abcdefghi"), "ember_line": (0.3, "abc"), "dusk_window": (0.9, "wlg"), "gallery_window": (0.9, "wlg"), "brass_window": (0.75, "opq"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn"), "great_clock_face": (0.25, "abcde")}
+GLOW = {
+    "amberglass": (0.3, "opq"),
+    "blossom_lamp": (0.9, "lmns"),
+    "bare_blue_light_band": (0.6, ""),
+    "blue_light_band": (0.6, ""),
+    "blue_light_band_half": (0.6, ""),
+    "brass_window": (0.75, "opq"),
+    "crystal_blade": (0.5, ""),
+    "crystal_conduit": (0.5, ""),
+    "crystal_conduit_half": (0.5, ""),
+    "crystal_panel": (0.5, "abcde"),
+    "crystal_spire": (0.5, ""),
+    "crystal_window": (0.3, "uvmn"),
+    "cut_crystal": (0.5, ""),
+    "dusk_window": (0.9, "wlg"),
+    "ember_line": (0.3, "abc"),
+    "ember_plate": (0.9, "st"),
+    "ember_seam": (0.9, "st"),
+    "forge_lava": (0.9, ""),
+    "forge_lava_stream": (0.9, ""),
+    "gallery_window": (0.9, "wlg"),
+    "great_clock_face": (0.25, "abcde"),
+    "hearth_window": (0.75, "opq"),
+    "honeyglass": (0.35, "hijk"),
+    "light_band": (0.9, ""),
+    "light_band_half": (0.9, ""),
+    "petal_glass": (0.3, "uvwx"),
+    "petal_glass_vein": (0.3, "uvwx"),
+    "rune_inlay": (0.3, "abcdefghi"),
+    "rune_plate": (0.9, "z"),
+    "wide_blue_light_band": (0.6, ""),
+}
 OTHER_GLOW = {f"minecraft:{k}": v for k, v in {
     "glowstone": 0.8, "sea_lantern": 0.8, "shroomlight": 0.8, "ochre_froglight": 0.8, "verdant_froglight": 0.8, "pearlescent_froglight": 0.8, "jack_o_lantern": 0.5, "beacon": 0.8,
     "lantern": 0.8, "soul_lantern": 0.6, "campfire": 0.6, "soul_campfire": 0.5, "end_rod": 0.8, "torch": 0.8, "soul_torch": 0.6, "crying_obsidian": 0.4, "magma_block": 0.35,
@@ -46,7 +82,7 @@ UNUSUAL: dict[str, dict[str, str]] = {f"minecraft:{k}": {"lit": "true"} for k in
 _SIDEWAYS = {"north", "east", "south", "west"}
 UNNAMED = {"_leaves": {"distance": set("1234567"), "persistent": {"true", "false"}}, ":chest": {"facing": _SIDEWAYS}, "_bed": {"facing": _SIDEWAYS, "part": {"head", "foot"}},
            "_oak_hanging_sign": {"rotation": {str(k) for k in range(16)}},
-           "_conduit_half": {way: {"down", "up", "north", "south", "west", "east"} for way in ("face", "side")}}   # the client draws it
+           **dict.fromkeys(("_conduit_half", "_band_half"), {way: {"down", "up", "north", "south", "west", "east"} for way in ("face", "side")} | {"corner": {"true", "false"}})}   # the client draws it
 MODELED = ("minecraft:lantern", "minecraft:chain")   # no flat texture fits their outline; they keep the painted colors
 MODELED_ENDS = ("_bars", "_door", "_trapdoor", "_ladder", "_scaffolding")   # drawn as solid parts, so holes in the texture are not glass
 
@@ -218,20 +254,49 @@ class GameFiles:
                 raise KeyError(f"models {' -> '.join([*seen[seen.index(name):], name])} are each other's parents")
             seen.append(name)
             space, path = _split(name)
-            data = self._json(space, "models", path)
+            data = below(self._json(space, "models", path))
             skin = data.get("textures", {}) | skin
+            if not elements and data.get("loader") == COMPOSITE:
+                extra, elements = self._pieces(name, data)
+                skin = extra | skin
             elements = elements or data.get("elements", [])
             name = data.get("parent", "")
         return skin, elements
 
+    def _pieces(self, name: str, data: dict[str, Any]) -> tuple[dict[str, str], list[dict[str, Any]]]:
+        """Textures and elements of a model of several pieces, each with textures of its own. Where two pieces have the same side of the same box, the first is
+        taken: the client shows only one of them, as on the narrow side of lantern glass, and in a picture two faces in one place would flicker."""
+        skin, elements, taken = {}, [], set()
+        for piece, model in data["children"].items():
+            own, boxes, parent = dict(model.get("textures", {})), model.get("elements", []), model.get("parent", "")
+            if parent:
+                above, more = self._model(parent)
+                own, boxes = above | own, boxes or more
+            skin |= {f"{piece}/{k}": f"#{piece}/{v[1:]}" if v.startswith("#") else v for k, v in own.items()}
+            for e in boxes:
+                place = (tuple(e["from"]), tuple(e["to"]), json.dumps(e.get("rotation"), sort_keys=True))
+                sides = {side: f | {"texture": f"#{piece}/{f['texture'].removeprefix('#')}"} for side, f in e.get("faces", {}).items() if (place, side) not in taken}
+                taken |= {(place, side) for side in sides}
+                elements.append(e | {"faces": sides})
+        return skin, elements
+
+    def plate(self, name: str) -> tuple[int, str]:
+        """Over how many blocks the picture of a model runs, and the sheet of its rim; 1 and nothing for most models."""
+        space, path = _split(name)
+        data = self._json(space, "models", path)
+        rim = data["textures"]["rim"] if data.get("loader") == RIMMED else ""
+        data = data["base"] if rim else data
+        return data["blocks"] if data.get("loader") == PICTURE else 1, rim
+
     def mesh(self, name: str) -> list[MeshFace]:
         """Faces of a model that is a mesh, in game axes; empty for a model of boxes. A model takes the mesh of its parent."""
         space, path = _split(name)
-        data = self._json(space, "models", path)
+        data = below(self._json(space, "models", path))
         kind = data.get("loader", "")
         if not kind and "elements" not in data and "parent" in data and not _split(data["parent"])[1].startswith("builtin/"):
             return self.mesh(data["parent"])
-        if kind in ("", LINE):
+        pieces = data.get("children", {}).values() if kind == COMPOSITE else ()
+        if kind in ("", LINE, THIN, POND, HEAT_GLASS) or pieces and not any("loader" in piece for piece in pieces):
             return []
         if kind != "neoforge:obj" or (more := {"transform", "visibility"} & data.keys()):
             raise ValueError(f"model {name}: {kind if kind != 'neoforge:obj' else ' and '.join(more)} is not drawn here")
@@ -253,6 +318,12 @@ class GameFiles:
         """Side textures of a block that the game draws in several patterns, as likely as each other, by position; one for any other block."""
         entry = self._entry(*self.resolve(block))
         return [self._skin(e)[0] for e in entry if entry[0].get("weight", 1) == e.get("weight", 1)] if isinstance(entry, list) else [self._skin(entry)[0]]
+
+    def clear(self, block: str) -> bool:
+        """Whether one can see through a block, even a little: then its pictures are not opaque everywhere."""
+        from PIL import Image
+
+        return any(Image.open(io.BytesIO(self.picture(t))).convert("RGBA").getchannel("A").getextrema()[0] < 255 for t in {s.texture for s in self.sides(block).values()})
 
     def sides(self, block: str) -> dict[str, Side]:
         """What each side of a placed block shows, turned as its state turns the model."""
@@ -277,6 +348,12 @@ class GameFiles:
             else:
                 out[world] = shown._replace(right=_turned(shown.right, x, y), down=_turned(shown.down, x, y))
         return out
+
+
+def below(data: dict[str, Any]) -> dict[str, Any]:
+    """The plain model under a rim and under a picture that lies on it by place."""
+    data = data["base"] if data.get("loader") == RIMMED else data
+    return data.get("shape", {"parent": "minecraft:block/cube_all", "textures": data["textures"]}) if data.get("loader") == PICTURE else data
 
 
 def _texture(skin: dict[str, str], ref: str) -> str:
@@ -340,11 +417,19 @@ def find_jars() -> list[Path]:
     return found
 
 
+def game_is_here() -> bool:
+    """Whether the files of the game are on this machine; where they are not, as in the online run, tests that need them are skipped."""
+    try:
+        return bool(find_jars())
+    except FileNotFoundError:
+        return False
+
+
 # --- Blender -----------------------------------------------------------------------------------------
 
 
 def load_tile(files: GameFiles, textures: list[str], inks: str = "") -> tuple[Any, Any | None]:
-    """16x16 image of a texture, or of several side by side, and the part drawn in `inks` if they are tiles of ours.
+    """Image of a texture in its own size, or of several side by side, and the part drawn in `inks` if they are tiles of ours.
 
     Only the first frame of an animated texture is used.
     """
@@ -370,7 +455,10 @@ def load_tile(files: GameFiles, textures: list[str], inks: str = "") -> tuple[An
         im.update()
         return im
 
-    px = np.concatenate([pixels(t) for t in textures], 1)
+    drawings = [pixels(t) for t in textures]
+    if len({d.shape for d in drawings}) > 1:
+        raise ValueError(f"patterns of one block have pixels of different size: {', '.join(f'{t} {d.shape[1]}' for t, d in zip(textures, drawings))}")
+    px = np.concatenate(drawings, 1)
     glow = None
     if inks:
         drawn = [faction_blocks.shipped_tiles()[_split(t)[1].removeprefix("block/")].rows for t in textures]
@@ -391,6 +479,14 @@ def real_material(files: GameFiles, block: str) -> Any:
     for key, value in (("Metallic", 0.0), ("Roughness", 0.86), ("Specular IOR Level", 0.14)):
         bsdf.inputs[key].default_value = value
     uv, facing = _uv(nt, sides)
+    entry = files._entry(*files.resolve(block))
+    blocks, _ = files.plate((entry[0] if isinstance(entry, list) else entry)["model"])
+    if blocks > 1:   # its picture runs over so many blocks each way
+        node = nt.nodes.new("ShaderNodeVectorMath")
+        node.operation = "SCALE"
+        link(uv, node.inputs[0])
+        node.inputs["Scale"].default_value = 1 / blocks
+        uv = node.outputs["Vector"]
 
     def sample(images: dict[str, Any]) -> list[Any]:
         """Color and alpha of the texture on the side being drawn."""

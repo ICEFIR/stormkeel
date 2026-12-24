@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "neutron:block/brass_hoop"
+    },
+    "axis=y": {
+      "model": "neutron:block/brass_hoop"
+    },
+    "axis=z": {
+      "model": "neutron:block/brass_hoop"
+    }
+  }
+}

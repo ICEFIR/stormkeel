@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "neutron:block/veralis_lilac"
+      },
+      {
+        "model": "neutron:block/veralis_lilac",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/veralis_lilac",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/veralis_lilac",
+        "y": 270
+      }
+    ]
+  }
+}

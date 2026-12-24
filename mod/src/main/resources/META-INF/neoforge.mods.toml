@@ -12,6 +12,13 @@ description='''${mod_description}'''
 [[mixins]]
 config="${mod_id}.mixins.json"
 
+[[mixins]]
+config="${mod_id}.common.mixins.json"
+
+# What only ships on Sable need. The other two lists are for both mods.
+[[mixins]]
+config="${mod_id}.sable.mixins.json"
+
 [[dependencies.${mod_id}]]
 modId="neoforge"
 type="required"

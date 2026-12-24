@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic 2D pixel texture, 3D Minecraft JSON model, and Blockbench (.bbmodel) pipeline (D-006).
 
-    python3 scripts/generate_assets.py --write                 # generate textures, models, blockstates, lang, .bbmodel, preview atlas
+    python3 scripts/generate_assets.py --write                 # generate textures, models, blockstates, lang, .bbmodel
     python3 scripts/generate_assets.py --check                 # validate all asset references, PNG dimensions, and .bbmodel JSON
     python3 scripts/generate_assets.py --quantize IN OUT --size 16  # quantize concept art onto Stormkeel's Create palette
 """
@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections.abc import Callable
 import functools
 import hashlib
+import importlib
 import io
 import json
 import math
@@ -21,7 +23,11 @@ from pathlib import Path
 from typing import Any
 
 import building_blocks
+import fae_cherry
+import fae_decor
+import fae_flora
 import faction_blocks
+from ship_parts import solaric_cogs
 
 ROOT = Path(__file__).resolve().parent.parent
 MOD_ASSETS = ROOT / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
@@ -244,6 +250,49 @@ def make_item_blueprint() -> Any:
     return img
 
 
+def make_item_shell() -> Any:
+    """A shell that stands on its brass case, with a dark pointed head."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    half = {1: 1, 2: 1, 3: 2, 4: 2}
+    for y in range(1, 15):
+        r = half.get(y, 4 if y == 14 else 3)
+        for x in range(8 - r, 8 + r):
+            dark, light = x >= 8 + r - 2, x == 8 - r + 1
+            head = "iron_dark" if dark else "iron_mid"
+            case = "brass_shadow" if dark or y == 7 else "brass_light" if light else "brass_mid"
+            img.putpixel((x, y), rgba(head if y < 7 else case))
+    return img
+
+
+def make_item_armor_plate() -> Any:
+    """A riveted plate seen slanted, with its thickness on the lower side."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    px = img.load()
+    for x in range(1, 15):
+        top = 8 - x // 2
+        for y in range(top, top + 6):
+            px[x, y] = rgba("andesite_light" if y == top or x == 1 else "iron_mid")
+        px[x, top + 6] = rgba("iron_dark")
+        px[x, top + 7] = rgba("andesite_dark")
+    for x, y in ((3, 9), (12, 4), (3, 12), (12, 7)):
+        px[x, y] = rgba("andesite_mid")
+        px[x, y + 1] = rgba("iron_dark")
+    return img
+
+
+def make_item_still_water() -> Any:
+    """The water in a bucket, laid over the game's own bucket: dark, with one stroke of light."""
+    img = _pil()[0].new("RGBA", (16, 16), (0, 0, 0, 0))
+    for y, (x0, x1) in {2: (5, 11), 3: (3, 13), 4: (4, 12), 5: (6, 10)}.items():
+        for x in range(x0, x1):
+            img.putpixel((x, y), (15, 36, 47, 255) if y > 2 else (12, 29, 39, 255))
+    for x, shade in ((5, (24, 92, 104)), (6, (42, 146, 156)), (7, (112, 214, 214)), (8, (42, 146, 156)), (9, (24, 92, 104))):
+        img.putpixel((x, 3), (*shade, 255))
+    return img
+
+
 def build_textures() -> dict[str, Any]:
     return {
         "block/andesite_hull": make_casing_texture("andesite_mid", "andesite_dark", "andesite_light", None, 11),
@@ -256,32 +305,42 @@ def build_textures() -> dict[str, Any]:
         "block/accelerator_coil": make_copper_coil_texture("cyan_core", "cyan_mid", 66),
         "block/coolant_jacket": make_coolant_pipe_texture(),
         "block/neutron_crystal": make_crystal_texture("cyan_deep", "cyan_mid", "cyan_glow", "cyan_core", 77),
+        "item/armor_plate": make_item_armor_plate(),
         "item/resonant_crystal": make_item_crystal(),
         "item/emp_launcher": make_item_emp_launcher(),
         "item/neutron_blueprint": make_item_blueprint(),
+        "item/armour_piercing_shell": make_item_shell(),
+        "item/still_water_bucket": make_item_still_water(),
     }
 
 
 def tile_image(tile: faction_blocks.Tile) -> Any:
     Image, _ = _pil()
-    img = Image.new("RGBA", (16, 16))
-    for y, row in enumerate(tile.pixels()):
-        for x, color in enumerate(row):
-            img.putpixel((x, y), color)
-    return img
+    return Image.frombytes("RGBA", (tile.size, tile.size), bytes(v for row in tile.pixels() for color in row for v in color))
 
 
 def sheet_image(tiles: list[faction_blocks.Tile]) -> Any:
-    """Tiles side by side, 16 to a row."""
+    """Tiles of one size side by side, 16 to a row."""
     Image, _ = _pil()
-    img = Image.new("RGBA", (256, 16 * (len(tiles) // 16)))
+    if len(sizes := {tile.size for tile in tiles}) != 1:
+        raise ValueError(f"tiles of {sorted(sizes)} pixels cannot share a sheet")
+    size, = sizes
+    img = Image.new("RGBA", (16 * size, size * (len(tiles) // 16)))
     for i, tile in enumerate(tiles):
-        img.paste(tile_image(tile), (16 * (i % 16), 16 * (i // 16)))
+        img.paste(tile_image(tile), (size * (i % 16), size * (i // 16)))
     return img
 
 
+@functools.cache
+def joined_file(draw: Callable[[int], faction_blocks.Tile]) -> bytes:
+    """The picture of a block that joins, as a file. Drawing its 256 tiles takes long, so it is done once."""
+    file = io.BytesIO()
+    sheet_image([draw(k) for k in range(256)]).save(file, "PNG")
+    return file.getvalue()
+
+
 def write_tiling_sheet(out_path: Path) -> None:
-    """Every building-block tile laid 3x3 at 4x size, one band per empire."""
+    """Every building-block tile laid three by three, one band per empire."""
     Image, ImageDraw = _pil()
     cols, side, cell_w, cell_h, top = 6, 192, 208, 222, 34
     bands = []
@@ -295,10 +354,10 @@ def write_tiling_sheet(out_path: Path) -> None:
         draw.text((16, y + 12), empire.upper(), fill=(228, 186, 92, 255))
         y += top
         for i, (name, tile) in enumerate(tiles.items()):
-            wall = Image.new("RGBA", (48, 48), (92, 112, 138, 255))  # a sky tone shows through glass
+            wall = Image.new("RGBA", (3 * tile.width, 3 * tile.width), (92, 112, 138, 255))  # a sky tone shows through glass
             for a in range(3):
                 for b in range(3):
-                    wall.alpha_composite(tile, (16 * a, 16 * b))
+                    wall.alpha_composite(tile, (tile.width * a, tile.width * b))
             at = (16 + i % cols * cell_w, y + i // cols * cell_h)
             sheet.paste(wall.resize((side, side), Image.Resampling.NEAREST), at)
             draw.text((at[0], at[1] + side + 4), name, fill=(196, 212, 224, 255))
@@ -312,6 +371,8 @@ LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_l
         **{f"forge_lava_stream_{k}": (k, 40) for k in ("run", "fall", "thread", "flakes")}}
 HOTTER = {"forge_lava_furnace": 1, "forge_lava_blaze": 2}   # shades above the picture as drawn
 LAVA_FILES = [f"{name}.png" for name in LAVA] + [f"{name}.png.mcmeta" for name, (_, frames) in LAVA.items() if frames > 1]
+WATER = {"quench_water": ("cooling_water", "rest"), "quench_water_boiling": ("cooling_water", "boiling"), **{f"still_water_{look}": ("still_water", look) for look in ("plain", "faint", "glimmer", "bright", "gold")}}   # moving pictures by texture name: who draws them, and which
+WATER_FILES = [f"{name}.png{end}" for name in WATER for end in ("", ".mcmeta")]
 
 
 def lava_frame(sheet: str, moment: float, hotter: int = 0) -> Any:
@@ -346,6 +407,167 @@ def lava_files() -> dict[str, bytes]:
     return out
 
 
+def water_size(name: str) -> tuple[int, int]:
+    drawn = importlib.import_module(WATER[name][0])
+    return drawn.SIZE, drawn.SIZE * drawn.FRAMES
+
+
+@functools.cache
+def water_files() -> dict[str, bytes]:
+    out = {}
+    for name, (module, kind) in WATER.items():
+        drawn = importlib.import_module(module)
+        img = _pil()[0].fromarray(drawn.strip(kind), "P")
+        img.putpalette(drawn.SHADES.tobytes())
+        file = io.BytesIO()
+        img.save(file, "PNG", optimize=True)
+        out |= {f"{name}.png": file.getvalue(), f"{name}.png.mcmeta": (json.dumps(drawn.mcmeta(), indent=2) + "\n").encode()}
+    return out
+
+
+def wide_pictures() -> dict[str, Any]:
+    """Pictures that cover many blocks, of which each block shows its part, by texture name."""
+    import pearl_tile
+    import plate_metals
+    return {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles()} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS}
+
+
+def texts() -> dict[str, str]:
+    """Files that are written as they are: meshes, and machines of many parts."""
+    return building_blocks.meshes() | solaric_cogs.files()
+
+
+WIDE = {m.id: m.wide for m in building_blocks.BLOCKS if m.wide}
+RIMS = tuple(f"{m.id}_rim" for m in building_blocks.BLOCKS if m.rim)
+SINGLE = ("dark_iron_tile", "dark_bronze_tile")   # one small plate, for parts that turn: these know no place
+FORGE_WINDOWS = {"heat_glass": 8, "heat_glass_frame": 2} | {f"forge_frame_{part}": 1 for part in ("corner", "side", *(f"{way}_{plate}" for way in ("up", "down", "left", "right") for plate in ("first", "second")))}   # of `heat_glass.py`, and the blocks each shows across
+
+
+def metal_pictures() -> dict[str, Any]:
+    """The rims of the forged metals, their single plates, and the glass and iron of the forge windows, by texture name."""
+    import heat_glass
+    import plate_metals
+    import plate_rims
+    return {name: plate_rims.sheet(plate_metals.ink(name.removesuffix("_rim"))) for name in RIMS} | {name: plate_metals.tile(name.removesuffix("_tile")) for name in SINGLE} | heat_glass.pictures()
+
+
+def blocks_across(name: str) -> tuple[int, int]:
+    """How many blocks a texture shows side by side and one below the other, pictures of a loop included."""
+    if name in LAVA:
+        from ship_parts import forge_lava
+        return tuple(pixels // forge_lava.PX for pixels in lava_size(name))
+    if name in WATER:
+        drawn = importlib.import_module(WATER[name][0])
+        return drawn.BLOCKS, drawn.BLOCKS * drawn.FRAMES
+    if name in faction_blocks.joined_names() or name in RIMS:
+        return 16, 16
+    if name in FORGE_WINDOWS:
+        return FORGE_WINDOWS[name], FORGE_WINDOWS[name]
+    wide = (WIDE | solaric_cogs.across()).get(name, 1)
+    return wide, wide
+
+
+def families() -> list[set[str]]:
+    """Block textures that lie side by side and so must have pixels of one size: all of a material's own, with every shape and joined sheet of it, and materials that go on in each other."""
+    ids = sorted((m.id for m in building_blocks.BLOCKS), key=len, reverse=True)
+    owner = lambda texture: next((i for i in ids if texture == i or texture.startswith(i + "_")), "")
+    of = {m.id: {m.id} for m in building_blocks.BLOCKS}
+    for m in building_blocks.BLOCKS:
+        for shape in m.shapes:
+            models = building_blocks.SHAPES[shape](m)[1].values()
+            used = {t.removeprefix("neutron:block/") for model in models for t in _textures(model) if t.startswith("neutron:block/")}
+            of[m.id] |= {t for t in used if owner(t) in (m.id, "")}
+    for group in building_blocks.TOUCHING:
+        whole = set().union(*(of[i] for i in group))
+        of |= {i: whole for i in group}
+    joined = set(faction_blocks.joined_names())
+    of |= {m.id: of[m.id] | {f"{m.id}_rim"} for m in building_blocks.BLOCKS if m.rim}
+    return [family | {f"{t}_joined" for t in family} & joined for family in {id(f): f for f in of.values()}.values()]
+
+
+def _textures(model: Any) -> list[str]:
+    """All that a model shows as textures, in its parts too. The texture of its breaking particles is not part of its look."""
+    if isinstance(model, dict):
+        own = [v for k, v in model.get("textures", {}).items() if isinstance(v, str) and k != "particle"]
+        return own + [t for k, v in model.items() if k != "textures" for t in _textures(v)]
+    return [t for v in model for t in _textures(v)] if isinstance(model, list) else []
+
+
+def _look(name: str, models: dict[str, Any]) -> set[str]:
+    """All textures that a model of ours shows: its own, those of its parts, and what it takes over from the models above it, with every slot filled in."""
+    def shown(model: Any, slots: dict[str, str]) -> set[str]:
+        if isinstance(model, list):
+            return set().union(*(shown(part, slots) for part in model))
+        if not isinstance(model, dict):
+            return set()
+        line, above = [model], model.get("parent")
+        while isinstance(above, str) and above.startswith("neutron:") and above.removeprefix("neutron:") in models and len(line) < 50:
+            line.append(models[above.removeprefix("neutron:")])
+            above = line[-1].get("parent")
+        for one in reversed(line):   # the nearest word on a slot counts
+            slots = slots | {k: v for k, v in one.get("textures", {}).items() if isinstance(v, str)}
+        def filled(texture: str) -> str:
+            for _ in range(50):
+                if not texture.startswith("#"):
+                    break
+                texture = slots.get(texture[1:], "")
+            return texture
+        own = {filled(slots[k]) for one in line for k in one.get("textures", {}) if k != "particle" and k in slots}
+        return own.union(*(shown(part, slots) for one in line for k, part in one.items() if k != "textures"))
+    return shown(models[name], {})
+
+
+def check_texture_sizes(textures: Path) -> list[str]:
+    """Every texture has one of our sizes, counted in pixels for each block it shows, and those of one family, one model or one block have the same (D-084).
+
+    From 128 upwards it needs a reason in `faction_blocks.LARGE`. 512 is for one single picture on a model that our own code draws, so it is
+    refused in the folders `block` and `item`, whose pictures all go into the one atlas of the blocks.
+    """
+    plain = {f"block/{name}" for name, tile in faction_blocks.shipped_tiles().items() if len({ink for row in tile.rows for ink in row}) == 1}   # one color all over shows no pixels, so it fits beside any size
+    errors, pixels = [], {}
+    for png in sorted(textures.rglob("*.png")):
+        name, where = png.relative_to(textures).with_suffix("").as_posix(), f"{png.relative_to(textures.parent)}"
+        try:
+            wide, high = _png_dimensions(png)
+        except Exception as exc:
+            errors.append(f"{where}: invalid PNG ({exc})")
+            continue
+        across, down = blocks_across(name.removeprefix("block/")) if name.startswith("block/") else (1, 1)
+        size = wide // across
+        if size not in faction_blocks.SIZES or (wide, high) != (size * across, size * down):
+            wanted = ", ".join(f"{s * across}x{s * down}" for s in faction_blocks.SIZES)
+            errors.append(f"{where}: {wide}x{high} pixels; it may have {wanted}")
+            continue
+        if size >= 128 and not faction_blocks.LARGE.get(name, "").strip():
+            errors.append(f"{where}: {size} pixels a block need a reason in faction_blocks.LARGE")
+        if size == 512 and name.startswith(("block/", "item/")):
+            errors.append(f"{where}: 512 pixels are for one single picture outside the atlas of the blocks, not for blocks and items")
+        if name not in plain:
+            pixels[name] = size
+
+    def mixed(used: Any) -> str:
+        sizes = {t: pixels[t] for t in sorted({t.removeprefix("neutron:") for t in used}) if t in pixels}
+        return ", ".join(f"{t.removeprefix('block/')} {s}" for t, s in sizes.items()) if len(set(sizes.values())) > 1 else ""
+
+    for family in families():
+        if found := mixed(f"block/{t}" for t in family):
+            errors.append(f"textures of one family have pixels of different size: {found}")
+    for group in building_blocks.DRAWN_TOGETHER:
+        if found := mixed(f"block/{t}" for t in group):
+            errors.append(f"textures that the game's code puts on one thing have pixels of different size: {found}")
+    folder = textures.parent / "models"
+    models = {path.relative_to(folder).with_suffix("").as_posix(): json.loads(path.read_text(encoding="utf-8")) for path in sorted(folder.rglob("*.json"))}
+    looks = {name: _look(name, models) for name in models}
+    for name, used in looks.items():
+        if found := mixed(used):
+            errors.append(f"models/{name}.json: one model has pixels of different size: {found}; draw a copy in the model's own size")
+    for path in sorted((textures.parent / "blockstates").glob("*.json")):
+        parts = {ref.removeprefix("neutron:") for ref in state_models(json.loads(path.read_text(encoding="utf-8")))}
+        if not any(mixed(looks.get(part, ())) for part in parts) and (found := mixed(t for part in parts for t in looks.get(part, ()))):
+            errors.append(f"blockstates/{path.name}: one block has pixels of different size: {found}")
+    return errors
+
+
 OWNED = Path("assets-src") / "building_blocks.json"
 RESOURCES = Path("mod") / "src" / "main" / "resources"
 LANG = "assets/neutron/lang/en_us.json"
@@ -354,7 +576,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in LAVA_FILES)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *RIMS, *SINGLE, *FORGE_WINDOWS, *solaric_cogs.across()))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -387,16 +609,21 @@ def write_building_blocks(root: Path) -> None:
 
     for rel, data in building_blocks.files().items():
         write(rel, data)
-    for rel, text in building_blocks.meshes().items():
+    for rel, text in texts().items():
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
         (base / rel).write_text(text, encoding="utf-8")
     for name, tile in faction_blocks.shipped_tiles().items():
         path = base / "assets" / "neutron" / "textures" / "block" / f"{name}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         tile_image(tile).save(path)
-    for name, data in lava_files().items():
+    for name, data in (lava_files() | water_files()).items():
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
-    for name, tiles in faction_blocks.joined_sheets().items():
-        sheet_image(tiles).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png")
+    for name, picture in (wide_pictures() | metal_pictures() | solaric_cogs.pictures()).items():
+        _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
+    import plate_rims
+    (base / "assets" / "neutron" / "rim_stamps.json").write_text(json.dumps({"stamps": plate_rims.STAMPS}) + "\n", encoding="utf-8")
+    for name, draw in faction_blocks.JOINED.items():
+        (base / "assets" / "neutron" / "textures" / "block" / f"{name}_joined.png").write_bytes(joined_file(draw))
     for rel in sorted({*before["tags"], *now["tags"]}):
         path, ours = base / rel, now["tags"].get(rel, [])
         found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
@@ -412,6 +639,10 @@ def write_building_blocks(root: Path) -> None:
     record.write_text(json.dumps(now, indent=1) + "\n", encoding="utf-8")
 
 
+LFS_POINTER = "version https://git-lfs"
+FETCH_MODELS = 'git lfs pull --include "mod/src/main/resources/**"'
+
+
 def check_building_blocks(root: Path) -> list[str]:
     """Differences between the list and the files on disk, leftovers included."""
     base, now, fix = root / RESOURCES, owned_by_building_blocks(), "run `just assets-gen`"
@@ -420,7 +651,12 @@ def check_building_blocks(root: Path) -> list[str]:
         return [f"{OWNED} does not match scripts/building_blocks.py; {fix}"]
     errors = [f"{rel} is missing; {fix}" for rel in now["files"] if not (base / rel).is_file()]
     errors += [f"{rel} differs from the list; {fix}" for rel, data in building_blocks.files().items() if (base / rel).is_file() and json.loads((base / rel).read_text(encoding="utf-8")) != data]
-    errors += [f"{rel} differs from the list; {fix}" for rel, text in building_blocks.meshes().items() if (base / rel).is_file() and (base / rel).read_text(encoding="utf-8") != text]
+    for rel, wanted in texts().items():
+        there = (base / rel).read_text(encoding="utf-8") if (base / rel).is_file() else wanted
+        if there.startswith(LFS_POINTER):
+            errors.append(f"{rel} is not fetched, only its Git LFS pointer is here; run `{FETCH_MODELS}`")
+        elif there != wanted:
+            errors.append(f"{rel} differs from the list; {fix}")
     for rel, members in now["tags"].items():
         there = json.loads((base / rel).read_text(encoding="utf-8")).get("values", []) if (base / rel).is_file() else []
         lost = set(members) - {_member(v) for v in there}
@@ -642,7 +878,7 @@ def build_bbmodel(name: str, model: dict, mod_assets: Path) -> dict:
 
 
 def write_preview_atlas(textures: dict[str, Any], out_path: Path) -> None:
-    """Render an 8x nearest-neighbor showcase atlas of all generated 16x16 game textures."""
+    """A showcase of all generated game textures, each as large as the others."""
     Image, ImageDraw = _pil()
     scale = 8
     tile = 16 * scale
@@ -656,7 +892,7 @@ def write_preview_atlas(textures: dict[str, Any], out_path: Path) -> None:
 
     sheet = Image.new("RGBA", (w, h), (22, 26, 34, 255))
     draw = ImageDraw.Draw(sheet)
-    draw.text((pad, 10), "Stormkeel - Procedural 16x16 Create-Palette Texture Atlas (8x Nearest-Neighbor)", fill=(228, 186, 92, 255))
+    draw.text((pad, 10), "Stormkeel - Procedural Create-Palette Texture Atlas (Nearest-Neighbor)", fill=(228, 186, 92, 255))
 
     for i, key in enumerate(keys):
         col = i % cols
@@ -681,7 +917,7 @@ def _draw_textured_quad(
     quad_depths: list[float],
     shade: float,
 ) -> None:
-    """Affine-map a 16x16 nearest-neighbor pixel texture onto a 3D isometric face with exact Z-buffering."""
+    """Affine-map a nearest-neighbor pixel texture onto a 3D isometric face with exact Z-buffering."""
     xs = [p[0] for p in quad_pts]
     ys = [p[1] for p in quad_pts]
     min_x = max(0, int(math.floor(min(xs))))
@@ -861,6 +1097,19 @@ def quantize_to_palette(src: Path, dst: Path, size: int) -> None:
     img.save(dst)
 
 
+def write_still_water(mod_assets: Path) -> None:
+    """Blockstate and models of the pond, one model for each look, which also knows the pictures of the others for its borders; the client turns the picture by the block's axis. Its bucket is the game's own with our water in it."""
+    looks = [kind for module, kind in WATER.values() if module == "still_water"]
+    files = {"blockstates/still_water": {"variants": {f"axis={axis},look={look}": {"model": f"neutron:block/still_water_{look}"} for look in looks for axis in "xz"}},
+             "models/item/still_water_bucket": {"parent": "minecraft:item/generated", "textures": {"layer0": "minecraft:item/bucket", "layer1": "neutron:item/still_water_bucket"}}}
+    for look in looks:
+        files[f"models/block/still_water_{look}"] = {"loader": "neutron:still_water", "blocks": 8, "light": 13, "textures": {"all": f"neutron:block/still_water_{look}", "particle": "neutron:block/still_water_plain"} | {other: f"neutron:block/still_water_{other}" for other in looks}}
+    for rel, data in files.items():
+        path = mod_assets / f"{rel}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
 def generate_all(root: Path) -> None:
     mod_assets = root / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
     bb_dir = root / "assets-src" / "blockbench"
@@ -869,7 +1118,6 @@ def generate_all(root: Path) -> None:
         path = mod_assets / "textures" / f"{rel}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         img.save(path)
-    write_tiling_sheet(root / "docs" / "assets" / "concept" / "faction-blocks-tiles.png")
 
     models = build_block_models()
     for name, model in models.items():
@@ -897,7 +1145,7 @@ def generate_all(root: Path) -> None:
             )
 
     # Standalone item models
-    for item_name in ("resonant_crystal", "emp_launcher", "neutron_blueprint"):
+    for item_name in ("armor_plate", "resonant_crystal", "emp_launcher", "neutron_blueprint"):
         ipath = mod_assets / "models" / "item" / f"{item_name}.json"
         ipath.parent.mkdir(parents=True, exist_ok=True)
         ipath.write_text(
@@ -908,6 +1156,8 @@ def generate_all(root: Path) -> None:
             + "\n",
             encoding="utf-8",
         )
+
+    write_still_water(mod_assets)
 
     # English language file. Names of sounds and anything else already in it stay.
     lpath = mod_assets / "lang" / "en_us.json"
@@ -921,14 +1171,20 @@ def generate_all(root: Path) -> None:
         "block.neutron.accelerator_breech": "Particle Accelerator Breech",
         "block.neutron.accelerator_coil": "Particle Accelerator Coil Ring",
         "block.neutron.neutron_crystal_block": "Resonant Neutron Crystal Block",
+        "item.neutron.armor_plate": "Armor Plate",
         "item.neutron.resonant_crystal": "Resonant Neutron Crystal",
         "item.neutron.emp_launcher": "EMP Pulse Launcher",
         "item.neutron.neutron_blueprint": "Neutron Airship Blueprint",
+        "block.neutron.still_water": "Still Water",
+        "item.neutron.still_water_bucket": "Still Water Bucket",
     }
     if named != lang:
         lpath.parent.mkdir(parents=True, exist_ok=True)
         lpath.write_text(json.dumps(named, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     write_building_blocks(root)
+    fae_flora.write(root)
+    fae_decor.write(root)
+    fae_cherry.write(root)
 
     write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
     write_isometric_models_preview(models, textures, root / "docs" / "assets" / "concept" / "models-3d-preview.png")
@@ -950,18 +1206,10 @@ def check_all(root: Path) -> list[str]:
     if not mod_assets.is_dir():
         return [f"missing mod assets directory: {mod_assets}"]
 
-    # 1. Verify every PNG texture is valid power-of-two (16x16 or 32x32)
-    tex_files = sorted((mod_assets / "textures").rglob("*.png"))
-    if not tex_files:
+    # 1. Verify the size of every texture
+    if not any((mod_assets / "textures").rglob("*.png")):
         errors.append("no PNG textures found under mod assets")
-    for png in tex_files:
-        try:
-            size = _png_dimensions(png)
-            allowed = (lava_size(png.stem),) if png.stem in LAVA else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
-            if size not in allowed:
-                errors.append(f"{png.relative_to(root)}: expected {' or '.join(f'{w}x{h}' for w, h in allowed)} texture, got {size}")
-        except Exception as exc:
-            errors.append(f"{png.relative_to(root)}: invalid PNG ({exc})")
+    errors += check_texture_sizes(mod_assets / "textures")
 
     # 2. Verify every blockstate points to a real model
     for bstate_file in sorted((mod_assets / "blockstates").glob("*.json")):
@@ -988,6 +1236,9 @@ def check_all(root: Path) -> list[str]:
                     errors.append(f"{model_file.relative_to(root)} texture `{key}`: missing `{tex_ref}`")
 
     errors += check_building_blocks(root)
+    errors += fae_flora.check(root)
+    errors += fae_decor.check(root)
+    errors += fae_cherry.check(root)
 
     # 4. Verify every Blockbench mockup parses cleanly with valid cube elements and texture refs
     bb_files = sorted(bb_dir.glob("*.bbmodel")) if bb_dir.is_dir() else []
@@ -1022,8 +1273,9 @@ def check_all(root: Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--write", action="store_true", help="generate textures, models, blockstates, .bbmodel, and preview atlas")
+    parser.add_argument("--write", action="store_true", help="generate textures, models, blockstates, and .bbmodel")
     parser.add_argument("--check", action="store_true", help="validate all generated assets and references")
+    parser.add_argument("--tile-sheet", type=Path, metavar="OUT", help="draw every building-block tile, three by three, into one picture; it is not kept in the repository")
     parser.add_argument("--quantize", nargs=2, metavar=("IN", "OUT"), help="quantize an image onto Stormkeel's Create palette")
     parser.add_argument("--size", type=int, default=16, help="target pixel size for --quantize (default: 16)")
     args = parser.parse_args(argv)
@@ -1034,9 +1286,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"assets: quantized {args.quantize[0]} -> {args.quantize[1]} ({args.size}x{args.size})")
         return 0
 
+    if args.tile_sheet:
+        write_tiling_sheet(args.tile_sheet)
+        print(f"assets: {args.tile_sheet}")
+        return 0
+
     if args.write:
         generate_all(root)
-        print("assets: generated textures, 3D JSON models, blockstates, lang, Blockbench .bbmodel mockups, and preview atlas")
+        print("assets: generated textures, 3D JSON models, blockstates, lang and Blockbench .bbmodel mockups")
 
     if args.check or not args.write:
         errors = check_all(root)

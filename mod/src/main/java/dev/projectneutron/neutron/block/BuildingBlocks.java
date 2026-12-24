@@ -2,16 +2,22 @@ package dev.projectneutron.neutron.block;
 
 import com.mojang.serialization.MapCodec;
 import dev.projectneutron.neutron.block.line.ConduitBlock;
+import dev.projectneutron.neutron.block.line.LightBandBlock;
 import dev.projectneutron.neutron.block.line.SurfaceLine;
 import dev.projectneutron.neutron.item.NeutronItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DirectionalBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.Rotation;
@@ -31,6 +37,7 @@ import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -38,6 +45,7 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -70,6 +78,29 @@ public final class BuildingBlocks {
         }
     }
 
+    /** What heat did to a piece of forged steel: soot at a muzzle, straw, violet and blue about a chamber. */
+    public enum Temper implements StringRepresentable {
+        BLACK, SOOT, SMOKE, PLAIN, WARM, STRAW, VIOLET, DUSK, BLUE;
+
+        @Override
+        public String getSerializedName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    public static final EnumProperty<Temper> TEMPER = EnumProperty.create("temper", Temper.class);
+    /** A block of a level or an upright plank, and one where such a plank ends. */
+    public enum Plank implements StringRepresentable {
+        RUN, BUTT, UP_RUN, UP_BUTT;
+
+        @Override
+        public String getSerializedName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    public static final EnumProperty<Plank> PLANK = EnumProperty.create("plank", Plank.class);
+
     private static final List<DeferredBlock<? extends Block>> ALL = new ArrayList<>();
 
     public static final DeferredBlock<Block> RIVETED_IRON = block("riveted_iron", BuildingBlocks::iron);
@@ -85,8 +116,26 @@ public final class BuildingBlocks {
     public static final DeferredBlock<HoneyglassBlock> HONEYGLASS =
         add("honeyglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
     public static final DeferredBlock<HoneyglassBlock> QUENCHGLASS =
-        add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
+        add("quenchglass", QuenchglassBlock::new, () -> glass(MapColor.COLOR_BLACK));
     public static final DeferredBlock<TransparentBlock> AMBERGLASS = add("amberglass", TransparentBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
+    public static final DeferredBlock<TransparentBlock> CLEARGLASS = add("clearglass", TransparentBlock::new, () -> glass(MapColor.NONE));
+    public static final DeferredBlock<HeatGlassBlock> HEAT_GLASS = add("heat_glass", HeatGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9));
+    public static final DeferredBlock<HeatGlassBlock> KINDLED_HEAT_GLASS = add("kindled_heat_glass", HeatGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).lightLevel(s -> 10));
+    public static final DeferredBlock<ForgeFrameBlock> FORGE_FRAME = add("forge_frame", ForgeFrameBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
+    public static final DeferredBlock<WallSignBlock> CHALK_MARKS = add("chalk_marks", p -> new WallSignBlock(0.5, p), () -> small(SoundType.CALCITE));
+    public static final DeferredBlock<WallSignBlock> TOOL_BOARD = add("tool_board", p -> new WallSignBlock(4, p), () -> small(SoundType.WOOD).ignitedByLava());
+    /** The game's chain with links half a block wide, two to a block. */
+    public static final DeferredBlock<HeavyChainBlock> DARK_IRON_CHAIN = add("dark_iron_chain", HeavyChainBlock::new, () -> metal(MapColor.COLOR_BLACK, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    /** Ladders are the game's own of another make: its shape, its hold on the wall and its water are the same, and they break by hand as it does. */
+    public static final DeferredBlock<LadderBlock> DARK_IRON_LADDER =
+        add("dark_iron_ladder", LadderBlock::new, () -> ladder(MapColor.METAL, SoundType.NETHERITE_BLOCK));
+    public static final DeferredBlock<LadderBlock> PEARL_LADDER =
+        add("pearl_ladder", LadderBlock::new, () -> ladder(MapColor.QUARTZ, SoundType.CALCITE));
+    public static final DeferredBlock<StandingBlock> KETTLE = add("kettle", p -> new StandingBlock(Block.box(3, 0, 3, 13, 12, 13), p), () -> small(SoundType.LANTERN));
+    public static final DeferredBlock<MugsBlock> MUGS = add("mugs", MugsBlock::new, () -> small(SoundType.LANTERN));
+    public static final DeferredBlock<WoodCarvingBlock> WOOD_CARVING = add("wood_carving", WoodCarvingBlock::new, () -> small(SoundType.WOOD).ignitedByLava());
+    public static final DeferredBlock<WallSignBlock> CREW_CLOTH = add("crew_cloth", p -> new WallSignBlock(1, p), () -> small(SoundType.WOOL).ignitedByLava());
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
     public static final DeferredBlock<ForgeLavaBlock> FORGE_LAVA =
@@ -101,17 +150,23 @@ public final class BuildingBlocks {
         add("rune_inlay", RuneInlayBlock::new, BuildingBlocks::inlaidRune);
     public static final DeferredBlock<RuneInlayBlock> EMBER_LINE = add("ember_line", RuneInlayBlock::new, BuildingBlocks::inlaidRune);
     public static final DeferredBlock<Block> HEARTH_WINDOW = block("hearth_window", BuildingBlocks::hearth);
+    public static final DeferredBlock<LanternGlassBlock> LANTERN_GLASS = add("lantern_glass", LanternGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
     public static final DeferredBlock<Block> WHITE_CERAMIC = block("white_ceramic", BuildingBlocks::ceramic);
+    public static final DeferredBlock<Block> PEARL = block("pearl", BuildingBlocks::ceramic);
+    public static final DeferredBlock<Block> PEARL_TILES = block("pearl_tiles", BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GILDED_CERAMIC = add("gilded_ceramic", RotatedPillarBlock::new, BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GOLD_TRIM = add("gold_trim", RotatedPillarBlock::new, BuildingBlocks::gold);
     public static final DeferredBlock<Block> VERMILION_INLAY = block("vermilion_inlay", BuildingBlocks::inlay);
     public static final DeferredBlock<Block> VERMILION_LACQUER = block("vermilion_lacquer", BuildingBlocks::inlay);
     public static final DeferredBlock<Block> DUSK_RIB = block("dusk_rib", BuildingBlocks::rib);
     public static final DeferredBlock<Block> DUSK_PLATE = block("dusk_plate", BuildingBlocks::dusk);
+    public static final DeferredBlock<Block> MIDNIGHT_PLATE = block("midnight_plate", BuildingBlocks::dusk);
+    public static final DeferredBlock<Block> NIGHT_BLUE = block("night_blue", BuildingBlocks::dusk);
     public static final DeferredBlock<Block> DUSK_WINDOW = block("dusk_window", () -> dusk().lightLevel(s -> 6));
     public static final DeferredBlock<GalleryWindow> GALLERY_WINDOW = add("gallery_window", GalleryWindow::new, () -> dusk().lightLevel(s -> 6));
     public static final DeferredBlock<CrystalPanelBlock> CRYSTAL_PANEL = add("crystal_panel", CrystalPanelBlock::new, BuildingBlocks::crystal);
     public static final DeferredBlock<PetalGlassBlock> PETAL_GLASS = add("petal_glass", PetalGlassBlock::new, BuildingBlocks::petal);
+    public static final DeferredBlock<WindowGlass.Full> FAEGLASS = add("faeglass", p -> new WindowGlass.Full("faeglass", p), () -> glass(MapColor.NONE));
     public static final DeferredBlock<PetalGlassPanelBlock> PETAL_GLASS_PANEL = add("petal_glass_panel", PetalGlassPanelBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<PetalGlassVeinBlock> PETAL_GLASS_VEIN = add("petal_glass_vein", PetalGlassVeinBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<CrystalWindowBlock> CRYSTAL_WINDOW =
@@ -122,18 +177,47 @@ public final class BuildingBlocks {
     public static final DeferredBlock<SurfaceLine.Half> VERMILION_BORDER = add("vermilion_border", p -> new SurfaceLine.Half("vermilion_border", 12, 1, p), BuildingBlocks::paint);
     public static final DeferredBlock<SurfaceLine> GOLD_LINE = add("gold_line", p -> new SurfaceLine("gold_line", 6, 1, p), BuildingBlocks::paint);
     public static final DeferredBlock<SurfaceLine.Half> GOLD_BORDER = add("gold_border", p -> new SurfaceLine.Half("gold_border", 12, 1, p), BuildingBlocks::paint);
+    public static final DeferredBlock<SurfaceLine> LIGHT_BAND = add("light_band", p -> new SurfaceLine("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
+    public static final DeferredBlock<SurfaceLine.Half> LIGHT_BAND_HALF = add("light_band_half", p -> new SurfaceLine.Half("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
+    public static final DeferredBlock<LightBandBlock> BLUE_LIGHT_BAND = add("blue_light_band", p -> new LightBandBlock("blue_light_band", 6, 2, p), BuildingBlocks::line);
+    public static final DeferredBlock<LightBandBlock> BARE_BLUE_LIGHT_BAND = add("bare_blue_light_band", p -> new LightBandBlock("bare_blue_light_band", 6, 1, p), BuildingBlocks::line);
+    public static final DeferredBlock<LightBandBlock> WIDE_BLUE_LIGHT_BAND = add("wide_blue_light_band", p -> new LightBandBlock("wide_blue_light_band", 8, 1, p), BuildingBlocks::line);
+    public static final DeferredBlock<LightBandBlock.Half> BLUE_LIGHT_BAND_HALF = add("blue_light_band_half", LightBandBlock.Half::new, BuildingBlocks::line);
     public static final DeferredBlock<Fitting.Spire> CRYSTAL_SPIRE = add("crystal_spire", Fitting.Spire::new, () -> ceramic().noOcclusion().lightLevel(s -> s.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0));
     public static final DeferredBlock<Fitting.CutCrystal> CUT_CRYSTAL =
         add("cut_crystal", Fitting.CutCrystal::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> 6));
+    public static final DeferredBlock<Fitting.Blade> CRYSTAL_BLADE =
+        add("crystal_blade", Fitting.Blade::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> s.getValue(Fitting.Blade.PART).light));
+    public static final DeferredBlock<Fitting.RoundRim> ROUND_RIM = add("round_rim", Fitting.RoundRim::new, () -> ceramic().noOcclusion());
+    public static final DeferredBlock<Fitting.RoundSteps> ROUND_STEPS = add("round_steps", Fitting.RoundSteps::new, () -> ceramic().noOcclusion());
+    public static final DeferredBlock<Fitting.RoundFoot> ROUND_FOOT = add("round_foot", Fitting.RoundFoot::new, () -> ceramic().noOcclusion());
     public static final DeferredBlock<Fitting.Barrel> CERAMIC_BARREL = add("ceramic_barrel", Fitting.Barrel::new, () -> ceramic().noOcclusion());
     public static final DeferredBlock<Fitting.Hinge> PETAL_HINGE = add("petal_hinge", Fitting.Hinge::new, () -> gold().noOcclusion());
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
 
+    /** Forged plates of the dwarves, four blocks long and two high: each comes as a block and as a slope, some in more shapes. */
+    public static final List<String> GUN_METALS = List.of("dark_iron", "dark_bronze", "worn_iron", "old_bronze");
+
     public static final DeferredBlock<Block> BRASS_PLATE = block("brass_plate", BuildingBlocks::brass);
+    public static final DeferredBlock<ForgedSteelBlock> FORGED_STEEL = add("forged_steel", ForgedSteelBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<Block> FORGED_BRASS = block("forged_brass", BuildingBlocks::brass);
+    public static final DeferredBlock<Block> FORGED_BRONZE = block("forged_bronze", BuildingBlocks::bronze);
+    public static final DeferredBlock<Block> FORGED_DARK_BRASS = block("forged_dark_brass", BuildingBlocks::brass);
+    public static final DeferredBlock<Block> BOLTED_STEEL = block("bolted_steel", BuildingBlocks::iron);
+    public static final DeferredBlock<RotatedPillarBlock> STEEL_HOOP = add("steel_hoop", RotatedPillarBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<RotatedPillarBlock> BRASS_HOOP = add("brass_hoop", RotatedPillarBlock::new, BuildingBlocks::brass);
+    public static final DeferredBlock<StrakeBlock> BRASS_STRAKE = add("brass_strake", StrakeBlock::new, BuildingBlocks::brass);
+    public static final DeferredBlock<StrakeBlock> DARK_BRASS_STRAKE = add("dark_brass_strake", StrakeBlock::new, BuildingBlocks::brass);
+    public static final DeferredBlock<StrakeBlock> STEEL_STRAKE = add("steel_strake", StrakeBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<CogCrestBlock> COG_CREST = add("cog_crest", CogCrestBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
+    public static final DeferredBlock<SashWindowBlock> SASH_WINDOW = add("sash_window", SashWindowBlock::new, () -> glass(MapColor.SAND));
+    public static final DeferredBlock<SashWindowBlock> BRASS_SASH_WINDOW = add("brass_sash_window", SashWindowBlock::new, () -> glass(MapColor.COLOR_ORANGE));
     public static final DeferredBlock<Block> RED_CANVAS = block("red_canvas", BuildingBlocks::canvas);
     public static final DeferredBlock<Block> CRIMSON_CANVAS = block("crimson_canvas", BuildingBlocks::canvas);
+    public static final DeferredBlock<Block> TEAL_CANVAS = block("teal_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_CYAN));
+    public static final DeferredBlock<Block> OCHRE_CANVAS = block("ochre_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_YELLOW));
     public static final DeferredBlock<RotatedPillarBlock> RED_CANVAS_SEAM = add("red_canvas_seam", RotatedPillarBlock::new, BuildingBlocks::canvas);
     public static final DeferredBlock<Block> CREAM_PLASTER = block("cream_plaster", BuildingBlocks::plaster);
     public static final DeferredBlock<Block> OXBLOOD_PANEL =
@@ -146,6 +230,17 @@ public final class BuildingBlocks {
         add("fishing_net", FishingNetBlock::new, () -> Properties.of().mapColor(MapColor.WOOD).strength(0.3f).sound(SoundType.WOOL).noCollission().noOcclusion().ignitedByLava());
 
     static {
+        for (String metal : GUN_METALS) {
+            Supplier<Properties> properties = metal.endsWith("iron") ? BuildingBlocks::iron : BuildingBlocks::bronze;
+            DeferredBlock<Block> plate = block(metal, properties);
+            add(metal + "_slope", EvenSlopeBlock::new, properties);
+            if (metal.startsWith("dark")) {
+                stairsAndSlab(plate, properties);
+                add(metal + "_upright_slab", UprightSlabBlock::new, properties);
+            } else if (metal.equals("worn_iron")) {
+                add(metal + "_slab", SlabBlock::new, properties);
+            }
+        }
         stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
         add("riveted_iron_upright_slab", UprightSlabBlock::new, BuildingBlocks::iron);
         add("riveted_iron_wall", WallBlock::new, () -> iron().forceSolidOn());
@@ -153,7 +248,7 @@ public final class BuildingBlocks {
         stairsAndSlab(RIVETED_BRONZE, BuildingBlocks::bronze);
         add("riveted_bronze_upright_slab", UprightSlabBlock::new, BuildingBlocks::bronze);
         add("riveted_bronze_wall", WallBlock::new, () -> bronze().forceSolidOn());
-        add("blackened_iron_slab", SlabBlock::new, BuildingBlocks::iron);
+        slabs("blackened_iron", BuildingBlocks::iron);
         add("aged_bronze_slab", SlabBlock::new, BuildingBlocks::bronze);
         stairsAndSlab(RIVETED_UMBER_BRONZE, BuildingBlocks::bronze);
         add("riveted_umber_bronze_upright_slab", UprightSlabBlock::new, BuildingBlocks::bronze);
@@ -165,13 +260,20 @@ public final class BuildingBlocks {
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
         add("amberglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
-        add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_CYAN).lightLevel(s -> 5));
+        add("faeglass_pane", WindowGlass.Pane::new, () -> glass(MapColor.NONE));
+        add("faeglass_steep_slope", p -> new WindowGlass.Slope("faeglass", SlopeBlock.Pitch.STEEP, p), () -> glass(MapColor.NONE));
+        add("faeglass_diagonal", p -> new WindowGlass.Diagonal("faeglass", p), () -> glass(MapColor.NONE));
+        add("faeglass_shallow_slope", p -> new WindowGlass.Slope("faeglass", SlopeBlock.Pitch.SHALLOW, p), () -> glass(MapColor.NONE));
+        add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_BLACK));
         add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         stairsAndSlab(WHITE_CERAMIC, BuildingBlocks::ceramic);
         add("white_ceramic_upright_slab", UprightSlabBlock::new, BuildingBlocks::ceramic);
         add("white_ceramic_wall", WallBlock::new, () -> ceramic().forceSolidOn());
         add("white_ceramic_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::ceramic);
         add("white_ceramic_shallow_slope", p -> new SlopeBlock(SlopeBlock.Pitch.SHALLOW, p), BuildingBlocks::ceramic);
+        stairsAndSlab(PEARL, BuildingBlocks::ceramic);
+        stairsAndSlab(PEARL_TILES, BuildingBlocks::ceramic);
+        add("pearl_upright_slab", UprightSlabBlock::new, BuildingBlocks::ceramic);
         add("vermilion_inlay_slab", SlabBlock::new, BuildingBlocks::inlay);
         add("vermilion_lacquer_slab", SlabBlock::new, BuildingBlocks::inlay);
         stairsAndSlab(GOLD_TRIM, BuildingBlocks::gold);
@@ -182,6 +284,7 @@ public final class BuildingBlocks {
         stairsAndSlab(DUSK_PLATE, BuildingBlocks::dusk);
         add("dusk_plate_upright_slab", UprightSlabBlock::new, BuildingBlocks::dusk);
         add("dusk_plate_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::dusk);
+        add("night_blue_upright_slab", UprightSlabBlock::new, BuildingBlocks::dusk);
         add("gallery_window_steep_slope", GalleryWindow.Slope::new, () -> dusk().lightLevel(s -> 6));
         add("crystal_panel_slab", CrystalPanelSlabBlock::new, BuildingBlocks::crystal);
         add("crystal_panel_upright_slab", CrystalPanelUprightSlabBlock::new, BuildingBlocks::crystal);
@@ -191,6 +294,9 @@ public final class BuildingBlocks {
         add("brass_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         add("red_canvas_slab", SlabBlock::new, BuildingBlocks::canvas);
         add("red_canvas_upright_slab", UprightSlabBlock::new, BuildingBlocks::canvas);
+        slabs("crimson_canvas", BuildingBlocks::canvas);
+        slabs("teal_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_CYAN));
+        slabs("ochre_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_YELLOW));
         add("red_canvas_seam_slab", SeamedCanvas.Slab::new, BuildingBlocks::canvas);
         add("red_canvas_seam_upright_slab", SeamedCanvas.UprightSlab::new, BuildingBlocks::canvas);
         add("cream_plaster_upright_slab", UprightSlabBlock::new, BuildingBlocks::plaster);
@@ -217,6 +323,11 @@ public final class BuildingBlocks {
 
     private static DeferredBlock<Block> block(String id, Supplier<Properties> properties) {
         return add(id, Block::new, properties);
+    }
+
+    private static void slabs(String id, Supplier<Properties> properties) {
+        add(id + "_slab", SlabBlock::new, properties);
+        add(id + "_upright_slab", UprightSlabBlock::new, properties);
     }
 
     private static void stairsAndSlab(DeferredBlock<? extends Block> base, Supplier<Properties> properties) {
@@ -295,6 +406,15 @@ public final class BuildingBlocks {
         return hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).lightLevel(s -> s.getValue(LIT) ? 10 : 0);
     }
 
+    /** A small thing of the household that a hand takes away. */
+    private static Properties small(SoundType sound) {
+        return Properties.of().strength(0.3f).sound(sound).noCollission().noOcclusion();
+    }
+
+    private static Properties ladder(MapColor color, SoundType sound) {
+        return Properties.of().mapColor(color).forceSolidOff().strength(0.4f).sound(sound).noOcclusion().pushReaction(PushReaction.DESTROY);
+    }
+
     private static Properties glass(MapColor color) {
         return pane(color).isValidSpawn((s, l, p, e) -> false).isRedstoneConductor((s, l, p) -> false)
             .isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false);
@@ -338,6 +458,68 @@ public final class BuildingBlocks {
         @Override
         protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
             return 1.0f;
+        }
+    }
+
+    /** Tank of cooling water. The server lets it boil after a shot; one placed by hand is at rest. */
+    public static class QuenchglassBlock extends HoneyglassBlock {
+        public static final BooleanProperty BOILING = BooleanProperty.create("boiling");
+
+        QuenchglassBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(BOILING, false));
+        }
+
+        /** Whether two blocks hold one body of water. Tubes that run another way are tanks of their own, with glass between: the picture of the water lies across each tube, so it could not run on. */
+        public static boolean together(BlockState one, BlockState other) {
+            return other.is(one.getBlock()) && other.getValue(AXIS) == one.getValue(AXIS);
+        }
+
+        @Override
+        protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
+            return neighbor.is(this) ? together(state, neighbor) : super.skipRendering(state, neighbor, side);
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            super.createBlockStateDefinition(builder);
+            builder.add(BOILING);
+        }
+    }
+
+    /** Steel that joins into long plates; sneak with an empty hand to change its colour. */
+    public static class ForgedSteelBlock extends Block {
+        ForgedSteelBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(TEMPER, Temper.PLAIN));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(TEMPER);
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            return ByHand.cycle(state, TEMPER, level, pos, player, SoundEvents.ANVIL_USE, 0.3f, 1.4f);
+        }
+    }
+
+    /** A piece of a level plank on a hull. It joins nothing: a plank ends where a player sets a joint, by sneaking with an empty hand. */
+    public static class StrakeBlock extends Block {
+        StrakeBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(PLANK, Plank.RUN));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(PLANK);
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            return ByHand.cycle(state, PLANK, level, pos, player, SoundEvents.CHISELED_BOOKSHELF_INSERT, 1, 0.7f);
         }
     }
 

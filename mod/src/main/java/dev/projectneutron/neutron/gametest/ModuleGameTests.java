@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.gametest;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -32,6 +32,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
@@ -58,7 +61,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /** A Fiorwing on its drum: growing, moving, waiting, saving, and going along with a ship. Each test has a hull of its own, high up. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ModuleGameTests {
     private static final int LONG = 300;
@@ -67,17 +70,74 @@ public final class ModuleGameTests {
 
     // --- A hull five blocks high whose south side carries the drum; shut blades lie on its deck and under its belly ---------
 
-    private static BlockPos side(GameTestHelper helper) {
+    static BlockPos side(GameTestHelper helper) {
         BlockPos at = helper.absolutePos(new BlockPos(2, 40, 2));
         ServerLevel level = helper.getLevel();
-        for (int x = -16; x <= 16; x += 16) {
-            for (int z = -16; z <= 16; z += 16) {
-                level.setChunkForced(at.getX() + x >> 4, at.getZ() + z >> 4, true);   // the test's own chunk may end two blocks away, and beyond it nobody would fall
-            }
-        }
-        clear(level, at, 14);   // also what the test before left beside it
+        load(level, at);
+        clear(level, at, 14);
+        whenOver(helper, () -> clear(level, at, 14));
         BlockPos.betweenClosed(at.offset(-4, -2, -12), at.offset(4, 2, -1)).forEach(p -> level.setBlock(p, BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState(), Block.UPDATE_CLIENTS));
         return at;
+    }
+
+    /** The test's own chunk may end two blocks away, and beyond it nobody would fall. A chunk only ticks once all within two of it are there, so on a busy machine an arrow would hang in the air. */
+    static void load(ServerLevel level, BlockPos at) {
+        int x = at.getX() >> 4, z = at.getZ() >> 4;
+        for (int i = -3; i <= 3; i++) {
+            for (int k = -3; k <= 3; k++) {
+                if (Math.max(Math.abs(i), Math.abs(k)) == 1 || i == 0 && k == 0) {
+                    level.setChunkForced(x + i, z + k, true);
+                }
+                level.getChunk(x + i, z + k);
+            }
+        }
+    }
+
+    /** Once a test has ended, well or not. What it leaves standing would live on beside the next one, and a wing would mend its body into it. */
+    static void whenOver(GameTestHelper helper, Runnable then) {
+        helper.testInfo.addListener(new GameTestListener() {
+            @Override
+            public void testStructureLoaded(GameTestInfo test) {}
+
+            @Override
+            public void testPassed(GameTestInfo test, GameTestRunner runner) {
+                then.run();
+            }
+
+            @Override
+            public void testFailed(GameTestInfo test, GameTestRunner runner) {
+                then.run();
+            }
+
+            @Override
+            public void testAddedForRerun(GameTestInfo test, GameTestInfo again, GameTestRunner runner) {}
+        });
+    }
+
+    /** A ship that goes when the test does, if it is still there. */
+    static ServerSubLevel ship(GameTestHelper helper, ServerSubLevel ship) {
+        whenOver(helper, () -> {
+            if (!ship.isRemoved()) {
+                SubLevelContainer.getContainer(helper.getLevel()).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
+            }
+        });
+        return ship;
+    }
+
+    /** Somebody who hangs in the air and goes when the test does. */
+    static ArmorStand stand(GameTestHelper helper, Vec3 at) {
+        ArmorStand someone = someone(helper);
+        someone.setNoGravity(true);
+        someone.setPos(at);
+        helper.getLevel().addFreshEntity(someone);
+        return someone;
+    }
+
+    /** Somebody who is not in the world yet, and goes when the test does. */
+    private static ArmorStand someone(GameTestHelper helper) {
+        ArmorStand someone = new ArmorStand(EntityType.ARMOR_STAND, helper.getLevel());
+        whenOver(helper, someone::discard);
+        return someone;
     }
 
     private static void clear(ServerLevel level, BlockPos at, int wide) {
@@ -95,7 +155,7 @@ public final class ModuleGameTests {
         return foot.offset(0, (int) Math.round(row < 0 ? -up : up), (int) Math.round(2 - along * Math.cos(Math.toRadians(15))));
     }
 
-    private static ModuleFootEntity foot(ServerLevel level, BlockPos at, Direction out) {
+    static ModuleFootEntity foot(ServerLevel level, BlockPos at, Direction out) {
         BlockState state = NeutronBlocks.FAE_FOOT.get().defaultBlockState().setValue(ModuleFootBlock.FACING, out);
         level.setBlock(at, state, Block.UPDATE_ALL);
         state.getBlock().setPlacedBy(level, at, state, null, ItemStack.EMPTY);
@@ -106,21 +166,21 @@ public final class ModuleGameTests {
         return foot.wing().grow(part.defaultBlockState(), false);
     }
 
-    private static void blade(GameTestHelper helper, ModuleFootEntity foot, int rows, boolean lower) {
+    static void blade(GameTestHelper helper, ModuleFootEntity foot, int rows, boolean lower) {
         for (int i = 0; i < rows; i++) {
             helper.assertTrue(foot.wing().grow(NeutronBlocks.FIORWING_ROW.get().defaultBlockState(), lower) == null, "row " + (i + 1) + " must grow");
         }
         helper.assertTrue(foot.wing().grow(NeutronBlocks.FIORWING_TIP.get().defaultBlockState(), lower) == null, "the tip must grow");
     }
 
-    private static ModuleFootEntity wing(GameTestHelper helper, BlockPos at, int rows) {
+    static ModuleFootEntity wing(GameTestHelper helper, BlockPos at, int rows) {
         ModuleFootEntity foot = foot(helper.getLevel(), at, Direction.SOUTH);
         blade(helper, foot, rows, false);
         return foot;
     }
 
     /** Redstone at the side of the drum, two blocks from the foot. */
-    private static void power(ServerLevel level, BlockPos foot, boolean on) {
+    static void power(ServerLevel level, BlockPos foot, boolean on) {
         level.setBlockAndUpdate(foot.offset(3, 0, 1), on ? Blocks.REDSTONE_BLOCK.defaultBlockState() : Blocks.AIR.defaultBlockState());
     }
 
@@ -147,7 +207,7 @@ public final class ModuleGameTests {
         return count;
     }
 
-    private static void at(GameTestHelper helper, ModuleFootEntity foot, double opened, String when) {
+    static void at(GameTestHelper helper, ModuleFootEntity foot, double opened, String when) {
         helper.assertTrue(foot.wing().settled() && Math.abs(foot.wing().opened(0) - opened) < 1e-9, when + ": opened " + foot.wing().opened(0) + ", at rest with its body " + foot.wing().settled() + ", stuck at " + foot.wing().stuck());
     }
 
@@ -281,7 +341,7 @@ public final class ModuleGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos at = side(helper);
         ModuleFootEntity foot = wing(helper, at, 8);
-        ArmorStand someone = new ArmorStand(EntityType.ARMOR_STAND, level);
+        ArmorStand someone = someone(helper);
         double[] stood = new double[1];
         helper.startSequence().thenWaitUntil(() -> at(helper, foot, 0, "grown")).thenExecute(() -> {
             someone.setPos(Vec3.atBottomCenterOf(lying(at, 6).above(2)));
@@ -326,14 +386,6 @@ public final class ModuleGameTests {
             helper.assertTrue(part.owner().equals(other.owner()) || ((fill.solid() | fill.claimed()) & (theirs.solid() | theirs.claimed())) == 0, "two wings have the same cells at " + p))));
     }
 
-    private static ArmorStand stand(ServerLevel level, Vec3 at) {
-        ArmorStand someone = new ArmorStand(EntityType.ARMOR_STAND, level);
-        someone.setNoGravity(true);
-        someone.setPos(at);
-        level.addFreshEntity(someone);
-        return someone;
-    }
-
     @GameTest(template = "empty", batch = "module_unfillable", timeoutTicks = LONG)
     public static void rowIsRefusedWhereItsBodyCouldNotStand(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -355,9 +407,9 @@ public final class ModuleGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos dock = side(helper).north();
         BoundingBox3i one = new BoundingBox3i(dock.getX(), dock.getY(), dock.getZ(), dock.getX(), dock.getY(), dock.getZ());
-        ServerSubLevel ship = SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock), one);
+        ServerSubLevel ship = ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock), one));
         level.setBlock(dock, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
-        ServerSubLevel next = SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock), one);
+        ServerSubLevel next = ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock), one));
         BlockPos foot = ship.getPlot().getCenterBlock(), stranger = next.getPlot().getCenterBlock();
         Part part = new Part(foot, 1);
         helper.assertTrue(new LevelSite(level).put(foot.above(), part, Fill.of(-1), Set.of()), "aboard there is room");
@@ -366,8 +418,6 @@ public final class ModuleGameTests {
             helper.assertTrue(!new LevelSite(level).free(outside, part, Fill.of(-1), Set.of()) && !new LevelSite(level).put(outside, part, Fill.of(-1), Set.of()), "it is not the ship's: " + outside);
             helper.assertTrue(level.getBlockState(outside).isAir(), "and must stay as it was: " + outside);
         }
-        SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
-        SubLevelContainer.getContainer(level).removeSubLevel(next, SubLevelRemovalReason.REMOVED);
         helper.succeed();
     }
 
@@ -402,12 +452,57 @@ public final class ModuleGameTests {
             var placed = ((BlockItem) Items.STONE).place(new BlockPlaceContext(player, InteractionHand.MAIN_HAND, stone, new BlockHitResult(Vec3.atCenterOf(end), Direction.UP, end, true)));
             helper.assertTrue(!placed.consumesAction() && !level.getBlockState(end).is(Blocks.STONE), "nothing may be built where the blade will stand");
             helper.assertTrue(level.getBlockState(end).getCollisionShape(level, end).isEmpty(), "but one can still walk through");
-        }).thenWaitUntil(() -> helper.assertTrue(!foot.wing().moving() && !foot.wing().settled(), "just landed")).thenExecute(() -> someone[0] = stand(level, Vec3.atBottomCenterOf(end))).thenExecuteAfter(20, () -> {
+        }).thenWaitUntil(() -> helper.assertTrue(!foot.wing().moving() && !foot.wing().settled(), "just landed")).thenExecute(() -> someone[0] = stand(helper, Vec3.atBottomCenterOf(end))).thenExecuteAfter(20, () -> {
             helper.assertTrue(level.getBlockState(end).getCollisionShape(level, end).toAabbs().stream().noneMatch(box -> box.move(end).intersects(someone[0].getBoundingBox())), "it must not close around somebody");
             helper.assertTrue(!level.getBlockState(at.offset(0, 6, 1)).getCollisionShape(level, at.offset(0, 6, 1)).isEmpty(), "the rest of the blade must be solid already");
             helper.assertTrue(foot.wing().stuck() != null && !foot.wing().settled(), "it must show who is there");
             someone[0].discard();
         }).thenWaitUntil(() -> at(helper, foot, 1, "after they left")).thenSucceed();
+    }
+
+    /** One wing keeps part of a space free for its landing, another one grows into the rest of it. A click there reaches the second. */
+    @GameTest(template = "empty", batch = "module_shared", timeoutTicks = LONG)
+    public static void clickReachesTheRightOneOfTwoWings(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = side(helper), shared = at.offset(-2, 6, 2);
+        ModuleFootEntity opening = wing(helper, at, 8), growing = foot(level, at.offset(0, 7, 7), Direction.UP);
+        helper.startSequence().thenWaitUntil(() -> {
+            at(helper, opening, 0, "grown");
+            at(helper, growing, 0, "placed");
+        }).thenExecute(() -> power(level, at, true)).thenWaitUntil(() -> helper.assertTrue(opening.wing().opened(0) > 0.05, "on its way")).thenExecute(() -> {
+            for (int i = 0; i < 3; i++) {
+                helper.assertTrue(add(growing, NeutronBlocks.FIORWING_ROW.get()) == null, "there is room for row " + (i + 1));
+            }
+        }).thenWaitUntil(() -> {
+            Map<Part, Fill> parts = level.getBlockEntity(shared) instanceof ModuleBodyEntity body ? body.fills().parts() : Map.of();
+            helper.assertTrue(parts.size() == 2 && parts.values().iterator().next().solid() == 0 && parts.get(new Part(growing.getBlockPos(), 1)).solid() != 0, "the first only keeps cells free, the second is solid: " + parts);
+        }).thenExecute(() -> {
+            Player player = helper.makeMockPlayer(GameType.CREATIVE);
+            BlockHitResult click = new BlockHitResult(Vec3.atCenterOf(shared), Direction.UP, shared, false);
+            helper.assertTrue(((ModuleBodyEntity) level.getBlockEntity(shared)).struck(player, click) == growing, "a ghost must show the one that is solid");
+            BlockState state = level.getBlockState(shared);
+            state.onDestroyedByPlayer(level, shared, player, true, state.getFluidState());
+            helper.assertTrue(growing.wing().rows(false) == 2 && opening.wing().rows(false) == 8 && opening.wing().tip(false), "and the click must reach it");
+        }).thenWaitUntil(() -> at(helper, opening, 1, "open")).thenWaitUntil(() -> at(helper, growing, 0, "two rows")).thenExecute(() -> nobodyShares(helper, at)).thenSucceed();
+    }
+
+    /** Ghost and click ask the same question, and it knows what the game itself would refuse. */
+    @GameTest(template = "empty", batch = "module_drum_click", timeoutTicks = LONG)
+    public static void drumIsRefusedWhereAClickCouldNotPlaceIt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = side(helper);
+        ModuleFootBlock drum = (ModuleFootBlock) NeutronBlocks.FAE_FOOT.get();
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        BlockPlaceContext click = new BlockPlaceContext(player, InteractionHand.MAIN_HAND, new ItemStack(drum), new BlockHitResult(Vec3.atCenterOf(at).add(0.4, 0.4, -0.5), Direction.SOUTH, at.north(), false));
+        helper.assertTrue(click.getClickedPos().equals(at) && drum.refuses(click) == null, "on a clear wall it has room");
+        level.setBlock(at, Blocks.STONE_BUTTON.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        helper.assertTrue(drum.refuses(click) != null && !((BlockItem) drum.asItem()).place(click).consumesAction() && level.getBlockState(at).is(Blocks.STONE_BUTTON), "a button beside the click is in the way");
+        level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(at.offset(2, 0, 2), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        helper.assertTrue(drum.refuses(click) != null && drum.getStateForPlacement(click) == null, "and so is a stone in the drum's room");
+        level.setBlock(at.offset(2, 0, 2), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        helper.assertTrue(drum.refuses(click) == null && ((BlockItem) drum.asItem()).place(click).consumesAction() && level.getBlockState(at).is(drum), "without them it can be placed");
+        helper.succeed();
     }
 
     /** What is only kept free cannot be hit; what is solid can. */
@@ -434,7 +529,7 @@ public final class ModuleGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos at = side(helper);
         ModuleFootEntity foot = wing(helper, at, 8);
-        ArmorStand someone = new ArmorStand(EntityType.ARMOR_STAND, level);
+        ArmorStand someone = someone(helper);
         double[] stood = new double[1];
         helper.startSequence().thenWaitUntil(() -> at(helper, foot, 0, "grown")).thenExecute(() -> {
             someone.setPos(at.getX() + 0.5, at.getY() + 0.5 + 3.25 + 1.3, at.getZ() + 0.5 + 2 - 1.02);
@@ -474,6 +569,7 @@ public final class ModuleGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos at = side(helper);
         clear(level, at, 34);
+        whenOver(helper, () -> clear(level, at, 34));
         BlockPos.betweenClosed(at.offset(-20, -2, -12), at.offset(20, 2, -1)).forEach(p -> level.setBlock(p, BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState(), Block.UPDATE_CLIENTS));
         List<ModuleFootEntity> wings = new ArrayList<>();
         for (int x = -18; x <= 18; x += 6) {
@@ -642,7 +738,8 @@ public final class ModuleGameTests {
         }).thenSucceed();
     }
 
-    private static ServerSubLevel launch(ServerLevel level, BlockPos at) {
+    static ServerSubLevel launch(GameTestHelper helper, BlockPos at) {
+        ServerLevel level = helper.getLevel();
         Set<BlockPos> all = new LinkedHashSet<>();
         BlockPos low = at.offset(-12, -14, -14), high = at.offset(12, 14, 12);
         BlockPos.betweenClosed(low, high).forEach(p -> {
@@ -650,10 +747,10 @@ public final class ModuleGameTests {
                 all.add(p.immutable());
             }
         });
-        return SubLevelAssemblyHelper.assembleBlocks(level, at, all, new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ()));
+        return ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, at, all, new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
     }
 
-    private static void nothingLeft(GameTestHelper helper, BlockPos at) {
+    static void nothingLeft(GameTestHelper helper, BlockPos at) {
         ServerLevel level = helper.getLevel();
         int dropped = 0;
         for (Block part : new Block[] {NeutronBlocks.FIORWING_ROW.get(), NeutronBlocks.FIORWING_TIP.get(), NeutronBlocks.FAE_FOOT.get()}) {
@@ -670,11 +767,11 @@ public final class ModuleGameTests {
         ModuleFootEntity[] foot = new ModuleFootEntity[1];
         ServerSubLevel[] ship = new ServerSubLevel[1];
         double[] mass = new double[1];
-        ArmorStand someone = new ArmorStand(EntityType.ARMOR_STAND, level);
+        ArmorStand someone = someone(helper);
         helper.startSequence().thenWaitUntil(() -> at(helper, docked, 0, "grown")).thenExecute(() -> {
             level.setBlockAndUpdate(at.north(), Blocks.REDSTONE_LAMP.defaultBlockState());
             int spaces = bodies(level, at).size();
-            ship[0] = launch(level, at);
+            ship[0] = launch(helper, at);
             BlockPos there = ship[0].getPlot().getCenterBlock();
             foot[0] = (ModuleFootEntity) level.getBlockEntity(there);
             helper.assertTrue(foot[0] != null && foot[0].wing().rows(false) == 8 && foot[0].wing().finished(), "the wing must come along whole");
@@ -709,7 +806,7 @@ public final class ModuleGameTests {
         helper.startSequence().thenWaitUntil(() -> at(helper, docked, 0, "grown")).thenExecuteAfter(60, () -> {   // long after anybody looked at its body
             whole.putAll(ledger(level, at));
             BoundingBox3i one = new BoundingBox3i(left.getX(), left.getY(), left.getZ(), left.getX(), left.getY(), left.getZ());
-            SubLevelAssemblyHelper.assembleBlocks(level, left, List.of(left), one);
+            ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, left, List.of(left), one));
             helper.assertTrue(!body(level, left) && !docked.wing().settled(), "the wing must notice that a ship took one of its spaces");
             foot[0] = docked;
         }).thenWaitUntil(() -> at(helper, docked, 0, "mended")).thenExecute(() -> helper.assertTrue(ledger(level, at).equals(whole), "it must be whole again")).thenExecuteAfter(60, () -> {
@@ -717,7 +814,7 @@ public final class ModuleGameTests {
             some.remove(left);
             some.add(at);
             BlockPos low = at.offset(-14, -14, -14), high = at.offset(14, 14, 14);
-            ServerSubLevel ship = SubLevelAssemblyHelper.assembleBlocks(level, at, some, new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ()));
+            ServerSubLevel ship = ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, at, some, new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
             foot[0] = (ModuleFootEntity) level.getBlockEntity(ship.getPlot().getCenterBlock());
         }).thenWaitUntil(() -> {
             helper.assertTrue(bodies(level, at).isEmpty(), "what stayed behind must go: " + bodies(level, at));
@@ -738,7 +835,7 @@ public final class ModuleGameTests {
             boolean now = docked.getUpdateTag(level.registryAccess()).getString("phase").equals(phase) && (!phase.equals("rest") || !docked.wing().settled() && docked.wing().opened(0) == 1);
             helper.assertTrue(now, "waiting for " + phase);
         }).thenExecute(() -> {
-            ServerSubLevel ship = launch(level, at);
+            ServerSubLevel ship = launch(helper, at);
             foot[0] = (ModuleFootEntity) level.getBlockEntity(ship.getPlot().getCenterBlock());
             nothingLeft(helper, at);
         }).thenWaitUntil(() -> at(helper, foot[0], 1, "aboard")).thenExecute(() -> {
@@ -768,7 +865,7 @@ public final class ModuleGameTests {
     }
 
     /** Back to the terrain, turned or not: the other way from a launch. */
-    private static void land(ServerLevel level, BlockPos from, BlockPos to, Rotation turned) {
+    static void land(ServerLevel level, BlockPos from, BlockPos to, Rotation turned) {
         List<BlockPos> all = new ArrayList<>();
         BlockPos.betweenClosed(from.offset(-14, -14, -14), from.offset(14, 14, 14)).forEach(p -> {
             if (!level.getBlockState(p).isAir()) {
@@ -798,7 +895,7 @@ public final class ModuleGameTests {
                     blade(helper, foot[0], 8, false);
                     level.setBlock(at.relative(out.getOpposite()), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
                 }).thenWaitUntil(() -> at(helper, foot[0], 0, what + "grown")).thenExecute(() -> {
-                    ship[0] = launch(level, at);
+                    ship[0] = launch(helper, at);
                     foot[0] = (ModuleFootEntity) level.getBlockEntity(ship[0].getPlot().getCenterBlock());
                     if (!phase.equals("rest")) {
                         level.setBlockAndUpdate(foot[0].getBlockPos().relative(out.getOpposite()), Blocks.REDSTONE_BLOCK.defaultBlockState());
@@ -847,5 +944,67 @@ public final class ModuleGameTests {
     @GameTest(template = "empty", batch = "module_lands_travel", timeoutTicks = 2000)
     public static void wingLandsTurnedOnTheWay(GameTestHelper helper) {
         landsIn(helper, "travel");
+    }
+
+    /**
+     * A shut wing lies across the border of a chunk, and one of the two chunks goes: that of its foot, or that of its outer rows. Beside a
+     * loaded chunk the game keeps it in memory, but nobody can reach it. Then both go, and come back from the disk. This happens at rest,
+     * when the wing is about to open, and on its way back. Once all is there again it must be whole.
+     */
+    @GameTest(template = "empty", batch = "module_half_unloaded", timeoutTicks = 8000)
+    public static void wingIsWholeAgainAfterHalfOfItWasUnloaded(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos near = helper.absolutePos(new BlockPos(2, 40, 2));
+        BlockPos at = new BlockPos((near.getX() >> 4 << 4) + 408, near.getY(), (near.getZ() >> 4 << 4) + 403);   // far from the chunks of all other tests
+        int x = at.getX() >> 4, z = at.getZ() >> 4;
+        ModuleFootEntity[] foot = new ModuleFootEntity[1];
+        Map<BlockPos, Map<Part, Fill>> shut = new HashMap<>();
+        level.setChunkForced(x, z, true);
+        whenOver(helper, () -> {
+            clear(level, at, 14);
+            for (int k = -3; k <= 2; k++) {
+                level.setChunkForced(x, z + k, false);
+            }
+        });
+        var steps = helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.isPositionEntityTicking(at), "its chunk must tick")).thenExecute(() -> foot[0] = wing(helper, at, 8))
+            .thenWaitUntil(() -> at(helper, foot[0], 0, "grown")).thenExecute(() -> {
+                shut.putAll(ledger(level, at));
+                helper.assertTrue(shut.keySet().stream().anyMatch(p -> p.getZ() >> 4 == z - 1) && shut.keySet().stream().anyMatch(p -> p.getZ() >> 4 == z), "it must lie in both chunks");
+            });
+        for (String gone : List.of("without its foot", "without its rows", "without both")) {
+            // A chunk two away from a forced one is still there, the next is not.
+            boolean both = gone.equals("without both"), footGoes = gone.equals("without its foot");
+            int stays = footGoes ? z - 1 : z, goes = footGoes ? z : z - 1, beyond = footGoes ? z - 3 : z + 2;
+            for (String phase : List.of("rest", "claim", "breath", "travel", "claim back", "travel back")) {
+                String what = gone + ", " + phase + ": ";
+                boolean back = phase.endsWith("back");
+                steps.thenExecute(() -> {
+                    if (!phase.equals("rest")) {
+                        power(level, at, true);
+                    }
+                });
+                if (back) {
+                    steps.thenWaitUntil(() -> at(helper, foot[0], 1, what + "open")).thenExecute(() -> power(level, at, false));
+                }
+                steps.thenWaitUntil(() -> helper.assertTrue(foot[0].getUpdateTag(level.registryAccess()).getString("phase").equals(phase.replace(" back", "")), what + "waiting for it")).thenExecute(() -> {
+                    level.setChunkForced(x, beyond, !both);
+                    level.setChunkForced(x, z, false);
+                }).thenWaitUntil(() -> {
+                    helper.assertTrue(level.getChunkSource().getChunkNow(x, goes) == null, what + "one half must go");
+                    helper.assertTrue(both ? foot[0].isRemoved() : level.getChunkSource().getChunkNow(x, stays) != null, what + (both ? "and be unloaded for good" : "and the other stay"));
+                }).thenExecuteAfter(40, () -> {
+                    helper.assertTrue(level.getChunkSource().getChunkNow(x, goes) == null && (level.getChunkSource().getChunkNow(x, stays) == null) == both, what + "nobody may load it meanwhile");
+                    level.setChunkForced(x, z, true);
+                    level.setChunkForced(x, beyond, false);
+                }).thenWaitUntil(() -> helper.assertTrue(level.isPositionEntityTicking(at) && level.isLoaded(at.north(16)), what + "all must be back")).thenExecute(() -> {
+                    ModuleFootEntity now = (ModuleFootEntity) level.getBlockEntity(at);
+                    helper.assertTrue(both == (now != foot[0]), what + "the foot must be " + (both ? "a new one" : "the same"));
+                    foot[0] = now;
+                    power(level, at, false);
+                }).thenExecuteAfter(4, () -> {}).thenWaitUntil(() -> at(helper, foot[0], 0, what + "shut again"))
+                    .thenExecute(() -> helper.assertTrue(ledger(level, at).equals(shut), what + "every part must have its cells again"));
+            }
+        }
+        steps.thenSucceed();
     }
 }

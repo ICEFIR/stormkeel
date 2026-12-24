@@ -1,0 +1,420 @@
+{
+  "variants": {
+    "corner=0,facing=up,part=base": {
+      "model": "neutron:block/gun_shell_base_0"
+    },
+    "corner=1,facing=up,part=base": {
+      "model": "neutron:block/gun_shell_base_1"
+    },
+    "corner=2,facing=up,part=base": {
+      "model": "neutron:block/gun_shell_base_2"
+    },
+    "corner=3,facing=up,part=base": {
+      "model": "neutron:block/gun_shell_base_3"
+    },
+    "corner=0,facing=up,part=band": {
+      "model": "neutron:block/gun_shell_band_0"
+    },
+    "corner=1,facing=up,part=band": {
+      "model": "neutron:block/gun_shell_band_1"
+    },
+    "corner=2,facing=up,part=band": {
+      "model": "neutron:block/gun_shell_band_2"
+    },
+    "corner=3,facing=up,part=band": {
+      "model": "neutron:block/gun_shell_band_3"
+    },
+    "corner=0,facing=up,part=body": {
+      "model": "neutron:block/gun_shell_body_0"
+    },
+    "corner=1,facing=up,part=body": {
+      "model": "neutron:block/gun_shell_body_1"
+    },
+    "corner=2,facing=up,part=body": {
+      "model": "neutron:block/gun_shell_body_2"
+    },
+    "corner=3,facing=up,part=body": {
+      "model": "neutron:block/gun_shell_body_3"
+    },
+    "corner=0,facing=up,part=nose": {
+      "model": "neutron:block/gun_shell_nose_0"
+    },
+    "corner=1,facing=up,part=nose": {
+      "model": "neutron:block/gun_shell_nose_1"
+    },
+    "corner=2,facing=up,part=nose": {
+      "model": "neutron:block/gun_shell_nose_2"
+    },
+    "corner=3,facing=up,part=nose": {
+      "model": "neutron:block/gun_shell_nose_3"
+    },
+    "corner=0,facing=down,part=base": {
+      "model": "neutron:block/gun_shell_base_0",
+      "x": 180
+    },
+    "corner=1,facing=down,part=base": {
+      "model": "neutron:block/gun_shell_base_1",
+      "x": 180
+    },
+    "corner=2,facing=down,part=base": {
+      "model": "neutron:block/gun_shell_base_2",
+      "x": 180
+    },
+    "corner=3,facing=down,part=base": {
+      "model": "neutron:block/gun_shell_base_3",
+      "x": 180
+    },
+    "corner=0,facing=down,part=band": {
+      "model": "neutron:block/gun_shell_band_0",
+      "x": 180
+    },
+    "corner=1,facing=down,part=band": {
+      "model": "neutron:block/gun_shell_band_1",
+      "x": 180
+    },
+    "corner=2,facing=down,part=band": {
+      "model": "neutron:block/gun_shell_band_2",
+      "x": 180
+    },
+    "corner=3,facing=down,part=band": {
+      "model": "neutron:block/gun_shell_band_3",
+      "x": 180
+    },
+    "corner=0,facing=down,part=body": {
+      "model": "neutron:block/gun_shell_body_0",
+      "x": 180
+    },
+    "corner=1,facing=down,part=body": {
+      "model": "neutron:block/gun_shell_body_1",
+      "x": 180
+    },
+    "corner=2,facing=down,part=body": {
+      "model": "neutron:block/gun_shell_body_2",
+      "x": 180
+    },
+    "corner=3,facing=down,part=body": {
+      "model": "neutron:block/gun_shell_body_3",
+      "x": 180
+    },
+    "corner=0,facing=down,part=nose": {
+      "model": "neutron:block/gun_shell_nose_0",
+      "x": 180
+    },
+    "corner=1,facing=down,part=nose": {
+      "model": "neutron:block/gun_shell_nose_1",
+      "x": 180
+    },
+    "corner=2,facing=down,part=nose": {
+      "model": "neutron:block/gun_shell_nose_2",
+      "x": 180
+    },
+    "corner=3,facing=down,part=nose": {
+      "model": "neutron:block/gun_shell_nose_3",
+      "x": 180
+    },
+    "corner=0,facing=north,part=base": {
+      "model": "neutron:block/gun_shell_base_0",
+      "x": 90
+    },
+    "corner=1,facing=north,part=base": {
+      "model": "neutron:block/gun_shell_base_1",
+      "x": 90
+    },
+    "corner=2,facing=north,part=base": {
+      "model": "neutron:block/gun_shell_base_2",
+      "x": 90
+    },
+    "corner=3,facing=north,part=base": {
+      "model": "neutron:block/gun_shell_base_3",
+      "x": 90
+    },
+    "corner=0,facing=north,part=band": {
+      "model": "neutron:block/gun_shell_band_0",
+      "x": 90
+    },
+    "corner=1,facing=north,part=band": {
+      "model": "neutron:block/gun_shell_band_1",
+      "x": 90
+    },
+    "corner=2,facing=north,part=band": {
+      "model": "neutron:block/gun_shell_band_2",
+      "x": 90
+    },
+    "corner=3,facing=north,part=band": {
+      "model": "neutron:block/gun_shell_band_3",
+      "x": 90
+    },
+    "corner=0,facing=north,part=body": {
+      "model": "neutron:block/gun_shell_body_0",
+      "x": 90
+    },
+    "corner=1,facing=north,part=body": {
+      "model": "neutron:block/gun_shell_body_1",
+      "x": 90
+    },
+    "corner=2,facing=north,part=body": {
+      "model": "neutron:block/gun_shell_body_2",
+      "x": 90
+    },
+    "corner=3,facing=north,part=body": {
+      "model": "neutron:block/gun_shell_body_3",
+      "x": 90
+    },
+    "corner=0,facing=north,part=nose": {
+      "model": "neutron:block/gun_shell_nose_0",
+      "x": 90
+    },
+    "corner=1,facing=north,part=nose": {
+      "model": "neutron:block/gun_shell_nose_1",
+      "x": 90
+    },
+    "corner=2,facing=north,part=nose": {
+      "model": "neutron:block/gun_shell_nose_2",
+      "x": 90
+    },
+    "corner=3,facing=north,part=nose": {
+      "model": "neutron:block/gun_shell_nose_3",
+      "x": 90
+    },
+    "corner=0,facing=east,part=base": {
+      "model": "neutron:block/gun_shell_base_0",
+      "x": 90,
+      "y": 90
+    },
+    "corner=1,facing=east,part=base": {
+      "model": "neutron:block/gun_shell_base_1",
+      "x": 90,
+      "y": 90
+    },
+    "corner=2,facing=east,part=base": {
+      "model": "neutron:block/gun_shell_base_2",
+      "x": 90,
+      "y": 90
+    },
+    "corner=3,facing=east,part=base": {
+      "model": "neutron:block/gun_shell_base_3",
+      "x": 90,
+      "y": 90
+    },
+    "corner=0,facing=east,part=band": {
+      "model": "neutron:block/gun_shell_band_0",
+      "x": 90,
+      "y": 90
+    },
+    "corner=1,facing=east,part=band": {
+      "model": "neutron:block/gun_shell_band_1",
+      "x": 90,
+      "y": 90
+    },
+    "corner=2,facing=east,part=band": {
+      "model": "neutron:block/gun_shell_band_2",
+      "x": 90,
+      "y": 90
+    },
+    "corner=3,facing=east,part=band": {
+      "model": "neutron:block/gun_shell_band_3",
+      "x": 90,
+      "y": 90
+    },
+    "corner=0,facing=east,part=body": {
+      "model": "neutron:block/gun_shell_body_0",
+      "x": 90,
+      "y": 90
+    },
+    "corner=1,facing=east,part=body": {
+      "model": "neutron:block/gun_shell_body_1",
+      "x": 90,
+      "y": 90
+    },
+    "corner=2,facing=east,part=body": {
+      "model": "neutron:block/gun_shell_body_2",
+      "x": 90,
+      "y": 90
+    },
+    "corner=3,facing=east,part=body": {
+      "model": "neutron:block/gun_shell_body_3",
+      "x": 90,
+      "y": 90
+    },
+    "corner=0,facing=east,part=nose": {
+      "model": "neutron:block/gun_shell_nose_0",
+      "x": 90,
+      "y": 90
+    },
+    "corner=1,facing=east,part=nose": {
+      "model": "neutron:block/gun_shell_nose_1",
+      "x": 90,
+      "y": 90
+    },
+    "corner=2,facing=east,part=nose": {
+      "model": "neutron:block/gun_shell_nose_2",
+      "x": 90,
+      "y": 90
+    },
+    "corner=3,facing=east,part=nose": {
+      "model": "neutron:block/gun_shell_nose_3",
+      "x": 90,
+      "y": 90
+    },
+    "corner=0,facing=south,part=base": {
+      "model": "neutron:block/gun_shell_base_0",
+      "x": 90,
+      "y": 180
+    },
+    "corner=1,facing=south,part=base": {
+      "model": "neutron:block/gun_shell_base_1",
+      "x": 90,
+      "y": 180
+    },
+    "corner=2,facing=south,part=base": {
+      "model": "neutron:block/gun_shell_base_2",
+      "x": 90,
+      "y": 180
+    },
+    "corner=3,facing=south,part=base": {
+      "model": "neutron:block/gun_shell_base_3",
+      "x": 90,
+      "y": 180
+    },
+    "corner=0,facing=south,part=band": {
+      "model": "neutron:block/gun_shell_band_0",
+      "x": 90,
+      "y": 180
+    },
+    "corner=1,facing=south,part=band": {
+      "model": "neutron:block/gun_shell_band_1",
+      "x": 90,
+      "y": 180
+    },
+    "corner=2,facing=south,part=band": {
+      "model": "neutron:block/gun_shell_band_2",
+      "x": 90,
+      "y": 180
+    },
+    "corner=3,facing=south,part=band": {
+      "model": "neutron:block/gun_shell_band_3",
+      "x": 90,
+      "y": 180
+    },
+    "corner=0,facing=south,part=body": {
+      "model": "neutron:block/gun_shell_body_0",
+      "x": 90,
+      "y": 180
+    },
+    "corner=1,facing=south,part=body": {
+      "model": "neutron:block/gun_shell_body_1",
+      "x": 90,
+      "y": 180
+    },
+    "corner=2,facing=south,part=body": {
+      "model": "neutron:block/gun_shell_body_2",
+      "x": 90,
+      "y": 180
+    },
+    "corner=3,facing=south,part=body": {
+      "model": "neutron:block/gun_shell_body_3",
+      "x": 90,
+      "y": 180
+    },
+    "corner=0,facing=south,part=nose": {
+      "model": "neutron:block/gun_shell_nose_0",
+      "x": 90,
+      "y": 180
+    },
+    "corner=1,facing=south,part=nose": {
+      "model": "neutron:block/gun_shell_nose_1",
+      "x": 90,
+      "y": 180
+    },
+    "corner=2,facing=south,part=nose": {
+      "model": "neutron:block/gun_shell_nose_2",
+      "x": 90,
+      "y": 180
+    },
+    "corner=3,facing=south,part=nose": {
+      "model": "neutron:block/gun_shell_nose_3",
+      "x": 90,
+      "y": 180
+    },
+    "corner=0,facing=west,part=base": {
+      "model": "neutron:block/gun_shell_base_0",
+      "x": 90,
+      "y": 270
+    },
+    "corner=1,facing=west,part=base": {
+      "model": "neutron:block/gun_shell_base_1",
+      "x": 90,
+      "y": 270
+    },
+    "corner=2,facing=west,part=base": {
+      "model": "neutron:block/gun_shell_base_2",
+      "x": 90,
+      "y": 270
+    },
+    "corner=3,facing=west,part=base": {
+      "model": "neutron:block/gun_shell_base_3",
+      "x": 90,
+      "y": 270
+    },
+    "corner=0,facing=west,part=band": {
+      "model": "neutron:block/gun_shell_band_0",
+      "x": 90,
+      "y": 270
+    },
+    "corner=1,facing=west,part=band": {
+      "model": "neutron:block/gun_shell_band_1",
+      "x": 90,
+      "y": 270
+    },
+    "corner=2,facing=west,part=band": {
+      "model": "neutron:block/gun_shell_band_2",
+      "x": 90,
+      "y": 270
+    },
+    "corner=3,facing=west,part=band": {
+      "model": "neutron:block/gun_shell_band_3",
+      "x": 90,
+      "y": 270
+    },
+    "corner=0,facing=west,part=body": {
+      "model": "neutron:block/gun_shell_body_0",
+      "x": 90,
+      "y": 270
+    },
+    "corner=1,facing=west,part=body": {
+      "model": "neutron:block/gun_shell_body_1",
+      "x": 90,
+      "y": 270
+    },
+    "corner=2,facing=west,part=body": {
+      "model": "neutron:block/gun_shell_body_2",
+      "x": 90,
+      "y": 270
+    },
+    "corner=3,facing=west,part=body": {
+      "model": "neutron:block/gun_shell_body_3",
+      "x": 90,
+      "y": 270
+    },
+    "corner=0,facing=west,part=nose": {
+      "model": "neutron:block/gun_shell_nose_0",
+      "x": 90,
+      "y": 270
+    },
+    "corner=1,facing=west,part=nose": {
+      "model": "neutron:block/gun_shell_nose_1",
+      "x": 90,
+      "y": 270
+    },
+    "corner=2,facing=west,part=nose": {
+      "model": "neutron:block/gun_shell_nose_2",
+      "x": 90,
+      "y": 270
+    },
+    "corner=3,facing=west,part=nose": {
+      "model": "neutron:block/gun_shell_nose_3",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

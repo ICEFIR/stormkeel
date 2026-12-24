@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "heart": "neutron:block/fae_flora_glow_lunarel",
+    "particle": "neutron:block/fae_flora_glow_lunarel"
+  },
+  "elements": [
+    {"from": [5.4, -6.4, 7.2], "to": [7.0, -4.6000000000000005, 8.8], "faces": {"down": {"uv": [7, 5.4, 8.6, 6.4], "texture": "#heart"}, "up": {"uv": [7, 4.6000000000000005, 8.6, 5.6000000000000005], "texture": "#heart"}, "north": {"uv": [7.000000000000001, 4.6000000000000005, 8.600000000000001, 6.4], "texture": "#heart"}, "south": {"uv": [7.000000000000001, 4.6000000000000005, 8.600000000000001, 6.4], "texture": "#heart"}, "west": {"uv": [7.0, 4.6000000000000005, 8.600000000000001, 6.4], "texture": "#heart"}, "east": {"uv": [7.0, 4.6000000000000005, 8.600000000000001, 6.4], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}},
+    {"from": [8.6, -4.6, 8.4], "to": [10.2, -2.8, 10.0], "faces": {"down": {"uv": [7, 3.5999999999999996, 8.6, 4.6], "texture": "#heart"}, "up": {"uv": [7, 2.8, 8.6, 3.8], "texture": "#heart"}, "north": {"uv": [7.0, 2.8, 8.6, 4.6], "texture": "#heart"}, "south": {"uv": [7.0, 2.8, 8.6, 4.6], "texture": "#heart"}, "west": {"uv": [7.0, 2.8, 8.6, 4.6], "texture": "#heart"}, "east": {"uv": [7.0, 2.8, 8.6, 4.6], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}}
+  ]
+}

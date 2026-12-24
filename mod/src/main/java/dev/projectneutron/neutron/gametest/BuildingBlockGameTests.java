@@ -5,26 +5,37 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.simibubi.create.content.contraptions.StructureTransform;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.NeutronMod;
-import dev.projectneutron.neutron.block.line.ConduitBlock;
-import dev.projectneutron.neutron.block.line.SurfaceLine;
 import dev.projectneutron.neutron.block.BuildingBlocks;
+import dev.projectneutron.neutron.block.ForgeFrameBlock;
+import dev.projectneutron.neutron.block.HeatGlassBlock;
 import dev.projectneutron.neutron.block.ClockFaceBlock;
+import dev.projectneutron.neutron.block.CogCrestBlock;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.FishingNetBlock;
+import dev.projectneutron.neutron.block.Fitting;
 import dev.projectneutron.neutron.block.ForgeLavaBlock;
 import dev.projectneutron.neutron.block.ForgeStreamBlock;
-import dev.projectneutron.neutron.block.Fitting;
 import dev.projectneutron.neutron.block.GalleryWindow;
 import dev.projectneutron.neutron.block.GreatClockBlock;
+import dev.projectneutron.neutron.block.MugsBlock;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.RuneInlayBlock;
 import dev.projectneutron.neutron.block.RunePlateBlock;
+import dev.projectneutron.neutron.block.SashWindowBlock;
 import dev.projectneutron.neutron.block.SeamedCanvas;
+import dev.projectneutron.neutron.block.EvenSlopeBlock;
 import dev.projectneutron.neutron.block.SlopeBlock;
+import dev.projectneutron.neutron.block.StandingBlock;
 import dev.projectneutron.neutron.block.UprightSlabBlock;
+import dev.projectneutron.neutron.block.WoodCarvingBlock;
+import dev.projectneutron.neutron.block.line.LightBandBlock;
+import dev.projectneutron.neutron.block.line.ConduitBlock;
+import dev.projectneutron.neutron.block.line.SurfaceLine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -36,6 +47,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
@@ -43,22 +55,24 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeInput;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
-import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.Mirror;
-import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.RotatedPillarBlock;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
@@ -77,20 +91,110 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /** Every building block in every shape and state, with the data generated for it. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class BuildingBlockGameTests {
+    /** Blocks that drop without a tool. One a line and sorted, so that two patches with new blocks do not clash. */
+    private static final Set<String> BY_HAND = Set.of(
+        "amberglass",
+        "amberglass_pane",
+        "bare_blue_light_band",
+        "blossom_lamp",
+        "blue_light_band",
+        "blue_light_band_half",
+        "brass_sash_window",
+        "brass_window_pane",
+        "chalk_marks",
+        "clearglass",
+        "crew_cloth",
+        "crimson_canvas",
+        "crimson_canvas_slab",
+        "crimson_canvas_upright_slab",
+        "crystal_conduit",
+        "crystal_conduit_half",
+        "dark_iron_ladder",
+        "faeglass",
+        "faeglass_diagonal",
+        "faeglass_pane",
+        "faeglass_shallow_slope",
+        "faeglass_steep_slope",
+        "fishing_net",
+        "gold_border",
+        "gold_line",
+        "hearth_window_pane",
+        "heat_glass",
+        "honeyglass",
+        "honeyglass_pane",
+        "kettle",
+        "kindled_heat_glass",
+        "lantern_glass",
+        "light_band",
+        "light_band_half",
+        "mugs",
+        "ochre_canvas",
+        "ochre_canvas_slab",
+        "ochre_canvas_upright_slab",
+        "oxblood_panel",
+        "pearl_ladder",
+        "petal_glass",
+        "petal_glass_panel",
+        "petal_glass_vein",
+        "quenchglass",
+        "quenchglass_pane",
+        "red_canvas",
+        "red_canvas_seam",
+        "red_canvas_seam_slab",
+        "red_canvas_seam_upright_slab",
+        "red_canvas_slab",
+        "red_canvas_upright_slab",
+        "sash_window",
+        "teal_canvas",
+        "teal_canvas_slab",
+        "teal_canvas_upright_slab",
+        "tool_board",
+        "vermilion_border",
+        "vermilion_line",
+        "wide_blue_light_band",
+        "wood_carving");
+
+    /** Light of the blocks that have the same in every state; all others of that kind have none. */
+    private static final Map<String, Integer> STEADY_LIGHT = Map.ofEntries(
+        Map.entry("amberglass", 6),
+        Map.entry("amberglass_pane", 6),
+        Map.entry("blossom_lamp", 15),
+        Map.entry("brass_window", 13),
+        Map.entry("brass_window_pane", 13),
+        Map.entry("crystal_window", 7),
+        Map.entry("cut_crystal", 6),
+        Map.entry("dusk_window", 6),
+        Map.entry("ember_seam", 3),
+        Map.entry("forge_lava_stream", 15),
+        Map.entry("gallery_window", 6),
+        Map.entry("gallery_window_steep_slope", 6),
+        Map.entry("hearth_window", 13),
+        Map.entry("hearth_window_pane", 13),
+        Map.entry("honeyglass", 8),
+        Map.entry("honeyglass_pane", 8),
+        Map.entry("kindled_heat_glass", 10),
+        Map.entry("lantern_glass", 13),
+        Map.entry("light_band", 14),
+        Map.entry("light_band_half", 14)
+    );
+
     private static final BlockPos POS = new BlockPos(1, 1, 1);
 
     private BuildingBlockGameTests() {}
@@ -118,6 +222,8 @@ public final class BuildingBlockGameTests {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 int count = block instanceof SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.DOUBLE || block instanceof UprightSlabBlock && state.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.DOUBLE ? 2
                     : state.hasProperty(GreatClockBlock.PART) && state.getValue(GreatClockBlock.PART) != GreatClockBlock.MIDDLE ? 0
+                    : state.hasProperty(MugsBlock.MUGS) ? state.getValue(MugsBlock.MUGS)
+                    : state.hasProperty(SurfaceLine.Half.CORNER) && state.getValue(SurfaceLine.Half.CORNER) ? 2
                     : state.hasProperty(BlockStateProperties.DOWN) && state.getBlock() instanceof SurfaceLine ? (int) SurfaceLine.FACES.values().stream().filter(state::getValue).count() : 1;
                 List<ItemStack> drops = Block.getDrops(state, helper.getLevel(), helper.absolutePos(POS), null, null, pickaxe);
                 helper.assertTrue(
@@ -129,11 +235,61 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** Sixteen parts laid as one picture are still one picture after any turn, and after a mirror. */
+    @GameTest(template = "empty")
+    public static void aCogStaysWholeWhenItsShipTurns(GameTestHelper helper) {
+        for (Direction facing : Direction.values()) {
+            for (Rotation rotation : Rotation.values()) {
+                sameCog(helper, facing, rotation + "", rotation::rotate, state -> state.rotate(rotation));
+            }
+            for (Mirror mirror : Mirror.values()) {
+                sameCog(helper, facing, mirror + "", mirror::mirror, state -> state.mirror(mirror));
+            }
+            for (Direction.Axis axis : Direction.Axis.values()) {   // and on a bearing, which turns about any axis
+                for (Rotation rotation : Rotation.values()) {
+                    for (Mirror mirror : Mirror.values()) {
+                        StructureTransform transform = new StructureTransform(BlockPos.ZERO, axis, rotation, mirror);
+                        sameCog(helper, facing, rotation + " about " + axis + " after " + mirror, way -> Direction.getNearest(Vec3.atLowerCornerOf(transform.applyWithoutOffset(new BlockPos(way.getNormal())))), transform::apply);
+                    }
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    private static void sameCog(GameTestHelper helper, Direction facing, String how, UnaryOperator<Direction> turn, UnaryOperator<BlockState> turned) {
+        BlockState first = BuildingBlocks.COG_CREST.get().defaultBlockState().setValue(CogCrestBlock.FACING, facing);
+        Vec3i middle = Vec3i.ZERO;
+        for (int part : CogCrestBlock.PART.getPossibleValues()) {
+            BlockState now = turned.apply(first.setValue(CogCrestBlock.PART, part));
+            Vec3i at = CogCrestBlock.fromMiddle(facing, part), there = middle;
+            for (Direction.Axis axis : Direction.Axis.values()) {   // where the ship takes the block
+                there = there.relative(turn.apply(Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE)), at.get(axis));
+            }
+            Vec3i drawn = CogCrestBlock.fromMiddle(now.getValue(CogCrestBlock.FACING), now.getValue(CogCrestBlock.PART));
+            helper.assertTrue(now.getValue(CogCrestBlock.FACING) == turn.apply(facing) && drawn.equals(there), facing + " " + how + ": part " + part + " goes to " + there + " but shows the picture of " + drawn);
+        }
+    }
+
+    @GameTest(template = "empty")
+    public static void aCogGoesOnBesideItsOtherParts(GameTestHelper helper) {
+        BlockState crest = BuildingBlocks.COG_CREST.get().defaultBlockState().setValue(CogCrestBlock.FACING, Direction.SOUTH);
+        BlockPos at = new BlockPos(1, 2, 1);
+        for (int part : CogCrestBlock.PART.getPossibleValues()) {
+            helper.setBlock(at.west(), crest.setValue(CogCrestBlock.PART, part));
+            helper.setBlock(at.north(), Blocks.STONE);
+            Player player = helper.makeMockPlayer(GameType.CREATIVE);
+            BlockHitResult hit = new BlockHitResult(helper.absoluteVec(at.north().getCenter()), Direction.SOUTH, helper.absolutePos(at.north()), false);
+            BlockState placed = BuildingBlocks.COG_CREST.get().getStateForPlacement(new BlockPlaceContext(player, InteractionHand.MAIN_HAND, new ItemStack(BuildingBlocks.COG_CREST.get()), hit));
+            int wanted = part % CogCrestBlock.SIDE == CogCrestBlock.SIDE - 1 ? 0 : part + 1;
+            helper.assertTrue(placed.getValue(CogCrestBlock.PART) == wanted, "right of part " + part + " comes " + wanted + ", not " + placed.getValue(CogCrestBlock.PART));
+        }
+        helper.succeed();
+    }
+
     /** Each block is mined with the tool its list entry names: metal with stone or better, stone with any pickaxe, glass, lamps and cloth by hand too. */
     @GameTest(template = "empty")
     public static void everyBuildingBlockIsMinedWithItsOwnTool(GameTestHelper helper) {
-        Set<String> byHand = Set.of("blossom_lamp", "crystal_conduit", "crystal_conduit_half", "vermilion_line", "vermilion_border", "gold_line", "gold_border", "amberglass", "amberglass_pane", "honeyglass", "honeyglass_pane", "quenchglass", "quenchglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
-            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net");
         ItemStack wood = new ItemStack(Items.WOODEN_PICKAXE);
         ItemStack stone = new ItemStack(Items.STONE_PICKAXE);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
@@ -142,7 +298,7 @@ public final class BuildingBlockGameTests {
             boolean hard = listed.get("stone_tool").getAsBoolean();
             BlockState state = block.get().defaultBlockState();
             helper.assertTrue(state.is(BlockTags.MINEABLE_WITH_AXE) == axe && state.is(BlockTags.MINEABLE_WITH_PICKAXE) != axe, state + " must be tagged for its own tool only");
-            helper.assertTrue(state.requiresCorrectToolForDrops() != byHand.contains(block.getId().getPath()), state + ": wrong about harvest by hand");
+            helper.assertTrue(state.requiresCorrectToolForDrops() != BY_HAND.contains(block.getId().getPath()), state + ": wrong about harvest by hand");
             if (state.requiresCorrectToolForDrops()) {
                 helper.assertTrue(stone.isCorrectToolForDrops(state) && wood.isCorrectToolForDrops(state) != hard, state + " needs the wrong pickaxe");
             }
@@ -229,8 +385,6 @@ public final class BuildingBlockGameTests {
     /** The server sets heat, wing tone and crystal light through plain block states; everything else has one fixed level. */
     @GameTest(template = "empty")
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
-        Map<String, Integer> steady = new TreeMap<>(Map.of("amberglass", 6, "amberglass_pane", 6, "quenchglass", 5, "quenchglass_pane", 5, "gallery_window", 6, "gallery_window_steep_slope", 6, "cut_crystal", 6, "forge_lava_stream", 15));
-        steady.putAll(Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "brass_window", 13, "brass_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 7));
         Map<BuildingBlocks.Tone, Integer> tones = Map.of(BuildingBlocks.Tone.CALM, 6, BuildingBlocks.Tone.AMBER, 9, BuildingBlocks.Tone.GOLD, 12);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
@@ -238,12 +392,14 @@ public final class BuildingBlockGameTests {
                     : state.hasProperty(ForgeLavaBlock.CRUST) ? Map.of(ForgeLavaBlock.Crust.LAKE, 15, ForgeLavaBlock.Crust.RIM, 10, ForgeLavaBlock.Crust.SET, 3, ForgeLavaBlock.Crust.FURNACE, 15, ForgeLavaBlock.Crust.BLAZE, 15).get(state.getValue(ForgeLavaBlock.CRUST))
                     : state.hasProperty(GreatClockBlock.PART) ? (state.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0)
                     : state.hasProperty(Fitting.Spire.PART) ? (state.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0)
+                    : state.hasProperty(Fitting.Blade.PART) ? Map.of(Fitting.Blade.Part.BUD, 13, Fitting.Blade.Part.FOOT, 14, Fitting.Blade.Part.SHAFT, 12, Fitting.Blade.Part.SHOULDER, 11, Fitting.Blade.Part.TIP, 9).get(state.getValue(Fitting.Blade.PART))
+                    : state.hasProperty(LightBandBlock.GLOW) ? 2 * state.getValue(LightBandBlock.GLOW)
                     : state.hasProperty(ConduitBlock.GLOW) ? List.of(0, 3, 6, 10).get(state.getValue(ConduitBlock.GLOW))
                     : state.hasProperty(RuneInlayBlock.GLOW) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
                     : state.hasProperty(BuildingBlocks.HEAT) ? List.of(0, 4, 8, 12).get(state.getValue(BuildingBlocks.HEAT))
                     : state.hasProperty(BuildingBlocks.LIT) ? (state.getValue(BuildingBlocks.LIT) ? 10 : 0)
                     : state.hasProperty(BuildingBlocks.TONE) ? tones.get(state.getValue(BuildingBlocks.TONE))
-                    : steady.getOrDefault(block.getId().getPath(), 0);
+                    : STEADY_LIGHT.getOrDefault(block.getId().getPath(), 0);
                 helper.assertTrue(state.getLightEmission() == wanted, state + " gives light " + state.getLightEmission() + ", wanted " + wanted);
             }
         }
@@ -302,6 +458,152 @@ public final class BuildingBlockGameTests {
     }
 
     private static final float NORTHWARD = 180;
+
+    /** A window looks at whoever places it; the next one beside it looks the same way with the same curtains, whatever way the player looks. */
+    @GameTest(template = "empty")
+    public static void windowsRunOnBesideEachOtherAndTurn(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(1, 1, 1), first = floor.above();
+        helper.setBlock(floor, Blocks.STONE);
+        BlockState one = click(helper, named("sash_window"), floor, Direction.UP, new Vec3(0.5, 1, 0.5), NORTHWARD);
+        helper.assertTrue(one.getValue(SashWindowBlock.FACING) == Direction.SOUTH, "must look at the player, got " + one);
+        BlockState red = one.setValue(SashWindowBlock.CURTAIN, SashWindowBlock.Curtain.RED);
+        helper.setBlock(first, red);
+        BlockState next = click(helper, named("sash_window"), first, Direction.EAST, new Vec3(1, 0.5, 0.5), 90);
+        helper.assertTrue(next == red && SashWindowBlock.joins(red, next), "must run on like " + red + ", got " + next);
+        helper.assertTrue(!SashWindowBlock.joins(red, named("brass_sash_window").defaultBlockState().setValue(SashWindowBlock.FACING, Direction.SOUTH)), "cream and brass are two windows");
+        helper.assertTrue(red.rotate(helper.getLevel(), helper.absolutePos(first), Rotation.CLOCKWISE_90).getValue(SashWindowBlock.FACING) == Direction.WEST, "must turn with a ship");
+        helper.assertTrue(red.mirror(Mirror.LEFT_RIGHT).getValue(SashWindowBlock.FACING) == Direction.NORTH, "must turn in a mirror");
+        helper.succeed();
+    }
+
+    /** Laid block after block, heat glass cuts itself into few even panes; it does so again when one is broken, and glass that only loses its neighbour is drawn as if it ended there. */
+    @GameTest(template = "empty")
+    public static void heatGlassCutsItselfIntoPanes(GameTestHelper helper) {
+        Block glass = BuildingBlocks.HEAT_GLASS.get();
+        BlockPos start = new BlockPos(0, 2, 2);
+        helper.setBlock(start.below(), Blocks.STONE);
+        click(helper, glass, start.below(), Direction.UP, new Vec3(0.5, 1, 0.5), NORTHWARD);
+        for (int i = 0; i < 4; i++) {   // whichever way the player looks meanwhile
+            click(helper, glass, start.east(i), Direction.EAST, new Vec3(1, 0.5, 0.5), 90);
+        }
+        helper.assertTrue(row(helper, start, 5).equals("[-][]"), "five blocks gave " + row(helper, start, 5));
+        BlockPos second = start.east();
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        BlockState old = helper.getBlockState(second);
+        old.onDestroyedByPlayer(helper.getLevel(), helper.absolutePos(second), player, false, old.getFluidState());
+        helper.assertTrue(row(helper, start, 5).equals("o [-]"), "without its second block it is " + row(helper, start, 5));
+        helper.setBlock(start.east(4), Blocks.AIR);
+        helper.assertTrue(row(helper, start, 5).equals("o [] "), "without its last block it is " + row(helper, start, 5));
+        BlockState middle = glass.defaultBlockState().setValue(HeatGlassBlock.LEFT, true).setValue(HeatGlassBlock.RIGHT, true);
+        for (int i = 0; i < 5; i++) {   // as a command builds it, one after the other: each keeps what it was given, though its neighbour is not there yet
+            helper.setBlock(start.east(i), Blocks.AIR);
+        }
+        for (int i = 0; i < 4; i++) {
+            BlockState given = middle.setValue(HeatGlassBlock.LEFT, i > 0).setValue(HeatGlassBlock.RIGHT, i < 3);
+            helper.setBlock(start.east(i), Block.updateFromNeighbourShapes(given, helper.getLevel(), helper.absolutePos(start.east(i))));
+        }
+        helper.assertTrue(row(helper, start, 5).equals("[--] "), "built by commands it is " + row(helper, start, 5));
+        BlockState left = glass.defaultBlockState().setValue(HeatGlassBlock.LEFT, true).setValue(HeatGlassBlock.UP, true);
+        for (Rotation turn : Rotation.values()) {   // the side on which the pane goes on turns with a ship
+            BlockState turned = left.rotate(helper.getLevel(), helper.absolutePos(start), turn);
+            Direction right = HeatGlassBlock.right(turned.getValue(HeatGlassBlock.AXIS)), on = turned.getValue(HeatGlassBlock.LEFT) ? right.getOpposite() : right;
+            helper.assertTrue(on == turn.rotate(Direction.WEST) && turned.getValue(HeatGlassBlock.LEFT) != turned.getValue(HeatGlassBlock.RIGHT) && turned.getValue(HeatGlassBlock.UP), turn + " gave " + turned);
+        }
+        helper.succeed();
+    }
+
+    /** Ships, structures and commands place blocks in steps. Whichever comes first, a window of two panes with its frame looks as it was given. */
+    @GameTest(template = "empty")
+    public static void aForgeWindowIsTheSameInWhateverOrderItIsBuilt(GameTestHelper helper) {
+        int wide = 3, high = 2;   // two panes, one block and two blocks wide, two high
+        Map<BlockPos, BlockState> given = new LinkedHashMap<>();
+        for (int y = 0; y < high + 2; y++) {
+            for (int x = 0; x < wide + 2; x++) {
+                int across = x == 0 ? 1 : x == wide + 1 ? -1 : 0, up = y == 0 ? 1 : y == high + 1 ? -1 : 0;
+                boolean glass = across == 0 && up == 0;
+                BlockState state = glass
+                    ? BuildingBlocks.HEAT_GLASS.get().defaultBlockState().setValue(HeatGlassBlock.LEFT, x == 3).setValue(HeatGlassBlock.RIGHT, x == 2).setValue(HeatGlassBlock.UP, y == 1).setValue(HeatGlassBlock.DOWN, y == 2)
+                    : BuildingBlocks.FORGE_FRAME.get().defaultBlockState().setValue(ForgeFrameBlock.OPENING, Stream.of(ForgeFrameBlock.Opening.values()).filter(o -> o.leadsTo(across, up)).findFirst().orElseThrow())
+                        .setValue(ForgeFrameBlock.PLATE, (across == 0 ? x : y) % 2 == 0 ? ForgeFrameBlock.Plate.SECOND : ForgeFrameBlock.Plate.FIRST);
+                given.put(new BlockPos(x, y + 1, 2), state);
+            }
+        }
+        Comparator<BlockPos> rows = Comparator.<BlockPos>comparingInt(BlockPos::getY).thenComparingInt(BlockPos::getX);
+        Map<String, Comparator<BlockPos>> orders = Map.of("by row", rows, "by column", Comparator.<BlockPos>comparingInt(BlockPos::getX).thenComparingInt(BlockPos::getY),
+            "frame last", Comparator.<BlockPos>comparingInt(pos -> given.get(pos).getBlock() instanceof ForgeFrameBlock ? 1 : 0).thenComparing(rows),
+            "frame first", Comparator.<BlockPos>comparingInt(pos -> given.get(pos).getBlock() instanceof ForgeFrameBlock ? 0 : 1).thenComparing(rows.reversed()));
+        orders.forEach((order, by) -> {
+            given.keySet().forEach(pos -> helper.setBlock(pos, Blocks.AIR));
+            for (BlockPos pos : given.keySet().stream().sorted(by).toList()) {
+                helper.setBlock(pos, Block.updateFromNeighbourShapes(given.get(pos), helper.getLevel(), helper.absolutePos(pos)));
+            }
+            given.forEach((pos, wanted) -> {
+                BlockState built = helper.getBlockState(pos), shown = built.getBlock() instanceof HeatGlassBlock ? HeatGlassBlock.shown(helper.getLevel(), helper.absolutePos(pos), built) : built;
+                helper.assertTrue(built == wanted && shown == wanted, order + ": at " + pos + " it is " + built + ", drawn as " + shown + ", wanted " + wanted);
+            });
+        });
+        helper.succeed();
+    }
+
+    /** A row of heat glass from west to east: `[` and `]` begin and end a pane, `-` lies within it, `o` is one of its own. */
+    private static String row(GameTestHelper helper, BlockPos start, int length) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < length; i++) {
+            BlockState state = helper.getBlockState(start.east(i));
+            if (state.getBlock() instanceof HeatGlassBlock) {
+                state = HeatGlassBlock.shown(helper.getLevel(), helper.absolutePos(start.east(i)), state);
+            }
+            if (!(state.getBlock() instanceof HeatGlassBlock)) {
+                out.append(' ');
+            } else {
+                boolean left = state.getValue(HeatGlassBlock.LEFT), right = state.getValue(HeatGlassBlock.RIGHT);
+                out.append(left ? right ? '-' : ']' : right ? '[' : 'o');
+            }
+        }
+        return out.toString();
+    }
+
+    /** Turning round twice or mirroring twice gives back every property of every state. */
+    @GameTest(template = "empty")
+    public static void forgeWindowsTurnAndComeBack(GameTestHelper helper) {
+        for (Block block : List.of(BuildingBlocks.HEAT_GLASS.get(), BuildingBlocks.KINDLED_HEAT_GLASS.get(), BuildingBlocks.FORGE_FRAME.get())) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                UnaryOperator<BlockState> quarter = s -> s.rotate(helper.getLevel(), helper.absolutePos(BlockPos.ZERO), Rotation.CLOCKWISE_90);
+                UnaryOperator<BlockState> half = s -> s.rotate(helper.getLevel(), helper.absolutePos(BlockPos.ZERO), Rotation.CLOCKWISE_180);
+                helper.assertTrue(half.apply(half.apply(state)) == state && quarter.apply(quarter.apply(state)) == half.apply(state), state + " does not come back from a turn");
+                for (Mirror mirror : Mirror.values()) {
+                    helper.assertTrue(state.mirror(mirror).mirror(mirror) == state, state + " does not come back from " + mirror);
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    /** A forged frame turns to the glass beside it, whichever of the two is there first. */
+    @GameTest(template = "empty")
+    public static void forgeFramesTurnToTheirWindow(GameTestHelper helper) {
+        Block frame = BuildingBlocks.FORGE_FRAME.get();
+        BlockPos foot = new BlockPos(2, 1, 2), glass = foot.above();
+        helper.setBlock(glass, BuildingBlocks.HEAT_GLASS.get());
+        BlockState below = click(helper, frame, glass, Direction.DOWN, new Vec3(0.5, 0, 0.5), 90);
+        helper.assertTrue(below.getValue(ForgeFrameBlock.OPENING) == ForgeFrameBlock.Opening.UP && below.getValue(ForgeFrameBlock.AXIS) == Direction.Axis.Z, "under the glass it is " + below);
+        BlockState beside = click(helper, frame, glass, Direction.WEST, new Vec3(0, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(beside.getValue(ForgeFrameBlock.OPENING) == ForgeFrameBlock.Opening.RIGHT, "left of the glass it is " + beside);
+        BlockState corner = click(helper, frame, foot, Direction.WEST, new Vec3(0, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(corner.getValue(ForgeFrameBlock.OPENING) == ForgeFrameBlock.Opening.UP_RIGHT, "between two beams it is " + corner);
+        BlockState other = click(helper, frame, foot, Direction.EAST, new Vec3(1, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(other.getValue(ForgeFrameBlock.OPENING) == ForgeFrameBlock.Opening.UP_LEFT, "at the other end it is " + other);
+        // the frame first, corners before beams: each knows its place as soon as glass is laid in it
+        helper.setBlock(glass, Blocks.AIR);
+        List<BlockPos> ring = List.of(foot.west(), foot.east(), glass.above().west(), glass.above().east(), foot, glass.west(), glass.east(), glass.above());
+        ring.forEach(pos -> helper.setBlock(pos, frame));
+        helper.setBlock(glass.north(), Blocks.STONE);
+        click(helper, BuildingBlocks.HEAT_GLASS.get(), glass.north(), Direction.SOUTH, new Vec3(0.5, 0.5, 1), NORTHWARD);
+        List<ForgeFrameBlock.Opening> found = ring.stream().map(pos -> helper.getBlockState(pos).getValue(ForgeFrameBlock.OPENING)).toList();
+        helper.assertTrue(found.equals(List.of(ForgeFrameBlock.Opening.UP_RIGHT, ForgeFrameBlock.Opening.UP_LEFT, ForgeFrameBlock.Opening.DOWN_RIGHT, ForgeFrameBlock.Opening.DOWN_LEFT, ForgeFrameBlock.Opening.UP, ForgeFrameBlock.Opening.RIGHT, ForgeFrameBlock.Opening.LEFT, ForgeFrameBlock.Opening.DOWN)), "a frame before its glass is " + found);
+        helper.assertTrue(corner.rotate(helper.getLevel(), helper.absolutePos(foot), Rotation.CLOCKWISE_180).getValue(ForgeFrameBlock.OPENING) == ForgeFrameBlock.Opening.UP_LEFT, "must turn with a ship");
+        helper.succeed();
+    }
 
     @GameTest(template = "empty")
     public static void uprightSlabsStandWhereClickedAndTwoFillTheSpace(GameTestHelper helper) {
@@ -633,6 +935,45 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** The slope of 45 degrees turns as stairs do, carries on beside its like and fills what it shows. */
+    @GameTest(template = "empty")
+    public static void evenSlopesAreHalfABlockAndCarryOn(GameTestHelper helper) {
+        Block block = named("dark_iron_slope");
+        BlockPos floor = new BlockPos(2, 1, 2), above = floor.above(), pos = helper.absolutePos(above);
+        BlockGetter level = helper.getLevel();
+        Map.of(180f, Direction.NORTH, -90f, Direction.EAST, 0f, Direction.SOUTH, 90f, Direction.WEST).forEach((yaw, facing) -> {
+            for (Half half : Half.values()) {
+                BlockState state = block.defaultBlockState().setValue(EvenSlopeBlock.FACING, facing).setValue(EvenSlopeBlock.HALF, half);
+                boolean top = half == Half.TOP;
+                helper.setBlock(floor, Blocks.STONE);
+                Direction near = facing.getOpposite();
+                BlockState placed = click(helper, block, floor, near, new Vec3(0.5 + 0.5 * near.getStepX(), top ? 0.8 : 0.2, 0.5 + 0.5 * near.getStepZ()), yaw);
+                helper.assertTrue(placed.equals(state), "against a wall looking " + facing + ", got " + placed);
+                helper.setBlock(floor.relative(near), Blocks.AIR);
+                helper.setBlock(above, state);
+                for (boolean right : new boolean[] {true, false}) {
+                    Direction side = right ? facing.getClockWise() : facing.getCounterClockWise();
+                    placed = click(helper, block, above, side, new Vec3(0.5, top ? 0.1 : 0.9, 0.5), yaw + 90);
+                    helper.assertTrue(placed.equals(state), "beside " + state + " comes the same, got " + placed);
+                    helper.setBlock(above.relative(side), Blocks.AIR);
+                }
+                VoxelShape body = state.getCollisionShape(level, pos), cover = state.getOcclusionShape(level, pos);
+                for (int i = 0; i < 256; i++) {
+                    double depth = (i % 16 + 0.5) / 16, height = (i / 16 + 0.5) / 16, inside = 1 - depth - (top ? 1 - height : height);
+                    Vec3 at = new Vec3(0.5 + (0.5 - depth) * facing.getStepX(), height, 0.5 + (0.5 - depth) * facing.getStepZ());
+                    helper.assertTrue(Math.abs(inside) < 0.14 || holds(body, at) == inside > 0, state + ": body at depth " + depth + ", height " + height);
+                    helper.assertTrue(holds(cover, at) ? inside > -0.01 : inside < 0.14, state + ": cover at depth " + depth + ", height " + height);
+                }
+                for (Direction side : Direction.values()) {
+                    helper.assertTrue(Block.isFaceFull(cover, side) == (side == facing || side == (top ? Direction.UP : Direction.DOWN)), state + " closes two sides whole, and not or but " + side);
+                }
+                helper.assertFalse(Block.isFaceFull(cover, EvenSlopeBlock.slant(state)), state + " lies open before its slant");
+                helper.setBlock(above, Blocks.AIR);
+            }
+        });
+        helper.succeed();
+    }
+
     private static boolean holds(VoxelShape shape, Vec3 at) {
         return shape.toAabbs().stream().anyMatch(box -> box.contains(at));
     }
@@ -703,6 +1044,119 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** Chalk and boards look away from the wall they are put on. A kettle stands on what is below it, also on a slab or a pipe. */
+    @GameTest(template = "empty")
+    public static void signsOfWorkFindTheirPlace(GameTestHelper helper) {
+        BlockPos middle = new BlockPos(2, 2, 2);
+        helper.setBlock(middle, Blocks.STONE);
+        for (Block block : List.of(BuildingBlocks.CHALK_MARKS.get(), BuildingBlocks.TOOL_BOARD.get(), BuildingBlocks.WOOD_CARVING.get(), BuildingBlocks.CREW_CLOTH.get())) {
+            for (Direction face : Direction.Plane.HORIZONTAL) {
+                BlockState state = click(helper, block, middle, face, new Vec3(0.5, 0.5, 0.5).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.5)), NORTHWARD);
+                helper.assertTrue(state.getValue(BlockStateProperties.FACING) == face, block + " on the " + face + " side: " + state);
+                BlockPos at = helper.absolutePos(middle.relative(face));
+                VoxelShape shape = state.getShape(helper.getLevel(), at);
+                double gap = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? shape.min(face.getAxis()) : 1 - shape.max(face.getAxis());
+                helper.assertTrue(gap == 0 && shape.max(face.getAxis()) - shape.min(face.getAxis()) < 0.3 && state.getCollisionShape(helper.getLevel(), at).isEmpty(), state + " must lie flat on its wall and stop nobody: " + shape);
+                helper.setBlock(middle.relative(face), Blocks.AIR);
+            }
+        }
+        Map<BlockState, Integer> floors = Map.of(Blocks.STONE.defaultBlockState(), 0, Blocks.STONE_SLAB.defaultBlockState(), 2, Blocks.DAYLIGHT_DETECTOR.defaultBlockState(), 2, Blocks.CAMPFIRE.defaultBlockState(), 2, Blocks.STONECUTTER.defaultBlockState(), 2, Blocks.ENCHANTING_TABLE.defaultBlockState(), 1);
+        floors.forEach((floor, sunk) -> {
+            helper.setBlock(middle, floor);
+            BlockState state = click(helper, BuildingBlocks.KETTLE.get(), middle, Direction.UP, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
+            helper.assertTrue(state.getValue(StandingBlock.SUNK).equals(sunk) && state.getValue(StandingBlock.FACING) == Direction.SOUTH, "a kettle on " + floor + ": " + state);
+            helper.setBlock(middle.above(), Blocks.AIR);
+        });
+        helper.setBlock(middle, Blocks.AIR);
+        helper.succeed();
+    }
+
+    /** State by state the game's chain, along every axis and under water, but as wide as its links. */
+    @GameTest(template = "empty")
+    public static void theDarkIronChainIsAChain(GameTestHelper helper) {
+        Block chain = BuildingBlocks.DARK_IRON_CHAIN.get();
+        helper.assertTrue(chain.getStateDefinition().getProperties().equals(Blocks.CHAIN.getStateDefinition().getProperties()), "its states differ from a chain's");
+        BlockPos middle = new BlockPos(2, 2, 2), at = helper.absolutePos(middle);
+        for (Direction.Axis axis : Direction.Axis.values()) {
+            for (boolean wet : new boolean[] {false, true}) {
+                BlockState state = chain.defaultBlockState().setValue(BlockStateProperties.AXIS, axis).setValue(BlockStateProperties.WATERLOGGED, wet), thin = Blocks.CHAIN.withPropertiesOf(state);
+                helper.getLevel().setBlock(at, state, Block.UPDATE_CLIENTS);
+                helper.assertTrue(helper.getBlockState(middle) == state && state.getFluidState().equals(thin.getFluidState()) && state.getSoundType() == thin.getSoundType() && state.isSolid() == thin.isSolid(), state + " is not as " + thin);
+                AABB box = state.getShape(helper.getLevel(), at).bounds();
+                for (Direction.Axis way : Direction.Axis.values()) {
+                    helper.assertTrue(box.min(way) == (way == axis ? 0 : 3.5 / 16) && box.max(way) == (way == axis ? 1 : 12.5 / 16), state + " fills " + box);
+                }
+                helper.getLevel().setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+        }
+        helper.succeed();
+    }
+
+    /** Both are state by state the same as the game's ladder, one climbs them, and they fall with the wall they hang on. */
+    @GameTest(template = "empty")
+    public static void ourLaddersAreLadders(GameTestHelper helper) {
+        for (Block ladder : List.of(BuildingBlocks.DARK_IRON_LADDER.get(), BuildingBlocks.PEARL_LADDER.get())) {
+            hangsAndClimbsLikeTheGames(helper, ladder);
+        }
+        helper.succeed();
+    }
+
+    private static void hangsAndClimbsLikeTheGames(GameTestHelper helper, Block ladder) {
+        helper.assertTrue(ladder.getStateDefinition().getProperties().equals(Blocks.LADDER.getStateDefinition().getProperties()), "its states differ from a ladder's");
+        BlockPos middle = new BlockPos(2, 2, 2), at = helper.absolutePos(middle);
+        ServerLevel level = helper.getLevel();
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            BlockPos wall = middle.relative(facing.getOpposite());
+            helper.setBlock(wall, Blocks.STONE);
+            BlockState state = ladder.defaultBlockState().setValue(LadderBlock.FACING, facing), wood = Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, facing);
+            helper.setBlock(middle, state);
+            helper.assertTrue(state.getShape(level, at).equals(wood.getShape(level, at)) && state.getCollisionShape(level, at).equals(wood.getCollisionShape(level, at)), "its body differs from a ladder's towards the " + facing);
+            helper.assertTrue(state.isLadder(level, at, helper.makeMockPlayer(GameType.SURVIVAL)), "nobody can climb it");
+            helper.setBlock(wall, Blocks.AIR);
+            helper.assertTrue(helper.getBlockState(middle).isAir(), "without its wall there stands " + helper.getBlockState(middle));
+        }
+    }
+
+    /** A click with another mug adds it, up to three; then the space is full. They stand on a slab like the kettle. */
+    @GameTest(template = "empty")
+    public static void mugsGatherOnATable(GameTestHelper helper) {
+        BlockPos table = new BlockPos(2, 1, 2);
+        Block mugs = BuildingBlocks.MUGS.get();
+        helper.setBlock(table, Blocks.STONE_SLAB);
+        BlockState first = click(helper, mugs, table, Direction.UP, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(first.getValue(MugsBlock.MUGS) == 1 && first.getValue(StandingBlock.SUNK) == 2, "the first mug: " + first);
+        for (int count = 2; count <= MugsBlock.MOST; count++) {
+            BlockState more = click(helper, mugs, table.above(), Direction.UP, new Vec3(0.5, 0, 0.5), 0);   // from the other side of the table
+            helper.assertTrue(more == first.setValue(MugsBlock.MUGS, count), count + " mugs: " + more);
+        }
+        click(helper, mugs, table.above(), Direction.UP, new Vec3(0.5, 0, 0.5), NORTHWARD);
+        helper.assertTrue(helper.getBlockState(table.above()) == first.setValue(MugsBlock.MUGS, MugsBlock.MOST), "a fourth mug must leave the three alone: " + helper.getBlockState(table.above()));
+        helper.assertTrue(helper.getBlockState(table.above(2)).is(mugs), "a fourth mug goes into the next space");
+        helper.setBlock(table.above(2), Blocks.AIR);
+        helper.setBlock(table.above(), Blocks.AIR);
+        helper.setBlock(table, Blocks.AIR);
+        helper.succeed();
+    }
+
+    /** Only a sneaking player with an empty hand picks another carving. */
+    @GameTest(template = "empty")
+    public static void carvingsArePickedByHand(GameTestHelper helper) {
+        helper.setBlock(POS, BuildingBlocks.WOOD_CARVING.get());
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        BlockPos pos = helper.absolutePos(POS);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos, false);
+        for (WoodCarvingBlock.Carving wanted : List.of(WoodCarvingBlock.Carving.SHIP, WoodCarvingBlock.Carving.TALLY, WoodCarvingBlock.Carving.NAMES, WoodCarvingBlock.Carving.SHIP)) {
+            helper.assertTrue(helper.getBlockState(POS).getValue(WoodCarvingBlock.CARVING) == wanted, "wanted " + wanted + ", got " + helper.getBlockState(POS));
+            player.setShiftKeyDown(false);
+            helper.getBlockState(POS).useWithoutItem(helper.getLevel(), player, hit);
+            helper.assertTrue(helper.getBlockState(POS).getValue(WoodCarvingBlock.CARVING) == wanted, "a plain click must change nothing");
+            player.setShiftKeyDown(true);
+            helper.getBlockState(POS).useWithoutItem(helper.getLevel(), player, hit);
+        }
+        helper.setBlock(POS, Blocks.AIR);
+        helper.succeed();
+    }
+
     /** Fittings point away from the surface they are clicked onto. */
     @GameTest(template = "empty")
     public static void fittingsPointAwayFromTheirSurface(GameTestHelper helper) {
@@ -729,6 +1183,109 @@ public final class BuildingBlockGameTests {
             }
             helper.assertTrue(crystal.getValue(BlockStateProperties.FACING) == face && barrel.getValue(BlockStateProperties.FACING) == face && hinge.getValue(Fitting.Hinge.AXIS) == face.getAxis(), "on the " + face + " side: " + crystal + ", " + barrel + ", " + hinge);
         }
+        helper.succeed();
+    }
+
+    /** Pieces of a crystal blade choose their part by what stands above and below them, as they come and go, and a blade goes on the way it began. */
+    @GameTest(template = "empty")
+    public static void bladesGrowAndShrink(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(2, 0, 2);
+        helper.setBlock(floor, Blocks.STONE);
+        Block blade = BuildingBlocks.CRYSTAL_BLADE.get();
+        List<List<Fitting.Blade.Part>> wanted = List.of(
+            List.of(Fitting.Blade.Part.BUD),
+            List.of(Fitting.Blade.Part.FOOT, Fitting.Blade.Part.TIP),
+            List.of(Fitting.Blade.Part.FOOT, Fitting.Blade.Part.SHOULDER, Fitting.Blade.Part.TIP),
+            List.of(Fitting.Blade.Part.FOOT, Fitting.Blade.Part.SHAFT, Fitting.Blade.Part.SHOULDER, Fitting.Blade.Part.TIP));
+        for (int high = 1; high <= wanted.size(); high++) {   // the first is set by a player who looks to the north-east, the others by one who looks elsewhere
+            click(helper, blade, floor.above(high - 1), Direction.UP, new Vec3(0.5, 1, 0.5), high == 1 ? -135 : 20);
+            blade(helper, floor, wanted.get(high - 1));
+        }
+        helper.setBlock(floor.above(4), Blocks.AIR);
+        blade(helper, floor, wanted.get(2));
+        BlockState shoulder = helper.getBlockState(floor.above(2));
+        for (Mirror mirror : Mirror.values()) {
+            for (Rotation rotation : Rotation.values()) {
+                BlockState there = shoulder.rotate(rotation).mirror(mirror), back = there.mirror(mirror);
+                helper.assertTrue(back.equals(shoulder.rotate(rotation)), "mirrored twice by " + mirror + ": " + back);
+            }
+        }
+        BlockState west = shoulder.mirror(Mirror.FRONT_BACK);
+        helper.assertTrue(west.getValue(Fitting.Blade.FACING) == Direction.WEST && west.getValue(Fitting.Blade.TURNED), "north-east in a mirror is north-west, got " + west);
+        helper.succeed();
+    }
+
+    private static void blade(GameTestHelper helper, BlockPos floor, List<Fitting.Blade.Part> parts) {
+        for (int i = 0; i < parts.size(); i++) {
+            BlockState state = helper.getBlockState(floor.above(i + 1));
+            helper.assertTrue(state.is(BuildingBlocks.CRYSTAL_BLADE.get()) && state.getValue(Fitting.Blade.PART) == parts.get(i) && state.getValue(Fitting.Blade.FACING) == Direction.NORTH && state.getValue(Fitting.Blade.TURNED),
+                "piece " + i + " of " + parts + " to the north-east, got " + state);
+        }
+    }
+
+    /** A body stands on every piece of something round just as high as it is drawn, whichever way it is turned or mirrored; on floor over the water one pixel higher. */
+    @GameTest(template = "empty")
+    public static void roundThingsAreAsHighAsTheyAreDrawn(GameTestHelper helper) {
+        for (Fitting.Round block : List.of(BuildingBlocks.ROUND_RIM.get(), BuildingBlocks.ROUND_STEPS.get(), BuildingBlocks.ROUND_FOOT.get())) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                List<Vec3> drawn = corners(BuiltInRegistries.BLOCK.getKey(block).getPath() + "_" + state.getValue(block.part()) + (state.getValue(Fitting.Round.MIRRORED) ? "_mirrored" : ""));
+                BlockState north = state.setValue(Fitting.Round.FACING, Direction.NORTH), east = north.rotate(Rotation.CLOCKWISE_90);
+                helper.assertTrue(east.getValue(Fitting.Round.FACING) == Direction.EAST, north + " turned to " + east);
+                for (int i = 0; i < 16; i++) {
+                    double x = (i % 4 + 0.5) / 4, z = (i / 4 + 0.5) / 4, top = -1;
+                    for (int face = 0; face < drawn.size(); face += 4) {
+                        List<Vec3> four = drawn.subList(face, face + 4);
+                        double y = four.getFirst().y;
+                        if (four.stream().allMatch(p -> p.y == y) && four.stream().mapToDouble(Vec3::x).min().orElseThrow() < x && four.stream().mapToDouble(Vec3::x).max().orElseThrow() > x
+                            && four.stream().mapToDouble(Vec3::z).min().orElseThrow() < z && four.stream().mapToDouble(Vec3::z).max().orElseThrow() > z) {
+                            top = Math.max(top, y);
+                        }
+                    }
+                    double high = top < 0 ? 0 : top == 0 ? 1.0 / 16 : top, a = x, b = z;
+                    for (Direction way = Direction.NORTH; way != state.getValue(Fitting.Round.FACING); way = way.getClockWise()) {
+                        double before = a;
+                        a = 1 - b;
+                        b = before;
+                    }
+                    helper.assertTrue(stands(helper, state, a, b) == high, state + " at " + a + ", " + b + ": drawn " + top + ", a body stands at " + stands(helper, state, a, b));
+                    helper.assertTrue(stands(helper, state.mirror(Mirror.LEFT_RIGHT), a, 1 - b) == high && stands(helper, state.mirror(Mirror.FRONT_BACK), 1 - a, b) == high, state + " in a mirror at " + a + ", " + b);
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    private static double stands(GameTestHelper helper, BlockState state, double x, double z) {
+        return state.getCollisionShape(helper.getLevel(), helper.absolutePos(POS)).toAabbs().stream().filter(box -> box.minX < x && box.maxX > x && box.minZ < z && box.maxZ > z).mapToDouble(box -> box.maxY).max().orElse(0);
+    }
+
+    /** Corners of the faces of a model, four each. */
+    private static List<Vec3> corners(String model) {
+        try (InputStream in = NeutronMod.class.getResourceAsStream("/assets/neutron/models/block/" + model + ".obj")) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().filter(line -> line.startsWith("v ")).map(line -> line.split(" ")).map(p -> new Vec3(Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3]))).toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The first piece lies behind the pond the player looks at; each piece beside it goes on round the same middle, to both sides. */
+    @GameTest(template = "empty")
+    public static void aRoundRimGoesOnRoundItsPond(GameTestHelper helper) {
+        BlockPos first = new BlockPos(2, 1, 2);
+        Block rim = BuildingBlocks.ROUND_RIM.get();
+        for (int x = 1; x <= 2; x++) {
+            for (int z = 0; z < 5; z++) {
+                helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+            }
+        }
+        BlockState east = click(helper, rim, first.below(), Direction.UP, new Vec3(0.5, 1, 0.5), 90);
+        helper.assertTrue(east.equals(rim.defaultBlockState()), "a player who looks west stands on the east side, got " + east);
+        List<BlockState> south = IntStream.rangeClosed(1, 2).mapToObj(i -> click(helper, rim, first.south(i).below(), Direction.UP, new Vec3(0.5, 1, 0.5), 20)).toList();
+        List<BlockState> north = IntStream.rangeClosed(1, 2).mapToObj(i -> click(helper, rim, first.north(i).below(), Direction.UP, new Vec3(0.5, 1, 0.5), 20)).toList();
+        for (int i = 0; i < 2; i++) {
+            helper.assertTrue(south.get(i).equals(east.setValue(BuildingBlocks.ROUND_RIM.get().part(), 2 * i + 1)), "piece " + (2 * i + 1) + " to the south, got " + south.get(i));
+        }
+        helper.assertTrue(north.get(0).equals(east.mirror(Mirror.LEFT_RIGHT)) && north.get(1).equals(south.get(0).mirror(Mirror.LEFT_RIGHT)), "to the north the same in a mirror, got " + north);
         helper.succeed();
     }
 
@@ -761,14 +1318,15 @@ public final class BuildingBlockGameTests {
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
     @GameTest(template = "empty")
     public static void picturesTurnWithTheirShip(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get(), BuildingBlocks.FORGE_LAVA_STREAM.get())) {
+        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.ROUND_RIM.get(), BuildingBlocks.ROUND_STEPS.get(), BuildingBlocks.ROUND_FOOT.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get(), BuildingBlocks.FORGE_LAVA_STREAM.get(), BuildingBlocks.GUN_SHELL.get(), BuildingBlocks.CHALK_MARKS.get(), BuildingBlocks.TOOL_BOARD.get(), BuildingBlocks.KETTLE.get(), BuildingBlocks.MUGS.get(), BuildingBlocks.WOOD_CARVING.get(), BuildingBlocks.CREW_CLOTH.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 BlockPos pos = helper.absolutePos(POS);
+                BlockState as = state.hasProperty(SurfaceLine.Half.FACE) ? SurfaceLine.Half.proper(state) : state;
                 BlockState half = state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90).rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90);
                 helper.assertTrue(half == state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180), state + " after two quarter turns: " + half);
-                helper.assertTrue(half.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180) == state, state + " does not come back");
+                helper.assertTrue(half.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180) == as, state + " does not come back");
                 for (Mirror mirror : Mirror.values()) {
-                    helper.assertTrue(state.mirror(mirror).mirror(mirror) == state, state + " mirrored twice");
+                    helper.assertTrue(state.mirror(mirror).mirror(mirror) == as, state + " mirrored twice");
                 }
                 helper.assertTrue(state.mirror(Mirror.LEFT_RIGHT).mirror(Mirror.FRONT_BACK) == half, state + ": two mirrors make a half turn");
             }
@@ -827,7 +1385,7 @@ public final class BuildingBlockGameTests {
     }
 
     private static Block named(String id) {
-        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, id));
+        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, id));
     }
 
     /** A window goes on facing as the one it is added to, whichever way the player looks; alone it faces the player. */

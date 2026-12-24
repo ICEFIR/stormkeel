@@ -14,15 +14,18 @@ pub mod economy;
 pub mod factions;
 pub mod fire_control;
 pub mod fleet;
+pub mod flights;
+pub mod homing;
 pub mod fluid;
 pub mod great_works;
 pub mod handles;
 pub mod lag_comp;
-pub mod missile;
 mod number_scan;
 pub mod politics;
 pub mod relief;
 pub mod shield;
+pub mod shield_bank;
+pub mod shield_oval;
 pub mod ship_csp;
 pub mod ship_graph;
 pub mod ship_router;
@@ -40,14 +43,14 @@ use serde::{Deserialize, Serialize};
 use crate::abi::{
     RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, CMD_DRYDOCK_REPAIR_STEP,
     CMD_EMIT_AUDIO_CUE, CMD_EVAL_AA_ENGAGEMENT, CMD_EVAL_ARMOR_IMPACT, CMD_EVAL_SALVAGE,
-    CMD_EVAL_SHELL_FUSE, CMD_EVAL_TORPEDO_INTERCEPT, CMD_EVAL_TYPED_SHIELD_HIT,
+    CMD_EVAL_SHELL_FUSE, CMD_EVAL_TORPEDO_INTERCEPT,
     CMD_LAG_COMP_RAYCAST, CMD_LAUNCH_STRIKE_WING, CMD_MARKET_TRADE, CMD_PLAYER_BUBBLE_POS,
     CMD_RECORD_SHIP_POSE, CMD_REGISTER_CANONICAL_SHIP, CMD_SET_EFFECT_ORIGIN,
     CMD_SHIP_LOCALIZED_HIT, CMD_SHIP_TOGGLE_VALVE, CMD_SOLVE_FIRE_CONTROL, CMD_STEP_MACRO_HOURS,
     EVT_AA_ENGAGEMENT_RESULT,
     EVT_ARMOR_IMPACT_RESULT, EVT_DEHYDRATE_FLEET_ACTOR, EVT_DRYDOCK_PROGRESS,
     EVT_FIRE_CONTROL_SOLUTION, EVT_HYDRATE_FLEET_ACTOR, EVT_LAG_COMP_HIT_RESULT,
-    EVT_MARKET_TRADE_RESULT, EVT_SALVAGE_RESULT, EVT_SHELL_FUSE_RESULT, EVT_SHIELD_HIT_RESULT,
+    EVT_MARKET_TRADE_RESULT, EVT_SALVAGE_RESULT, EVT_SHELL_FUSE_RESULT,
     EVT_SHIP_DAMAGE_REPORT, EVT_STRIKE_WING_STATUS, EVT_TORPEDO_STATUS, EVT_VFX_EMIT,
     FLAG_COMMANDS_ONLY, MAX_SHIPS, MAX_TRADE_QTY, STATUS_OK,
 };
@@ -56,7 +59,7 @@ use crate::armor::{
     PlateThickness,
 };
 use crate::audio::{
-    shield_strain_pitch, unpack_audio_params, AudioCoalescer, AudioCue, AudioPriority, SoundId,
+    unpack_audio_params, AudioCoalescer, AudioCue, AudioPriority, SoundId,
 };
 use crate::balance::BalanceConfig;
 use crate::carrier::{
@@ -67,9 +70,9 @@ use crate::economy::{evaluate_salvage_credits, Commodity};
 use crate::fire_control::{evaluate_shell_fuse, solve_ballistic_intercept};
 use crate::fluid::FluidVessel;
 use crate::lag_comp::PoseHistoryRing;
-use crate::missile::MissileBank;
 use crate::politics::EmpireId;
-use crate::shield::ShieldVolume;
+use crate::flights::{FlightBank, FlightBatch, Shields};
+use crate::shield_bank::{ShieldBank, ShieldBatch, ShieldEntry, Shot};
 use crate::ship_graph::{ShipSubsystemGraph, VfxEmission, VfxKind};
 use crate::state_hash::{hashed, must, StateHash};
 use crate::torpedo::{evaluate_torpedo_intercept, TorpedoStatus};
@@ -110,8 +113,8 @@ pub struct CpuSimdBackend;
 #[derive(Debug, Serialize, Deserialize)]
 pub struct WorldSim {
     pub tick: u64,
-    pub missiles: MissileBank,
-    pub shields: Vec<ShieldVolume>,
+    pub flights: FlightBank,
+    pub shields: ShieldBank,
     pub fluid_vessels: Vec<FluidVessel>,
     pub ships: Vec<ShipSubsystemGraph>,
     pub squadrons: StrikeSquadronBank,
@@ -132,14 +135,47 @@ pub struct WorldSim {
     audio_coalescer: AudioCoalescer,
     #[serde(skip)]
     events_scratch: Vec<RawEvent>,
+    #[serde(skip)]
+    facts_scratch: Vec<RawEvent>,
+    #[serde(skip)]
+    held_shot: Option<Shot>,
+    #[serde(skip)]
+    flight_batch: FlightBatch,
+    #[serde(skip, default = "any_number")]
+    event_room: usize,
+}
+
+/// The bank of shields as our own rounds see it.
+struct ShieldsForRounds<'a, 'b> {
+    bank: &'a mut ShieldBank,
+    batch: &'a mut ShieldBatch<'b>,
+}
+
+impl Shields for ShieldsForRounds<'_, '_> {
+    fn entry(&mut self, number: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
+        self.bank.entry(number, from, to, &mut self.batch.ships)
+    }
+
+    fn take(&mut self, entry: &ShieldEntry, kind: armor::DamageKind, damage: f32, tag: u32) -> bool {
+        // An arrow before it has landed: the bank works it off as soon as a command comes that is not about it.
+        self.bank.take(entry, kind, damage, tag, self.batch).is_some_and(|hit| hit.absorbed)
+    }
+
+    fn facts(&mut self) -> &mut Vec<RawEvent> {
+        self.batch.facts
+    }
+}
+
+fn any_number() -> usize {
+    usize::MAX
 }
 
 // Not in the hash: `balance` is built into the program, private and never changed, and every buffer is emptied before
-// it is filled again. What a buffer holds after a step was already told to the caller.
+// it is filled again. What a buffer holds after a step was already told to the caller. A held shot lands in the next batch.
 hashed!(WorldSim {
-    tick, missiles, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
+    tick, flights, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
 } leaves out {
-    balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch,
+    balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch, facts_scratch, held_shot, flight_batch, event_room,
 } if Self::fits);
 
 fn rules() -> BalanceConfig {
@@ -161,8 +197,8 @@ impl WorldSim {
         let cfg = rules();
         Self {
             tick: 0,
-            missiles: MissileBank::with_capacity(256),
-            shields: Vec::new(),
+            flights: FlightBank::default(),
+            shields: ShieldBank::default(),
             fluid_vessels: Vec::new(),
             ships: Vec::with_capacity(16),
             squadrons: StrikeSquadronBank::new(),
@@ -175,6 +211,10 @@ impl WorldSim {
             squadron_updates_scratch: Vec::with_capacity(32),
             audio_coalescer: AudioCoalescer::new(),
             events_scratch: Vec::with_capacity(128),
+            facts_scratch: Vec::with_capacity(128),
+            held_shot: None,
+            flight_batch: FlightBatch::default(),
+            event_room: any_number(),
         }
     }
 
@@ -214,8 +254,18 @@ impl WorldSim {
         let mut bubble_hydrate_r = 256.0_f32;
         let mut bubble_dehydrate_r = 384.0_f32;
         let mut effect_origin = EffectFrame::default();
+        self.facts_scratch.clear();
+        let mut shields = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch, self.held_shot.take());
+        self.flight_batch.begin();
 
         for cmd in commands {
+            if self.shields.command(cmd, &mut shields) {
+                continue;
+            }
+            let mut door = ShieldsForRounds { bank: &mut self.shields, batch: &mut shields };
+            if self.flights.command(cmd, &self.balance, &mut self.flight_batch, &mut door) {
+                continue;
+            }
             match cmd.opcode {
                 CMD_STEP_MACRO_HOURS => {
                     let hours = cmd.p0.min(24);
@@ -712,139 +762,6 @@ impl WorldSim {
                         }
                     }
                 }
-                CMD_EVAL_TYPED_SHIELD_HIT => {
-                    let shield_type_id = (cmd.p0 & 0xFF) as u8;
-                    let dmg_kind_raw = ((cmd.p0 >> 8) & 0xFF) as u8;
-                    let empire_raw = ((cmd.p0 >> 16) & 0xFF) as u8;
-                    let current_integrity = f32::from_bits(cmd.p1);
-                    let max_integrity = f32::from_bits(cmd.p2);
-                    let impact_deg = f32::from_bits(cmd.p3);
-                    let raw_damage = f32::from_bits(cmd.p4);
-                    let ship_idx = cmd.p5;
-
-                    if !(current_integrity.is_finite()
-                        && max_integrity.is_finite()
-                        && impact_deg.is_finite()
-                        && raw_damage.is_finite())
-                        || current_integrity < 0.0
-                        || max_integrity <= 0.0
-                        || impact_deg < 0.0
-                        || impact_deg > 89.0
-                        || raw_damage < 0.0
-                    {
-                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
-                    } else if let (Some(spec), Some(damage_kind)) = (
-                        self.balance.find_shield_type_by_id(shield_type_id),
-                        DamageKind::from_u8(dmg_kind_raw),
-                    ) {
-                        let fallback_style = match empire_raw {
-                            0 => EmpireId::Solaric,
-                            1 => EmpireId::Koldrun,
-                            2 => EmpireId::Ilora,
-                            _ => EmpireId::Independent,
-                        };
-                        let ship = self.ships.get(ship_idx as usize);
-                        let style = ship.map_or(fallback_style, |s| s.empire_style);
-                        let frame = EffectFrame::of(ship, effect_origin);
-
-                        let mut vol = ShieldVolume::new(frame.sub_level_id, Vec3::ZERO, 8.0, max_integrity);
-                        vol.integrity = current_integrity.min(max_integrity);
-                        let res = vol.absorb_typed_hit(spec, damage_kind, impact_deg, raw_damage);
-                        if res.sanitized {
-                            nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
-                        }
-                        let flags = u32::from(res.absorbed)
-                            | (u32::from(res.deflected) << 1)
-                            | (u32::from(res.reflected) << 2)
-                            | (u32::from(res.overloaded) << 3);
-                        self.events_scratch.push(RawEvent {
-                            opcode: EVT_SHIELD_HIT_RESULT,
-                            tag_or_bloc: cmd.tag,
-                            primary_u64: ((flags as u64) << 32) | (shield_type_id as u64),
-                            a: res.damage_applied.to_bits(),
-                            b: vol.integrity.to_bits(),
-                            c: res.remaining_integrity_frac.to_bits(),
-                            d: 0,
-                        });
-                        if res.overloaded {
-                            if self.audio_coalescer.push(AudioCue {
-                                sound_id: SoundId::ShieldOverloadShatter,
-                                priority: AudioPriority::P0Critical,
-                                empire_style: style,
-                                sub_level_id: frame.sub_level_id,
-                                local_pos: frame.pos,
-                                gain: 1.25,
-                                pitch: 1.0,
-                                muffle: 0.0,
-                                delay_ticks: 0,
-                            }) {
-                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
-                            }
-                        } else if res.deflected {
-                            self.events_scratch.push(RawEvent {
-                                opcode: EVT_VFX_EMIT,
-                                tag_or_bloc: ((style as u32) << 8)
-                                    | (VfxKind::RicochetSparks as u32),
-                                primary_u64: frame.sub_level_id,
-                                a: frame.pos[0].to_bits(),
-                                b: frame.pos[1].to_bits(),
-                                c: frame.pos[2].to_bits(),
-                                d: 1.0_f32.to_bits(),
-                            });
-                            if self.audio_coalescer.push(AudioCue {
-                                sound_id: SoundId::ArmorRicochet,
-                                priority: AudioPriority::P1Combat,
-                                empire_style: style,
-                                sub_level_id: frame.sub_level_id,
-                                local_pos: frame.pos,
-                                gain: 1.0,
-                                pitch: 1.15,
-                                muffle: 0.0,
-                                delay_ticks: 0,
-                            }) {
-                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
-                            }
-                        } else if res.reflected {
-                            self.events_scratch.push(RawEvent {
-                                opcode: EVT_VFX_EMIT,
-                                tag_or_bloc: ((style as u32) << 8)
-                                    | (VfxKind::RicochetSparks as u32),
-                                primary_u64: frame.sub_level_id,
-                                a: frame.pos[0].to_bits(),
-                                b: frame.pos[1].to_bits(),
-                                c: frame.pos[2].to_bits(),
-                                d: 0.9_f32.to_bits(),
-                            });
-                            if self.audio_coalescer.push(AudioCue {
-                                sound_id: SoundId::ShieldHexHit,
-                                priority: AudioPriority::P1Combat,
-                                empire_style: style,
-                                sub_level_id: frame.sub_level_id,
-                                local_pos: frame.pos,
-                                gain: 0.90,
-                                pitch: shield_strain_pitch(res.remaining_integrity_frac),
-                                muffle: 0.0,
-                                delay_ticks: 0,
-                            }) {
-                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
-                            }
-                        } else if res.absorbed {
-                            if self.audio_coalescer.push(AudioCue {
-                                sound_id: SoundId::ShieldHexHit,
-                                priority: AudioPriority::P1Combat,
-                                empire_style: style,
-                                sub_level_id: frame.sub_level_id,
-                                local_pos: frame.pos,
-                                gain: 0.95,
-                                pitch: shield_strain_pitch(res.remaining_integrity_frac),
-                                muffle: 0.0,
-                                delay_ticks: 0,
-                            }) {
-                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
-                            }
-                        }
-                    }
-                }
                 CMD_SOLVE_FIRE_CONTROL => {
                     let rel_x = f32::from_bits(cmd.p0);
                     let rel_y = f32::from_bits(cmd.p1);
@@ -1262,13 +1179,26 @@ impl WorldSim {
         self.audio_coalescer
             .drain_budgeted_into(&mut self.events_scratch);
 
+        // Before time passes: what is told is part of the state the hash covers. Facts and everything else go first.
+        self.shields.finish(&mut shields);
+        self.flights.finish(&self.balance, &mut self.flight_batch, &mut ShieldsForRounds { bank: &mut self.shields, batch: &mut shields });
+        self.held_shot = shields.held;
+        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(shields.refused_numbers).saturating_add(self.flight_batch.refused_numbers);
+        if !commands_only {
+            // Ways before looks of shields: a round without one stands still.
+            let room = self.event_room.saturating_sub(self.facts_scratch.len());
+            self.flights.step(&self.balance, &mut self.flight_batch, room, &mut self.events_scratch);
+        }
+        let room = self.event_room.saturating_sub(self.facts_scratch.len() + self.events_scratch.len());
+        self.shields.tell(room, &mut self.events_scratch);
+
         let mut out = if commands_only {
             StepOutputHeader {
                 abi_version: ABI_VERSION,
                 status_code: STATUS_OK,
                 step_micros: 0,
-                active_missiles: self.missiles.active_count() as u32,
-                active_shields: self.shields.len() as u32,
+                active_missiles: self.flights.missiles() as u32,
+                active_shields: self.shields.placed.len() as u32,
                 active_fluid_vessels: self.fluid_vessels.len() as u32,
                 event_count: 0,
                 nan_sanitized_count: 0,
@@ -1278,12 +1208,37 @@ impl WorldSim {
             self.step_with_header(input)
         };
         out.nan_sanitized_count = out.nan_sanitized_count.saturating_add(nan_sanitized_cmds);
-        out.event_count = self.events_scratch.len().min(u32::MAX as usize) as u32;
+        out.event_count = (self.facts_scratch.len() + self.events_scratch.len()).min(u32::MAX as usize) as u32;
         out
     }
 
     pub fn last_events(&self) -> &[RawEvent] {
         &self.events_scratch
+    }
+
+    /// What the last batch decided about shields. It has to reach the caller whole, before all other events.
+    pub fn last_facts(&self) -> &[RawEvent] {
+        &self.facts_scratch
+    }
+
+    /// How many events and facts the caller can take. News that only show wait if there is no room.
+    pub fn set_event_room(&mut self, room: usize) {
+        self.event_room = room;
+    }
+
+    /// The narrow way for explosions, which need their answer while the game's tick runs: only commands about shields, no
+    /// time, no hash, nothing else of the world. The facts are in [`Self::last_facts`]. Says whether shields came or went.
+    pub fn shield_batch(&mut self, commands: impl Iterator<Item = RawCommand>) -> bool {
+        self.facts_scratch.clear();
+        let mut batch = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch, self.held_shot.take());
+        let mut moved = false;
+        for cmd in commands {
+            moved |= !matches!(cmd.opcode, abi::CMD_BLAST | abi::CMD_BLAST_AT | abi::CMD_SHOT | abi::CMD_SHOT_PATH);
+            self.shields.command(&cmd, &mut batch);
+        }
+        self.shields.finish(&mut batch);
+        self.held_shot = batch.held;
+        moved
     }
 }
 
@@ -1294,12 +1249,7 @@ impl SimBackend for CpuSimdBackend {
 
     fn step_world(&mut self, world: &mut WorldSim, dt: f32) -> StepOutputHeader {
         let start = Instant::now();
-        let mut nan_sanitized = 0u32;
-
-        let detonated = world.missiles.step(dt, &mut nan_sanitized);
-        for shield in &mut world.shields {
-            shield.step(dt);
-        }
+        world.shields.step(dt);
         for vessel in &mut world.fluid_vessels {
             vessel.step(dt, 0.0, Vec3::ZERO);
         }
@@ -1313,11 +1263,11 @@ impl SimBackend for CpuSimdBackend {
             abi_version: ABI_VERSION,
             status_code: STATUS_OK,
             step_micros: start.elapsed().as_micros().min(u32::MAX as u128) as u32,
-            active_missiles: world.missiles.active_count() as u32,
-            active_shields: world.shields.len() as u32,
+            active_missiles: world.flights.missiles() as u32,
+            active_shields: world.shields.placed.len() as u32,
             active_fluid_vessels: world.fluid_vessels.len() as u32,
-            event_count: detonated,
-            nan_sanitized_count: nan_sanitized,
+            event_count: 0,
+            nan_sanitized_count: 0,
             state_hash,
         }
     }
@@ -1327,8 +1277,7 @@ impl SimBackend for CpuSimdBackend {
 mod tests {
     use super::*;
     use crate::fluid::FluidKind;
-    use crate::missile::{MissileKind, MissileSpawn};
-    use crate::shield::ShieldState;
+    use crate::shield::ShieldVolume;
     use crate::voxel::VoxelChunkMask;
 
     #[test]
@@ -1373,55 +1322,6 @@ mod tests {
         let (cell, dist) = hit.unwrap();
         assert_eq!(cell, [5, 3, 7]);
         assert!((dist - 4.5).abs() < 0.05);
-    }
-
-    #[test]
-    fn swarm_missile_tracks_and_intercepts_moving_target() {
-        let mut world = WorldSim::new();
-        world.missiles.spawn(MissileSpawn {
-            pos: Vec3::new(0.0, 10.0, 0.0),
-            vel: Vec3::new(0.0, 12.0, 0.0),
-            target_pos: Vec3::new(40.0, 15.0, 0.0),
-            target_vel: Vec3::ZERO,
-            kind: MissileKind::KineticDirect,
-            max_speed: 65.0,
-            max_lateral_accel: 120.0,
-            fuel_seconds: 6.0,
-            boost_seconds: 0.15,
-        });
-
-        let mut hit = false;
-        for tick in 1..=120 {
-            let out = world.step_with_header(StepInputHeader {
-                abi_version: ABI_VERSION,
-                _pad0: 0,
-                tick,
-                dt_seconds: 0.05,
-                command_count: 0,
-                flags: 0,
-                _reserved: 0,
-            });
-            assert_eq!(out.nan_sanitized_count, 0);
-            if out.event_count > 0 && out.active_missiles == 0 {
-                hit = true;
-                break;
-            }
-        }
-        assert!(hit, "missile should intercept target within fuel budget");
-    }
-
-    #[test]
-    fn shield_absorbs_and_emp_overloads_into_cooldown() {
-        let mut shield = ShieldVolume::new(1, Vec3::ZERO, 6.0, 100.0);
-        assert!(shield.ray_intersect(Vec3::new(-12.0, 0.0, 0.0), Vec3::X, 20.0).is_some());
-        assert!(shield.absorb_hit(40.0, false));
-        assert_eq!(shield.state, ShieldState::Active);
-        // EMP deals 3x overload damage (25 * 3 = 75 > remaining 60).
-        assert!(shield.absorb_hit(25.0, true));
-        assert_eq!(shield.state, ShieldState::OverloadedCooldown);
-        assert!(!shield.absorb_hit(10.0, false));
-        shield.step(6.5);
-        assert_eq!(shield.state, ShieldState::Active);
     }
 
     #[test]
@@ -1758,7 +1658,7 @@ mod tests {
         assert_eq!(ship.nodes[8].emp_stun_seconds, 0.0);
     }
 
-    /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
+    /// Headless battle soak test (`just sim-soak`): 500 missiles at once, four times, shields, viscous fluid vessels,
     /// deterministic replay hash check, zero NaNs, and tight tick budget (D-008).
     ///
     /// Other jobs on the machine can hold up any single step. The battle is the same every time, so a step that is
@@ -1771,7 +1671,7 @@ mod tests {
         fn run_scenario() -> (Vec<u64>, Vec<u32>) {
             let mut world = WorldSim::new();
             for s in 0..20 {
-                world.shields.push(ShieldVolume::new(s, Vec3::ZERO, 8.0, 250.0));
+                world.shields.add(ShieldVolume::new(s, Vec3::ZERO, 8.0, 250.0));
                 world.fluid_vessels.push(FluidVessel::new(
                     s,
                     if s % 2 == 0 { FluidKind::Honey } else { FluidKind::CryoCoolant },
@@ -1779,36 +1679,36 @@ mod tests {
                     0.75,
                 ));
             }
-            for m in 0..500 {
-                let angle = (m as f32) * 0.0125;
-                world.missiles.spawn(MissileSpawn {
-                    pos: Vec3::new(angle.cos() * 20.0, 20.0, angle.sin() * 20.0),
-                    vel: Vec3::new(angle.cos() * 10.0, 15.0, angle.sin() * 10.0),
-                    target_pos: Vec3::new(120.0, 35.0, -80.0),
-                    target_vel: Vec3::new(-4.0, 0.0, 3.0),
-                    kind: MissileKind::EnergyPlasma,
-                    max_speed: 70.0,
-                    max_lateral_accel: 110.0,
-                    fuel_seconds: 12.0,
-                    boost_seconds: 0.25,
-                });
-            }
-
             let (mut hashes, mut micros) = (Vec::with_capacity(2000), Vec::with_capacity(2000));
-            for tick in 1..=2000 {
-                let out = world.step_with_header(StepInputHeader {
+            let mut most = 0;
+            for tick in 1..=2000u32 {
+                let at = Vec3::new(120.0, 35.0, -80.0) + Vec3::new(-4.0, 0.0, 3.0) * (tick as f32 * 0.05);
+                let mut commands = vec![RawCommand::target(1, [0; 3], at), RawCommand::target_motion(1, Vec3::new(-4.0, 0.0, 3.0))];
+                commands.extend(crate::flights::tests::all_looks(&world));
+                if tick % 500 == 1 {
+                    for m in 0..500 {
+                        let (sin, cos) = (m as f32 * 0.0125).sin_cos();
+                        let nest = [(cos * 20.0) as i32, 20, (sin * 20.0) as i32];
+                        commands.push(RawCommand::launch_missile(m, 0, nest, 2, 10, 1));
+                        commands.push(RawCommand::launch_at(1, Vec3::ZERO, Vec3::new(cos, 1.5, sin)));
+                    }
+                }
+                let start = Instant::now();
+                let out = world.step_with_commands(StepInputHeader {
                     abi_version: ABI_VERSION,
                     _pad0: 0,
-                    tick,
+                    tick: tick.into(),
                     dt_seconds: 0.05,
-                    command_count: 0,
+                    command_count: commands.len() as u32,
                     flags: 0,
                     _reserved: 0,
-                });
+                }, &commands);
+                micros.push(start.elapsed().as_micros() as u32);
                 assert_eq!(out.nan_sanitized_count, 0, "NaN sanitized during soak at tick {tick}");
+                most = most.max(out.active_missiles);
                 hashes.push(out.state_hash);
-                micros.push(out.step_micros);
             }
+            assert_eq!(most, 500, "missiles in the air at once");
             (hashes, micros)
         }
 
@@ -1858,39 +1758,6 @@ mod tests {
         assert_eq!(evs[2].opcode, crate::abi::EVT_AUDIO_EMIT);
         assert_eq!(evs[2].primary_u64, high_sub);
 
-        // Verify CMD_EVAL_TYPED_SHIELD_HIT handles sub-unit max, zero damage, f32::MAX overflow, and Prism reflection VFX!
-        let shield_cmds = [
-            RawCommand::eval_typed_shield_hit(10, 2, 3, 2, 1000.0, 1000.0, 40.0, 200.0, 0),
-            RawCommand::eval_typed_shield_hit(11, 0, 5, 0, 500.0, 500.0, 0.0, f32::MAX, 0),
-            RawCommand::eval_typed_shield_hit(12, 1, 0, 1, 0.5, 0.5, 60.0, 0.0, 0),
-        ];
-        let out_sh = world.step_with_commands(
-            StepInputHeader {
-                abi_version: ABI_VERSION,
-                _pad0: 0,
-                tick: 2,
-                dt_seconds: 0.05,
-                command_count: shield_cmds.len() as u32,
-                flags: 0,
-                _reserved: 0,
-            },
-            &shield_cmds,
-        );
-        assert_eq!(out_sh.nan_sanitized_count, 1, "f32::MAX * 2.5x EMP overflow must be counted as sanitized");
-        let sh_evs = world.last_events();
-        assert!(sh_evs.iter().any(|e| e.opcode == EVT_VFX_EMIT && e.primary_u64 == high_sub),
-            "Prism Refractor beam reflection must emit RicochetSparks VFX");
-        let ev_tiny = sh_evs
-            .iter()
-            .find(|e| e.opcode == EVT_SHIELD_HIT_RESULT && e.tag_or_bloc == 12)
-            .expect("zero-damage shield hit result");
-        assert!((f32::from_bits(ev_tiny.c) - 1.0).abs() < 1e-4, "0.5/0.5 max_integrity must report 1.0 fraction");
-        let ev_ovf = sh_evs
-            .iter()
-            .find(|e| e.opcode == EVT_SHIELD_HIT_RESULT && e.tag_or_bloc == 11)
-            .expect("overflow shield hit result");
-        assert!(f32::from_bits(ev_ovf.a).is_finite(), "overflow shield hit must never leak INFINITY");
-
         // Verify ABI v7 sanitization even on unknown IDs + NaN fire-control + APHE overflow!
         let v7_bad = [
             RawCommand::solve_fire_control(20, f32::NAN, 0.0, 0.0, 0.0, 0.0, 0.0, 95.0, 9.81, false),
@@ -1926,7 +1793,7 @@ mod tests {
             _reserved: 0,
         };
         let hit = |ship_idx| {
-            RawCommand::eval_typed_shield_hit(1, 1, 0, 0, 2000.0, 2000.0, 60.0, 150.0, ship_idx)
+            RawCommand::eval_armor_impact(1, 2, 0, 1, 3, 15, false, false, false, 68.0, 380.0, 64.0, 100.0, ship_idx)
         };
         let effects = |world: &mut WorldSim, commands: &[RawCommand]| {
             world.step_with_commands(input, commands);
