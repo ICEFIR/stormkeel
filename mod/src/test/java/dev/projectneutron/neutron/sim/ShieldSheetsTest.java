@@ -14,9 +14,44 @@ class ShieldSheetsTest {
     /** The Mountainmover, one about as large as Kraganvil, a cruiser, a gunboat, a skiff, a boat, and one that lies the other way. */
     private static final Vec3[] SHIPS = {new Vec3(84.5, 23.5, 36), new Vec3(165, 55, 60), new Vec3(210, 60, 75), new Vec3(60, 15, 17), new Vec3(30, 8, 9), new Vec3(12, 3.5, 4), new Vec3(6, 2, 2.5), new Vec3(36, 23.5, 84.5)};
 
+    /** The same table is in {@code shield_sheets_tests.rs}: ships, how many sheets each has, and all numbers of these added up with weights. */
+    @Test
+    void rustHasTheSameSheets() {
+        double[][] ships = {
+            {84.5, 23.5, 36, 28, 70254.654558}, {165, 55, 60, 28, 125726.529558}, {210, 60, 75, 20, 123019.441461}, {60, 15, 17, 14, 32353.175844}, {12, 3.5, 4, 6, 7827.957636},
+            {6, 2, 2.5, 6, 5193.993139}, {36, 23.5, 84.5, 28, 55855.297572}, {84.5, 84.5, 84.5, 24, 127738.856769}, {20, 150, 20, 22, 62410.347936},
+        };
+        for (double[] ship : ships) {
+            List<Sheet> sheets = new ShieldSheets(new Vec3(ship[0], ship[1], ship[2])).all();
+            double sum = 0.0;
+            int i = 0;
+            for (Sheet s : sheets) {
+                for (Vec3 v : new Vec3[] {s.middle(), s.right(), s.up(), s.out(), new Vec3(s.width() / 2.0, s.height() / 2.0, 0.0)}) {
+                    for (double number : new double[] {v.x, v.y, v.z}) {
+                        sum += (i++ % 97 + 1) * number;
+                    }
+                }
+            }
+            assertEquals(ship[3], sheets.size());
+            assertEquals(ship[4], sum, 1.0e-5);
+        }
+    }
+
+    /** A place before a sheet, beside it and behind it. */
+    @Test
+    void itKnowsWhatLiesBeforeAndBehindThem() {
+        ShieldSheets sheets = new ShieldSheets(SHIPS[0]);
+        Sheet side = sheets.all().stream().filter(s -> s.middle().distanceTo(new Vec3(24, -1, 49)) < 1.0e-9).findFirst().orElseThrow();
+        Vec3 before = side.middle().add(side.out().scale(3.0));
+        assertTrue(sheets.isBefore(before) && !sheets.holds(before));
+        assertTrue(sheets.isBefore(new Vec3(0, 5, 52)), "a sheet may be pushed into the gap");
+        assertTrue(sheets.holds(Vec3.ZERO) && !sheets.isBefore(Vec3.ZERO));
+        assertEquals(sheets.all().indexOf(side), sheets.at(side.middle().add(side.right().scale(9.0))));
+    }
+
     @Test
     void theApprovedShipHasTheApprovedSheets() {
-        List<Sheet> sheets = ShieldSheets.round(SHIPS[0]);
+        List<Sheet> sheets = new ShieldSheets(SHIPS[0]).all();
         assertEquals(28, sheets.size());
         for (Sheet sheet : sheets) {
             assertEquals(44.0, sheet.width(), 1.0e-9);
@@ -30,7 +65,7 @@ class ShieldSheetsTest {
     @Test
     void everyShipHasAFewThatTouchNeitherHerNorEachOther() {
         for (Vec3 half : SHIPS) {
-            List<Sheet> sheets = ShieldSheets.round(half);
+            List<Sheet> sheets = new ShieldSheets(half).all();
             assertTrue(sheets.size() >= 6 && sheets.size() <= 30, half + " has " + sheets.size());
             List<List<Vec3>> places = new ArrayList<>();
             for (Sheet sheet : sheets) {

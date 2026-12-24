@@ -241,6 +241,13 @@ impl<T: Hashed> Hashed for Box<T> {
     }
 }
 
+impl<T: Hashed> Hashed for Option<T> {
+    #[inline]
+    fn add_to(&self, hash: &mut StateHash) {
+        self.as_slice().add_to(hash);
+    }
+}
+
 impl<T: Hashed> Hashed for Vec<T> {
     #[inline]
     fn add_to(&self, hash: &mut StateHash) {
@@ -270,6 +277,17 @@ always_sound!(u64, usize, String);
 impl<T: Sound> Sound for [T] {
     fn sound(&self) -> Result<(), String> {
         self.iter().enumerate().try_for_each(|(i, v)| sound_in(i, v))
+    }
+
+    #[cfg(test)]
+    fn numbers(&mut self, see: &mut See) {
+        self.iter_mut().for_each(|v| v.numbers(see));
+    }
+}
+
+impl<T: Sound> Sound for Option<T> {
+    fn sound(&self) -> Result<(), String> {
+        self.as_ref().map_or(Ok(()), Sound::sound)
     }
 
     #[cfg(test)]
@@ -349,6 +367,7 @@ pub(crate) mod tests {
     use crate::missile::{GuidancePhase, MissileKind, MissileSpawn};
     use crate::politics::{EmpireId, PowerBlocId};
     use crate::shield::{ShieldFieldType, ShieldState, ShieldVolume};
+    use crate::shield_sheets::{Push, Sheets};
     use crate::shield_bank::ShieldHelper;
     use crate::ship_graph::{LinkKind, ShipSubsystemGraph, SubsystemKind};
     use crate::world_graph::{ContractKind, SettlementTier};
@@ -382,6 +401,8 @@ pub(crate) mod tests {
         crate::great_works::tests::start_building(&mut w.macro_world);
         crate::relief::tests::send_relief(&mut w.macro_world);
         w.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
+        let push = Push { sheet: 3, now: [1.0, -0.5], goal: [2.0, -1.0], waits: 9, told: [2.0, -1.0] };
+        w.shields.placed[0].sheets = Some(Sheets { ship: Vec3::new(84.5, 23.5, 36.0), pushes: vec![push] });
         w.shields.helpers.push(ShieldHelper { id: 1, space: 1, block: [0; 3], bonus: 0.5 });
         w.fluid_vessels
             .push(FluidVessel::new(1, FluidKind::Honey, 6.0, 0.75));
@@ -413,6 +434,14 @@ pub(crate) mod tests {
             w.shields.placed[0].aboard ^= true;
             w.shields.placed[0].block[1] -= 1;
             w.shields.tell(1, &mut vec![]);
+            w.shields.placed[0].sheets = None;
+            w.shields.placed[0].sheets.as_mut().unwrap().ship.y += 1.0;
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes.clear();
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].sheet += 1;
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].now[1] += 0.5;
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].goal[0] += 0.5;
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].waits += 1;
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].told[0] += 0.5;
             w.shields.helpers.clear();
             w.shields.helpers[0].id += 1;
             w.shields.helpers[0].space += 1;

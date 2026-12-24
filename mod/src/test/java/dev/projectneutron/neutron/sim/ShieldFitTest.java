@@ -32,7 +32,7 @@ class ShieldFitTest {
     private static ShieldBody around(List<int[]> columns) {
         ShieldFit.Outline outline = new ShieldFit.Outline();
         columns.forEach(c -> outline.add(c[0], c[1], c[2], c[3]));
-        return ShieldFit.around(outline);
+        return ShieldFit.around(outline).oval();
     }
 
     /** Whether so many blocks are free round every corner of a block, in each of many directions. */
@@ -130,6 +130,20 @@ class ShieldFitTest {
                     assertTrue(holds.x * holds.y * holds.z > 0.97 * tight.x * tight.y * tight.z, holds + " would do instead of " + tight);
                 }
             }
+        }
+    }
+
+    /** Sheets of light stand round the middle of the whole ship, also in her height, and whatever is aimed at her comes near their oval. */
+    @Test
+    void sheetsStandRoundTheMiddleOfTheShip() {
+        ShieldFit.Outline outline = new ShieldFit.Outline();
+        outline.add(0, 0, 0, 4);
+        outline.add(19, 5, 0, 30);
+        ShieldFit.Fit fit = ShieldFit.around(outline);
+        assertEquals(new Vec3(10, 15, 3), fit.sheets().middle());
+        assertEquals(new Vec3(10, 15, 3), fit.sheets().sheets().ship());
+        for (Vec3 corner : new Vec3[] {new Vec3(0, 0, 0), new Vec3(20, 30, 6), new Vec3(19, 0, 5)}) {
+            assertTrue(new ShieldBody(fit.sheets().middle(), fit.sheets().half()).holds(corner) && fit.sheets().holds(corner), "it must hold " + corner);
         }
     }
 }

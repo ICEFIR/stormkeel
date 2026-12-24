@@ -3,7 +3,9 @@ package dev.projectneutron.neutron.net;
 import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
 import dev.projectneutron.neutron.sim.ShieldBody;
+import dev.projectneutron.neutron.sim.ShieldSheets;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
+import dev.projectneutron.neutron.net.NeutronShieldsPayload.Push;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
@@ -154,6 +156,25 @@ class ShieldSyncTest {
         assertEquals(NeutronShieldsPayload.MAX_HITS, last.hits().size());
     }
 
+    /** Where a sheet of light goes may come late, but never not at all, or it would be seen where nothing stops a shot. */
+    @Test
+    void whereASheetGoesIsAlwaysTold() {
+        shields(2, 20);
+        sync.pushed(new Push(1, 3, 1.0f, 0.0f)); // nobody knows this shield yet
+        sync.see(new ArrayList<>(server.values()));
+        tick(1000);
+        assertEquals(List.of(), last.pushes());
+        sync.pushed(new Push(1, 3, 2.0f, 0.0f));
+        sync.pushed(new Push(2, 3, 4.0f, 0.0f));
+        sync.pushed(new Push(1, 3, 0.0f, 0.0f));
+        assertNull(sync.next(NeutronShieldsPayload.HEADER_BYTES, server::get), "there is no room yet");
+        assertTrue(tick(NeutronShieldsPayload.HEADER_BYTES + NeutronShieldsPayload.PUSH_BYTES));
+        assertEquals(List.of(new Push(2, 3, 4.0f, 0.0f)), last.pushes());
+        assertTrue(tick(1000));
+        assertEquals(List.of(new Push(1, 3, 0.0f, 0.0f)), last.pushes(), "only the last place counts");
+        assertNull(sync.next(1000, server::get));
+    }
+
     /** A shield that got another body is told whole, and a hit on it means nothing before that. */
     @Test
     void noHitIsToldBeforeTheBodyItIsOn() {
@@ -210,11 +231,11 @@ class ShieldSyncTest {
     /** Whoever changes these bytes must raise the version as well: another version is refused before anything is read. */
     @Test
     void theBytesBelongToThisNetworkVersion() {
-        assertEquals("10", CombatNetworking.PROTOCOL_VERSION);
+        assertEquals("11", CombatNetworking.PROTOCOL_VERSION);
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         NeutronShieldsPayload.encode(buf, new NeutronShieldsPayload(true, List.of(3), List.of(new Dome(5, 6L, new BlockPos(1, -2, 16_777_217), ShieldBody.ball(7.5), 2, ShieldPeople.DWARF, 32)),
-            List.of(new NeutronShieldsPayload.Strength(4, BROKEN)), List.of(Hit.of(5, new Vec3(0, -2, 0)))));
-        assertEquals("01" + "0100000003" + "01000000050000000000000006" + "00000001fffffffe01000001" + "0140f00000" + "3220" + "0100000004ff" + "0100000005008100", ByteBufUtil.hexDump(buf));
+            List.of(new NeutronShieldsPayload.Strength(4, BROKEN)), List.of(Hit.of(5, new Vec3(0, -2, 0))), List.of(new NeutronShieldsPayload.Push(5, 29, -8.0f, 3.0f))));
+        assertEquals("01" + "0100000003" + "01000000050000000000000006" + "00000001fffffffe01000001" + "0140f00000" + "3220" + "0100000004ff" + "0100000005008100" + "01000000051d882d", ByteBufUtil.hexDump(buf));
 
         // What version 7 sent for a player without news of hits. It ends before the number of hits.
         FriendlyByteBuf old = new FriendlyByteBuf(Unpooled.wrappedBuffer(ByteBufUtil.decodeHexDump("01000000")));
@@ -235,8 +256,9 @@ class ShieldSyncTest {
         ShieldBody oval = new ShieldBody(new Vec3(12.5, -3.0, 0.5), new Vec3(187.0, 50.5, 99.5));
         ShieldBody other = new ShieldBody(new Vec3(1.0, 2.0, 3.0), new Vec3(86.0, 26.5, 39.0));
         List<Dome> domes = List.of(new Dome(1, 7L, BlockPos.ZERO, oval, 0, ShieldPeople.FAE, 32), new Dome(2, 8L, BlockPos.ZERO, other, 0, ShieldPeople.DWARF, 32), new Dome(3, 0L, BlockPos.ZERO, ShieldBody.ball(7.5), 0, ShieldPeople.PLAIN, 32),
-            new Dome(4, 9L, BlockPos.ZERO, new ShieldBody(Vec3.ZERO, new Vec3(9, 9, 9)), 0, ShieldPeople.PLAIN, 32));
-        NeutronShieldsPayload payload = new NeutronShieldsPayload(true, List.of(), domes, List.of(), List.of());
+            new Dome(4, 9L, BlockPos.ZERO, new ShieldBody(Vec3.ZERO, new Vec3(9, 9, 9)), 0, ShieldPeople.PLAIN, 32),
+            new Dome(5, 9L, BlockPos.ZERO, new ShieldBody(Vec3.ZERO, new Vec3(118.5, 37.25, 46), false, new ShieldSheets(new Vec3(84.5, 23.5, 36))), 0, ShieldPeople.DWARF, 32));
+        NeutronShieldsPayload payload = new NeutronShieldsPayload(true, List.of(), domes, List.of(), List.of(), List.of());
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         NeutronShieldsPayload.encode(buf, payload);
         assertTrue(buf.readableBytes() <= payload.wireBytes());
@@ -247,6 +269,6 @@ class ShieldSyncTest {
         sync.see(domes);
         int room = NeutronShieldsPayload.HEADER_BYTES + domes.get(0).wireBytes() + domes.get(1).wireBytes() - 1;
         assertEquals(List.of(domes.get(0)), sync.next(room, id -> domes.get(id - 1)).placed());
-        assertEquals(domes.subList(1, 4), sync.next(4000, id -> domes.get(id - 1)).placed());
+        assertEquals(domes.subList(1, 5), sync.next(4000, id -> domes.get(id - 1)).placed());
     }
 }

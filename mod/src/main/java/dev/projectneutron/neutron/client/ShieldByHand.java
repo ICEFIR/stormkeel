@@ -2,8 +2,12 @@ package dev.projectneutron.neutron.client;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.client.ShieldDomes.Placed;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+
+import java.util.List;
 
 /** A plainer picture of a shield, worked out by the processor: for shader packs and cards that cannot use our own shaders. */
 final class ShieldByHand {
@@ -46,6 +50,58 @@ final class ShieldByHand {
                 }
             }
         }
+    }
+
+    /** As the shader draws them: a line at the edge that melts inwards, and a rune in the middle. */
+    static void sheets(List<SheetLight.Seen> sheets, Matrix4f pose) {
+        if (sheets.isEmpty()) {
+            return;
+        }
+        MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        VertexConsumer out = buffers.getBuffer(ShieldDomes.byHandType());
+        for (SheetLight.Seen seen : sheets) {
+            double w = seen.sheet().width() / 2.0;
+            double h = seen.sheet().height() / 2.0;
+            double scale = seen.scale();
+            // Those beyond the ship show their backs and stand back.
+            boolean back = seen.away().dot(seen.out()) > 0.0;
+            double shown = seen.light() * (back ? 0.17 + 0.83 * seen.lit() : 1.0);
+            double inside = shown * (0.07 + 0.25 * seen.lit());
+            double[] in = {0.0, 1.6 * scale, 7.0 * scale};
+            double[] dense = {shown * (0.30 + 0.5 * seen.lit() + 0.2 * seen.near()), shown * (0.18 + 0.3 * seen.lit()), inside};
+            for (int ring = 0; ring < 2; ring++) {
+                for (int side = 0; side < 4; side++) {
+                    double[][] at = {corner(side, w, h, in[ring]), corner(side + 1, w, h, in[ring]), corner(side + 1, w, h, in[ring + 1]), corner(side, w, h, in[ring + 1])};
+                    for (int i = 0; i < 4; i++) {
+                        put(out, pose, seen.place(at[i][0], at[i][1]), seen.style().colour(), dense[ring + i / 2]);
+                    }
+                }
+            }
+            box(out, pose, seen, -w + in[2], -h + in[2], w - in[2], h - in[2], seen.style().colour(), inside);
+            double cell = 2.3 * scale;
+            for (int row = 0; row < SheetLight.RUNE.length; row++) {
+                for (int i = 0; i < 7; i++) {
+                    if ((SheetLight.RUNE[row] >> i & 1) == 1) {
+                        double x = (i - 3.5) * cell;
+                        double y = (4.0 - row) * cell;
+                        box(out, pose, seen, x, y, x + cell, y + cell, seen.style().pale(), shown * (0.26 + 0.6 * seen.lit()));
+                    }
+                }
+            }
+        }
+        buffers.endBatch(ShieldDomes.byHandType());
+    }
+
+    private static double[] corner(int number, double w, double h, double in) {
+        int i = number % 4;
+        return new double[] {i == 1 || i == 2 ? w - in : in - w, i >= 2 ? h - in : in - h};
+    }
+
+    private static void box(VertexConsumer out, Matrix4f pose, SheetLight.Seen seen, double x0, double y0, double x1, double y1, float[] colour, double dense) {
+        put(out, pose, seen.place(x0, y0), colour, dense);
+        put(out, pose, seen.place(x1, y0), colour, dense);
+        put(out, pose, seen.place(x1, y1), colour, dense);
+        put(out, pose, seen.place(x0, y1), colour, dense);
     }
 
     private static double hill(double x) {

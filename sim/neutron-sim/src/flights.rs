@@ -100,6 +100,8 @@ hashed!(FlightBank { slots } if Self::fits);
 pub trait Shields {
     /// Where this way comes into the shield or the ship with this number, if it is up, and which shield takes the hit.
     fn entry(&mut self, number: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry>;
+    /// A round that is there at the end of this tick, and flies so far in each, is told to the shield it comes near.
+    fn comes(&mut self, number: u32, at: Vec3, way: Vec3, damage: f32);
     /// The shield takes this hit, if it is still up. Whatever hits it ends there.
     fn take(&mut self, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32) -> bool;
     fn facts(&mut self) -> &mut Vec<RawEvent>;
@@ -336,6 +338,8 @@ impl FlightBank {
                 } else if let Some(entry) = shields.entry(cmd.tag, from, to) {
                     let share = batch.part.0 + (batch.part.1 - batch.part.0) * entry.share;
                     batch.finds.push(Find { share, what: What::Shield(ShieldEntry { share, ..entry }) });
+                } else if batch.part.1 == 1.0 && let Some(flight) = batch.look.and_then(|look| self.get(look.handle)) {
+                    shields.comes(cmd.tag, to, (to - from) / (1.0 - batch.part.0), flight.damage);
                 }
             }
             _ => batch.refuse(),

@@ -2,10 +2,12 @@ package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.compat.ShipPose;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,6 +50,34 @@ class ShieldWayTest {
             NativeSimBridge.SimEvent first = bridge.readEvent(0);
             return first.opcode() == NativeSimBridge.EVT_SHIELD_HIT ? first : null;
         }
+    }
+
+    /** Java only says what is near and sheltered, but it must find the same sheet at the same moment as Rust, which decides. */
+    @Test
+    void sheetsAreMetWhereRustSaysSo() {
+        ShieldSheets sheets = new ShieldSheets(new Vec3(84.5, 23.5, 36.0));
+        ShieldBody body = new ShieldBody(Vec3.ZERO, new Vec3(118.0, 38.0, 46.0), false, sheets);
+        Vec2[] atRest = new Vec2[ShieldSheets.MOST];
+        Arrays.fill(atRest, Vec2.ZERO);
+        Random random = new Random(5);
+        int stopped = 0;
+        int through = 0;
+        for (int i = 0; i < 400; i++) {
+            Vec3 from = new Vec3(random.nextDouble() - 0.5, random.nextDouble() - 0.5, random.nextDouble() - 0.5).normalize().scale(170.0);
+            Vec3 to = new Vec3(random.nextDouble() - 0.5, random.nextDouble() - 0.5, random.nextDouble() - 0.5).multiply(120.0, 40.0, 50.0);
+            NativeSimBridge.SimEvent hit = decide(new Vec3[] {from, to}, body);
+            double share = sheets.entry(from, to, atRest);
+            assertEquals(hit != null, share <= 1.0, from + " to " + to);
+            if (hit == null) {
+                through++;
+                continue;
+            }
+            stopped++;
+            assertEquals(share, hit.shieldHitTime(), 1.0e-5);
+            Vec3 place = new Vec3(hit.posX() - 0.5, hit.posY() - 0.5, hit.posZ() - 0.5);
+            assertEquals(0.0, sheets.all().get(sheets.at(place)).before(place), 1.0e-3);
+        }
+        assertTrue(stopped > 200 && through > 20, stopped + " and " + through + " prove little");
     }
 
     /** A shield on the axis only spins. What stays outside of it is no hit, though the ship sees it cut the corner. */

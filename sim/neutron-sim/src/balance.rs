@@ -189,6 +189,7 @@ pub struct ShieldRules {
     pub fade_share_per_sec: f32,
     pub max_bonus: f32,
     pub ground_reach: f32,
+    pub calls_sheet_from: f32,
 }
 
 /// What only the game needs. Java reads the same file; it is checked here with the rest.

@@ -26,6 +26,7 @@ pub mod relief;
 pub mod shield;
 pub mod shield_bank;
 pub mod shield_oval;
+pub mod shield_sheets;
 pub mod ship_csp;
 pub mod ship_graph;
 pub mod ship_router;
@@ -156,6 +157,10 @@ struct ShieldsForRounds<'a, 'b> {
 impl Shields for ShieldsForRounds<'_, '_> {
     fn entry(&mut self, number: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
         self.bank.entry(number, from, to, &mut self.batch.ships)
+    }
+
+    fn comes(&mut self, number: u32, at: Vec3, way: Vec3, damage: f32) {
+        self.bank.comes(number, at, way, damage, self.batch);
     }
 
     fn take(&mut self, entry: &ShieldEntry, kind: armor::DamageKind, damage: f32, tag: u32) -> bool {

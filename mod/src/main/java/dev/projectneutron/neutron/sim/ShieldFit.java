@@ -41,8 +41,15 @@ final class ShieldFit {
 
     private ShieldFit() {}
 
+    /**
+     * Both shields a ship can have.
+     *
+     * @param sheets sheets of light round her. Their middle is that of the whole ship, also in her height
+     */
+    record Fit(ShieldBody oval, ShieldBody sheets) {}
+
     /** @param outline must not be empty; counted from where the {@link ShieldBody#middle} is to be counted from */
-    static ShieldBody around(Outline outline) {
+    static Fit around(Outline outline) {
         double[] n = outline.numbers;
         double[] low = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
         double[] high = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
@@ -64,7 +71,9 @@ final class ShieldFit {
                 corners[at++] = Math.abs(n[i + 1] + 0.5 - middle.z) + 0.5;
             }
         }
-        return oval(corners, middle);
+        ShieldBody oval = oval(corners, middle);
+        Vec3 ship = new Vec3(high[0] - low[0], high[1] - low[1], high[2] - low[2]).scale(0.5);
+        return new Fit(oval, new ShieldBody(middle, oval.half().add(0.0, Math.abs(oval.middle().y - middle.y), 0.0), false, new ShieldSheets(ship)));
     }
 
     /**

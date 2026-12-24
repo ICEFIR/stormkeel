@@ -11,6 +11,7 @@ import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
 import dev.projectneutron.neutron.sim.ShieldBody;
+import dev.projectneutron.neutron.sim.ShieldSheets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -64,6 +65,10 @@ final class ShieldDomes {
 
     private ShieldDomes() {}
 
+    static RenderType byHandType() {
+        return Paint.LIGHT;
+    }
+
     private static float now() {
         return (System.nanoTime() - START) * 1.0e-9f;
     }
@@ -88,8 +93,16 @@ final class ShieldDomes {
         }
         for (NeutronShieldsPayload.Hit hit : payload.hits()) {
             Shown shown = SHOWN.get(hit.id());
-            if (shown != null) {
+            if (shown != null && shown.dome.body().sheets() != null) {
+                shown.look.sheets.hit(hit, now);
+            } else if (shown != null) {
                 shown.look.hit(new Vector3f(hit.x(), hit.y(), hit.z()), now);
+            }
+        }
+        for (NeutronShieldsPayload.Push push : payload.pushes()) {
+            Shown shown = SHOWN.get(push.id());
+            if (shown != null) {
+                shown.look.sheets.push(push, now);
             }
         }
         for (Dome dome : payload.placed()) { // after the hits, as it fails from the last one on
@@ -135,14 +148,25 @@ final class ShieldDomes {
         }
         float day = Math.clamp((level.getSkyDarken(event.getPartialTick().getGameTimeDeltaPartialTick(false)) - 0.5f) * 2.0f, 0.0f, 1.0f);
         Matrix4f pose = event.getPoseStack().last().pose();
-        ShieldLight light = ShaderPacks.inUse() ? null : light();
+        List<SheetLight.Seen> sheets = new ArrayList<>();
+        inOrder(seen).stream().filter(shield -> shield.body.sheets() != null).forEach(shield -> shield.addSheets(sheets, now));
+        Light light = ShaderPacks.inUse() ? null : light();
         if (light == null) {
+            ShieldByHand.sheets(sheets, pose);
+            seen.removeIf(shield -> shield.body.sheets() != null);
             byHand(seen, pose, now);
             return;
         }
         BufferUploader.reset();
         Paint.LIGHT.setupRenderState();
-        light.draw(new Matrix4f(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix()).mul(pose), inOrder(seen), day, now);
+        Matrix4f toScreen = new Matrix4f(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix()).mul(pose);
+        seen.removeIf(shield -> shield.body.sheets() != null);
+        if (!seen.isEmpty()) {
+            light.ovals.draw(toScreen, seen, day, now);
+        }
+        if (!sheets.isEmpty()) {
+            light.sheets.draw(toScreen, sheets, day);
+        }
         Paint.LIGHT.clearRenderState();
         BufferUploader.reset();
     }
@@ -177,11 +201,11 @@ final class ShieldDomes {
     }
 
     /** Null if this card cannot do it; it is tried once. */
-    private static @Nullable ShieldLight light() {
+    private static @Nullable Light light() {
         if (!triedLight) {
             triedLight = true;
             try {
-                light = GL.getCapabilities().OpenGL33 ? new ShieldLight() : null;
+                light = GL.getCapabilities().OpenGL33 ? new Light(new ShieldLight(), new SheetLight()) : null;
             } catch (IllegalStateException e) {
                 Neutron.LOGGER.warn("The graphics card cannot draw shields by itself", e);
             }
@@ -189,7 +213,9 @@ final class ShieldDomes {
         return light;
     }
 
-    private static @Nullable ShieldLight light;
+    private record Light(ShieldLight ovals, SheetLight sheets) {}
+
+    private static @Nullable Light light;
     private static boolean triedLight;
 
     /**
@@ -227,7 +253,22 @@ final class ShieldDomes {
     record Placed(int id, ShieldLook look, ShieldBody body, ShieldStyle style, Vec3 away, Vec3 x, Vec3 y, Vec3 z, Vec3 eye) {
         static Placed of(ShieldLook look, Dome dome, Vec3 eye, Vec3 middle, Vec3 x, Vec3 y, Vec3 z) {
             Vec3 away = middle.subtract(eye); // from the camera on: a float cannot hold places far from the origin
-            return new Placed(dome.id(), look, new ShieldBody(Vec3.ZERO, dome.body().half()), ShieldStyle.of(dome.people(), dome.shieldType()), away, x, y, z, new Vec3(-away.dot(x), -away.dot(y), -away.dot(z)));
+            return new Placed(dome.id(), look, dome.body().at(Vec3.ZERO), ShieldStyle.of(dome.people(), dome.shieldType()), away, x, y, z, new Vec3(-away.dot(x), -away.dot(y), -away.dot(z)));
+        }
+
+        /** From along the axes of the ship to those of the world. */
+        private Vec3 turned(Vec3 way) {
+            return x.scale(way.x).add(y.scale(way.y)).add(z.scale(way.z));
+        }
+
+        void addSheets(List<SheetLight.Seen> all, float now) {
+            ShieldSheets sheets = body.sheets();
+            look.sheets.glide(now);
+            for (int i = 0; i < sheets.all().size(); i++) {
+                ShieldSheets.Sheet sheet = sheets.all().get(i);
+                all.add(new SheetLight.Seen(sheet, away.add(turned(look.sheets.middle(sheets, i, now))), turned(sheet.right()), turned(sheet.up()), turned(sheet.out()), style,
+                    look.sheets.lit(i, now), look.sheets.near(sheets, i, now), look.whole(style, now)));
+            }
         }
 
         /** Where one of the last hits is on it, seen from its middle. */

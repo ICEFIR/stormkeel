@@ -11,24 +11,38 @@ import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlock;
 import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlockEntity;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.CombatBlocks;
+import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
+import dev.projectneutron.neutron.net.NeutronShieldsPayload;
+import dev.projectneutron.neutron.sim.Launch;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sim.ShieldBody;
+import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -37,6 +51,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -287,5 +302,72 @@ public final class ShipShieldGameTests {
             helper.assertTrue(before.equals(columns(level, ship[0])), "her size must stay the same");
             bearing.disassemble();
         }).thenSucceed();
+    }
+
+    /**
+     * A ship 91 blocks long with a dwarven projector has two sheets of light to each side, with a gap before her middle. An arrow goes
+     * through there and is stopped beside it. A round of the 100 mm gun at the gap makes a sheet come.
+     */
+    @GameTest(template = "empty", batch = "ship_shield_sheets", timeoutTicks = 400)
+    public static void aDwarvenShipIsGuardedBySheetsWithGaps(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 60, 0));
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        float[] before = new float[1];
+        List<Entity> arrows = new ArrayList<>();
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        player.setNoGravity(true);
+        player.setPos(Vec3.atCenterOf(dock.above(20)));
+        SubLevelGameTests.ClientReplay client = new SubLevelGameTests.ClientReplay(helper, player);
+        ShieldGameTests.ticking(helper, dock, 64).thenExecute(() -> {
+            List<BlockPos> all = new ArrayList<>(List.of(dock, dock.above(), dock.above(2)));
+            for (int x = -45; x <= 45; x++) {
+                level.setBlock(dock.offset(x, 0, 0), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+                all.add(dock.offset(x, 0, 0));
+            }
+            ShieldGameTests.powered(level, dock.above(), NativeSimBridge.SHIELD_TYPE_BALANCED_HEX, 0.9f, 1);
+            CompoundTag dwarven = new CompoundTag();
+            dwarven.putInt("shield_type", NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            dwarven.putFloat("shield_strength", 0.9f);
+            dwarven.putString("shield_people", ShieldPeople.DWARF.getSerializedName());
+            ShieldGameTests.projector(level, dock.above(2), dwarven);
+            ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, new LinkedHashSet<>(all), new BoundingBox3i(dock.getX() - 45, dock.getY(), dock.getZ(), dock.getX() + 45, dock.getY() + 2, dock.getZ()));
+        }).thenExecuteAfter(8, () -> {
+            client.replay();
+            NeutronShieldsPayload.Dome dome = client.domes.stream().filter(d -> d.people() == ShieldPeople.DWARF && d.subLevelId() != Ships.GROUND).findFirst().orElseThrow(() -> new GameTestAssertException("players must see the dwarven shield"));
+            helper.assertTrue(dome.body().sheets() != null && dome.body().sheets().ship().equals(new Vec3(45.5, 1.5, 0.5)), "players must be told of sheets for a ship of her size, not of " + dome.body());
+            before[0] = strength(level, ship[0]);
+            arrows.add(shootAt(level, ship[0], 0.0));
+        }).thenExecuteAfter(12, () -> {
+            helper.assertTrue(strength(level, ship[0]) == before[0], "an arrow must go through the gap, but there is " + strength(level, ship[0]) + " left of " + before[0]);
+            arrows.add(shootAt(level, ship[0], 20.0));
+        }).thenWaitUntil(() -> helper.assertTrue(arrows.get(1).isRemoved() && strength(level, ship[0]) < before[0] - 0.02f, "a sheet must stop the arrow that comes at it")).thenExecute(() -> {
+            before[0] = strength(level, ship[0]);
+            Vec3 middle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship[0].getPlot().getCenterBlock().above()));
+            manager.launch(new Launch(level, middle.add(0.0, 0.0, 58.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
+        }).thenWaitUntil(() -> {
+            client.replay();
+            helper.assertTrue(strength(level, ship[0]) < before[0] - 0.08f, "a sheet must catch the round before the gap; sheets went " + client.pushes);
+            helper.assertTrue(client.pushes.size() == 1, "players must see one sheet come, not " + client.pushes);
+        }).thenExecute(() -> {
+            level.getServer().getPlayerList().remove(player);
+            arrows.forEach(Entity::discard);
+            SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
+        }).thenSucceed();
+    }
+
+    private static float strength(ServerLevel level, ServerSubLevel ship) {
+        return ((ShieldProjectorBlockEntity) level.getBlockEntity(ship.getPlot().getCenterBlock().above(2))).strength();
+    }
+
+    /** Flies straight at the side of the ship, so many blocks from her middle. */
+    private static Entity shootAt(ServerLevel level, ServerSubLevel ship, double beside) {
+        Vec3 at = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship.getPlot().getCenterBlock().above())).add(beside, 0.0, 16.0);
+        Arrow arrow = new Arrow(level, at.x, at.y, at.z, new ItemStack(Items.ARROW), null);
+        arrow.setNoGravity(true);
+        arrow.setDeltaMovement(0.0, 0.0, -2.5);
+        level.addFreshEntity(arrow);
+        return arrow;
     }
 }

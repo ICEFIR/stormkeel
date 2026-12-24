@@ -152,7 +152,7 @@ public final class ShieldGameTests {
     private static NeutronShieldsPayload told(NeutronSimManager manager, PlayerSyncState player, ServerLevel level, Vec3 eye) {
         player.beginTick(1 << 20);
         NeutronShieldsPayload news = manager.shieldNews(player, level.dimension(), eye);
-        return news == null ? new NeutronShieldsPayload(false, List.of(), List.of(), List.of(), List.of()) : news;
+        return news == null ? new NeutronShieldsPayload(false, List.of(), List.of(), List.of(), List.of(), List.of()) : news;
     }
 
     @GameTest(template = "empty", batch = "shield_arrows", timeoutTicks = ROOM)

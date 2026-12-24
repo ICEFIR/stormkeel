@@ -8,7 +8,7 @@
 //! layered AA, bounded `<= 200 ms` server lag compensation, GPU VFX, and priority-budgeted spatial
 //! audio (`EVT_AUDIO_EMIT`) with zero per-entity JNI calls (D-002).
 
-pub const ABI_VERSION: u32 = 15;
+pub const ABI_VERSION: u32 = 16;
 
 /// Fixed 32-byte input header placed at the start of the reusable direct `ByteBuffer` each tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,6 +105,9 @@ pub const CMD_SHOT_PART: u32 = 31;
 pub const CMD_SHOT_HOLD: u32 = 32;
 /// Shield id; middle, half its length along each axis: a smooth oval. Without it a shield is the ball of its maker.
 pub const CMD_SHIELD_OVAL: u32 = 33;
+/// Shield id; half the length of its ship along each axis: sheets of light round her instead of the smooth oval, see
+/// `shield_sheets.rs`. All 0: the oval again.
+pub const CMD_SHIELD_SHEETS: u32 = 34;
 // Whatever was fired and flies, see `flights.rs`. A batch first says how ships move, then what was found on each way, then
 // what is launched. A place in the world is a block (3 words) and an offset from its corner, so it is exact everywhere.
 /// Space; block, offset: the middle that the ship turns around. Its motion follows.
@@ -159,6 +162,8 @@ pub const EVT_SHIELD_HIT: u32 = 17;
 pub const EVT_SHIELD_STATE: u32 = 18;
 /// Id of a shield (`a` = 0) or helper (`a` = 1) there is no room for; how many there can be.
 pub const EVT_SHIELD_REFUSED: u32 = 19;
+/// Shield id; which of its sheets; how far it is pushed from its place, along its width and height. 0 and 0: it goes back.
+pub const EVT_SHIELD_SHEET: u32 = 20;
 
 /// Where a round is: slot; `generation << 32 | slot`; block (3 words), `gun | shell << 8 | still in its own gun << 16`.
 pub const EVT_FLIGHT: u32 = 40;
@@ -560,6 +565,10 @@ impl RawCommand {
 
     pub fn shield_oval(id: u32, middle: glam::Vec3, half: glam::Vec3) -> Self {
         Self::with(CMD_SHIELD_OVAL, id, Self::vectors(middle, half))
+    }
+
+    pub fn shield_sheets(id: u32, ship: glam::Vec3) -> Self {
+        Self::with(CMD_SHIELD_SHEETS, id, Self::vectors(ship, glam::Vec3::ZERO))
     }
 
     pub fn shot_part(from: f32, to: f32) -> Self {

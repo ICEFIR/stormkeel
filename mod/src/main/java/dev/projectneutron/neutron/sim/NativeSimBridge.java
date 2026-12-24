@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.sim;
 
+import net.minecraft.world.phys.Vec2;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -9,7 +10,7 @@ import java.nio.ByteOrder;
  * All byte offsets mirror `sim/neutron-sim/src/abi.rs`.
  */
 public final class NativeSimBridge implements AutoCloseable {
-    public static final int ABI_VERSION = 15;
+    public static final int ABI_VERSION = 16;
     /** Largest world that can be stored, as in `abi.rs`. */
     public static final int MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
     public static final int INPUT_HEADER_SIZE = 32;
@@ -70,6 +71,7 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int EVT_SHIELD_HIT = 17;
     public static final int EVT_SHIELD_STATE = 18;
     public static final int EVT_SHIELD_REFUSED = 19;
+    public static final int EVT_SHIELD_SHEET = 20;
     public static final int EVT_FLIGHT = 40;
     public static final int EVT_FLIGHT_WAY = 41;
     public static final int EVT_LAUNCHED = 42;
@@ -406,6 +408,11 @@ public final class NativeSimBridge implements AutoCloseable {
         /** {@code EVT_SHIELD_STATE}, with the shield in {@code tagOrBloc}. */
         public int shieldStep() {
             return (int) primaryU64;
+        }
+
+        /** {@code EVT_SHIELD_SHEET}, with the shield in {@code tagOrBloc}: how far a sheet is to be from its place. */
+        public Vec2 shieldSheetPush() {
+            return new Vec2(Float.intBitsToFloat(a), Float.intBitsToFloat(b));
         }
 
         public boolean shieldRefusedIsHelper() {

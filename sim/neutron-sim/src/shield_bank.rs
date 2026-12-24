@@ -17,6 +17,7 @@ use crate::abi::*;
 use crate::armor::DamageKind;
 use crate::balance::{ShieldMakerSpec, ShieldRules, ShieldTypeSpec, ShieldsConfig};
 use crate::shield_oval::{self, MOST_HALF};
+use crate::shield_sheets::Sheets;
 use crate::shield::{ShieldFieldType, ShieldHitResult, ShieldState, ShieldVolume};
 use crate::state_hash::{hashed, must};
 
@@ -43,9 +44,11 @@ pub struct PlacedShield {
     /// The step the caller knows.
     told: u8,
     pub volume: ShieldVolume,
+    /// Instead of the smooth oval, round a dwarven ship.
+    pub sheets: Option<Sheets>,
 }
 
-hashed!(PlacedShield { id, block, aboard, maker, told, volume });
+hashed!(PlacedShield { id, block, aboard, maker, told, volume, sheets });
 
 /// A block that makes shields recharge faster.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -146,9 +149,13 @@ fn type_of(v: u32) -> Option<ShieldFieldType> {
 pub struct Ships(Option<Vec<(u64, u32)>>);
 
 /// Where a way comes into this shield, whose middle is there for whoever sees the way.
-fn way_in((PlacedShield { id, volume, .. }, middle): (&PlacedShield, Vec3), from: Vec3, to: Vec3) -> Option<ShieldEntry> {
+fn way_in((PlacedShield { id, volume, sheets, .. }, middle): (&PlacedShield, Vec3), from: Vec3, to: Vec3) -> Option<ShieldEntry> {
     let there = middle.as_dvec3();
-    let (share, outward) = shield_oval::entry(volume.half, from.as_dvec3() - there, to.as_dvec3() - there)?;
+    let (start, end) = (from.as_dvec3() - there, to.as_dvec3() - there);
+    let (share, outward) = match sheets {
+        Some(sheets) => sheets.entry(start, end)?,
+        None => shield_oval::entry(volume.half, start, end)?,
+    };
     let share = share as f32;
     let point = from.lerp(to, share) + (volume.local_center - middle);
     let angle_deg = outward.dot((from - to).normalize_or_zero()).clamp(0.0, 1.0).acos().to_degrees();
@@ -172,7 +179,7 @@ impl ShieldBank {
     /// A shield with values of its own, with the next free number.
     pub fn add(&mut self, volume: ShieldVolume) {
         let id = self.placed.last().map_or(1, |s| s.id + 1);
-        self.placed.push(PlacedShield { id, block: [0; 3], aboard: false, maker: 0, told: STEP_UNKNOWN, volume });
+        self.placed.push(PlacedShield { id, block: [0; 3], aboard: false, maker: 0, told: STEP_UNKNOWN, volume, sheets: None });
     }
 
     fn find(&self, id: u32) -> Option<&PlacedShield> {
@@ -222,6 +229,7 @@ impl ShieldBank {
             }
             CMD_SHIELD_TUNE => self.tune(cmd, batch),
             CMD_SHIELD_OVAL => self.shape(cmd, batch),
+            CMD_SHIELD_SHEETS => self.cut(cmd, batch),
             CMD_SHIELD_REMOVE => {
                 if let Ok(at) = self.placed.binary_search_by_key(&cmd.tag, |s| s.id) {
                     self.placed.remove(at);
@@ -284,7 +292,7 @@ impl ShieldBank {
         let mut volume = new_volume(u64::from(cmd.p0), kind, size, batch.config);
         volume.integrity = 0.0;
         volume.power = 0.0;
-        self.placed.insert(at, PlacedShield { id, block, aboard, maker, told: STEP_UNKNOWN, volume });
+        self.placed.insert(at, PlacedShield { id, block, aboard, maker, told: STEP_UNKNOWN, volume, sheets: None });
         batch.bonuses_changed = true;
         batch.ships = Ships::default();
     }
@@ -332,6 +340,19 @@ impl ShieldBank {
         volume.half = half;
     }
 
+    /// Sheets of light instead of the smooth oval, or the oval again.
+    fn cut(&mut self, cmd: &RawCommand, batch: &mut ShieldBatch) {
+        let ship = cmd.first_pos();
+        let sound = ship.is_finite() && ship.min_element() >= 0.5 && ship.max_element() <= MOST_HALF;
+        if ship != Vec3::ZERO && !sound {
+            return batch.refuse_numbers();
+        }
+        let Some(PlacedShield { sheets, .. }) = self.get(cmd.tag) else { return };
+        if sheets.as_ref().map_or(Vec3::ZERO, |s| s.ship) != ship {
+            *sheets = sound.then(|| Sheets::new(ship));
+        }
+    }
+
     /// The one way a block influences shields: how much faster it makes them recharge. It can only help; nothing makes
     /// it a disadvantage. A bonus of 0 takes the report back.
     fn report_helper(&mut self, cmd: &RawCommand, batch: &mut ShieldBatch) {
@@ -372,7 +393,13 @@ impl ShieldBank {
             return batch.refuse_numbers();
         }
         let Some(shield) = self.standing(cmd.tag, &mut batch.ships) else { return };
-        let Some(ShieldEntry { id, share, point, angle_deg }) = way_in(shield, from, to) else { return };
+        let Some(ShieldEntry { id, share, point, angle_deg }) = way_in(shield, from, to) else {
+            if shot.part.1 == 1.0 && shot.limit >= 1.0 {
+                let (way, damage) = ((to - from) / (1.0 - shot.part.0), shot.damage);
+                self.comes(cmd.tag, to - MIDDLE, way, damage, batch);
+            }
+            return;
+        };
         let t = shot.part.0 + (shot.part.1 - shot.part.0) * share;
         if t <= shot.limit && shot.first.is_none_or(|(best, other, ..)| (t, id) < (best, other)) {
             shot.first = Some((t, id, point, angle_deg));
@@ -387,6 +414,16 @@ impl ShieldBank {
     pub fn entry(&self, number: u32, from: Vec3, to: Vec3, ships: &mut Ships) -> Option<ShieldEntry> {
         let entry = way_in(self.standing(number, ships)?, from + MIDDLE, to + MIDDLE)?;
         Some(ShieldEntry { point: entry.point - MIDDLE, ..entry })
+    }
+
+    /// A shot that no shield has stopped in this tick is there and flies so far in each. If it is heavy, a sheet may come to it.
+    pub fn comes(&mut self, number: u32, at: Vec3, way: Vec3, damage: f32, batch: &mut ShieldBatch) {
+        if damage < batch.config.rules.calls_sheet_from {
+            return;
+        }
+        let Some((&PlacedShield { id, sheets: Some(_), .. }, there)) = self.standing(number, &mut batch.ships) else { return };
+        let Some(PlacedShield { volume, sheets: Some(sheets), .. }) = self.get(id) else { return };
+        sheets.call(volume.half, (at + MIDDLE - there).as_dvec3(), way.as_dvec3());
     }
 
     /// The shield takes this hit, with the damage in its own points. The hit that breaks it is swallowed whole. Call it after
@@ -413,8 +450,9 @@ impl ShieldBank {
         if !middle.is_finite() {
             return batch.refuse_numbers();
         }
-        let Some((&PlacedShield { id, ref volume, .. }, there)) = self.standing(cmd.tag, &mut batch.ships) else { return };
-        let Some((gap, point)) = shield_oval::away(volume.half, (middle - there).as_dvec3()) else { return };
+        let Some((&PlacedShield { id, ref volume, ref sheets, .. }, there)) = self.standing(cmd.tag, &mut batch.ships) else { return };
+        let from = (middle - there).as_dvec3();
+        let Some((gap, point)) = sheets.as_ref().map_or_else(|| shield_oval::away(volume.half, from), |s| s.away(from)) else { return };
         let (gap, point) = (gap as f32, volume.local_center + point);
         if gap < reach {
             self.absorb(id, tag, point, 0.0, DamageKind::ExplosiveHe, 0.0, damage * (1.0 - gap / reach), batch);
@@ -438,12 +476,25 @@ impl ShieldBank {
 
     /// Lets time pass. A full shield with power costs a glance.
     pub fn step(&mut self, dt: f32) {
-        self.placed.iter_mut().for_each(|s| s.volume.step(dt));
+        for shield in &mut self.placed {
+            shield.volume.step(dt);
+            shield.sheets.iter_mut().for_each(Sheets::step);
+        }
     }
 
     /// Tells which shields look different from what was told last, as many as there is room for. The rest keep waiting.
     pub fn tell(&mut self, room: usize, events: &mut Vec<RawEvent>) {
-        for s in self.placed.iter_mut().filter(|s| s.told != step_of(&s.volume)).take(room.min(MAX_NEWS)) {
+        let before = events.len();
+        let room = room.min(MAX_NEWS);
+        let sheets = self.placed.iter_mut().filter_map(|s| Some((s.id, s.sheets.as_mut()?)));
+        let pushes = sheets.flat_map(|(id, sheets)| sheets.pushes.iter_mut().map(move |push| (id, push)));
+        for (id, push) in pushes.filter(|(_, push)| push.told != push.goal).take(room) {
+            push.told = push.goal;
+            let [a, b] = push.goal.map(f32::to_bits);
+            events.push(RawEvent { opcode: EVT_SHIELD_SHEET, tag_or_bloc: id, primary_u64: u64::from(push.sheet), a, b, c: 0, d: 0 });
+        }
+        let room = room.saturating_sub(events.len() - before);
+        for s in self.placed.iter_mut().filter(|s| s.told != step_of(&s.volume)).take(room) {
             s.told = step_of(&s.volume);
             events.push(RawEvent { opcode: EVT_SHIELD_STATE, tag_or_bloc: s.id, primary_u64: u64::from(s.told), a: 0, b: 0, c: 0, d: 0 });
         }

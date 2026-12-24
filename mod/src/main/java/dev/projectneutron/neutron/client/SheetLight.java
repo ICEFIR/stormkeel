@@ -13,6 +13,8 @@ final class SheetLight {
     /** How the first sheets were drawn; larger and smaller ones have it larger and smaller. */
     private static final double WIDE = 44.0;
     private static final double HIGH = 52.0;
+    /** Seven places in each row, as in the shader. */
+    static final int[] RUNE = {65, 99, 54, 28, 20, 20, 28, 54, 99, 65};
 
     /**
      * One sheet as the camera sees it.
@@ -21,7 +23,17 @@ final class SheetLight {
      * @param lit   how much it glows from a hit of its own, from 0 to 1, and `near` from one beside it
      * @param light how bright it is altogether
      */
-    record Seen(Sheet sheet, Vec3 away, Vec3 right, Vec3 up, Vec3 out, ShieldStyle style, float lit, float near, float light) {}
+    record Seen(Sheet sheet, Vec3 away, Vec3 right, Vec3 up, Vec3 out, ShieldStyle style, float lit, float near, float light) {
+        /** How large it is beside the first that was drawn. */
+        double scale() {
+            return Math.min(sheet.width() / WIDE, sheet.height() / HIGH);
+        }
+
+        /** So far from its middle, from the camera. */
+        Vec3 place(double along, double high) {
+            return away.add(right.scale(along)).add(up.scale(high));
+        }
+    }
 
     private final InstancedLight light = new InstancedLight("sheet", corners(), 3, 3, 3, 3, 3, 3, 3, 3);
 
@@ -35,8 +47,7 @@ final class SheetLight {
         ShieldLight.put(data, seen.right);
         ShieldLight.put(data, seen.up);
         ShieldLight.put(data, seen.out);
-        double scale = Math.min(seen.sheet.width() / WIDE, seen.sheet.height() / HIGH);
-        data.put((float) seen.sheet.width() / 2.0f).put((float) seen.sheet.height() / 2.0f).put((float) scale);
+        data.put((float) seen.sheet.width() / 2.0f).put((float) seen.sheet.height() / 2.0f).put((float) seen.scale());
         data.put(seen.style.colour()).put(seen.style.pale());
         data.put(seen.lit).put(seen.near).put(seen.light);
     }

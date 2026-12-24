@@ -33,6 +33,9 @@ final class NearShields {
 
     void add(int id, ShieldBody body, Vec3[] seen) {
         double from = reaches(seen, body.grown(MARGIN));
+        if (from > 1.0 && body.sheets() != null) {
+            from = 1.0; // a sheet may come to meet it in one of the next ticks
+        }
         if (from <= 1.0) {
             all.add(new Near(id, seen, from));
         }

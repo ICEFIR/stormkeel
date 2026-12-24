@@ -16,11 +16,14 @@ final class ShieldLook {
     /** The newest first. The way from the middle, and since when. */
     private final Vector3f[] towards = {new Vector3f(0, 1, 0), new Vector3f(0, 1, 0)};
     private final float[] hitAt = {Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
+    /** Of a shield that is made of them. */
+    final SheetLook sheets;
     private Phase phase;
     private float since;
     private float strength;
 
     ShieldLook(int step, boolean wakes, float now) {
+        sheets = new SheetLook(now);
         phase = step == 0 || step == NeutronShieldsPayload.STEP_BROKEN ? Phase.DOWN : wakes ? Phase.WAKING : Phase.UP;
         since = now;
         strength = phase == Phase.DOWN ? 0.0f : share(step);
@@ -89,6 +92,11 @@ final class ShieldLook {
         float slow = 0.5f + 0.5f * (float) (Math.sin(5.1 * now) * Math.sin(2.3 * now + 1.0));
         float left = phase == Phase.FADING ? Math.max(0.0f, 1.0f - (now - since) / FADES) : 1.0f;
         return left * (1.0f - 0.45f * (1.0f - strength) * slow);
+    }
+
+    /** How much of it there is, from 0 to 1, while it wakes, stands, fades or breaks. */
+    float whole(ShieldStyle style, float now) {
+        return light(now) * woken(style, now) * (phase == Phase.BREAKING ? 1.0f - broken(style, now) : 1.0f);
     }
 
     Vector3f towards(int hit) {

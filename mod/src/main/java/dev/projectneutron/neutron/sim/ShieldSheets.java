@@ -1,16 +1,26 @@
 package dev.projectneutron.neutron.sim;
 
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Where the sheets of light of a dwarven ship stand: a row along each side, some before bow and stern, and some flat above and below.
- * One rule for every ship. Only her length, width and height at rest count; a longer ship has larger sheets, not more of them.
+ * The sheets of light round a dwarven ship: a row along each side, some before bow and stern, and some flat above and below.
+ * One rule for every ship. Only her length, width and height at rest count; a larger ship has larger sheets, not more of them.
+ *
+ * <p>Rust has the same rule, moves the sheets and decides what they catch ({@code shield_sheets.rs}). Here they are drawn, and it is
+ * said what is near and what is sheltered. All places are seen from the middle of the ship, along her axes.
  */
 public final class ShieldSheets {
     public static final double GAP = 4.0;
+    /** No ship has more. */
+    public static final int MOST = 30;
+    /** Farther from its place no sheet is pushed. */
+    public static final double MOST_PUSH = 8.0;
+    /** So many ticks ahead Rust looks at a shot. */
+    static final double LOOK_AHEAD = 10.0;
     /** The ship for which the sheets were drawn first, and theirs. All others follow from her. */
     private static final double LENGTH = 169.0;
     private static final double WIDE = 44.0;
@@ -19,7 +29,18 @@ public final class ShieldSheets {
     private static final double LEAN = Math.tan(Math.toRadians(5.0));
 
     /** @param middle from the middle of the ship, along her axes as the three directions; `out` is away from her */
-    public record Sheet(Vec3 middle, Vec3 right, Vec3 up, Vec3 out, double width, double height) {}
+    public record Sheet(Vec3 middle, Vec3 right, Vec3 up, Vec3 out, double width, double height) {
+        /** How far a place is before it; below 0 behind it. */
+        double before(Vec3 place) {
+            return place.subtract(middle).dot(out);
+        }
+
+        /** How far beside its edge; 0 or less over it. */
+        double past(Vec3 place) {
+            Vec3 from = place.subtract(middle);
+            return Math.max(Math.abs(from.dot(right)) - width / 2.0, Math.abs(from.dot(up)) - height / 2.0);
+        }
+    }
 
     /** So many of about one size, with gaps, that they are together as long as this. */
     private record Row(int count, double size) {
@@ -37,20 +58,114 @@ public final class ShieldSheets {
         }
     }
 
-    private ShieldSheets() {}
+    private final Vec3 ship;
+    private final List<Sheet> all;
+    private final double reach;
 
-    /** @param half half her length along each axis */
-    public static List<Sheet> round(Vec3 half) {
+    /** @param ship half her length along each axis */
+    public ShieldSheets(Vec3 ship) {
+        this.ship = ship;
+        all = round(ship);
+        reach = all.stream().mapToDouble(s -> s.middle.length() + Math.hypot(s.width, s.height) / 2.0).max().orElseThrow() + MOST_PUSH;
+    }
+
+    public Vec3 ship() {
+        return ship;
+    }
+
+    /** By their numbers in Rust. */
+    public List<Sheet> all() {
+        return all;
+    }
+
+    /** No sheet is ever farther out. */
+    double reach() {
+        return reach;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof ShieldSheets sheets && sheets.ship.equals(ship);
+    }
+
+    @Override
+    public int hashCode() {
+        return ship.hashCode();
+    }
+
+    /** Whether a place lies behind all of them, where the ship is. */
+    boolean holds(Vec3 place) {
+        for (Sheet sheet : all) {
+            if (sheet.before(place) > 0.0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Whether a place may be right before one, wherever that is pushed. */
+    boolean isBefore(Vec3 place) {
+        for (Sheet sheet : all) {
+            if (sheet.before(place) > -0.01 && sheet.past(place) <= MOST_PUSH) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Which one was hit at this place. */
+    public int at(Vec3 place) {
+        int best = 0;
+        double least = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < all.size(); i++) {
+            double away = Math.abs(all.get(i).before(place)) + Math.max(0.0, all.get(i).past(place));
+            if (away < least) {
+                least = away;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /** After which share of a straight way something comes from outside through one that is pushed so far, or infinity. As in Rust, which decides. */
+    double entry(Vec3 from, Vec3 to, Vec2[] pushes) {
+        double first = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < all.size(); i++) {
+            Sheet sheet = all.get(i);
+            double before = sheet.before(from);
+            double after = sheet.before(to);
+            if (before >= -1.0e-4 && after <= 0.0 && after < before) {
+                double share = Math.clamp(before / (before - after), 0.0, 1.0);
+                Vec3 there = from.lerp(to, share).subtract(sheet.right.scale(pushes[i].x)).subtract(sheet.up.scale(pushes[i].y));
+                if (share < first && sheet.past(there) <= 0.0) {
+                    first = share;
+                }
+            }
+        }
+        return first;
+    }
+
+    private static List<Sheet> round(Vec3 half) {
         boolean alongZ = half.z > half.x;
         double length = Math.max(half.x, half.z);
         double width = Math.min(half.x, half.z);
         double large = Math.min(1.0, 2.0 * length / LENGTH);
         double grow = Math.max(1.0, 2.0 * length / LENGTH);
         double side = width + 5.0 + 8.0 * large;
-        Row along = Row.of(2.0 * length + 19.0 * large, WIDE * grow);
-        Row up = Row.of(2.0 * half.y + 5.0 * large, HIGH * grow);
-        Row across = Row.of(2.0 * side + 10.0 * large, HIGH * grow);
-        Row ends = Row.of(2.0 * side - 6.0 * large, WIDE * grow);
+        Row along;
+        Row up;
+        Row across;
+        Row ends;
+        while (true) {
+            along = Row.of(2.0 * length + 19.0 * large, WIDE * grow);
+            up = Row.of(2.0 * half.y + 5.0 * large, HIGH * grow);
+            across = Row.of(2.0 * side + 10.0 * large, HIGH * grow);
+            ends = Row.of(2.0 * side - 6.0 * large, WIDE * grow);
+            if (2 * (up.count * (along.count + ends.count) + across.count * along.count) <= MOST) {
+                break;
+            }
+            grow *= 1.1;
+        }
         double end = along.reach() + 3.0 + 4.0 * large;
         double flat = up.reach() - GAP / 2.0 + 4.0 + 5.0 * large;
         List<Sheet> all = new ArrayList<>();

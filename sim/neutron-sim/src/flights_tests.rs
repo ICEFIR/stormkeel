@@ -68,6 +68,8 @@ impl Shields for Door {
         Some(ShieldEntry { id, share, point: from.lerp(to, share), angle_deg: 0.0 })
     }
 
+    fn comes(&mut self, _: u32, _: Vec3, _: Vec3, _: f32) {}
+
     fn take(&mut self, entry: &ShieldEntry, _: DamageKind, damage: f32, _: u32) -> bool {
         let Some(ball) = self.balls.iter_mut().find(|b| b.id == entry.id && b.strength > 0.0) else { return false };
         ball.strength -= damage;
