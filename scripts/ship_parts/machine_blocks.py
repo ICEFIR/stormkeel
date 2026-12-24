@@ -44,23 +44,15 @@ class Part:
                     else:
                         self.cells.pop((i, j, k), None)
 
-    def tube(self, x: Range, size: int, bore: int, kind: str, cut: bool = False, low: str = "") -> None:
-        """Square tube along x, `size` and `bore` wide; `cut` leaves out the four corners, `low` is the stone of its lower half."""
+    def tube(self, x: Range, size: int, bore: int, kind: str, cut: bool = False) -> None:
+        """Square tube along x, `size` and `bore` wide; `cut` leaves out the four corners."""
         a, b = size // 2, bore // 2
         for y in range(-a, a):
             for z in range(-a, a):
                 inside = -b <= y < b and -b <= z < b
                 corner = cut and y in (-a, a - 1) and z in (-a, a - 1)
                 if not inside and not corner:
-                    self.fill(x, (y, y + 1), (z, z + 1), low if low and z < -a + 2 else kind)
-
-    def band(self, x: Range, size: int, kind: str) -> None:
-        """Half blocks laid flat round a square tube, half a block proud."""
-        a = size // 2
-        self.fill(x, (-a, a), (a, a + 1), kind, "-z")
-        self.fill(x, (-a, a), (-a - 1, -a), kind, "+z")
-        self.fill(x, (a, a + 1), (-a, a), kind, "-y")
-        self.fill(x, (-a - 1, -a), (-a, a), kind, "+y")
+                    self.fill(x, (y, y + 1), (z, z + 1), kind)
 
     def eye(self, x: Range, y: Range, z: Range, at: tuple[float, float], kind: str) -> None:
         """Bearing plate across y with a hole 3 wide about `at` (x, z), in which a square pin 2 wide can turn."""

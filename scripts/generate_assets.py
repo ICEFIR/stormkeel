@@ -27,6 +27,7 @@ import fae_cherry
 import fae_decor
 import fae_flora
 import faction_blocks
+from ship_parts import solaric_cogs
 
 ROOT = Path(__file__).resolve().parent.parent
 MOD_ASSETS = ROOT / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
@@ -431,6 +432,11 @@ def wide_pictures() -> dict[str, Any]:
     return {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles()} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS}
 
 
+def texts() -> dict[str, str]:
+    """Files that are written as they are: meshes, and machines of many parts."""
+    return building_blocks.meshes() | solaric_cogs.files()
+
+
 WIDE = {m.id: m.wide for m in building_blocks.BLOCKS if m.wide}
 RIMS = tuple(f"{m.id}_rim" for m in building_blocks.BLOCKS if m.rim)
 SINGLE = ("dark_iron_tile", "dark_bronze_tile")   # one small plate, for parts that turn: these know no place
@@ -453,7 +459,8 @@ def blocks_across(name: str) -> tuple[int, int]:
         return drawn.BLOCKS, drawn.BLOCKS * drawn.FRAMES
     if name in faction_blocks.joined_names() or name in RIMS:
         return 16, 16
-    return WIDE.get(name, 1), WIDE.get(name, 1)
+    wide = (WIDE | solaric_cogs.across()).get(name, 1)
+    return wide, wide
 
 
 def families() -> list[set[str]]:
@@ -565,7 +572,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *RIMS, *SINGLE))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *RIMS, *SINGLE, *solaric_cogs.across()))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -598,7 +605,8 @@ def write_building_blocks(root: Path) -> None:
 
     for rel, data in building_blocks.files().items():
         write(rel, data)
-    for rel, text in building_blocks.meshes().items():
+    for rel, text in texts().items():
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
         (base / rel).write_text(text, encoding="utf-8")
     for name, tile in faction_blocks.shipped_tiles().items():
         path = base / "assets" / "neutron" / "textures" / "block" / f"{name}.png"
@@ -606,7 +614,7 @@ def write_building_blocks(root: Path) -> None:
         tile_image(tile).save(path)
     for name, data in (lava_files() | water_files()).items():
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
-    for name, picture in (wide_pictures() | metal_pictures()).items():
+    for name, picture in (wide_pictures() | metal_pictures() | solaric_cogs.pictures()).items():
         _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
     import plate_rims
     (base / "assets" / "neutron" / "rim_stamps.json").write_text(json.dumps({"stamps": plate_rims.STAMPS}) + "\n", encoding="utf-8")
@@ -639,7 +647,7 @@ def check_building_blocks(root: Path) -> list[str]:
         return [f"{OWNED} does not match scripts/building_blocks.py; {fix}"]
     errors = [f"{rel} is missing; {fix}" for rel in now["files"] if not (base / rel).is_file()]
     errors += [f"{rel} differs from the list; {fix}" for rel, data in building_blocks.files().items() if (base / rel).is_file() and json.loads((base / rel).read_text(encoding="utf-8")) != data]
-    for rel, wanted in building_blocks.meshes().items():
+    for rel, wanted in texts().items():
         there = (base / rel).read_text(encoding="utf-8") if (base / rel).is_file() else wanted
         if there.startswith(LFS_POINTER):
             errors.append(f"{rel} is not fetched, only its Git LFS pointer is here; run `{FETCH_MODELS}`")
