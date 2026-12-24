@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.DeepLava;
+import dev.projectneutron.neutron.block.HeatGlassRiserBlock;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -11,6 +12,7 @@ import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * The pictures of {@link DeepLava}. The game draws the liquid itself; this says which picture lies on which block, so that a
@@ -19,7 +21,7 @@ import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtension
 final class DeepLavaLook implements IClientFluidTypeExtensions {
     private static final int POOL = 4, PLACES = 8;
     private static final ResourceLocation[][] STILL = new ResourceLocation[POOL][POOL];
-    private static final ResourceLocation[] RUN = new ResourceLocation[PLACES], FALL = new ResourceLocation[PLACES];
+    private static final ResourceLocation[] RUN = new ResourceLocation[PLACES], FALL = new ResourceLocation[PLACES], BRINK = new ResourceLocation[PLACES];
 
     static {
         for (int x = 0; x < POOL; x++) {
@@ -30,6 +32,7 @@ final class DeepLavaLook implements IClientFluidTypeExtensions {
         for (int k = 0; k < PLACES; k++) {
             RUN[k] = picture("run_" + k);
             FALL[k] = picture("fall_" + k);
+            BRINK[k] = picture("brink_" + k);
         }
     }
 
@@ -54,6 +57,26 @@ final class DeepLavaLook implements IClientFluidTypeExtensions {
         return true;
     }
 
+    /**
+     * The place in the picture of the front of a block that pours over an edge behind a riser, or -1 for any other. On a stair the stream goes two blocks on
+     * with every step, one along and one down, so it runs through from top to bottom; streams side by side each have their own places.
+     */
+    private static int step(BlockAndTintGetter level, BlockPos pos) {
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            if (HeatGlassRiserBlock.stands(SubLevelAdapter.getNeighborState(level, pos, pos.relative(side)), side.getOpposite())) {
+                return Math.floorMod(-2 * pos.getY() + 5 * (side.getAxis() == Direction.Axis.X ? pos.getZ() : pos.getX()), PLACES);
+            }
+        }
+        return -1;
+    }
+
+    /** The front behind a riser, which the game asks for by itself; the top of the same block is `BRINK`. */
+    @Override
+    public @Nullable ResourceLocation getOverlayTexture(FluidState state, BlockAndTintGetter level, BlockPos pos) {
+        int step = step(level, pos);
+        return step < 0 ? null : FALL[step];
+    }
+
     @Override
     public ResourceLocation getStillTexture() {
         return STILL[0][0];
@@ -71,6 +94,10 @@ final class DeepLavaLook implements IClientFluidTypeExtensions {
 
     @Override
     public ResourceLocation getFlowingTexture(FluidState state, BlockAndTintGetter level, BlockPos pos) {
+        int step = step(level, pos);
+        if (step >= 0) {
+            return BRINK[step];
+        }
         boolean falls = state.getValue(FlowingFluid.FALLING) || SubLevelAdapter.getNeighborState(level, pos, pos.below()).getFluidState().getType() instanceof DeepLava;   // or pours over an edge
         return falls ? FALL[Math.floorMod(-pos.getY() + (alone(level, pos) ? 3 * pos.getX() + 5 * pos.getZ() : 0), PLACES)] : RUN[along(pos, state.getFlow(level, pos))];
     }

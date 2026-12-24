@@ -33,6 +33,17 @@ class DeepLavaTest(unittest.TestCase):
             np.testing.assert_array_equal(a[:-1], b[1:])
             np.testing.assert_array_equal(a, top_first(f"{way}_3", 1.0))
 
+    def test_on_a_stair_the_stream_runs_through(self) -> None:
+        """As the game cuts them: a top out of the middle, mirrored against the front; a front from an eighth of a block down. With each step two places on."""
+        low, half = PX // 8, PX // 2
+        whole = np.concatenate([top_first(f"fall_{k}")[:PX, :PX] for k in range(PLACES)] * 2)
+        for t in (0, 5 / (PLACES * PX)):
+            for k in range(PLACES):
+                top = top_first(f"brink_{k}", t)[half:half + PX, half:half + PX][:, ::-1]
+                front = top_first(f"fall_{k}", t)[low:PX, :PX]
+                start = (PX * k - PX + low - round(PLACES * PX * t)) % (PLACES * PX)
+                np.testing.assert_array_equal(whole[start:start + 2 * PX - low], np.concatenate([top, front]))
+
     def test_streams_side_by_side_and_pools_show_no_seam(self) -> None:
         stream = np.concatenate([top_first(f"run_{k}")[:PX] for k in range(0, PLACES)])
         pool = np.concatenate([np.concatenate([top_first(f"pool_{x}_{z}") for x in range(POOL)], 1) for z in range(POOL)])
