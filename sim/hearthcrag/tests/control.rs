@@ -652,9 +652,56 @@ fn nonsense_is_forgotten() {
         }
     }
 
+    // Neither a control that makes no sense nor bad news of what was given.
+    let (env, hands) = (Env::default(), Default::default());
+    let auto = Auto::human(2);
+    let (mut hurt, mut clean) = (Pilot::default(), Pilot::default());
+    let mut t = Thrusters::new(&makes, &all).unwrap();
+    for bad in [
+        Auto {
+            strength: nan,
+            ..auto
+        },
+        Auto {
+            strength: -1.0,
+            slow: 0.0,
+            ..auto
+        },
+        Auto {
+            slow: nan,
+            wheel: nan,
+            generation: 200,
+            ..auto
+        },
+    ] {
+        let want = hurt.steer(&ship, &env, &can, &MANNER, &bad, hands).want;
+        assert!(want.push.is_finite() && want.turn.is_finite(), "{bad:?}");
+    }
+    let nonsense = Wrench {
+        push: DVec3::ZERO,
+        turn: DVec3::splat(nan),
+    };
+    hurt.told(&ship, &env, nonsense);
+    let mut last = [Wrench::default(); 2];
+    for _ in 0..100 {
+        for (pilot, last) in [&mut hurt, &mut clean].into_iter().zip(&mut last) {
+            let order = pilot.steer(&ship, &env, &can, &MANNER, &auto, hands);
+            pilot.told(&ship, &env, t.share_out(&ship, &order));
+            *last = order.want;
+        }
+    }
+    let [a, b] = last;
+    let weight = ship.mass() * G;
+    assert!((a.push - b.push).length() < 1e-2 * weight, "{a:?} {b:?}");
+    assert!((a.turn - b.turn).length() < 1e-2 * weight, "{a:?} {b:?}");
+
     // What can never be computed with is refused at once, by its number.
     let with = |t: Thruster| Thrusters::new(&makes, &[all[0], t]).err();
     assert_eq!(with(all[0]), Some(1), "a cell twice");
+    for far in [i32::MIN, i32::MAX] {
+        let at = [far, 0, 0];
+        assert_eq!(with(Thruster { at, ..all[1] }), Some(1));
+    }
     assert_eq!(with(Thruster { make: 9, ..all[1] }), Some(1));
     assert_eq!(
         with(Thruster {
@@ -698,14 +745,20 @@ fn levers_taken_over_change_nothing() {
     let hull = Hull::build(&solid_box([14, 5, 7]), palette()).unwrap();
     let mut ship = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
     let (makes, all) = kit(ship.mass(), 1);
-    for (speed, climbs, engine) in [
-        (20.0, 5.0, 0.8),
-        (20.0, -9.0, -0.5),
-        (-10.0, 0.0, 1.0),
-        (0.0, 0.0, 0.3),
+    // The same with engines that point astern, and so push her back at full power.
+    let mut aft = all.clone();
+    let mains = aft.iter_mut().filter(|t| t.make == 0);
+    mains.for_each(|t| t.way = -t.way);
+    for (speed, climbs, engine, all) in [
+        (20.0, 5.0, 0.8, &all),
+        (20.0, -9.0, -0.5, &all),
+        (-10.0, 0.0, 1.0, &all),
+        (0.0, 0.0, 0.3, &all),
+        (20.0, 0.0, -0.7, &aft),
+        (-5.0, 0.0, 0.4, &aft),
     ] {
         ship.vel = DVec3::new(speed, climbs, 0.0);
-        let mut t = Thrusters::new(&makes, &all).unwrap();
+        let mut t = Thrusters::new(&makes, all).unwrap();
         let hold = |levers| Order {
             want: Wrench::default(),
             weights: [1e-9; 6],

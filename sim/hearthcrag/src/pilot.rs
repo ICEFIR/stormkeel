@@ -124,6 +124,19 @@ impl Auto {
     }
 }
 
+impl Auto {
+    /// The same with numbers that can be computed with.
+    fn tamed(&self) -> Self {
+        Self {
+            generation: self.generation.min(3),
+            slow: tame(self.slow, 0.01, 100.0, 1.0),
+            strength: tame(self.strength, 0.0, 1.0, 0.0),
+            wheel: tame(self.wheel, 0.0, 100.0, 0.0),
+            ..*self
+        }
+    }
+}
+
 /// Seconds after which a control has learned about what pushes the ship.
 const LEARNS: f64 = 0.4;
 /// Sine of the list that nobody helps against by hand. Beyond it she is held.
@@ -215,7 +228,9 @@ impl Pilot {
         let faster = ship.rot * given.push / ship.mass() - DVec3::Y * env.gravity;
         let own = ship.spin.cross(ship.world_inertia() * ship.spin);
         let turning = ship.inv_world_inertia() * (ship.rot * given.turn - own);
-        self.before = Some([ship.vel, ship.spin, faster, turning]);
+        // From what is no number nothing can be learned.
+        let sample = [ship.vel, ship.spin, faster, turning];
+        self.before = sample.iter().all(|v| v.is_finite()).then_some(sample);
     }
 
     /// What is to be done in the next tick. Below the second generation the levers count, above it the wish.
@@ -228,7 +243,7 @@ impl Pilot {
         auto: &Auto,
         (levers, wish): (Levers, Wish),
     ) -> Order {
-        let env = &env.tamed();
+        let (env, auto) = (&env.tamed(), &auto.tamed());
         let (manner, levers, wish) = (&manner.tamed(), levers.tamed(), wish.tamed());
         self.learn(ship, auto);
         let (mass, pos, vel, spin) = (ship.mass(), ship.pos, ship.vel, ship.spin);
