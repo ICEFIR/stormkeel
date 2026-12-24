@@ -56,6 +56,7 @@ STATES: dict[str, tuple[str, dict[str, int], str]] = {
 STATES["vein"] = STATES["tone"]
 STATES |= {"rune": ("lit", {"false": 0, "true": 7}, "false"), "inlay": ("glow", {"dark": 0, "dull": 2, "lit": 7}, "dull"), "line": ("glow", {"0": 0, "1": 3, "2": 6, "3": 10}, "2"), "crust": ("crust", {"lake": 15, "rim": 10, "set": 3, "furnace": 15, "blaze": 15}, "lake"), "lights": ("lights", {"white": 6, "blue": 6, "amber": 6}, "white")}
 STATES["half_line"] = STATES["line"]
+STATES["glass_pipe"] = ("filled", {"false": 0, "true": 15}, "false")   # with lava in it
 TEMPERS = ("black", "soot", "smoke", "plain", "warm", "straw", "violet", "dusk", "blue")   # what heat did to steel; the tiles are drawn for just these
 PLANKS = ("run", "butt", "up_run", "up_butt")   # a block of a level or an upright plank, and one where such a plank ends
 STATES |= {"temper": ("temper", dict.fromkeys(TEMPERS, 0), "plain"), "strake": ("plank", dict.fromkeys(PLANKS, 0), "run")}

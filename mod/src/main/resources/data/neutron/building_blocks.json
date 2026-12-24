@@ -526,7 +526,8 @@
         "filled": "false"
       },
       "light": {
-        "": 0
+        "filled=false": 0,
+        "filled=true": 15
       },
       "tool": "pickaxe",
       "stone_tool": false

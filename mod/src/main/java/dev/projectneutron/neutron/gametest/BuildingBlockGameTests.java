@@ -12,6 +12,7 @@ import dev.projectneutron.neutron.block.ForgeFrameBlock;
 import dev.projectneutron.neutron.block.HeatGlassBlock;
 import dev.projectneutron.neutron.block.HeatGlassFloorBlock;
 import dev.projectneutron.neutron.block.HeatGlassLidBlock;
+import dev.projectneutron.neutron.block.HeatGlassPipeBlock;
 import dev.projectneutron.neutron.block.ClockFaceBlock;
 import dev.projectneutron.neutron.block.CogCrestBlock;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
@@ -231,6 +232,10 @@ public final class BuildingBlockGameTests {
                     : state.hasProperty(SurfaceLine.Half.CORNER) && state.getValue(SurfaceLine.Half.CORNER) ? 2
                     : state.hasProperty(BlockStateProperties.DOWN) && state.getBlock() instanceof SurfaceLine ? (int) SurfaceLine.FACES.values().stream().filter(state::getValue).count() : 1;
                 List<ItemStack> drops = Block.getDrops(state, helper.getLevel(), helper.absolutePos(POS), null, null, pickaxe);
+                if (state.hasProperty(HeatGlassLidBlock.RISER) && state.getValue(HeatGlassLidBlock.RISER) != HeatGlassLidBlock.Riser.NONE) {
+                    helper.assertTrue(drops.size() == 2 && drops.getLast().is(BuildingBlocks.HEAT_GLASS_RISER.asItem()), state + " must drop its riser too, got " + drops);
+                    drops = drops.subList(0, 1);
+                }
                 helper.assertTrue(
                     count == 0 && drops.stream().allMatch(ItemStack::isEmpty) || drops.size() == 1 && drops.getFirst().is(block.asItem()) && drops.getFirst().getCount() == count,
                     state + " must drop itself x" + count + ", got " + drops
@@ -395,6 +400,7 @@ public final class BuildingBlockGameTests {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
                 int wanted = state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
                     : state.hasProperty(ForgeLavaBlock.CRUST) ? Map.of(ForgeLavaBlock.Crust.LAKE, 15, ForgeLavaBlock.Crust.RIM, 10, ForgeLavaBlock.Crust.SET, 3, ForgeLavaBlock.Crust.FURNACE, 15, ForgeLavaBlock.Crust.BLAZE, 15).get(state.getValue(ForgeLavaBlock.CRUST))
+                    : state.hasProperty(HeatGlassPipeBlock.FILLED) ? (state.getValue(HeatGlassPipeBlock.FILLED) ? 15 : 0)
                     : state.hasProperty(GreatClockBlock.PART) ? (state.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0)
                     : state.hasProperty(Fitting.Spire.PART) ? (state.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0)
                     : state.hasProperty(Fitting.Blade.PART) ? Map.of(Fitting.Blade.Part.BUD, 13, Fitting.Blade.Part.FOOT, 14, Fitting.Blade.Part.SHAFT, 12, Fitting.Blade.Part.SHOULDER, 11, Fitting.Blade.Part.TIP, 9).get(state.getValue(Fitting.Blade.PART))

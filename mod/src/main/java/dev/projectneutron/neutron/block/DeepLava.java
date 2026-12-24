@@ -101,17 +101,29 @@ public abstract class DeepLava extends LavaFluid {
         return left <= 0 ? Fluids.EMPTY.defaultFluidState() : getFlowing(left, false);
     }
 
-    /** In a pipe only the lava goes when it no longer comes from above; the game would take the pipe with it. */
+    /**
+     * Lava in a gutter whose way in is gone goes at once, and comes back if it has another, longer one. Otherwise neighbours would feed each other until both
+     * have counted to the end of the reach. In a pipe only the lava goes; the game would take the pipe with it.
+     */
     @Override
     public void tick(Level level, BlockPos pos, FluidState state) {
         BlockState there = level.getBlockState(pos);
         if (!(there.getBlock() instanceof HeatGlassPipeBlock)) {
-            super.tick(level, pos, state);
+            if (cutOff(state, getNewLiquid(level, pos, there))) {
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+            } else {
+                super.tick(level, pos, state);
+            }
         } else if (getNewLiquid(level, pos, there).isEmpty()) {
             level.setBlock(pos, there.setValue(HeatGlassPipeBlock.FILLED, false), 3);
         } else {
             spread(level, pos, state);
         }
+    }
+
+    /** Whether lava that now has a longer way in was fed by a shorter one, or by a fall. */
+    private static boolean cutOff(FluidState old, FluidState now) {
+        return !old.isSource() && !now.isEmpty() && !now.getValue(FALLING) && now.getValue(RUN) > 0 && (old.getValue(FALLING) || old.getValue(RUN) > 0 && old.getValue(RUN) < now.getValue(RUN));
     }
 
     @Override
