@@ -7,6 +7,7 @@ import com.simibubi.create.AllBlocks;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.DeepLava;
+import dev.projectneutron.neutron.block.ForgeLavaBlock;
 import dev.projectneutron.neutron.block.HeatGlassLidBlock;
 import dev.projectneutron.neutron.block.HeatGlassPipeBlock;
 import dev.projectneutron.neutron.block.LavaFields;
@@ -32,8 +33,10 @@ import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
@@ -933,6 +936,33 @@ public final class DeepLavaGameTests {
         helper.setBlock(pool, Blocks.STONE);
         fields.look(helper.getLevel(), helper.absoluteVec(ear));
         helper.assertTrue(fields.fields().stream().anyMatch(field -> field.id() == open.id() && field.size() == 3) && fields.fields().stream().map(LavaFields.Field::id).distinct().count() == 4, "of a pool that falls in two the larger part goes on as the pool");
+        helper.succeed();
+    }
+
+    /** The lava a forge ship is built of sounds by the same rule: only what lies open counts, a stream that reaches it belongs to it, and a lake is heard from farther away. */
+    @GameTest(template = "empty", batch = "deep_lava_lake")
+    public static void aLakeIsHeardFromFarther(GameTestHelper helper) {
+        BlockPos low = new BlockPos(1, 60, 1), high = low.offset(15, 2, 15);
+        clearAfter(helper, low.offset(-1, -1, -1), high.offset(2, 3, 9));
+        BlockPos.betweenClosed(low.offset(-1, -1, -1), high.offset(1, 0, 1)).forEach(at -> helper.setBlock(at, Blocks.STONE));
+        BlockState lake = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "forge_lava")).defaultBlockState();
+        BlockPos.betweenClosed(low, high).forEach(at -> helper.setBlock(at, lake));
+        BlockPos set = high.offset(0, 1, 6);
+        helper.setBlock(set, lake.setValue(ForgeLavaBlock.CRUST, ForgeLavaBlock.Crust.SET));
+        LavaFields fields = new LavaFields();
+        Vec3 over = low.offset(8, 4, 8).getCenter();
+        do {
+            fields.look(helper.getLevel(), helper.absoluteVec(over));
+        } while (fields.isLooking());
+        LavaFields.Field field = fields.fields().getFirst();
+        helper.assertTrue(fields.fields().size() == 1 && field.size() == 256, "of three layers the uppermost 256 should count, not " + field.size() + ", and a set crust not at all");
+        double far = loud(helper, field, over.add(0, 20, 0));
+        helper.assertTrue(Math.abs(far - (1 - 22.0 / LavaFields.LAKE_HEARD)) < 0.02, "22 blocks above the lake it is " + far);
+        helper.setBlock(high.above(), source());   // a stream comes in at the corner
+        do {
+            fields.look(helper.getLevel(), helper.absoluteVec(over));
+        } while (fields.isLooking());
+        helper.assertTrue(fields.fields().size() == 1 && fields.fields().getFirst().id() == field.id(), "lake and stream are one field");
         helper.succeed();
     }
 

@@ -18,8 +18,6 @@ import dev.ryanhcode.sable.sublevel.plot.LevelPlot;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import it.unimi.dsi.fastutil.HashCommon;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongList;
 import net.minecraft.core.BlockPos;
@@ -57,6 +55,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.LongConsumer;
 import java.util.function.Predicate;
@@ -224,23 +223,31 @@ public final class SubLevelAdapter {
         return blocks instanceof Level level ? getNeighborState(level, levelPos, neighborPos) : blocks.getBlockState(neighborPos);
     }
 
-    /**
-     * The blocks of a kind in a cube of the ground or of one ship.
-     *
-     * @param low  the cube's lowest corner in the level
-     * @param wide its sides, in blocks
-     * @param ear  the place in the world it was asked for, as seen from there
-     */
-    public record Near(BlockPos low, int wide, Vec3 ear, IntList places, List<BlockState> states) {
-        /** The number of a block within the cube, as in {@code places}; one more along x adds 1, along y {@code wide} and along z {@code wide * wide}. */
-        public BlockPos at(int place) {
-            return low.offset(place % wide, place / wide % wide, place / wide / wide);
+    /** A cube of sixteen blocks of the ground or of a ship; `corner` is its lowest one in the level. */
+    public record Section(BlockPos corner, LevelChunkSection blocks) {
+        /** Every block of a kind in it. */
+        public void each(Predicate<BlockState> kind, BiConsumer<BlockPos, BlockState> visit) {
+            for (int i = 0; i < 4096; i++) {
+                BlockState state = blocks.getBlockState(i & 15, i >> 8, i >> 4 & 15);
+                if (kind.test(state)) {
+                    visit.accept(corner.offset(i & 15, i >> 8, i >> 4 & 15), state);
+                }
+            }
+        }
+
+        /** What stands beside one of its blocks, as {@link SubLevelAdapter#getNeighborState} says, but mostly without asking whose it is. */
+        public BlockState beside(Level level, BlockPos pos, Direction side) {
+            int x = pos.getX() - corner.getX() + side.getStepX(), y = pos.getY() - corner.getY() + side.getStepY(), z = pos.getZ() - corner.getZ() + side.getStepZ();
+            return ((x | y | z) & ~15) == 0 ? blocks.getBlockState(x, y, z) : getNeighborState(level, pos, pos.relative(side));
         }
     }
 
+    /** What of the ground or of one ship lies in a cube; `low` is its lowest corner in the level. */
+    public record Near(BlockPos low, List<Section> sections) {}
+
     /**
-     * Every loaded block of a kind for at least so far around a place in the world, on the ground and aboard every ship as it lies now; it loads
-     * nothing. Where there is none it costs little, for a chunk knows by sections what kinds it has.
+     * Where a kind of blocks may be found so far around a place in the world, on the ground and aboard every ship as it lies now. It loads nothing
+     * and costs little, for a chunk knows by sections what kinds it has; to go through the blocks is left to who asks.
      */
     public static List<Near> near(Level level, Vec3 world, int reach, Predicate<BlockState> kind) {
         List<Near> found = new ArrayList<>();
@@ -257,31 +264,22 @@ public final class SubLevelAdapter {
         return found;
     }
 
-    private static void nearIn(Level level, Vec3 ear, int reach, BiFunction<Integer, Integer, LevelChunk> chunks, Predicate<BlockState> kind, List<Near> found) {
-        int wide = 2 * reach + 1;
-        BlockPos low = BlockPos.containing(ear).offset(-reach, -reach, -reach), high = low.offset(wide - 1, wide - 1, wide - 1);
-        Near near = new Near(low, wide, ear, new IntArrayList(), new ArrayList<>());
+    private static void nearIn(Level level, Vec3 middle, int reach, BiFunction<Integer, Integer, LevelChunk> chunks, Predicate<BlockState> kind, List<Near> found) {
+        BlockPos low = BlockPos.containing(middle).offset(-reach, -reach, -reach), high = low.offset(2 * reach, 2 * reach, 2 * reach);
+        List<Section> sections = new ArrayList<>();
         for (int chunkX = low.getX() >> 4; chunkX <= high.getX() >> 4; chunkX++) {
             for (int chunkZ = low.getZ() >> 4; chunkZ <= high.getZ() >> 4; chunkZ++) {
                 LevelChunk chunk = chunks.apply(chunkX, chunkZ);
                 for (int y = Math.max(low.getY() >> 4, level.getMinSection()); chunk != null && y <= Math.min(high.getY() >> 4, level.getMaxSection() - 1); y++) {
                     LevelChunkSection section = chunk.getSection(chunk.getSectionIndexFromSectionY(y));
-                    if (section.hasOnlyAir() || !section.maybeHas(kind)) {
-                        continue;
-                    }
-                    BlockPos corner = new BlockPos(chunkX << 4, y << 4, chunkZ << 4);
-                    for (BlockPos at : BlockPos.betweenClosed(BlockPos.max(low, corner), BlockPos.min(high, corner.offset(15, 15, 15)))) {
-                        BlockState state = section.getBlockState(at.getX() & 15, at.getY() & 15, at.getZ() & 15);
-                        if (kind.test(state)) {
-                            near.places.add(at.getX() - low.getX() + wide * (at.getY() - low.getY() + wide * (at.getZ() - low.getZ())));
-                            near.states.add(state);
-                        }
+                    if (!section.hasOnlyAir() && section.maybeHas(kind)) {
+                        sections.add(new Section(new BlockPos(chunkX << 4, y << 4, chunkZ << 4), section));
                     }
                 }
             }
         }
-        if (!near.places.isEmpty()) {
-            found.add(near);
+        if (!sections.isEmpty()) {
+            found.add(new Near(low, sections));
         }
     }
 

@@ -2346,7 +2346,8 @@
   "data/neutron/recipe/worn_iron_slab_from_stonecutting.json",
   "data/neutron/recipe/worn_iron_slope.json",
   "data/neutron/recipe/worn_iron_slope_from_stonecutting.json",
-  "data/neutron/tags/block/crystal_conduit_ends.json"
+  "data/neutron/tags/block/crystal_conduit_ends.json",
+  "data/neutron/tags/block/sounds_like_lava.json"
  ],
  "tags": {
   "data/minecraft/tags/block/mineable/pickaxe.json": [

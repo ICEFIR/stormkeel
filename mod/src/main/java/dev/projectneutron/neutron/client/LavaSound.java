@@ -22,9 +22,9 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
-/** What one hears of deep lava: one quiet loop for each of the {@link LavaFields} near by, however many blocks it has, and a last gulp when one runs dry. */
+/** What one hears of lava: one quiet loop for each of the {@link LavaFields} near by, however many blocks it has, and a last gulp when one runs dry. */
 final class LavaSound {
-    /** Ticks from the beginning of one look at the blocks to the next. */
+    /** Ticks from the end of one look at the blocks to the next. */
     private static final int LOOK = 10;
     /** So many loops sound at once, those that fade out counted. */
     private static final int VOICES = 3;
@@ -36,7 +36,7 @@ final class LavaSound {
     private static final LavaFields FIELDS = new LavaFields();
     private static final Map<Integer, Voice> LOOPS = new HashMap<>();
     private static @Nullable Level heardIn;
-    private static int ticks;
+    private static int ticks, rest;
 
     private LavaSound() {}
 
@@ -123,7 +123,10 @@ final class LavaSound {
             heardIn = game.level;
         }
         Vec3 ear = game.gameRenderer.getMainCamera().getPosition();
-        if (ticks++ % LOOK == 0 || FIELDS.isLooking()) {
+        ticks++;
+        rest = FIELDS.isLooking() ? 0 : rest - 1;
+        if (rest <= 0) {
+            rest = LOOK;
             LavaFields.Tone dry = FIELDS.look(game.level, ear);
             if (dry != null) {
                 game.getSoundManager().play(new Voice(game.level, NeutronSounds.LAVA_DRAIN.get(), false, dry, 1));

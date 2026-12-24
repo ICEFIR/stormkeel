@@ -1,9 +1,12 @@
 package dev.projectneutron.neutron.block;
 
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.compat.SubLevelAdapter.Near;
+import dev.projectneutron.neutron.compat.SubLevelAdapter.Section;
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
@@ -14,24 +17,30 @@ import java.util.Arrays;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The {@link DeepLava} around somebody's ear, by fields: whatever hangs together, over a corner too, is one and sounds as one. A pool, a stair and
+ * The {@link DeepLava} and other lava around somebody's ear, by fields: whatever hangs together, over a corner too, is one and sounds as one. A pool, a stair and
  * the pipes that feed them are a single field. It only looks and changes nothing, and at a very large field it looks for several ticks.
  */
 public final class LavaFields {
-    /** So far one hears it, in blocks. */
-    public static final int HEARD = 16;
-    /** So far around the ear it is looked at. That is farther than it is heard, for what looks parted at the edge may hang together beyond. */
-    private static final int SEEN = 22;
+    /** The blocks that sound like flowing lava. */
+    private static final TagKey<Block> SOUNDS = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "sounds_like_lava"));
+    /** So far one hears it, in blocks, and so far a lake: a field of which so many blocks lie open around the ear. */
+    public static final int HEARD = 16, LAKE_HEARD = 32, LAKE = 200;
+    /** So far around the ear it is looked at. */
+    private static final int SEEN = LAKE_HEARD + 2;
     /** How loud it is behind glass, beside 1 in the open. */
     public static final float BEHIND_GLASS = 0.6f;
-    /** So many blocks are gone through in one tick. A hall has fewer, so it is looked at in one go. */
+    /** So many blocks are gone through in one tick, or a little more. The streams of a hall have fewer, so they are looked at in one go. */
     private static final int A_TICK = 2000;
     /** So many blocks have to run dry before one hears it, and so many ticks without any end it. */
     private static final int A_DRAIN = 4, OVER = 60;
@@ -63,10 +72,10 @@ public final class LavaFields {
         /** The nearest of it says how loud it is. It comes from where most of what one hears lies: from beside a pool that is the pool, from between two streams the middle. */
         public Tone at(Level level, Vec3 ear) {
             Vec3 corner = Vec3.atLowerCornerOf(first), here = SubLevelAdapter.asSeenFrom(level, first, ear).subtract(corner);
-            double most = 0, sum = 0, x = 0, y = 0, z = 0;
+            double most = 0, sum = 0, x = 0, y = 0, z = 0, reach = audible.size() / 4 < LAKE ? HEARD : LAKE_HEARD;
             for (int i = 0; i < audible.size(); i += 4) {
                 double cx = audible.getFloat(i), cy = audible.getFloat(i + 1), cz = audible.getFloat(i + 2);
-                double loud = audible.getFloat(i + 3) * Math.max(0, 1 - Math.sqrt(here.distanceToSqr(cx, cy, cz)) / HEARD), weight = loud * loud * loud;
+                double loud = audible.getFloat(i + 3) * Math.max(0, 1 - Math.sqrt(here.distanceToSqr(cx, cy, cz)) / reach), weight = loud * loud * loud;
                 most = Math.max(most, loud);
                 sum += weight;
                 x += weight * cx;
@@ -84,24 +93,23 @@ public final class LavaFields {
         private final List<Field> fields = new ArrayList<>();
     }
 
-    /** One look, which may take several ticks: first cube by cube what hangs together, then what of the look before has run dry. */
+    /** One look, which may take many ticks: for the ground and then each ship what lava there is and what of it hangs together, at last what of the look before has run dry. */
     private final class Look {
         private static final int WIDE = 2 * SEEN + 3;   // with an empty rim
-        private final Vec3 ear;
+        /** To go through a section costs as much as so many blocks of lava. */
+        private static final int A_SECTION = 300;
         private final List<Near> cubes;
         private final Lava lava = new Lava();
+        /** The lava of this cube: where in the grid, which block, how loud from close by. */
+        private final IntArrayList spots = new IntArrayList();
+        private final List<BlockState> states = new ArrayList<>();
+        private final FloatArrayList louds = new FloatArrayList();
         private final IntArrayFIFOQueue open = new IntArrayFIFOQueue();
         private final IntSet dried = new IntOpenHashSet();
-        private int cube = -1, next, compared, gone;
+        private int cube, section, next, compared, gone;
 
         private Look(Level level, Vec3 ear) {
-            this.ear = ear;
-            this.cubes = SubLevelAdapter.near(level, ear, SEEN, state -> state.getFluidState().getType() instanceof DeepLava);
-        }
-
-        private static int spot(Near near, int i) {
-            int place = near.places().getInt(i), wide = near.wide();
-            return 1 + place % wide + WIDE * (1 + place / wide % wide + WIDE * (1 + place / wide / wide));
+            this.cubes = SubLevelAdapter.near(level, ear, SEEN, LavaFields::sounds);
         }
 
         private static BlockPos at(Near near, int spot) {
@@ -112,54 +120,72 @@ public final class LavaFields {
         private boolean goOn(Level level, int blocks) {
             int left = blocks;
             while (left > 0) {
-                if (!open.isEmpty()) {
-                    visit(level, cubes.get(cube), open.dequeueInt());
-                    left--;
-                } else if (cube >= 0 && next < cubes.get(cube).places().size()) {
-                    Near near = cubes.get(cube);
-                    int spot = spot(near, next++);
-                    if (grid[spot] > 0) {
-                        lava.fields.add(new Field(at(near, spot)));
-                        grid[spot] = -grid[spot];
-                        open.enqueue(spot);
+                if (cube == cubes.size()) {
+                    if (compared == last.running.size()) {
+                        return true;
                     }
-                } else if (cube + 1 < cubes.size()) {
-                    fill(cube, false);
-                    fill(++cube, true);
-                    next = 0;
-                } else if (compared < last.running.size()) {
                     long key = last.running.getLong(compared++);
                     left--;
                     if (!lava.field.containsKey(key) && ranDry(level, BlockPos.of(key))) {
                         gone++;
                         dried.add(last.field.get(key));
                     }
+                    continue;
+                }
+                Near near = cubes.get(cube);
+                if (section < near.sections().size()) {
+                    int before = spots.size();
+                    gather(level, near, near.sections().get(section++));
+                    left -= A_SECTION + spots.size() - before;
+                } else if (!open.isEmpty()) {
+                    visit(near, open.dequeueInt());
+                    left--;
+                } else if (next < spots.size()) {
+                    int spot = spots.getInt(next++);
+                    if (grid[spot] > 0) {
+                        lava.fields.add(new Field(at(near, spot)));
+                        grid[spot] = -grid[spot];
+                        open.enqueue(spot);
+                    }
                 } else {
-                    fill(cube, false);
-                    return true;
+                    spots.forEach(spot -> grid[spot] = 0);
+                    spots.clear();
+                    states.clear();
+                    louds.clear();
+                    section = next = 0;
+                    cube++;
                 }
             }
             return false;
         }
 
-        private void fill(int cube, boolean in) {
-            if (cube >= 0 && cube < cubes.size()) {
-                Near near = cubes.get(cube);
-                for (int i = 0; i < near.places().size(); i++) {
-                    grid[spot(near, i)] = in ? i + 1 : 0;
+        private void gather(Level level, Near near, Section section) {
+            section.each(LavaFields::sounds, (pos, state) -> {
+                int x = pos.getX() - near.low().getX(), y = pos.getY() - near.low().getY(), z = pos.getZ() - near.low().getZ();
+                if (Math.min(x, Math.min(y, z)) < 0 || Math.max(x, Math.max(y, z)) > 2 * SEEN) {
+                    return;
                 }
-            }
+                float loud = loud(level, section, pos, state);
+                if (loud > 0 || state.getFluidState().getType() instanceof DeepLava) {   // of a lake that is built of blocks only the surface counts
+                    int spot = 1 + x + WIDE * (1 + y + WIDE * (1 + z));
+                    spots.add(spot);
+                    states.add(state);
+                    louds.add(loud);
+                    grid[spot] = spots.size();
+                }
+            });
         }
 
         /** One block of the field that is being gone through; its number in the grid is negative by now. */
-        private void visit(Level level, Near near, int spot) {
+        private void visit(Near near, int spot) {
             Field field = lava.fields.getLast();
             BlockPos pos = at(near, spot);
             long key = pos.asLong();
-            BlockState state = near.states().get(-grid[spot] - 1);
+            int number = -grid[spot] - 1;
+            FluidState liquid = states.get(number).getFluidState();
             field.size++;
             lava.field.put(key, lava.fields.size() - 1);
-            if (!state.getFluidState().isSource()) {
+            if (!liquid.isEmpty() && !liquid.isSource()) {
                 lava.running.add(key);
             }
             if (last.field.containsKey(key)) {
@@ -176,31 +202,35 @@ public final class LavaFields {
                     }
                 }
             }
-            Vec3 middle = pos.getCenter();
-            double far = HEARD + 3;   // the ear moves on before the next look
-            float loud = middle.distanceToSqr(near.ear()) < far * far ? loud(level, pos, state, spot) : 0;
-            if (loud > 0) {
-                field.audible.addAll(FloatArrayList.of((float) (middle.x - field.first.getX()), (float) (middle.y - field.first.getY()), (float) (middle.z - field.first.getZ()), loud));
+            if (louds.getFloat(number) > 0) {
+                Vec3 middle = pos.getCenter().subtract(Vec3.atLowerCornerOf(field.first));
+                field.audible.add((float) middle.x);
+                field.audible.add((float) middle.y);
+                field.audible.add((float) middle.z);
+                field.audible.add(louds.getFloat(number));
             }
         }
+    }
 
-        /** One hears it where air lies on it, less where only glass does, and not at all from within a wall or from under more lava. */
-        private float loud(Level level, BlockPos pos, BlockState state, int spot) {
-            float most = 0;
-            for (Direction side : ROUND) {
-                if (grid[spot + side.getStepX() + WIDE * (side.getStepY() + WIDE * side.getStepZ())] == 0) {
-                    BlockPos beside = pos.relative(side);
-                    BlockState there = SubLevelAdapter.getNeighborState(level, pos, beside);
-                    if (there.isAir() && state.getBlock() instanceof LiquidBlock) {
-                        return 1;
-                    }
-                    if (!there.isSolidRender(level, beside) && !(there.getFluidState().getType() instanceof DeepLava)) {
-                        most = BEHIND_GLASS;
-                    }
-                }
+    /** Whether one hears this block: of the kinds that sound like lava only what is hot and flows, so no empty pipe and no crust that has set. */
+    private static boolean sounds(BlockState state) {
+        return state.is(SOUNDS) && (state.getFluidState().getType() instanceof DeepLava
+            || !(state.getBlock() instanceof HeatGlassPipeBlock) && (!state.hasProperty(ForgeLavaBlock.CRUST) || state.getValue(ForgeLavaBlock.CRUST).isOpen()));
+    }
+
+    /** One hears it where air lies on it, less where only glass does, and not at all from within a wall or from under more lava. */
+    private static float loud(Level level, Section section, BlockPos pos, BlockState state) {
+        float most = 0;
+        for (Direction side : ROUND) {
+            BlockState there = section.beside(level, pos, side);
+            if (there.isAir() && !(state.getBlock() instanceof HeatGlassPipeBlock)) {
+                return 1;
             }
-            return most;
+            if (most == 0 && !sounds(there) && !there.isSolidRender(level, pos.relative(side))) {
+                most = BEHIND_GLASS;
+            }
         }
+        return most;
     }
 
     private static final Direction[] ROUND = {Direction.UP, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.DOWN};
