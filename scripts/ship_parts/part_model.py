@@ -53,11 +53,13 @@ Span = tuple[Sequence[float], Sequence[float]]
 
 class Look(NamedTuple):
     """A material of the game: a block by its name and state, and the light it gives by itself, 0 to 15. With `tile` all its sides show
-    that texture instead, for metal without the frame that a single block has."""
+    that texture instead, for metal without the frame that a single block has. With a `spot`, a part of its picture (left, top, right,
+    bottom, each 0 to 1), every face shows just that part, whole and upright: one drawing for one face."""
 
     block: str
     light: int = 0
     tile: str = ""
+    spot: tuple[float, float, float, float] | None = None
 
 
 class Sheet(NamedTuple):
@@ -120,20 +122,33 @@ def _flat(quad: np.ndarray) -> list[np.ndarray]:
     return [quad]
 
 
-def _cut(poly: np.ndarray, sides: dict[str, Side], light: int) -> list[Face]:
-    """A face in pieces that each lie on one tile of its texture: in the game's atlas a texture cannot go on beyond its edge. On a
-    slanting face the tiles run down the slope."""
+def _laid(poly: np.ndarray, sides: dict[str, Side]) -> tuple[Side, np.ndarray, np.ndarray]:
+    """The side of a block that a face shows, and the ways to the right and down on it. On a slanting face they run down the slope."""
     n = _normal(poly)
-    size = np.linalg.norm(n)
-    if size < THIN:
-        return []
-    n = n / size
+    n = n / np.linalg.norm(n)
     side = sides[max(SIDES, key=lambda s: float(np.dot(SIDES[s][0], n)))]
     right, down = np.array(side.right, float), np.array(side.down, float)
     down -= n * (n @ down)
     down /= np.linalg.norm(down)
     right -= n * (n @ right) + down * (down @ right)
-    right /= np.linalg.norm(right)
+    return side, right / np.linalg.norm(right), down
+
+
+def _spread(poly: np.ndarray, sides: dict[str, Side], look: Look) -> list[Face]:
+    """A face with the look's spot of the picture spread over all of it."""
+    if np.linalg.norm(_normal(poly)) < THIN:
+        return []
+    side, right, down = _laid(poly, sides)
+    at, low, high = np.column_stack([poly @ right, poly @ down]), np.array(look.spot[:2]), np.array(look.spot[2:])
+    uv = low + (at - at.min(0)) / np.ptp(at, 0) * (high - low)
+    return [Face(side.texture, look.light, poly[at], uv[at]) for at in ([0, *range(i, min(i + 3, len(poly)))] for i in range(1, len(poly) - 1, 2))]
+
+
+def _cut(poly: np.ndarray, sides: dict[str, Side], light: int) -> list[Face]:
+    """A face in pieces that each lie on one tile of its texture: in the game's atlas a texture cannot go on beyond its edge."""
+    if np.linalg.norm(_normal(poly)) < THIN:
+        return []
+    side, right, down = _laid(poly, sides)
     out = []
     for strip in _strips(poly, poly @ right + side.offset[0]):
         for piece in _strips(strip, strip @ down + side.offset[1]):
@@ -264,7 +279,7 @@ def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Texture
         for group in mesh.faces(m):
             for poly in group[..., GAME]:
                 for flat in _flat(poly):
-                    out += _cut(flat, sides, look.light)
+                    out += _spread(flat, sides, look) if look.spot else _cut(flat, sides, look.light)
     return out
 
 
