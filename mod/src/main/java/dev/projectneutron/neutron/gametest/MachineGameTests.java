@@ -57,7 +57,7 @@ public final class MachineGameTests {
     private static MachineFootEntity machine(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(new BlockPos(2, 40, 2));
-        ModuleGameTests.load(level, at);
+        Awake.land(helper, at, 16);
         whenOver(helper, () -> BlockPos.betweenClosed(at.offset(-14, -8, -14), at.offset(14, 20, 14)).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState())));
         BlockPos.betweenClosed(at.offset(-10, -1, -10), at.offset(10, -1, 10)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
         Machines.learn(ID, JSON, "");

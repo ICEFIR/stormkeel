@@ -104,12 +104,17 @@ public final class DeepLavaGameTests {
         return out;
     }
 
-    /** Cuts the cells out of solid stone and pours lava into the first. */
+    /** Cuts the cells out of solid stone and pours lava into the first, on land that runs. */
     private static void cut(GameTestHelper helper, List<BlockPos> cells) {
+        List<BlockPos> places = cells.stream().map(helper::absolutePos).toList();
+        Awake.land(helper, places.stream().reduce(BlockPos::min).orElseThrow(), places.stream().reduce(BlockPos::max).orElseThrow());
+        hew(helper, cells);
+    }
+
+    /** The same on land that somebody else holds. */
+    private static void hew(GameTestHelper helper, List<BlockPos> cells) {
         clearAfter(helper, cells.stream().reduce(BlockPos::min).orElseThrow().offset(-2, -2, -2), cells.stream().reduce(BlockPos::max).orElseThrow().offset(2, 2, 2));
         for (BlockPos cell : cells) {
-            BlockPos at = helper.absolutePos(cell);
-            helper.getLevel().setChunkForced(SectionPos.blockToSectionCoord(at.getX()), SectionPos.blockToSectionCoord(at.getZ()), true);   // the runner lets go of it after the batch
             for (BlockPos wall : BlockPos.betweenClosed(cell.offset(-1, -1, -1), cell.offset(1, 1, 1))) {
                 if (!cells.contains(wall)) {
                     helper.setBlock(wall, Blocks.STONE);
@@ -381,6 +386,7 @@ public final class DeepLavaGameTests {
     private static ServerSubLevel ship(GameTestHelper helper, BlockPos dock, BlockPos low, BlockPos high) {
         ServerLevel level = helper.getLevel();
         List<BlockPos> floor = BlockPos.betweenClosedStream(low.offset(-8, -2, -8), new BlockPos(high.getX() + 8, low.getY() - 2, high.getZ() + 8)).map(BlockPos::immutable).toList();
+        Awake.land(helper, floor.getFirst(), floor.getLast());   // nobody moves in a chunk beside the test's own, and nobody burns there
         floor.forEach(at -> level.setBlock(at, Blocks.IRON_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS));
         whenOver(helper, () -> floor.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
         List<BlockPos> all = BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).filter(at -> !level.getBlockState(at).isAir()).toList();
@@ -542,25 +548,28 @@ public final class DeepLavaGameTests {
         int x = SectionPos.blockToSectionCoord(helper.absolutePos(corner).getX()), z = SectionPos.blockToSectionCoord(helper.absolutePos(corner).getZ());
         Runnable gone = () -> helper.assertTrue(level.getChunkSource().getChunkNow(x + 3, z) == null, "the ground of the near spring must be gone");
         helper.assertTrue((helper.absolutePos(corner).getX() & 15) == 0 && helper.absolutePos(at).getX() >> 4 == x + 1 && helper.absolutePos(near).getX() >> 4 == x + 3, "each must lie in its chunk");
-        cut(helper, cells);
+        for (int i = 0; i <= 3; i++) {
+            Awake.hold(level, x + i, z, true);   // the runner lets go of them after the batch
+        }
+        hew(helper, cells);
         helper.setBlock(near, source());
-        level.setChunkForced(x + 1, z, false);
-        level.setChunkForced(x + 2, z, false);
+        Awake.hold(level, x + 1, z, false);
+        Awake.hold(level, x + 2, z, false);
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(run(helper, at) == 20 && run(helper, dry) == 4, "each counts from the spring that is nearer")).thenExecuteAfter(4 * REST, () -> {
             rests(helper, cells);
-            level.setChunkForced(x + 3, z, false);
+            Awake.hold(level, x + 3, z, false);
         }).thenWaitUntil(gone).thenExecute(() -> level.scheduleTick(helper.absolutePos(at), NeutronBlocks.RUNNING_DEEP_LAVA_FLUID.get(), 1)).thenExecuteAfter(REST, () -> {
             gone.run();
             helper.assertTrue(run(helper, at) == 22, "it should count from the far spring, not " + helper.getBlockState(at));
             helper.assertTrue(SubLevelAdapter.getLoadedNeighborState(level, helper.absolutePos(near.west(3)), helper.absolutePos(near)) == null, "ground that is not loaded has nothing to show");
             gone.run();
-            level.setChunkForced(x + 3, z, true);
-        }).thenWaitUntil(() -> helper.assertTrue(run(helper, at) == 20, "nobody touched it, and it should count from the near spring again")).thenExecute(() -> level.setChunkForced(x + 3, z, false)).thenWaitUntil(gone)
+            Awake.hold(level, x + 3, z, true);
+        }).thenWaitUntil(() -> helper.assertTrue(run(helper, at) == 20, "nobody touched it, and it should count from the near spring again")).thenExecute(() -> Awake.hold(level, x + 3, z, false)).thenWaitUntil(gone)
             .thenExecute(() -> helper.setBlock(far, Blocks.STONE)).thenExecuteAfter(600, () -> {
                 gone.run();
                 helper.assertTrue(helper.getBlockState(dry).isAir(), "no spring can reach it here, there stands " + helper.getBlockState(dry));
                 lava(helper, at);
-                level.setChunkForced(x + 3, z, true);
+                Awake.hold(level, x + 3, z, true);
             }).thenExecuteAfter(300, () -> {
                 helper.assertTrue(run(helper, at) == 20, "the near spring feeds it, not " + helper.getBlockState(at));
                 helper.setBlock(near, Blocks.STONE);
@@ -572,11 +581,10 @@ public final class DeepLavaGameTests {
     public static void inTheOpenItRunsAsFarAsLava(GameTestHelper helper) {
         BlockPos ours = new BlockPos(5, 30, 5), games = ours.above(8);
         clearAfter(helper, ours.offset(-5, -1, -5), games.offset(5, 0, 5));
+        Awake.land(helper, helper.absolutePos(ours), 5);
         for (BlockPos middle : List.of(ours, games)) {
             for (BlockPos at : BlockPos.betweenClosed(middle.offset(-5, -1, -5), middle.offset(5, -1, 5))) {
                 helper.setBlock(at, Blocks.STONE);
-                BlockPos there = helper.absolutePos(at);
-                helper.getLevel().setChunkForced(SectionPos.blockToSectionCoord(there.getX()), SectionPos.blockToSectionCoord(there.getZ()), true);
             }
         }
         helper.setBlock(ours, source());
@@ -664,9 +672,10 @@ public final class DeepLavaGameTests {
     @GameTest(template = "empty", batch = "deep_lava_pipe_ship", timeoutTicks = 400)
     public static void aboardOnlyWhoIsInThePipeBurns(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(4, 40, 4)), low = dock.offset(-2, -1, -2), high = dock.offset(4, 1, 2);
+        BlockPos near = new BlockPos(4, 40, 4), corner = near.east(15 - (helper.absolutePos(near).getX() & 15));   // at the end of a chunk, so that the pool always lies in the next one
+        BlockPos dock = helper.absolutePos(corner), low = dock.offset(-2, -1, -2), high = dock.offset(4, 1, 2);
         BlockState full = BuildingBlocks.HEAT_GLASS_PIPE.get().defaultBlockState().setValue(HeatGlassPipeBlock.FILLED, true);
-        clearAfter(helper, new BlockPos(2, 39, 2), new BlockPos(8, 41, 6));
+        clearAfter(helper, corner.offset(-2, -1, -2), corner.offset(4, 1, 2));
         BlockPos.betweenClosed(low, new BlockPos(high.getX(), low.getY(), high.getZ())).forEach(at -> level.setBlock(at, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS));
         level.setBlock(dock, full, Block.UPDATE_CLIENTS);
         BlockPos pool = new BlockPos(3, 0, 0);
@@ -707,7 +716,10 @@ public final class DeepLavaGameTests {
                 helper.assertTrue(unharmed(who.get(name)), "the glass should hurt nobody " + name + " on a ship turned by " + turned[0]);
             }
             for (String name : List.of("in the pipe", "in the lava")) {
-                helper.assertFalse(unharmed(who.get(name)), "aboard one should burn " + name);
+                Chicken one = who.get(name);
+                BlockPos filled = home.offset(name.equals("in the lava") ? pool : BlockPos.ZERO);
+                helper.assertFalse(unharmed(one), "aboard one should burn " + name + ", standing at " + one.position() + ", " + (level.isPositionEntityTicking(one.blockPosition()) ? "" : "where nobody moves, ")
+                    + "with " + level.getBlockState(filled) + " at " + ship.logicalPose().transformPosition(Vec3.atBottomCenterOf(filled)) + " on a ship turned by " + turned[0]);
             }
         }).thenSucceed();
     }

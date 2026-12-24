@@ -192,6 +192,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
 }
 
 
+LANTERNS = ("lantern", "brass_lantern")   # stand on a block or hang from one
 LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line", "neutron:light_band", "neutron:light_band_half", "neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:bare_blue_light_band", "neutron:wide_blue_light_band")  # thin lines on a surface, see `lines`
 # Small models with a form of their own, by the block and the part `block_meshes` draws. They stand, or hang when `top`; a hinge lies along its facing.
 FITTED = {"cut_crystal": ("cut_crystal", ""), **{f"spire_{part}": ("crystal_spire", part) for part in ("base", "shaft", "tip")}, **{f"hinge_{part}": ("petal_hinge", part) for part in ("axle", "drum")}}
@@ -557,7 +558,7 @@ class Blocks:
             return not b.top and f != b.facing
         if b.shape == "wall" or reaches(b):
             return f is None or COMPASS[f] in joins
-        return f is None and ((b.kind == "chain" or b.kind in chains.WIDTH) or b.kind == "lantern" and not b.top)
+        return f is None and ((b.kind == "chain" or b.kind in chains.WIDTH) or b.kind in LANTERNS and not b.top)
 
 
 PANES = ("heat_glass", "kindled_glass")
@@ -620,7 +621,7 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s |= {"facing": COMPASS[b.facing], "open": "true"}
     elif b.kind in ("grate", "iron_board"):
         s |= {"facing": COMPASS[b.facing], "half": "top" if b.kind == "grate" else "bottom"}
-    elif b.kind == "lantern":
+    elif b.kind in LANTERNS:
         s["hanging"] = "true" if b.top else "false"
     elif (b.kind == "chain" or b.kind in chains.WIDTH):
         s["axis"] = "y"
@@ -764,7 +765,7 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts = [((full, (13 * p, 1), full), tile)] + [(((p, 1 - p), (12.4 * p, 13 * p), (z * p, (z + 1.5) * p)), "iron_dk") for z in (3, 11)]
     elif b.kind == "shutter":  # an open trapdoor folded flat against the wall behind it
         parts = [((full, (13 * p, 1), full), tile), (((3 * p, 13 * p), (12.4 * p, 13 * p), (7 * p, 9 * p)), "iron_dk")]
-    elif b.kind == "lantern":
+    elif b.kind in LANTERNS:
         z = p if b.top else 0
         parts = [(((5 * p, 11 * p), (5 * p, 11 * p), (z + p, z + 6 * p)), tile), (((4.7 * p, 11.3 * p), (4.7 * p, 11.3 * p), (z, z + p)), "iron_dk"),
                  (((4.7 * p, 11.3 * p), (4.7 * p, 11.3 * p), (z + 6 * p, z + 7 * p)), "iron_dk"), (((6 * p, 10 * p), (6 * p, 10 * p), (z + 7 * p, z + 9 * p)), "iron_dk")]

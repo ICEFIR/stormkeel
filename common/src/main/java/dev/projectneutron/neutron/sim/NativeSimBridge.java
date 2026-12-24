@@ -174,6 +174,7 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int MATERIAL_ABLATIVE_CRYSTAL_CERAMIC = 4;
     public static final int MATERIAL_FARADAY_COPPER_WEAVE = 5;
     public static final int MATERIAL_IMPERIAL_COMPOSITE_PLATE = 6;
+    public static final int MATERIAL_DRESSED_STONE = 7;
 
     // Damage channels (`sim/neutron-sim/src/armor.rs`)
     public static final int DMG_KINETIC_AP = 0;

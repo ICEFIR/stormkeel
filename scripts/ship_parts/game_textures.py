@@ -40,6 +40,7 @@ GLOW = {
     "bare_blue_light_band": (0.6, ""),
     "blue_light_band": (0.6, ""),
     "blue_light_band_half": (0.6, ""),
+    "brass_lantern": (0.8, "opq"),
     "brass_window": (0.75, "opq"),
     "crystal_blade": (0.5, ""),
     "crystal_conduit": (0.5, ""),
@@ -85,7 +86,7 @@ UNNAMED = {"_leaves": {"distance": set("1234567"), "persistent": {"true", "false
            ":fae_bookshelf": {place: {"empty", "book", "crystal", "other"} for place in ("first", "second")} | {"used": {"true", "false"}},
            "_oak_hanging_sign": {"rotation": {str(k) for k in range(16)}},
            **dict.fromkeys(("_conduit_half", "_band_half"), {way: {"down", "up", "north", "south", "west", "east"} for way in ("face", "side")} | {"corner": {"true", "false"}})}   # the client draws it
-MODELED = ("minecraft:lantern", "minecraft:chain")   # no flat texture fits their outline; they keep the painted colors
+MODELED = ("minecraft:lantern", "neutron:brass_lantern", "minecraft:chain")   # no flat texture fits their outline; they keep the painted colors
 MODELED_ENDS = ("_bars", "_door", "_trapdoor", "_ladder", "_scaffolding")   # drawn as solid parts, so holes in the texture are not glass
 
 

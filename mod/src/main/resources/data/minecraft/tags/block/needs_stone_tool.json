@@ -89,6 +89,20 @@
     "neutron:dark_bronze_upright_slab",
     "neutron:forge_frame",
     "neutron:gun_coil",
-    "neutron:gun_coil_half"
+    "neutron:gun_coil_half",
+    "neutron:dark_iron_wedge",
+    "neutron:dark_bronze_wedge",
+    "neutron:hewn_stone",
+    "neutron:hewn_stone_stairs",
+    "neutron:hewn_stone_slab",
+    "neutron:hewn_stone_upright_slab",
+    "neutron:hewn_stone_slope",
+    "neutron:hewn_stone_wedge",
+    "neutron:dark_hewn_stone",
+    "neutron:dark_hewn_stone_stairs",
+    "neutron:dark_hewn_stone_slab",
+    "neutron:dark_hewn_stone_upright_slab",
+    "neutron:dark_hewn_stone_slope",
+    "neutron:dark_hewn_stone_wedge"
   ]
 }
