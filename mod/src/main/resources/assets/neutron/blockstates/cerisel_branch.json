@@ -1,0 +1,38 @@
+{
+  "variants": {
+    "tip=false": [
+      {
+        "model": "neutron:block/cerisel_branch"
+      },
+      {
+        "model": "neutron:block/cerisel_branch",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/cerisel_branch",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/cerisel_branch",
+        "y": 270
+      }
+    ],
+    "tip=true": [
+      {
+        "model": "neutron:block/cerisel_branch_tip"
+      },
+      {
+        "model": "neutron:block/cerisel_branch_tip",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/cerisel_branch_tip",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/cerisel_branch_tip",
+        "y": 270
+      }
+    ]
+  }
+}

@@ -1,0 +1,501 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "north": "false",
+        "up": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_side_0"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_1"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_2"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_3"
+        }
+      ]
+    },
+    {
+      "when": {
+        "east": "false",
+        "up": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_side_dusk_0",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_dusk_1",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_dusk_2",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_dusk_3",
+          "y": 90
+        }
+      ]
+    },
+    {
+      "when": {
+        "south": "false",
+        "up": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_side_0",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_1",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_2",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_3",
+          "y": 180
+        }
+      ]
+    },
+    {
+      "when": {
+        "west": "false",
+        "up": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_side_dusk_0",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_dusk_1",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_dusk_2",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_dusk_3",
+          "y": 270
+        }
+      ]
+    },
+    {
+      "when": {
+        "north": "false",
+        "up": "true"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_0"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_1"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_2"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_3"
+        }
+      ]
+    },
+    {
+      "when": {
+        "east": "false",
+        "up": "true"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_0",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_1",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_2",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_3",
+          "y": 90
+        }
+      ]
+    },
+    {
+      "when": {
+        "south": "false",
+        "up": "true"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_0",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_1",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_2",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_3",
+          "y": 180
+        }
+      ]
+    },
+    {
+      "when": {
+        "west": "false",
+        "up": "true"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_0",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_1",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_2",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_side_deep_3",
+          "y": 270
+        }
+      ]
+    },
+    {
+      "when": {
+        "north": "false",
+        "west": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_corner_0"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_1"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_2"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_3"
+        }
+      ]
+    },
+    {
+      "when": {
+        "east": "false",
+        "north": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_corner_0",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_1",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_2",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_3",
+          "y": 90
+        }
+      ]
+    },
+    {
+      "when": {
+        "south": "false",
+        "east": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_corner_0",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_1",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_2",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_3",
+          "y": 180
+        }
+      ]
+    },
+    {
+      "when": {
+        "west": "false",
+        "south": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_corner_0",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_1",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_2",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_corner_3",
+          "y": 270
+        }
+      ]
+    },
+    {
+      "when": {
+        "north": "false",
+        "down": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_hem_0"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_hem_1"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_none",
+          "weight": 2
+        }
+      ]
+    },
+    {
+      "when": {
+        "east": "false",
+        "down": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_hem_0",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_hem_1",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_none",
+          "weight": 2
+        }
+      ]
+    },
+    {
+      "when": {
+        "south": "false",
+        "down": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_hem_0",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_hem_1",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_none",
+          "weight": 2
+        }
+      ]
+    },
+    {
+      "when": {
+        "west": "false",
+        "down": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_hem_0",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_hem_1",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_none",
+          "weight": 2
+        }
+      ]
+    },
+    {
+      "when": {
+        "north": "false",
+        "down": "true"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_gap_0"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_1"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_2"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_3"
+        }
+      ]
+    },
+    {
+      "when": {
+        "east": "false",
+        "down": "true"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_gap_0",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_1",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_2",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_3",
+          "y": 90
+        }
+      ]
+    },
+    {
+      "when": {
+        "south": "false",
+        "down": "true"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_gap_0",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_1",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_2",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_3",
+          "y": 180
+        }
+      ]
+    },
+    {
+      "when": {
+        "west": "false",
+        "down": "true"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_gap_0",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_1",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_2",
+          "y": 270
+        },
+        {
+          "model": "neutron:block/lunarel_crown_gap_3",
+          "y": 270
+        }
+      ]
+    },
+    {
+      "when": {
+        "up": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_crest_0"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_crest_1"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_crest_2"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_crest_3"
+        }
+      ]
+    },
+    {
+      "when": {
+        "down": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_under_0"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_under_1"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_under_2"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_under_3"
+        }
+      ]
+    },
+    {
+      "when": {
+        "down": "false"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/lunarel_crown_buds"
+        },
+        {
+          "model": "neutron:block/lunarel_crown_none"
+        }
+      ]
+    }
+  ]
+}

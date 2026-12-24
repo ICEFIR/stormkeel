@@ -415,6 +415,14 @@ def find_jars() -> list[Path]:
     return found
 
 
+def game_is_here() -> bool:
+    """Whether the files of the game are on this machine; where they are not, as in the online run, tests that need them are skipped."""
+    try:
+        return bool(find_jars())
+    except FileNotFoundError:
+        return False
+
+
 # --- Blender -----------------------------------------------------------------------------------------
 
 

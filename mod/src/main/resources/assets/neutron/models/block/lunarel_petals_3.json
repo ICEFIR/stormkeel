@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "petals_3_lunarel": "neutron:block/fae_flora_petals_3_lunarel",
+    "particle": "neutron:block/fae_flora_petals_3_lunarel"
+  },
+  "elements": [
+    {"from": [0.0, 0.2, 0], "to": [16.0, 0.4, 16], "faces": {"up": {"uv": [0, 0, 16, 16], "texture": "#petals_3_lunarel"}, "down": {"uv": [16, 0, 0, 16], "texture": "#petals_3_lunarel", "rotation": 180}}, "shade": false, "neoforge_data": {"block_light": 8, "sky_light": 0, "ambient_occlusion": false}}
+  ]
+}
