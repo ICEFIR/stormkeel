@@ -28,6 +28,7 @@ import java.util.stream.Stream;
 import net.minecraft.core.Direction;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -268,6 +269,12 @@ class RimsTest {
         return SHAPES.stream().filter(one -> one.state().equals(state)).findFirst().orElseThrow();
     }
 
+    /** Other tests run in the same process. */
+    @AfterAll
+    static void forget() {
+        SEEN.clear();
+    }
+
     /** The test itself has to know the shapes: the sides of a model are all that can be seen of the room it fills. */
     @Test
     void theModelsShowTheRoomThatTheirWordsTell() {
@@ -314,6 +321,7 @@ class RimsTest {
             return found.stream();
         });
         assertEquals(List.of(), wrong.stream().limit(5).toList(), wrong.size() + " are wrong");
+        assertTrue(Rims.kept() < 1000, "pictures kept: " + Rims.kept());
     }
 
     @Test

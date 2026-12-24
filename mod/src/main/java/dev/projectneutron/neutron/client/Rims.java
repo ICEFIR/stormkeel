@@ -73,6 +73,22 @@ final class Rims {
 
     private static final Stamp[] STAMPS = stamps();
 
+    /** Rows of pixels by what they hold. */
+    private record Rows(long[] of) {
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Rows rows && Arrays.equals(of, rows.of);
+        }
+
+        @Override
+        public int hashCode() {
+            return Arrays.hashCode(of);
+        }
+    }
+
+    /** Pairs of shapes are many, but what they show of each other is mostly the same: each picture is kept once. */
+    private static final Map<Rows, long[]> KEPT = new ConcurrentHashMap<>();
+
     private final List<Side> sides;
     private final List<Pixels> pixels;
     private final long[][] own;     // by side: its pixels
@@ -89,6 +105,10 @@ final class Rims {
                 own[s][y] &= y < DEEP || y >= DEEP + SIZE ? 0 : OWN;
             }
         }
+    }
+
+    static int kept() {
+        return KEPT.size();
     }
 
     List<Side> sides() {
@@ -172,7 +192,7 @@ final class Rims {
             or(found[2 * s + 1], inside);
         }
         for (int i = 0; i < found.length; i++) {   // most shapes do not even touch most sides
-            found[i] = Arrays.stream(found[i]).allMatch(row -> row == 0) ? null : found[i];
+            found[i] = Arrays.stream(found[i]).allMatch(row -> row == 0) ? null : KEPT.computeIfAbsent(new Rows(found[i]), Rows::of);
         }
         places.set(place, found);
         return found;
