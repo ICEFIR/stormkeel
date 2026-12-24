@@ -43,6 +43,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Intersectiond;
 import org.joml.AxisAngle4d;
 import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
@@ -71,6 +72,8 @@ import java.util.function.UnaryOperator;
  * {@link NeutronWorldSavedData} keeps the numbers, and clients learn those they need from {@link NeutronShipIdsPayload}.
  */
 public final class SubLevelAdapter {
+    /** So far a body may lie in a space and still only touch it, in blocks. */
+    private static final double TOUCHING = 1.0e-3;
     /** Terrain: local coordinates are world coordinates. */
     public static final long MAIN_WORLD_SUBLEVEL_ID = 0L;
 
@@ -203,6 +206,12 @@ public final class SubLevelAdapter {
         return getBlockState(level, MAIN_WORLD_SUBLEVEL_ID, neighborPos);
     }
 
+    /** As {@link #getNeighborState}, but null if it stands in terrain that is not there yet: this loads none and waits for none. A ship is always there. */
+    public static @Nullable BlockState getLoadedNeighborState(Level level, BlockPos levelPos, BlockPos neighborPos) {
+        boolean terrain = isTerrain(level, levelPos) && isTerrain(level, neighborPos);
+        return terrain && level.getChunkSource().getChunkNow(neighborPos.getX() >> 4, neighborPos.getZ() >> 4) == null ? null : getNeighborState(level, levelPos, neighborPos);
+    }
+
     /**
      * The same for code that is also given copies of blocks, such as a moving contraption or a section being drawn; those are read as they are.
      * A copy does not say which ship a block belongs to, so at the very edge of a plot a line or pane may be drawn joined to a neighbouring plot.
@@ -250,6 +259,48 @@ public final class SubLevelAdapter {
             return new View(pose.transformPosition(corner), pose.orientation());
         }
         return new View(corner, new Quaterniond());
+    }
+
+    /**
+     * A ship as she is drawn.
+     *
+     * @param self   what she is to the engine: a ship that comes back is another one, even with the same name
+     * @param low    the lowest corner of the chunk sections that hold her where she is stored, and {@code high} the highest block in them
+     * @param aboard from a place in the world to the same place where she is stored, as she stands at the moment it is asked
+     */
+    public record DrawnShip(UUID id, Object self, BlockPos low, BlockPos high, List<LevelChunk> chunks, UnaryOperator<Vec3> aboard) {}
+
+    /** Every ship a client knows, as long as she has blocks. It goes through all their chunks, so not for every frame. Render thread. */
+    public static List<DrawnShip> shipsDrawn(Level level) {
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        List<DrawnShip> ships = new ArrayList<>();
+        if (container == null) {
+            return ships;
+        }
+        for (SubLevel ship : container.getAllSubLevels()) {
+            if (ship.isRemoved()) {
+                continue;
+            }
+            List<LevelChunk> chunks = new ArrayList<>();
+            BlockPos low = null, high = null;
+            for (PlotChunkHolder holder : ship.getPlot().getLoadedChunks()) {
+                LevelChunk chunk = holder.getChunk();
+                for (int i = 0; chunk != null && i < chunk.getSectionsCount(); i++) {
+                    if (!chunk.getSection(i).hasOnlyAir()) {
+                        BlockPos corner = SectionPos.of(chunk.getPos(), chunk.getSectionYFromSectionIndex(i)).origin();
+                        low = low == null ? corner : BlockPos.min(low, corner);
+                        high = high == null ? corner : BlockPos.max(high, corner);
+                    }
+                }
+                if (chunk != null) {
+                    chunks.add(chunk);
+                }
+            }
+            if (low != null) {
+                ships.add(new DrawnShip(ship.getUniqueId(), ship, low, high.offset(15, 15, 15), chunks, place -> poseNow(ship).transformPositionInverse(place)));
+            }
+        }
+        return ships;
     }
 
     /**
@@ -510,6 +561,19 @@ public final class SubLevelAdapter {
         }
         Pose3dc pose = subLevel instanceof ClientSubLevelAccess client ? client.renderPose() : subLevel.logicalPose();
         return pose.transformPositionInverse(world);
+    }
+
+    /** Whether a body reaches into a space of the block at {@code levelPos}, both as they really lie: on a turned ship the body stands askew to it. To touch is not enough. */
+    public static boolean reachesInto(Level level, BlockPos levelPos, AABB body, AABB space) {
+        return reachesInto(body, space.move(levelPos), world -> asSeenFrom(level, levelPos, world));
+    }
+
+    /** The same with whatever turns a place in the world into one beside the space. */
+    static boolean reachesInto(AABB body, AABB space, UnaryOperator<Vec3> seen) {
+        Vec3 there = body.getCenter(), at = seen.apply(there), off = at.subtract(space.getCenter());
+        Vec3 x = seen.apply(there.add(1, 0, 0)).subtract(at), y = seen.apply(there.add(0, 1, 0)).subtract(at), z = seen.apply(there.add(0, 0, 1)).subtract(at);
+        return Intersectiond.testObOb(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, space.getXsize() / 2 - TOUCHING, space.getYsize() / 2 - TOUCHING, space.getZsize() / 2 - TOUCHING,
+            off.x, off.y, off.z, x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, body.getXsize() / 2, body.getYsize() / 2, body.getZsize() / 2);
     }
 
     /** Which ship a place belongs to, or null for the ground. A ship that comes to lie where another one was has an id of its own. */

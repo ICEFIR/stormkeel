@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -110,6 +111,13 @@ class ForgeWindowTest {
         int broken = 0;
         for (JsonElement example : examples) {
             JsonObject json = example.getAsJsonObject();
+            if (json.has("floor")) {
+                Set<Cell> glass = new Drawn(json.getAsJsonArray("floor")).cells.keySet();
+                Map<String, String> lying = new TreeMap<>();
+                ForgeWindow.floor(glass).forEach((at, on) -> lying.put(key(at), (on.back() ? "b" : "-") + (on.forth() ? "f" : "-") + (on.up() ? "u" : "-") + (on.down() ? "d" : "-")));
+                assertEquals(texts(json.getAsJsonObject("states")), lying, json.get("floor").toString());
+                continue;
+            }
             JsonArray rows = json.getAsJsonArray("wall");
             Map<String, String> whole = texts(json.getAsJsonObject("states"));
             Map<Cell, Character> cells = new Drawn(rows).cells;

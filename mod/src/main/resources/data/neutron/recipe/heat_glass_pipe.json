@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BGB",
+    "G G",
+    "BGB"
+  ],
+  "key": {
+    "G": {
+      "item": "neutron:heat_glass"
+    },
+    "B": {
+      "item": "neutron:riveted_bronze"
+    }
+  },
+  "result": {
+    "id": "neutron:heat_glass_pipe",
+    "count": 4
+  }
+}
