@@ -141,6 +141,9 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     public static void onDatapackSync(OnDatapackSyncEvent event) {
         var all = NeutronMachinesPayload.all(files);
         event.getRelevantPlayers().forEach(player -> all.forEach(one -> PacketDistributor.sendToPlayer(player, one)));
+        if (event.getPlayer() == null) {     // a reload: those who are here already have seen the feet, and hear of them anew behind the files
+            event.getPlayerList().getServer().getAllLevels().forEach(level -> MachineFeet.of(level).forEach(MachineFootEntity::tellAgain));
+        }
     }
 
     /** On a client. Returns whether the machines are others now. */

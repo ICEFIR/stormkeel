@@ -46,6 +46,11 @@ public record MachineClock(int run, String sequence, double value, double pace, 
         return sequence.isEmpty();
     }
 
+    /** Whether this sequence runs, or waits for another one that runs. */
+    boolean runs(String name) {
+        return sequence.equals(name) || under != null && under.runs(name);
+    }
+
     private Sequence of(MachineMoves moves) {
         return moves.sequences().get(sequence);
     }

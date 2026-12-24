@@ -10,21 +10,28 @@ import dev.projectneutron.neutron.module.MachineGuns;
 import dev.projectneutron.neutron.module.MachineOrders;
 import dev.projectneutron.neutron.module.MachineRacks;
 import dev.projectneutron.neutron.module.Machines;
+import dev.projectneutron.neutron.net.NeutronMachinesPayload;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -32,6 +39,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Matrix4f;
@@ -337,15 +345,77 @@ public final class MachineMovesGameTests {
         }).thenExecuteAfter(25, () -> lies(helper, foot[0], true, "filled aboard")).thenSucceed();
     }
 
+    /** A rack file that cannot be used must not make shells free, whether it breaks before the start or in the middle. A later one that is good again finds the rack as it was. */
+    @GameTest(template = "empty", batch = "machine_rack_refused", timeoutTicks = 200)
+    public static void aRefusedRackFileGivesNoShell(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = craneAt(helper);
+        Runnable breaks = () -> MachineRacks.learn(CRANE, "{\"deck\": {\"filled\": \"set down\", \"emptied\": \"typo\"}}");
+        breaks.run();
+        MachineFootEntity[] foot = {crane(level, at, new CompoundTag())};
+        helper.startSequence().thenExecuteAfter(2, () -> {
+            helper.assertTrue(!foot[0].start("load") && !foot[0].start("from rack") && foot[0].hinders("from rack").contains("machine_racks"), "it must not run: " + foot[0].hinders("load"));
+            craneAt(helper);
+            foot[0] = crane(level, at, fullDeck());
+            helper.assertTrue(foot[0].start("load"), "good again: " + foot[0].hinders("load"));
+        }).thenExecuteAfter(3, breaks).thenExecuteAfter(15, () -> {
+            helper.assertTrue(foot[0].clock().idle() && foot[0].full().equals(Set.of("deck")), "nobody took it: " + foot[0].full());
+            craneAt(helper);
+        }).thenExecuteAfter(2, () -> lies(helper, foot[0], true, "and there it is")).thenSucceed();
+    }
+
+    private static CompoundTag fullDeck() {
+        CompoundTag tag = new CompoundTag();
+        ListTag full = new ListTag();
+        full.add(StringTag.valueOf("deck"));
+        tag.put("full", full);
+        return tag;
+    }
+
+    /** A player hears late that the rack is empty: the shell on the hook, and then in the gun, is not back on deck meanwhile. */
+    @GameTest(template = "empty", batch = "machine_rack_late", timeoutTicks = 200)
+    public static void aTakenShellIsNotSeenOnDeckAgain(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = craneAt(helper);
+        MachineFootEntity[] foot = {crane(level, at, fullDeck())};
+        helper.startSequence().thenExecuteAfter(2, () -> helper.assertTrue(foot[0].start("from rack"), "it must run")).thenExecuteAfter(9, () -> {
+            helper.assertTrue(foot[0].full().isEmpty(), "it is taken");
+            foot[0] = crane(level, at, foot[0].saveWithoutMetadata(level.registryAccess()).merge(fullDeck()));      // what somebody knows who has not heard of it yet
+            List<Vec3> shells = shells(level, foot[0]);
+            helper.assertTrue(shells.size() == 1 && shells.getFirst().distanceTo(new Vec3(4, 0, 0)) > 0.1, "one, on the hook: " + shells);
+        }).thenExecuteAfter(4, () -> helper.assertTrue(!foot[0].clock().idle() && shells(level, foot[0]).isEmpty(), "in the gun: " + shells(level, foot[0]))).thenSucceed();
+    }
+
+    /** Whoever is here already hears of the feet anew after a reload, behind the files, and then sees the same as somebody who comes later. */
+    @GameTest(template = "empty", batch = "machine_rack_reload", timeoutTicks = 200)
+    public static void afterAReloadPlayersHearOfTheRacksAgain(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = craneAt(helper);
+        MachineFootEntity foot = crane(level, at, fullDeck());
+        var player = helper.makeMockServerPlayerInLevel();
+        player.moveTo(Vec3.atCenterOf(at.above(3)));
+        var wire = (EmbeddedChannel) player.connection.getConnection().channel();
+        helper.startSequence().thenExecuteAfter(5, () -> {
+            Machines.learn(CRANE, CRANE_MACHINE, CRANE_MOVES.replace("from rack", "off the deck"));
+            MachineRacks.learn(CRANE, "{\"deck\": {\"filled\": \"set down\", \"emptied\": \"taken\"}}");
+            wire.outboundMessages().clear();
+            Machines.onDatapackSync(new OnDatapackSyncEvent(level.getServer().getPlayerList(), null));
+        }).thenExecuteAfter(3, () -> {
+            String late = foot.getUpdateTag(level.registryAccess()).toString();
+            List<String> heard = wire.outboundMessages().stream().flatMap(m -> m instanceof ClientboundBundlePacket many ? StreamSupport.stream(many.subPackets().spliterator(), false) : Stream.of(m))
+                .map(m -> m instanceof ClientboundCustomPayloadPacket own && own.payload() instanceof NeutronMachinesPayload ? "files" : m instanceof ClientboundBlockEntityDataPacket one && one.getPos().equals(at) ? one.getTag().toString() : "").filter(m -> !m.isEmpty()).distinct().toList();
+            helper.assertTrue(late.contains("off the deck") && heard.equals(List.of("files", late)), "somebody new hears " + late + ", somebody here " + heard);
+            level.getServer().getPlayerList().remove(player);
+            craneAt(helper);
+        }).thenSucceed();
+    }
+
     /** What is broken is gone: no shell on the ground, and none in the next machine that stands there. */
     @GameTest(template = "empty", batch = "machine_rack_broken", timeoutTicks = 200)
     public static void aBrokenRackLeavesNoShell(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = craneAt(helper);
-        CompoundTag full = new CompoundTag();
-        full.put("full", new ListTag());
-        full.getList("full", 8).add(StringTag.valueOf("deck"));
-        MachineFootEntity foot = crane(level, at, full);
+        MachineFootEntity foot = crane(level, at, fullDeck());
         helper.startSequence().thenExecuteAfter(2, () -> {
             lies(helper, foot, true, "before");
             level.destroyBlock(at, true);

@@ -6,6 +6,7 @@ import com.google.gson.JsonParseException;
 import dev.projectneutron.neutron.module.MachineMoves.Hold;
 import dev.projectneutron.neutron.module.MachineMoves.Load;
 import dev.projectneutron.neutron.module.MachineMoves.Sequence;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.resources.ResourceLocation;
@@ -51,14 +52,19 @@ public record MachineRacks(List<Rack> racks) {
         List<Load> there = lying(moves, empties.name()), brought = moves.loads().getOrDefault(fills.name(), List.of());
         check(!there.isEmpty(), empties.name() + " empties " + name + ", but carries nothing from its first tick on");
         int filled = at(fills, rack.filled), emptied = at(empties, rack.emptied);
+        List<Load> left = new ArrayList<>(brought.stream().filter(b -> b.holds().getLast().by() >= 0).toList());
         for (Load load : there) {
             String thing = machine.things().get(load.thing()).name();
-            check(load.holds().size() > 1 && load.holds().get(1).at() <= emptied, thing + " still lies in " + name + " when that is empty");
+            Hold lies = load.holds().getFirst();
+            check(there.stream().filter(other -> same(other.holds().getFirst(), lies)).count() == 1, "two things lie in one place of " + name);
+            check(load.holds().size() > 1 && load.holds().get(1).by() >= 0 && load.holds().get(1).by() != lies.by() && load.holds().get(1).at() <= emptied, thing + " still lies in " + name + " when that is empty");
+            check(load.holds().stream().allMatch(hold -> hold.by() >= 0 || hold.at() >= emptied), thing + " is gone before " + name + " is empty");
             check(moves.loads().entrySet().stream().allMatch(e -> e.getKey().equals(empties.name()) || e.getValue().stream().noneMatch(l -> l.thing() == load.thing())), thing + " lies in " + name + ", so only " + empties.name() + " may carry it");
-            check(brought.stream().anyMatch(b -> b.holds().getLast().at() <= filled && same(b.holds().getLast(), load.holds().getFirst()) && machine.things().get(b.thing()).mesh().equals(machine.things().get(load.thing()).mesh())),
+            Load bringing = left.stream().filter(b -> b.holds().getLast().at() <= filled && same(b.holds().getLast(), lies) && machine.things().get(b.thing()).mesh().equals(machine.things().get(load.thing()).mesh())).findFirst().orElse(null);
+            check(left.remove(bringing),
                 fills.name() + " fills " + name + ", but has set down nothing that looks like " + thing + " and lies in its place by then");
         }
-        check(brought.stream().filter(b -> b.holds().getLast().by() >= 0).count() == there.size(), fills.name() + " leaves more behind than lies in " + name);
+        check(left.isEmpty(), fills.name() + " leaves more behind than lies in " + name);
         return rack;
     }
 

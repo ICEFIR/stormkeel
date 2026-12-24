@@ -89,12 +89,15 @@ public final class MachineFootEntity extends BlockEntity {
         return places;
     }
 
-    /** What lies in the racks that are full, by the index of the thing. */
+    /**
+     * What lies in the racks that are full, by the index of the thing. While the sequence runs that empties a rack, that alone says where its things
+     * are: a player hears a little late that the rack is empty.
+     */
     private Map<Integer, MachineMoves.Hold> lying() {
         MachineMoves moves = moves();
         Map<Integer, MachineMoves.Hold> out = new HashMap<>();
         if (moves != null) {
-            (level.isClientSide ? emptiers : MachineRacks.FILES.of(machine).emptiers(full)).forEach(emptier -> MachineRacks.lying(moves, emptier).forEach(load -> out.put(load.thing(), load.holds().getFirst())));
+            (level.isClientSide ? emptiers : MachineRacks.FILES.of(machine).emptiers(full)).stream().filter(emptier -> !clock().runs(emptier)).forEach(emptier -> MachineRacks.lying(moves, emptier).forEach(load -> out.put(load.thing(), load.holds().getFirst())));
         }
         return out;
     }
@@ -167,6 +170,11 @@ public final class MachineFootEntity extends BlockEntity {
         if (moves == null) {
             return "this machine does nothing by itself";
         }
+        for (ServerFiles<?> files : List.of(MachineGuns.FILES, MachineRacks.FILES, MachineOrders.FILES)) {
+            if (files.refuses(machine)) {
+                return "its file in " + files.folder() + " cannot be used";
+            }
+        }
         MachineGuns guns = MachineGuns.FILES.of(machine);
         MachineMoves.Sequence asked = moves.sequences().get(sequence);
         String why = run.hinders(moves, sequence, level.getGameTime());
@@ -230,6 +238,9 @@ public final class MachineFootEntity extends BlockEntity {
     private void passed(MachineClock.Fired fired) {
         Machine of = Machines.get(level, machine);
         String mark = fired.mark().name();
+        if (MachineGuns.FILES.refuses(machine) || MachineRacks.FILES.refuses(machine)) {
+            return;     // a reload in the middle has broken one of them: a gun must not get a shell that no rack gave, nor the other way round
+        }
         tell(MachineRacks.FILES.of(machine).passed(mark, full));
         for (MachineGuns.Gun gun : of == null ? List.<MachineGuns.Gun>of() : MachineGuns.FILES.of(machine).guns()) {
             boolean loads = gun.loaded().equals(mark) && loaded.add(gun.name()), fires = gun.fired().equals(mark) && loaded.contains(gun.name()) && !shots.containsKey(gun.name());
@@ -273,6 +284,11 @@ public final class MachineFootEntity extends BlockEntity {
         }
     }
 
+    /** Server only: players have other files now, so what they were told may mean something else. */
+    void tellAgain() {
+        level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+    }
+
     private boolean tell(boolean changed) {
         if (changed) {
             setChanged();
@@ -293,6 +309,7 @@ public final class MachineFootEntity extends BlockEntity {
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         write(tag, run.save(moves(), level == null ? 0 : level.getGameTime()));
+        names(tag, "full", full);
     }
 
     private void write(CompoundTag tag, CompoundTag stand) {
@@ -301,7 +318,6 @@ public final class MachineFootEntity extends BlockEntity {
         }
         tag.merge(stand);
         names(tag, "loaded", loaded);
-        names(tag, "full", full);
         tag.putFloat("shift_x", shift.x);
         tag.putFloat("shift_y", shift.y);
         tag.putFloat("shift_z", shift.z);

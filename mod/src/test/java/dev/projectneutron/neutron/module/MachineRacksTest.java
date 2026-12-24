@@ -95,7 +95,35 @@ class MachineRacksTest {
         refused("set down nothing that looks like", with(MACHINE, "\"rack shell\", \"mesh\": \"base\"", "\"rack shell\", \"mesh\": \"other\""), MOVES, RACKS);
         refused("carries nothing from its first tick", MACHINE, with(MOVES, "\"rack shell\": [{\"by\": \"base\", \"at\": 0}, {\"by\": \"hook\", \"at\": 5}", "\"rack shell\": [{\"by\": \"hook\", \"at\": 5}"), RACKS);
         refused("only from rack may carry it", MACHINE, with(MOVES, "\"carried\": {\"store shell\": [{\"by\": \"base\", \"at\": 0}, {\"by\": \"hook\", \"at\": 5}", "\"carried\": {\"rack shell\": [{\"by\": \"base\", \"at\": 0}, {\"by\": \"base\", \"at\": 5}"), RACKS);
+        refused("still lies in deck", MACHINE, with(MOVES, "\"rack shell\": [{\"by\": \"base\", \"at\": 0}, {\"by\": \"hook\", \"at\": 5}", "\"rack shell\": [{\"by\": \"base\", \"at\": 0}, {\"by\": null, \"at\": 5}").replace("{\"by\": null, \"at\": 5}, {\"by\": null, \"at\": 12}", "{\"by\": null, \"at\": 5}"), RACKS);
+        refused("gone before deck is empty", MACHINE, with(MOVES, "\"taken\", \"at\": 6", "\"taken\", \"at\": 13"), RACKS);
         assertThrows(JsonParseException.class, () -> MachineRacks.read(machine, null, json(RACKS)));
+    }
+
+    /** Two shells side by side, as {@link #MACHINE} and {@link #MOVES} have one: the second ones lie so far to the south. */
+    private static String[] two(double onRack, double inStore) {
+        String more = with(MACHINE, "\"at\": [0, -3, 0]}]", "\"at\": [0, -3, 0]}, {\"name\": \"rack shell 2\", \"mesh\": \"base\", \"faces\": 1, \"at\": [4, 0, " + onRack + "]}, {\"name\": \"store shell 2\", \"mesh\": \"base\", \"faces\": 1, \"at\": [0, -3, " + inStore + "]}]");
+        JsonObject moves = json(MOVES);
+        moves.getAsJsonObject("sequences").entrySet().forEach(e -> {
+            JsonObject carried = e.getValue().getAsJsonObject().getAsJsonObject("carried");
+            List.copyOf(carried.keySet()).forEach(thing -> carried.add(thing + " 2", carried.get(thing).deepCopy()));
+        });
+        return new String[] {more, moves.toString()};
+    }
+
+    @Test
+    void everyPlaceGetsAShellOfItsOwn() {
+        String[] fine = two(1, 1);
+        Machine pair = Machine.read("crane", json(fine[0]));
+        MachineMoves both = MachineMoves.read(pair, json(fine[1]));
+        assertEquals(1, MachineRacks.read(pair, both, json(RACKS)).racks().size());
+        assertEquals(2, MachineRacks.lying(both, "from rack").size());
+        refused("two things lie in one place", two(0, 1)[0], two(0, 1)[1], RACKS);
+        refused("set down nothing that looks like", two(1, 0)[0], two(1, 0)[1], RACKS);
+        refused("set down nothing that looks like", two(1, 2)[0], two(1, 2)[1], RACKS);
+        JsonObject three = json(fine[1]);      // a third one is brought and left somewhere
+        three.getAsJsonObject("sequences").getAsJsonObject("refill").getAsJsonObject("carried").add("odd", JsonParser.parseString("[{\"by\": \"base\", \"at\": 0}]"));
+        refused("leaves more behind", with(fine[0], "\"things\": [", "\"things\": [{\"name\": \"odd\", \"mesh\": \"base\", \"faces\": 1, \"at\": [0, 0, 9]}, "), three.toString(), RACKS);
     }
 
     @Test
