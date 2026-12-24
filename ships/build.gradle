@@ -39,6 +39,10 @@ sourceSets.main {
     java.srcDir '../common/src/main/java'
     resources.srcDir '../common/src/main/resources'
 }
+sourceSets.test {
+    java.srcDir '../common/src/test/java'
+    resources.srcDir '../common/src/test/resources'
+}
 
 // The wall: that folder must also compile alone, so that it never reaches into a mod, and not into Sable, which no path here has.
 sourceSets {
@@ -66,6 +70,7 @@ neoForge {
         gameTestServer {
             type = 'gameTestServer'
             systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
+            systemProperty 'neutron.life.test', 'true' // More than a limit allows is a fault here, and what is left says where it was made.
             systemProperty 'neutron.ship.testFaults', 'true' // One test lets the engine fail on purpose.
         }
     }
@@ -149,6 +154,10 @@ tasks.withType(ProcessResources).configureEach {
 tasks.named('test', Test) {
     useJUnitPlatform()
     systemProperty 'neutron.native.dir', nativeDir.absolutePath
+    // Whoever owns what has to be freed, see the package `life`: looks through what was compiled.
+    systemProperty 'neutron.life.test', 'true'
+    systemProperty 'neutron.life.module', 'ships'
+    systemProperty 'neutron.life.classes', sourceSets.main.java.classesDirectory.get().asFile.absolutePath
 }
 
 // The finished jar must be able to fly by itself, without the folder that development runs take the library from.

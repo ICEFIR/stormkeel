@@ -1,0 +1,84 @@
+[stays] Set once when the game starts, and never again.
+ShipNetwork.clientHandler -> static BiConsumer
+
+[stays] One small value for each thread that reads messages.
+ShipNetwork$ToServer.DECODING -> static ThreadLocal
+
+[4 meshes] Freed by hand. Kept meshes have no limit together, and those of ships keep old places of textures after a reload (audit, B5 and C).
+ShipMesh.build -> VertexBuffer.new
+ShipMesh.builder -> ByteBufferBuilder.new
+ShipMesh.dirty -> growing LongOpenHashSet
+ShipMesh.sections -> growing Long2ObjectOpenHashMap
+
+[5 handles into Rust] Closed by hand. A failure at the wrong moment leaves a world, a hull or the builder's thread behind (audit, C).
+EngineWorld$Hull.build -> EngineWorld.nativeBuild
+EngineWorld.buffer -> ByteBuffer.allocateDirect
+EngineWorld.ended -> growing List
+EngineWorld.new -> EngineWorld.nativeCreate
+EngineWorld.refused -> growing List
+EngineWorld.splits -> growing List
+Slipway.laid -> growing Set
+Slipway.new -> Executors.newSingleThreadExecutor
+Slipway.new -> Thread.new
+
+[10 what the player holds] Cleared by hand when they leave; a manned gun may keep the last world (audit, B3).
+ClientFrame.current -> static ClientShip
+ClientShips.miningOn -> static ClientShip
+ClientShips.target -> static ClientShips$Target
+ClientShips.ticking -> static ClientShip
+ClientShips.usingOn -> static ClientShip
+ShipRiding.hostFeet -> static Vec3
+ShipRiding.lastWorld -> static Vec3
+ShipRiding.ship -> static ClientShip
+
+[11 lists for the eye] Emptied by whoever draws them next, without a limit until then (audit, C).
+ClientShip.currentCrew -> growing Map
+ClientShip.moments -> growing TreeMap
+ClientShip.sampledLight -> growing Long2LongOpenHashMap
+ClientShips.CANCELLED_SCREENS -> static Set
+ClientShips.REQUESTED_SCREENS -> static Map
+ClientShips.SCREENS -> static Map
+ClientShips.SHIPS -> static Map
+
+[14 ships on the server] Emptied by hand with the ship or its dimension. Pushes and cargo that is always refused have no limit (audit, C).
+CargoLedger$Landing.delayed -> growing Deque
+CargoLedger$Landing.ready -> growing Deque
+CargoLedger.entries -> growing Map
+CargoLedger.landings -> growing Map
+CargoLedger.turnedAway -> growing Map
+HullBlocks.found -> growing IntArrayList
+HullBlocks.known -> growing Map
+HullBlocks.materials -> growing List
+HullBlocks.numbers -> growing Map
+ServerShip.holes -> growing Set
+ServerShip.recentPoses -> growing NavigableMap
+ServerShip.unpaired -> growing Map
+ServerShip.unsent -> growing Map
+ServerShip.watchers -> growing Set
+ServerShips$Registry.asleep -> growing List
+ServerShips.fleets -> growing Map
+ServerShips.instance -> static ServerShips
+ServerShips.players -> growing Map
+ServerShips.removalListeners -> growing List
+ServerShips.ships -> growing Map
+ShipFeed.most -> growing Map
+ShipFeed.sent -> growing Map
+ShipFleet$Flight.damage -> growing Deque
+ShipFleet$Flight.pushes -> growing Deque
+ShipFleet$Flight.told -> growing List
+ShipFleet$Reading.damage -> growing List
+ShipFleet.brokenOff -> growing Map
+ShipFleet.ended -> growing List
+ShipFleet.flights -> growing Map
+ShipFleet.laid -> growing Deque
+ShipFleet.readings -> growing Map
+ShipFrame.current -> static ShipFrame$Frame
+ShipGround.asked -> growing LongSet
+ShipGround.changed -> growing LongSet
+ShipGround.dug -> growing LongSet
+ShipGround.known -> growing Map
+ShipGround.late -> growing Long2IntLinkedOpenHashMap
+ShipGround.sent -> growing Long2ObjectLinkedOpenHashMap
+ShipGround.tickets -> growing LongSet
+ShipHostLevel.caught -> growing List
+ShipPlayer.gameModes -> growing Map

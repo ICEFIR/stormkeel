@@ -62,6 +62,10 @@ sourceSets.main {
     java.srcDir '../common/src/main/java'
     resources.srcDir '../common/src/main/resources'
 }
+sourceSets.test {
+    java.srcDir '../common/src/test/java'
+    resources.srcDir '../common/src/test/resources'
+}
 
 neoForge {
     version = project.neo_version
@@ -81,6 +85,7 @@ neoForge {
             type = 'gameTestServer'
             // Sable ships its own GameTests; run only ours.
             systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
+            systemProperty 'neutron.life.test', 'true' // More than a limit allows is a fault here, and what is left says where it was made.
         }
     }
 
@@ -150,6 +155,10 @@ tasks.named('test', Test) {
     // Allow local dev & CI unit tests to load the host-built Rust FFI cdylib directly.
     def nativeDir = rootProject.file('../sim/target/release')
     systemProperty 'neutron.native.dir', nativeDir.absolutePath
+    // Whoever owns what has to be freed, see the package `life`: looks through what was compiled.
+    systemProperty 'neutron.life.test', 'true'
+    systemProperty 'neutron.life.module', 'mod'
+    systemProperty 'neutron.life.classes', sourceSets.main.java.classesDirectory.get().asFile.absolutePath
     systemProperty 'neutron.plate.rules', rootProject.file('../scripts/tests/plate_rules.json').absolutePath
     // More rounds of the random tests of wings and plates: -PwingSeeds=1000:2000
     systemProperty 'neutron.wing.seeds', findProperty('wingSeeds') ?: '0:24'

@@ -3,6 +3,7 @@ package dev.projectneutron.neutron;
 import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.command.CombatCommands;
 import dev.projectneutron.neutron.item.CombatItems;
+import dev.projectneutron.neutron.life.ServerLives;
 import dev.projectneutron.neutron.net.CombatNetworking;
 import dev.projectneutron.neutron.sim.Armour;
 import dev.projectneutron.neutron.sim.BlockChanges;
@@ -47,5 +48,6 @@ public final class Combat {
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStopped);
         NeoForge.EVENT_BUS.addListener(CombatCommands::onRegisterCommands);
+        ServerLives.register();
     }
 }

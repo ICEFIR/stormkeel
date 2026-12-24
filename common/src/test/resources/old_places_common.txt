@@ -1,0 +1,112 @@
+[stays] Set once when the game starts, and never again.
+BlockChanges.listener -> static BiConsumer
+CombatNetworking.clientHandler -> static Consumer
+CombatNetworking.flightsHandler -> static Consumer
+CombatNetworking.shieldsHandler -> static Consumer
+ShieldBlows.shakes -> static BooleanSupplier
+Ships.ships -> static Ships
+
+[2 light of shields] Made once in a game and never freed. If the graphics card refuses it halfway, that half stays until the exit.
+InstancedLight.attach -> GL33C.glCreateShader
+InstancedLight.draw -> BufferUtils.createFloatBuffer
+InstancedLight.new -> BufferUtils.createFloatBuffer
+InstancedLight.new -> GL33C.glCreateProgram
+InstancedLight.new -> GL33C.glGenBuffers x2
+InstancedLight.new -> GL33C.glGenVertexArrays
+SheetLight.corners -> BufferUtils.createFloatBuffer
+ShieldDomes.light -> static ShieldDomes$Light
+ShieldLight.oval -> BufferUtils.createFloatBuffer
+
+[5 handles into Rust] Closed by hand. A failure at the wrong moment leaves a world, a hull or the builder's thread behind (audit, C).
+NativeSimBridge.new -> ByteBuffer.allocateDirect x5
+NativeSimBridge.new -> NativeSimBridge.nativeCreateWorld
+
+[7 numbers of ships] Ships can be told faster than they are forgotten (audit, A2).
+PlayerSyncState.knownShips -> growing Set
+
+[8 sounds] Loops are ended by hand; a muted one keeps the last world (audit, B2).
+MuzzleBlast.sound -> SimpleSoundInstance.new
+
+[10 what the player holds] Cleared by hand when they leave; a manned gun may keep the last world (audit, B3).
+DeckGunBlockEntity.MANNED -> static Map
+DeckGunBlockEntity.mine -> static DeckGunBlockEntity
+
+[11 lists for the eye] Emptied by whoever draws them next, without a limit until then (audit, C).
+CameraShake.COMING -> static List
+GunSmoke.FLASHES -> static Deque
+Impacts.NEXT -> static List
+MissileHitEffects.BURSTS -> static Deque
+MissileHitEffects.IGNITIONS -> static Deque
+MissileHitEffects.LINGERING -> static Deque
+SheetLook.blows -> growing List
+ShellRenderer.SHELLS -> static Map
+ShellRenderer.level -> static ClientLevel
+ShieldBlows.JOLTS -> static List
+ShieldDomes.SHOWN -> static Map
+ShieldLook.blows -> growing List
+
+[12 shots and shields] Emptied each tick or with the server. Limits are held by hand, and shots in a dimension that is unloaded fly on (audit, C).
+BreakQueue$Hole.blocks -> growing Deque
+BreakQueue.holes -> growing Deque
+BreakQueue.waiting -> growing Map
+ExplosionMeter.slow -> growing Map
+FlightSystem$Round.bodies -> growing IntSet
+FlightSystem$Round.mayBreak -> growing Map
+FlightSystem.answered -> growing List
+FlightSystem.asked -> growing Map
+FlightSystem.bodies -> growing Map
+FlightSystem.broken -> growing Map
+FlightSystem.decided -> growing List
+FlightSystem.finds -> growing List
+FlightSystem.first -> growing PriorityQueue
+FlightSystem.flying -> growing Int2ObjectMap
+FlightSystem.launched -> growing Int2ObjectMap
+FlightSystem.news -> growing Map
+FlightSystem.spaces -> growing Map
+FlightSystem.waiting -> growing Deque
+FlightSystem.waitingMissiles -> growing Deque
+FlightSystem.ways -> growing List
+MissileNestBlockEntity.AIMING -> static Map
+MissileTargets.active -> growing Int2ObjectMap
+NearBodies.cells -> growing Long2ObjectMap
+NearBodies.known -> growing LongSet
+NearBodies.seen -> growing IntSet
+NearShields.all -> growing List
+NeutronSimManager.alsoTold -> growing List
+NeutronSimManager.lastTickEvents -> growing List
+NeutronSimManager.playerLastInteractTick -> growing Map
+NeutronSimManager.playerSync -> growing Map
+NeutronSimManager.soundsToPlay -> growing Map
+NeutronSimManager.tickAudioStaging -> growing List
+NeutronSimManager.tickVfxStaging -> growing List
+ShieldSync.gone -> growing IntLinkedOpenHashSet
+ShieldSync.hits -> growing List
+ShieldSync.known -> growing Int2ObjectMap
+ShieldSync.pushes -> growing Map
+ShieldSync.unplaced -> growing IntLinkedOpenHashSet
+ShieldSync.untold -> growing IntLinkedOpenHashSet
+ShieldSystem$Flight.seenTo -> growing Map
+ShieldSystem$Shield.hits -> growing List
+ShieldSystem$Shield.pushes -> growing List
+ShieldSystem$Shield.ways -> growing Map
+ShieldSystem$Space.bySection -> growing Long2ObjectMap
+ShieldSystem$Space.shields -> growing List
+ShieldSystem.byId -> growing Int2ObjectMap
+ShieldSystem.changed -> growing Set
+ShieldSystem.changedHelpers -> growing Set
+ShieldSystem.flights -> growing Map
+ShieldSystem.gliding -> growing Set
+ShieldSystem.held -> growing List
+ShieldSystem.helpers -> growing Map
+ShieldSystem.helpersById -> growing Int2ObjectMap
+ShieldSystem.near -> growing List
+ShieldSystem.news -> growing Set
+ShieldSystem.paths -> growing List
+ShieldSystem.removed -> growing IntArrayList
+ShieldSystem.removedHelpers -> growing IntArrayList
+ShieldSystem.shields -> growing Map
+ShieldSystem.spaces -> growing Map
+ShieldSystem.stale -> growing Set
+ShieldSystem.waiting -> growing Set
+ShieldSystem.waitingHelpers -> growing Set
+ShotQueue.shots -> growing List
