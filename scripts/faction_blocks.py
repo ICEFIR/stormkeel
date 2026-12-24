@@ -759,9 +759,13 @@ def light_band() -> Tile:
 BLUE_BAND = ((0.21, 0.28, 0.39), (0.20, 0.33, 0.47), (0.19, 0.39, 0.55), (0.18, 0.45, 0.62), (0.18, 0.51, 0.69), (0.19, 0.58, 0.76))
 
 
-def blue_light_band(level: int) -> Tile:
+# The gold one: the lamps behind windows of a feast, a little darker than white light, so that it stays gold beside the blue.
+GOLD_BAND = ((0.34, 0.29, 0.22), (0.45, 0.36, 0.22), (0.57, 0.44, 0.23), (0.69, 0.52, 0.24), (0.81, 0.60, 0.26), (0.92, 0.69, 0.30))
+
+
+def colored_light_band(color: tuple[float, float, float]) -> Tile:
     """Even light: no dashes, which would read as the marking of a road."""
-    return Tile(Grid("d").rows(), {"d": rgba(BLUE_BAND[level])})
+    return Tile(Grid("d").rows(), {"d": rgba(color)})
 
 
 def night_blue() -> Tile:
@@ -1401,7 +1405,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"crystal_panel_{t}": (lambda t=t: crystal_panel_hot(t)) for t in ("amber", "gold")},
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")},
         **{f"conduit_{part}_{k}": (lambda k=k, part=part: conduit(k, part == "heart")) for part in ("crystal", "heart") for k in range(4)},
-        **{f"blue_light_band_{k}": (lambda k=k: blue_light_band(k)) for k in range(6)},
+        **{f"{name}_light_band_{k}": (lambda color=color: colored_light_band(color)) for name, band in (("blue", BLUE_BAND), ("gold", GOLD_BAND)) for k, color in enumerate(band)},
         **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
         **{f"gallery_window_{k}{v and '_'}{v}{end}": (lambda k=k, v=v, end=end: gallery_window(k, v, bool(end))) for k in ("white", "blue", "amber") for v in ("", "left", "right", "bright") for end in ("", "_lights")},
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},

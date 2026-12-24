@@ -117,6 +117,12 @@ class BuildCheck(unittest.TestCase):
             self.assertEqual(faults(*stack(blade_parts(2)), *stack(blade_parts(3), *other, low=2)), "")
             self.assertIn("part=tip", faults(*stack(["foot", "shaft"]), *stack(["shaft", "shoulder", "tip"], *other, low=2)))
 
+    def test_a_property_left_out_of_the_answers_may_not_matter(self) -> None:
+        band = "neutron:blue_light_band_half[color=%s,corner=false,face=down,glow=0,side=north,waterlogged=false]"
+        self.assertEqual({"half_line[corner=false,face=down,glow=0,side=north]": "1"}, joins_table.packed({band % "blue": "1", band % "gold": "1"}))
+        with self.assertRaisesRegex(ValueError, "two answers"):
+            joins_table.packed({band % "blue": "1", band % "gold": "0"})
+
     def test_every_state_joins_as_the_game_says(self) -> None:
         """`joins_by_the_game.json` holds the game's own answers for a block beside and above; `just joins-table` asks again."""
         kept = json.loads(joins_table.KEPT.read_text())

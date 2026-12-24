@@ -377,5 +377,6 @@
   "neutron.missile_nest.no_target": "No target locked: crouch-use the nest, look at a block, then stand up",
   "neutron.missile_nest.reloading": "Nest is cycling",
   "neutron.missile_nest.aboard": "This ground nest does not fire aboard a ship yet",
-  "neutron.missile_nest.refused": "Target unreachable or launch refused"
+  "neutron.missile_nest.refused": "Target unreachable or launch refused",
+  "block.neutron.bare_blue_light_band": "Bare Blue Light Band"
 }
