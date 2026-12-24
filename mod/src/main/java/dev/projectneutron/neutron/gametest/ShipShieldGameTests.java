@@ -403,6 +403,84 @@ public final class ShipShieldGameTests {
         }).thenSucceed();
     }
 
+    /**
+     * So far beside the gap no straight way of the blast leads through it. Up to 8 blocks from it some still do, to blocks in the very plane of
+     * the sheets. Whether those go hangs on where in the world the test stands, as the rough edge of a hole does.
+     */
+    private static final double BESIDE = -12.0;
+
+    /**
+     * A great shell bursts on bedrock right outside the sheets of a dwarven ship that lies on a platform. Before a gap the blast
+     * reaches the glass inside, but only on straight ways through that gap; before a sheet it does not. One that comes from far
+     * calls a sheet, which then holds the blast at the same gap. None of it costs the shield anything.
+     */
+    @GameTest(template = "empty", batch = "ship_shield_sheets_blast", timeoutTicks = 800)
+    public static void aBlastReachesThroughAGapBetweenSheets(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> platform = BlockPos.betweenClosedStream(dock.offset(-46, -1, -1), dock.offset(46, -1, 1)).map(BlockPos::immutable).toList();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        GameTestSequence steps = ShieldGameTests.ticking(helper, dock, 64).thenExecute(() -> {
+            platform.forEach(at -> level.setBlock(at, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS));
+            Set<BlockPos> all = new LinkedHashSet<>(List.of(dock.above(), dock.above(2)));
+            for (int x = -45; x <= 45; x++) {
+                level.setBlock(dock.east(x), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+                all.add(dock.east(x));
+            }
+            ShieldGameTests.powered(level, dock.above(), NativeSimBridge.SHIELD_TYPE_BALANCED_HEX, 0.9f, 1);
+            CompoundTag dwarven = new CompoundTag();
+            dwarven.putInt("shield_type", NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            dwarven.putFloat("shield_strength", 0.9f);
+            dwarven.putString("shield_people", ShieldPeople.DWARF.getSerializedName());
+            ShieldGameTests.projector(level, dock.above(2), dwarven);
+            ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, all, new BoundingBox3i(dock.getX() - 45, dock.getY(), dock.getZ() - 2, dock.getX() + 45, dock.getY() + 6, dock.getZ() + 2));
+        }).thenIdle(30);
+        record Blow(String what, double beside, double from, boolean getsIn) {}
+        for (Blow blow : List.of(new Blow("before a gap", 0.0, 6.0, true), new Blow("before a sheet", BESIDE, 6.0, false), new Blow("before a gap, from far", 0.0, 45.0, false))) {
+            List<BlockPos> glass = new ArrayList<>();
+            BlockPos[] bedrock = new BlockPos[1];
+            Vec3[] middle = new Vec3[1];
+            ShieldSheets[] sheets = new ShieldSheets[1];
+            float[] before = new float[1];
+            steps.thenExecute(() -> {
+                long id = SubLevelAdapter.anchorOf(level, ship[0].getPlot().getCenterBlock()).subLevelId();
+                ShieldBody body = manager.shieldDomes(level.dimension(), other -> other == id).getFirst().body();
+                sheets[0] = body.sheets();
+                // She lies along the axes of the world, so places are only moved.
+                middle[0] = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship[0].getPlot().getCenterBlock().above(2)).add(body.middle()));
+                Vec3 at = middle[0].add(firstGap(sheets[0]) + blow.beside, 0.0, 0.0);
+                double side = sheets[0].all().stream().filter(s -> s.out().z > 0.99).findFirst().orElseThrow().middle().z;
+                bedrock[0] = BlockPos.containing(at.x, at.y, Math.ceil(middle[0].z + side + 0.1) + 0.5);
+                BlockPos.betweenClosedStream(bedrock[0].offset(-4, -4, -4), bedrock[0].offset(4, 4, 0)).map(BlockPos::immutable).filter(b -> !b.equals(bedrock[0])).forEach(glass::add);
+                glass.forEach(b -> level.setBlock(b, Blocks.GLASS.defaultBlockState(), Block.UPDATE_CLIENTS));
+                level.setBlock(bedrock[0], Blocks.BEDROCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+                before[0] = strength(level, ship[0]);
+                manager.launch(new Launch(level, new Vec3(at.x, at.y, bedrock[0].getZ() + 1.0 + blow.from), new Vec3(0.0, 0.0, -1.0), 2, 1, b -> false, null, () -> true, result -> {}));
+            }).thenExecuteAfter(1, () -> helper.assertTrue(manager.roundsInTheAir() == 1, "it must fly")).thenWaitUntil(() -> {
+                helper.assertTrue(manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks(), "it must have burst");
+            }).thenExecuteAfter(1, () -> {
+                List<BlockPos> gone = glass.stream().filter(b -> level.getBlockState(b).isAir()).toList();
+                List<BlockPos> inside = gone.stream().filter(b -> sheets[0].holds(Vec3.atCenterOf(b).subtract(middle[0]))).toList();
+                Neutron.LOGGER.info("a great shell {}: {} blocks gone, {} of them behind the sheets, the shield has {} of {}", blow.what, gone.size(), inside.size(), strength(level, ship[0]), before[0]);
+                glass.forEach(b -> level.setBlock(b, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+                level.setBlock(bedrock[0], Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                helper.assertTrue(gone.size() > inside.size() + 5, blow.what + ": outside there must be a hole, but only " + gone + " went");
+                helper.assertTrue(inside.isEmpty() != blow.getsIn, blow.what + ": behind the sheets went " + inside);
+                helper.assertTrue(strength(level, ship[0]) > before[0] - 0.02f, blow.what + ": that is no hit on the shield, but it has " + strength(level, ship[0]) + " of " + before[0]);
+                Vec2[] atRest = new Vec2[ShieldSheets.COUNT];
+                Arrays.fill(atRest, Vec2.ZERO);
+                Vec3 burst = new Vec3(middle[0].x + firstGap(sheets[0]) + blow.beside, middle[0].y, bedrock[0].getZ() + 1.0).subtract(middle[0]);
+                List<BlockPos> behind = inside.stream().filter(b -> sheets[0].entry(burst, Vec3.atCenterOf(b).subtract(middle[0]), atRest) <= 1.0).toList();
+                helper.assertTrue(behind.size() <= inside.size() / 4, blow.what + ": it must come straight through the gap, but a sheet was before " + behind + " of " + inside);
+            });
+        }
+        steps.thenExecute(() -> {
+            platform.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+            SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
+        }).thenSucceed();
+    }
+
     /** How far along the ship from the middle of the shield something flies straight at her side through the middle of the first gap. */
     static double firstGap(ShieldSheets sheets) {
         Vec2[] atRest = new Vec2[ShieldSheets.COUNT];

@@ -10,6 +10,7 @@
     "ContainerOpenersCounterMixin",
     "ContraptionMixin",
     "EntityAccessor",
+    "LevelChunkMixin",
     "LivingEntityMixin",
     "PlayerListMixin",
     "PlayerMenuMixin",

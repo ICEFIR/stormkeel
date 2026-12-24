@@ -6,11 +6,14 @@ import static dev.projectneutron.ships.ShipTargetGameTests.everywhere;
 import static dev.projectneutron.ships.ShipTargetGameTests.fill;
 import static dev.projectneutron.ships.ShipTargetGameTests.hullInLevel;
 import static dev.projectneutron.ships.ShipTargetGameTests.launch;
+import static dev.projectneutron.ships.ShipTargetGameTests.loadLand;
 import static dev.projectneutron.ships.ShipTargetGameTests.lying;
 import static dev.projectneutron.ships.ShipTargetGameTests.target;
 
 import dev.projectneutron.neutron.ship.EngineWorld;
+import dev.projectneutron.neutron.ship.Slipway;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -54,9 +57,14 @@ public final class ShipRamGameTests {
         final double gap;
         /** The second ship was never launched. */
         boolean parked;
+        /** The first has been brought to speed. */
+        boolean started;
 
         Crash(GameTestHelper helper, int lane, Vec3i size, int layers, Block first, Block second, double speed, double gap) {
             Vec3 at = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 120, -3200 - 160 * lane);
+            for (double x = 0; x < gap + 2 * size.getX(); x += 64) {
+                loadLand(helper, at.add(x, 0, 0), 48 + size.getX() / 2);
+            }
             this.speed = speed;
             this.gap = gap;
             rammer = ServerShips.get().create(helper.getLevel().dimension(), at, size);
@@ -75,8 +83,13 @@ public final class ShipRamGameTests {
         /** To full speed at once, as the helm would do in a long run-up. Then until it is over. */
         GameTestSequence run(GameTestHelper helper, GameTestSequence steps) {
             return steps
+                .thenWaitUntil(() -> {
+                    ShipFleet fleet = ServerShips.get().fleet(rammer.world);
+                    helper.assertTrue(fleet.carries(rammer) && (parked || fleet.carries(rammed)), "still being read");
+                })
                 .thenIdle(5)
                 .thenExecute(() -> {
+                    started = true;
                     ShipFleet fleet = ServerShips.get().fleet(rammer.world);
                     Vec3 middle = Vec3.atLowerCornerOf(rammer.origin).add(new Vec3(
                         fleet.stateOf(rammer).centre().x(), fleet.stateOf(rammer).centre().y(), fleet.stateOf(rammer).centre().z()));
@@ -86,6 +99,8 @@ public final class ShipRamGameTests {
                         helper.assertTrue(target(rammer).push(middle, new Vec3(impulse / parts, 0, 0)), "push");
                     }
                 })
+                .thenIdle(1)
+                .thenWaitUntil(() -> helper.assertTrue(!ServerShips.get().fleet(rammer.world).hasPushes(rammer), "the push waits for the ground"))
                 .thenIdle((int) (20 * gap / speed) + 40);
         }
 
@@ -227,14 +242,17 @@ public final class ShipRamGameTests {
     }
 
     // The next two shoot ships off at up to 1,000 m/s, which wakes whatever is parked within a second's flight. So each pair is
-    // thousands of blocks away from everything else, also from the pair that it is compared with.
+    // thousands of blocks away from everything else, also from the pair that it is compared with. They need so much land that
+    // each runs alone, as a batch of its own.
 
     /** Faster in one tick than the way to the next ship. It must be hit all the same, whether it is parked or in flight. */
-    @GameTest(template = "empty", timeoutTicks = 200)
+    @GameTest(batch = "ramByAPushIsNotTooFastForAParkedShip", template = "empty", timeoutTicks = 200)
     public static void ramByAPushIsNotTooFastForAParkedShip(GameTestHelper helper) {
         Vec3i size = new Vec3i(4, 4, 4);
         Crash parked = new Crash(helper, 120, size, 4, Blocks.STONE, Blocks.STONE, 0, 10);
         Crash flying = new Crash(helper, 140, size, 4, Blocks.STONE, Blocks.STONE, 0, 10);
+        loadLand(helper, flying.rammed.pose().position(), 200); // So fast, it wants to know the ground far ahead.
+        loadLand(helper, parked.rammed.pose().position(), 200);
         parked.parked = true;
         parked.start(helper);
         flying.start(helper);
@@ -247,6 +265,7 @@ public final class ShipRamGameTests {
                     helper.assertTrue(target(crash.rammer).push(Vec3.atLowerCornerOf(crash.rammer.origin).add(2, 2, 2), new Vec3(900 * mass, 0, 0)), "push");
                 }
             })
+            .thenWaitUntil(() -> helper.assertTrue(hullInLevel(parked.rammed).size() < 64 && hullInLevel(flying.rammed).size() < 64, "both must be hit"))
             .thenIdle(5)
             .thenExecute(() -> {
                 int left = hullInLevel(parked.rammed).size();
@@ -259,7 +278,7 @@ public final class ShipRamGameTests {
     }
 
     /** A shell takes nearly all of a ship away and pushes the rest in the same tick. What is left is light, and far too fast for a look at its old weight. */
-    @GameTest(template = "empty", timeoutTicks = 200)
+    @GameTest(batch = "ramByWhatIsLeftOfAShipHitsAParkedOne", template = "empty", timeoutTicks = 200)
     public static void ramByWhatIsLeftOfAShipHitsAParkedOne(GameTestHelper helper) {
         Vec3i size = new Vec3i(4, 4, 4);
         List<Crash> crashes = List.of(new Crash(helper, 80, size, 4, Blocks.IRON_BLOCK, Blocks.WHITE_WOOL, 0, 24), new Crash(helper, 100, size, 4, Blocks.IRON_BLOCK, Blocks.WHITE_WOOL, 0, 24));
@@ -268,6 +287,7 @@ public final class ShipRamGameTests {
         BlockPos.betweenClosed(0, 0, 0, 3, 3, 3).forEach(pos -> shell.add(pos.immutable()));
         shell.removeIf(pos -> pos.getX() % 3 != 0 && pos.getY() % 3 != 0 && pos.getZ() % 3 != 0);
         for (Crash crash : crashes) {
+            loadLand(helper, crash.rammed.pose().position(), 200);
             fill(crash.rammer, new BlockPos(1, 1, 1), new BlockPos(2, 2, 2), Blocks.WHITE_WOOL);
             crash.start(helper);
         }
@@ -364,6 +384,7 @@ public final class ShipRamGameTests {
         ServerShip landed = ShipTargetGameTests.ship(helper, 63, SIZE);
         ServerShip shot = ShipTargetGameTests.ship(helper, 66, SIZE);
         Crash crash = new Crash(helper, 44, new Vec3i(4, 4, 4), 4, Blocks.STONE, Blocks.STONE, 0, 10);
+        loadLand(helper, crash.rammed.pose().position(), 200); // So fast, it wants to know the ground far ahead.
         for (ServerShip ship : List.of(removed, landed, shot)) {
             fill(ship, BlockPos.ZERO, new BlockPos(7, 3, 7), Blocks.STONE);
             launch(helper, ship, hover);
@@ -398,6 +419,7 @@ public final class ShipRamGameTests {
                 save.run(); // Once between the hit and the step of the engine that hears of it, then after each step.
             })
             .thenIdle(20)
+            .thenWaitUntil(() -> helper.assertTrue(hullInLevel(crash.rammed).size() < 64, "the ram must hit"))
             .thenExecute(() -> {
                 saving[0] = false;
                 helper.assertTrue(!ships.fleet(landed.world).hasFailed(), "the engine must still run");
@@ -418,6 +440,183 @@ public final class ShipRamGameTests {
                 }
             })
             .thenWaitUntil(() -> helper.assertTrue(ships.byId(removed.id) == null && ships.byId(shot.id) == null, "both must be gone in the end"))
+            .thenSucceed();
+    }
+
+    private static final Vec3i LARGE = new Vec3i(64, 32, 48);
+    private static final int LARGE_BLOCKS = 64 * 24 * 48;
+
+    private static ServerShip large(GameTestHelper helper, Vec3 at) {
+        loadLand(helper, at, 80);
+        loadLand(helper, at.add(-160, 0, 0), 80);
+        ServerShip ship = ServerShips.get().create(helper.getLevel().dimension(), at, LARGE);
+        fill(ship, BlockPos.ZERO, new BlockPos(63, 23, 47), Blocks.STONE);
+        return ship;
+    }
+
+    /** It stands still until all is read. What it loses in the meantime is lost for the engine too, wherever that has been already. */
+    @GameTest(template = "empty", timeoutTicks = 600)
+    public static void largeShipIsReadBitByBit(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        ServerShip ship = large(helper, Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 120, -10400));
+        Vec3 before = ship.pose().position();
+        Vec3 middle = Vec3.atLowerCornerOf(ship.origin).add(32, 5, 24);
+        launch(helper, ship, Course.fly(Vec3.ZERO, new Quaterniond()));
+        ShipFleet fleet = ships.fleet(ship.world);
+        helper.assertTrue(!fleet.carries(ship) && !target(ship).push(middle, new Vec3(1.0E6, 0, 0)), "it cannot fly yet");
+        helper.assertTrue(ships.launch(ship, Course.fly(Vec3.ZERO, new Quaterniond())) != null, "one launch is enough");
+        helper.assertTrue(ships.steer(ship, Course.fly(new Vec3(4, 0, 0), new Quaterniond())), "it can be told another course");
+        List<BlockPos> first = new ArrayList<>();
+        List<BlockPos> last = new ArrayList<>();
+        BlockPos.betweenClosed(0, 0, 0, 3, 3, 3).forEach(pos -> {
+            first.add(ship.origin.offset(pos));
+            last.add(ship.origin.offset(pos).offset(60, 6, 44));
+        });
+        int[] ticks = new int[1];
+        helper.startSequence()
+            .thenIdle(1)
+            .thenExecute(() -> {
+                helper.assertTrue(!fleet.carries(ship), "too large for two ticks");
+                target(ship).shootAway(first);
+                target(ship).shootAway(last);
+            })
+            .thenWaitUntil(() -> {
+                ticks[0]++;
+                helper.assertTrue(fleet.carries(ship), "still being read, at " + ship.pose().position());
+            })
+            .thenExecute(() -> {
+                NeutronShips.LOGGER.info("A ship of {} blocks was read in {} ticks", LARGE_BLOCKS, 1 + ticks[0]);
+                helper.assertTrue(ship.pose().position().distanceTo(before) < 0.1, "it must not have moved until then");
+            })
+            .thenIdle(20)
+            .thenExecute(() -> {
+                agree(helper, ship, LARGE_BLOCKS - 128);
+                helper.assertTrue(ship.pose().position().x > before.x + 0.5, "it must fly by its last course");
+                ships.remove(ship);
+            })
+            .thenSucceed();
+    }
+
+    /** What happens to a ship while its hull is built. One is shot at, one loses more than fits into a tick and is read again, and one is taken away. */
+    @GameTest(batch = "largeShipIsHitOnTheSlipway", template = "empty", timeoutTicks = 600)
+    public static void largeShipIsHitOnTheSlipway(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        Vec3 at = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 120, -11200);
+        List<ServerShip> all = List.of(large(helper, at), large(helper, at.add(0, 0, -160)), large(helper, at.add(0, 0, -320)));
+        all.forEach(ship -> launch(helper, ship, Course.fly(Vec3.ZERO, new Quaterniond())));
+        ShipFleet fleet = ships.fleet(helper.getLevel().dimension());
+        boolean[] seen = new boolean[3];
+        boolean[] again = new boolean[1];
+        helper.onEachTick(() -> {
+            again[0] |= seen[1] && !fleet.isLaid(all.get(1)) && !fleet.carries(all.get(1));
+            for (int i = 0; i < 3; i++) {
+                ServerShip ship = all.get(i);
+                if (seen[i] || !fleet.isLaid(ship)) {
+                    continue;
+                }
+                seen[i] = true;
+                if (i == 2) {
+                    ships.remove(ship);
+                    continue;
+                }
+                List<BlockPos> hit = new ArrayList<>();
+                BlockPos.betweenClosed(0, 20, 0, i == 0 ? 3 : 63, 23, i == 0 ? 3 : 47).forEach(pos -> hit.add(ship.origin.offset(pos)));
+                target(ship).shootAway(hit);
+            }
+        });
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(fleet.carries(all.get(0)) && fleet.carries(all.get(1)) && seen[2]
+                && ships.byId(all.get(2).id) == null, "still on their way, or the third is not gone yet"))
+            .thenIdle(5)
+            .thenExecute(() -> {
+                helper.assertTrue(seen[0] && seen[1] && again[0], "both must be hit on the slipway, and the second read again: " + Arrays.toString(seen) + ", " + again[0]);
+                helper.assertTrue(!fleet.carries(all.get(2)), "the third is gone and must not join");
+                agree(helper, all.get(0), LARGE_BLOCKS - 64);
+                agree(helper, all.get(1), LARGE_BLOCKS - 64 * 4 * 48);
+                ships.remove(all.get(0));
+                ships.remove(all.get(1));
+            })
+            .thenSucceed();
+    }
+
+    /** With an engine and a slipway of its own, that close as when the server stops. The ship stands where it was, and can fly another time. */
+    @GameTest(batch = "largeShipIsHitOnTheSlipway", template = "empty", timeoutTicks = 600)
+    public static void serverStopsWithAShipOnTheSlipway(GameTestHelper helper) {
+        ServerShip ship = large(helper, Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 120, -11700));
+        ShipPose before = ship.pose();
+        HullBlocks.Budget budget = new HullBlocks.Budget();
+        Slipway slipway = new Slipway();
+        ShipFleet stopping = new ShipFleet(budget, slipway, helper.getLevel());
+        helper.assertTrue(stopping.launch(ship, Course.fly(Vec3.ZERO, new Quaterniond()), List.of(ship), 0) == null, "launch");
+        for (int tick = 1; tick < 100 && !stopping.isLaid(ship); tick++) {
+            budget.nextTick();
+            helper.assertTrue(stopping.step(List.of(ship), tick) == null, "step");
+        }
+        helper.assertTrue(stopping.isLaid(ship), "it must be on the slipway");
+        stopping.close();
+        slipway.close();
+        helper.assertTrue(!stopping.isLaid(ship) && !stopping.carries(ship) && ship.pose().equals(before), "it stands where it was");
+        launch(helper, ship, Course.fly(Vec3.ZERO, new Quaterniond()));
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(ServerShips.get().fleet(ship.world).carries(ship), "it must fly another time"))
+            .thenIdle(5)
+            .thenExecute(() -> {
+                agree(helper, ship, LARGE_BLOCKS);
+                ServerShips.get().remove(ship);
+            })
+            .thenSucceed();
+    }
+
+    /** A large parked ship is read before anything can touch it: a fast one from afar, one that starts beside it, and one that is shot at it. */
+    @GameTest(batch = "largeParkedShipIsReadInTime", template = "empty", timeoutTicks = 600)
+    public static void largeParkedShipIsReadInTime(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        Vec3 at = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 120, -10600);
+        List<ServerShip> parked = new ArrayList<>();
+        List<ServerShip> small = new ArrayList<>();
+        double[] gaps = {150, 6, 40};
+        for (int i = 0; i < 3; i++) {
+            Vec3 place = at.add(0, 0, -160 * i);
+            parked.add(large(helper, place));
+            ServerShip ship = ships.create(helper.getLevel().dimension(), place.add(-32 - gaps[i] - 4, 3, 0), SIZE);
+            fill(ship, BlockPos.ZERO, new BlockPos(7, 3, 7), Blocks.STONE);
+            small.add(ship);
+        }
+        Course hover = Course.fly(Vec3.ZERO, new Quaterniond());
+        launch(helper, small.get(0), hover);
+        launch(helper, small.get(1), Course.fly(new Vec3(20, 0, 0), new Quaterniond()));
+        launch(helper, small.get(2), hover);
+        ShipFleet fleet = ships.fleet(parked.getFirst().world);
+        helper.assertTrue(!fleet.carries(small.get(1)), "it must wait for the ship beside it");
+        boolean[] late = new boolean[3];
+        helper.onEachTick(() -> {
+            for (int i = 0; i < 3; i++) {
+                ServerShip ship = small.get(i);
+                late[i] |= ship.removal == null && !fleet.carries(parked.get(i)) && (i == 1 ? fleet.carries(ship)
+                    : ShipTargets.box(ship, ship.pose()).inflate(1).intersects(ShipTargets.box(parked.get(i), parked.get(i).pose())));
+            }
+        });
+        helper.startSequence()
+            .thenIdle(5)
+            .thenExecute(() -> {
+                helper.assertTrue(!fleet.carries(parked.get(0)) && !fleet.carries(parked.get(2)), "far from everything it sleeps");
+                double mass = fleet.stateOf(small.get(0)).mass();
+                Vec3 middle = new Vec3(4, 2, 4);
+                helper.assertTrue(target(small.get(0)).push(middle.add(Vec3.atLowerCornerOf(small.get(0).origin)), new Vec3(60 * mass, 0, 0)), "push");
+                helper.assertTrue(target(small.get(2)).push(middle.add(Vec3.atLowerCornerOf(small.get(2).origin)), new Vec3(900 * mass, 0, 0)), "push");
+                small.forEach(ship -> ships.steer(ship, Course.fly(new Vec3(60, 0, 0), new Quaterniond())));
+            })
+            .thenIdle(200)
+            .thenExecute(() -> {
+                for (int i = 0; i < 3; i++) {
+                    int left = hullInLevel(parked.get(i)).size();
+                    helper.assertTrue(!late[i] && left < LARGE_BLOCKS, "ship " + i + " must be awake in time and be hit, late: " + late[i] + ", " + left + " blocks left, " + (small.get(i).removal == null ? fleet.howItFlies(small.get(i)) : "gone"));
+                    ships.remove(parked.get(i));
+                    if (small.get(i).removal == null) {
+                        ships.remove(small.get(i));
+                    }
+                }
+            })
             .thenSucceed();
     }
 
@@ -483,12 +682,13 @@ public final class ShipRamGameTests {
 
     private static GameTestSequence measure(GameTestHelper helper, GameTestSequence steps, String what, Crash crash) {
         List<String> ticks = new ArrayList<>();
-        long[] worst = new long[4];
+        long[] worst = new long[6];
+        long[] reading = new long[2];
         int[] last = new int[2];
         long[] engine = new long[2];
         boolean[] on = new boolean[1];
-        // The tick that launches the ships reads their blocks, so it is counted on its own and not as part of the ram.
-        int[] launched = new int[1];
+        // Until the ships fly their blocks are read, which is counted apart.
+        int[] waited = new int[1];
         long[] launch = new long[1];
         int[] slow = new int[1];
         helper.onEachTick(() -> {
@@ -497,25 +697,24 @@ public final class ShipRamGameTests {
             }
             var server = helper.getLevel().getServer();
             ServerShips.Spent spent = ServerShips.get().spent;
-            // The tick before this one: this one is not over yet.
-            int before = server.getTickCount() - 1;
-            long whole = server.getTickTimesNanos()[before % 100];
-            if (before == launched[0]) {
-                launch[0] = whole;
-            }
-            if (before <= launched[0]) {
-                whole = 0;
-            }
-            if (whole > 50_000_000) {
+            long whole = server.getTickTimesNanos()[(server.getTickCount() - 1) % 100]; // The one before this one, which is not over yet.
+            if (!crash.started) {
+                waited[0]++;
+                launch[0] = Math.max(launch[0], whole);
+            } else if (whole > 50_000_000) {
                 slow[0]++;
             }
             ShipFleet fleet = ServerShips.get().fleet(crash.rammer.world);
-            int now = (int) (fleet.stateOf(crash.rammer).blocks() + (fleet.carries(crash.rammed) ? fleet.stateOf(crash.rammed).blocks() : 0));
+            int now = (int) ((fleet.carries(crash.rammer) ? fleet.stateOf(crash.rammer).blocks() : 0) + (fleet.carries(crash.rammed) ? fleet.stateOf(crash.rammed).blocks() : 0));
             int broke = Math.max(0, last[0] - now);
             last[0] = now;
             last[1] += broke;
-            long[] all = {spent.step(), spent.crushed(), spent.loose(), whole};
-            for (int i = 0; i < 4; i++) {
+            long[] all = {spent.step(), spent.crushed(), spent.loose(), crash.started ? whole : 0, spent.read() - spent.inserted(), spent.inserted()};
+            if (spent.read() > 100_000) {
+                reading[0]++;
+                reading[1] += spent.read() - spent.inserted();
+            }
+            for (int i = 0; i < all.length; i++) {
                 worst[i] = Math.max(worst[i], all[i]);
             }
             engine[0]++;
@@ -526,15 +725,14 @@ public final class ShipRamGameTests {
         });
         steps = steps.thenIdle(20).thenExecute(() -> {
             crash.start(helper);
-            launched[0] = helper.getLevel().getServer().getTickCount();
             on[0] = true;
         });
         return crash.run(helper, steps)
             .thenIdle(60)
             .thenExecute(() -> {
                 on[0] = false;
-                NeutronShips.LOGGER.info("MEASURED {}: {} blocks broke. Worst in ms: engine {}, taking out {}, cut off {}, whole tick {} ({} ticks over 50), launching {}. Engine on average {}. First ticks: {}",
-                    what, last[1], worst[0] / 1e6, worst[1] / 1e6, worst[2] / 1e6, worst[3] / 1e6, slow[0], launch[0] / 1e6, engine[1] / 1e6 / engine[0], ticks);
+                NeutronShips.LOGGER.info("MEASURED {}: {} blocks broke. Worst in ms: engine {}, taking out {}, cut off {}, whole tick {} ({} ticks over 50), reading {} (on average {}), into the engine {}, whole tick while launching {} in {} ticks. Engine on average {}. First ticks: {}",
+                    what, last[1], worst[0] / 1e6, worst[1] / 1e6, worst[2] / 1e6, worst[3] / 1e6, slow[0], worst[4] / 1e6, reading[1] / 1e6 / Math.max(1, reading[0]), worst[5] / 1e6, launch[0] / 1e6, waited[0], engine[1] / 1e6 / engine[0], ticks);
                 agree(helper, crash.rammed, hullInLevel(crash.rammed).size());
                 crash.end();
             });

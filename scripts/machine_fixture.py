@@ -13,6 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from even_numbers import rounded
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.game_textures import SIDES, Side
 from ship_parts.motion import Node, world_matrices
@@ -97,7 +98,7 @@ def loads(data: dict, part: dict, nodes: list[Node]) -> list:
     for key, seq in ((k, s) for k, s in machine.sequences.items() if s.carried):
         for t in sorted({*range(seq.length + 1), *(k + d for k in range(seq.length) for d in (0.001, 0.37, 0.999) if k in (3, 12, 22, 39, 54))}):
             way = seq.ridden("egg", nodes, t)
-            out.append([key, t, None if way is None else ((turn @ shift @ way @ np.linalg.inv(shift) @ turn.T).round(5) + 0.0)[:3].tolist()])
+            out.append([key, t, None if way is None else rounded(turn @ shift @ way @ np.linalg.inv(shift) @ turn.T, 5)[:3].tolist()])
     return out
 
 
@@ -118,7 +119,7 @@ def files() -> dict[str, str]:
             n = "bed" if part["name"] == "base" else f"bed {part['name']}"
             m, r = world[n], rest[n]
             way = m[:3, :3] @ np.linalg.inv(r[:3, :3])   # from the part at rest, as its mesh lies, to the pose
-            rows[part["name"]] = {"at": (turn @ (m[:3, 3] - rest["bed"][:3, 3])).round(4).tolist(), "turn": (turn @ way @ turn.T).round(4).tolist()}
+            rows[part["name"]] = {"at": rounded(turn @ (m[:3, 3] - rest["bed"][:3, 3]), 4).tolist(), "turn": rounded(turn @ way @ turn.T, 4).tolist()}
         poses.append({"wheel": wheel, "parts": rows})
     rows = lambda data: "[" + ",\n".join(map(json.dumps, loads(data, json.loads(out["engine.json"]), nodes))) + "]\n"
     return out | {"engine_poses.json": json.dumps(poses, indent=1) + "\n", "engine.moves.json": json.dumps(moves(), indent=1) + "\n", "engine_loads.json": rows(moves()),

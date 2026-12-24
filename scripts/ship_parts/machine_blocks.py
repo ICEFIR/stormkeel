@@ -12,17 +12,19 @@ import math
 
 import numpy as np
 
+import chains
 from ship_parts.block_grid import EAST, KINDS, NORTH, SOUTH, WEST, Blocks, Overlap
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.motion import Node
 
 Range = tuple[int, int]
 HALVES = {"-x": (0, 0), "+x": (0, 1), "-y": (1, 0), "+y": (1, 1), "-z": (2, 0), "+z": (2, 1)}  # axis, and which end of the cell is filled
+COIL = {"": ("coil_down", "own", SOUTH), "+z": ("coil_up", "own", SOUTH), "-y": ("coil", "own", SOUTH), "+y": ("coil", "own", NORTH)}   # a winding by the half that it fills: it looks out to that side, and down when its plate fills the cell
 OPEN = {"-x": EAST, "+x": WEST, "-y": NORTH, "+y": SOUTH}  # the side on which an upright half leaves its cell open
 STAIRS = {"stair -x": False, "stair -x hung": True}  # lower towards -x, standing or hung upside down: the rounded nose of a shell
 SLOPES = {f"slope {way}{hung}": (facing, bool(hung)) for way, facing in (("+y", NORTH), ("-y", SOUTH), ("+x", EAST), ("-x", WEST)) for hung in ("", " hung")}  # the side on which it is low, standing or hung: slanting edges and braces
-CHAIN, LANTERN = "chain", "lantern"  # the two blocks here that are slimmer than their cell: a chain hanging straight down, and what hangs on it
-SLIM = {CHAIN: (0.40625, 0.59375), LANTERN: (0.3125, 0.6875)}  # their width, across x and y
+CHAIN, HEAVY, LANTERN = "chain", "heavy chain", "lantern"  # the blocks here that are slimmer than their cell: a thin chain hanging straight down, the dwarves' heavy one, and what hangs on the thin one
+SLIM = {CHAIN: (0.40625, 0.59375), HEAVY: (0.5 - chains.WIDTH["dark_iron_chain"] / 32, 0.5 + chains.WIDTH["dark_iron_chain"] / 32), LANTERN: (0.3125, 0.6875)}  # their width, across x and y
 PITCH = 2.5   # one tooth and one gap, along the pitch circle
 SLACK = 1e-6  # blocks nearer than this touch
 BITE = 0.7    # how deep the teeth of two gears reach into each other
@@ -175,6 +177,9 @@ def _stair(cell: tuple[int, int, int], hung: bool) -> list[np.ndarray]:
 def _placed(cells: dict[tuple[int, int, int], tuple[str, str]]) -> Blocks:
     g = Blocks()
     for cell, (kind, half) in cells.items():
+        if kind == "coil":
+            g.put(*cell, *COIL[half])
+            continue
         if half in STAIRS:
             g.put(*cell, kind, "stairs", WEST, STAIRS[half])
             continue

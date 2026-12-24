@@ -44,13 +44,15 @@ public final class MachineRun {
         waits = tick;
     }
 
-    /** It goes on from where it waited, as if the time in between had not been. */
-    void goOn(long now) {
+    /** It goes on from where it waited, as if the time in between had not been. Returns how long that was. */
+    long goOn(long now) {
+        long gone = waiting() ? now - waits : 0;
         if (waiting()) {
-            joints.shift(now - waits);
-            clock = clock.shifted(now - waits);
+            joints.shift(gone);
+            clock = clock.shifted(gone);
             waits = NEVER;
         }
+        return gone;
     }
 
     /** The time of the machine at a tick of the level. */
@@ -58,7 +60,7 @@ public final class MachineRun {
         return Math.min(tick, waits);
     }
 
-    private double time(double tick) {
+    double time(double tick) {
         return waiting() ? Math.min(tick, waits) : tick;
     }
 
@@ -250,6 +252,12 @@ public final class MachineRun {
             told |= pace(moves, pace, now);
         }
         return told;
+    }
+
+    /** Whether these joints stand there, and nothing moves them. */
+    boolean rests(@Nullable MachineMoves moves, Map<String, Double> places, long tick) {
+        long now = time(tick);
+        return places.entrySet().stream().allMatch(e -> free(moves, e.getKey()) && !joints.goes(e.getKey(), now) && Math.abs(at(moves, e.getKey(), now) - e.getValue()) <= NEAR);
     }
 
     /** Sends the joints of a sequence to where it begins, within five seconds. One that nothing has moved yet is there. */

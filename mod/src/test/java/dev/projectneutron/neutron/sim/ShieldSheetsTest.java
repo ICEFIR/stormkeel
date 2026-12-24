@@ -2,13 +2,16 @@ package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
 import dev.projectneutron.neutron.sim.ShieldSheets.Sheet;
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShieldSheetsTest {
@@ -50,6 +53,48 @@ class ShieldSheetsTest {
         assertTrue(sheets.isBefore(before) && !sheets.holds(before));
         assertTrue(sheets.isBefore(new Vec3(50, 0, 46.5)), "a sheet may be pushed into the gap");
         assertTrue(sheets.holds(Vec3.ZERO) && !sheets.isBefore(Vec3.ZERO));
+    }
+
+    /** What one sees is what holds: a sheet between a blow and a block, wherever it is now, and nothing in a gap. An oval has none. */
+    @Test
+    void aBlowReachesThroughAGapAndNotThroughASheet() {
+        ShieldBody body = ShieldBody.ofSheets(new Vec3(0.0, 2.0, 0.0), BODIES[0]);
+        Vec3 out = body.middle().add(50.0, 0.0, 44.5);
+        Vec3 in = out.add(0.0, 0.0, -3.0);
+        int nearest = -1;
+        Vec2[] atRest = new Vec2[ShieldSheets.COUNT];
+        Arrays.fill(atRest, Vec2.ZERO);
+        // Along the side until it is before a gap: from there on a blow outside reaches a block inside.
+        while (body.covers(out, in, atRest, false)) {
+            out = out.add(0.05, 0.0, 0.0);
+            in = in.add(0.05, 0.0, 0.0);
+            assertTrue(out.x < BODIES[0].x, "there must be a gap");
+        }
+        out = out.add(1.5, 0.0, 0.0);
+        in = in.add(1.5, 0.0, 0.0);
+        assertTrue(!body.covers(out, in, atRest, false) && body.holds(in) && !body.holds(out), "straight through the gap");
+        assertTrue(body.covers(out, in.add(-12.0, 0.0, 0.0), atRest, false), "aslant behind the sheet beside it");
+        List<Sheet> sheets = body.sheets().all();
+        for (int i = 0; i < sheets.size(); i++) {
+            if (sheets.get(i).out().z > 0.99 && (nearest < 0 || sheets.get(i).past(out) < sheets.get(nearest).past(out))) {
+                nearest = i;
+            }
+        }
+        // The sheet beside the gap slips into it, and leaves another one behind.
+        Vec2[] pushed = atRest.clone();
+        double way = Math.signum(out.subtract(body.middle()).subtract(sheets.get(nearest).middle()).dot(sheets.get(nearest).right()));
+        pushed[nearest] = new Vec2((float) (4.0 * way), 0.0f);
+        assertTrue(body.covers(out, in, pushed, false), "now a sheet is before the gap");
+        Vec3 left = sheets.get(nearest).middle().add(body.middle()).add(sheets.get(nearest).right().scale(-way * (sheets.get(nearest).width() / 2.0 - 1.0)));
+        assertTrue(body.covers(left.add(0.0, 0.0, 1.0), left.add(0.0, 0.0, -1.0), atRest, false), "it was covered");
+        assertFalse(body.covers(left.add(0.0, 0.0, 1.0), left.add(0.0, 0.0, -1.0), pushed, false), "and is not any more");
+        assertFalse(body.covers(in, in.add(3.0, 0.0, 0.0), atRest, false), "nothing lies between two places inside");
+
+        ShieldBody oval = new ShieldBody(Vec3.ZERO, new Vec3(20, 10, 10));
+        assertTrue(oval.covers(new Vec3(0, 0, 11), new Vec3(0, 0, 9), atRest, false));
+        assertTrue(oval.covers(new Vec3(0, 0, 8), new Vec3(0, 0, 9), atRest, false), "it came up after the blow");
+        assertFalse(oval.covers(new Vec3(0, 0, 8), new Vec3(0, 0, 9), atRest, true), "the round had come through it");
+        assertFalse(oval.covers(new Vec3(0, 0, 11), new Vec3(0, 0, 10.5), atRest, false));
     }
 
     /** Small ones have finer gaps, and a very flat one as well. */

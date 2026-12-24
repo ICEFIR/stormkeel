@@ -1,6 +1,6 @@
 """Materials of Solaric ships, added to the shared list of block kinds."""
 from ship_parts import forged
-from ship_parts.block_grid import AIR, KINDS, Block, Blocks, Cell, Kind
+from ship_parts.block_grid import AIR, KINDS, LANTERNS, Block, Blocks, Cell, Kind
 from ship_parts.named_blocks import Named
 
 SOLARIC = {
@@ -19,6 +19,7 @@ SOLARIC = {
     "pale_bricks": Kind("pale_bricks", "minecraft:stone_bricks"),
     "dark_bricks": Kind("dark_bricks", "minecraft:deepslate_bricks"),   # behind dark machinery
     "machine_foot": Kind("plate", other="neutron:machine_foot[facing=?]"),   # carries a machine of moving parts
+    "brass_lantern": Kind("lamp", other="neutron:brass_lantern"),   # amber as her windows
     "dial": Kind("dial", "minecraft:smooth_quartz"),
 }
 SOLARIC |= {k: Kind(k, f"neutron:forged_steel[temper={k.split()[1]}]") for k in (f"forged_steel {t}" for t in forged.TEMPER)}
@@ -38,7 +39,7 @@ def least(what: str, low: int = 1, **sizes: float) -> None:
             raise ValueError(f"{what}: {name} is {size}, and must be at least {low}")
 
 
-SEEN_THROUGH = {"fence", "lantern", "chain", "bars"}
+SEEN_THROUGH = {"fence", *LANTERNS, "chain", "bars"}
 
 
 class Drawn(Named):
@@ -118,7 +119,7 @@ class Drawn(Named):
                     wrong.append(f"{name}: {b.kind} stands before the {'door' if open_ else 'glass'} at {c}")
                     break
         for (x, y, z), b in self.cells.items():
-            if b is not AIR and b.kind == "lantern" and there((x, y, z)) == b and there((x, y, z + 1 if b.top else z - 1)) is AIR:
+            if b is not AIR and b.kind in LANTERNS and there((x, y, z)) == b and there((x, y, z + 1 if b.top else z - 1)) is AIR:
                 wrong.append(f"the lantern at {(x, y, z)} {'hangs' if b.top else 'stands'} on nothing")
         if wrong:
             raise ValueError("; ".join(wrong[:4]))

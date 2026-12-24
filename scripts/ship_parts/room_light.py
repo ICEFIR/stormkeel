@@ -43,11 +43,12 @@ LAMPS["neutron:deep_lava"] = _always(DEEP_LAVA_LIGHT)
 UNSURE = {"minecraft:trial_spawner", "minecraft:vault"}   # shine by what they are doing
 CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:heat_glass", "neutron:heat_glass_floor", "neutron:kindled_heat_glass", "neutron:lantern_glass", "neutron:faeglass", "neutron:petal_glass", "neutron:petal_glass_vein",
          *(f"minecraft:{dye}_stained_glass" for dye in "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()),
+         *(f"create:{frame}_window" for frame in "oak spruce birch jungle acacia dark_oak mangrove cherry bamboo crimson warped ornate_iron industrial_iron weathered_iron".split()),
          *(f"minecraft:{wax}{age}copper_grate" for wax in ("", "waxed_") for age in ("", "exposed_", "weathered_", "oxidized_"))}   # full blocks that light passes
 SHAPED = {"slab", "stairs", "upright", "steep", "shallow", "slope"}   # families whose filled sides stop light
 # What the material table does not have is told by its name, if it stands here; all else is named in the report.
 OUR_FULL = {f"neutron:{name}" for name in ("aged_bronze", "riveted_umber_bronze", "umber_bronze", "ember_plate", "rune_plate", "rune_inlay", "ember_line", "pearl", "pearl_tiles", "gilded_ceramic", "vermilion_lacquer",
-                                           "night_blue", "midnight_plate", "dusk_window", "crystal_window", "teal_canvas", "ochre_canvas")}
+                                           "night_blue", "firelit_holdstone", "firelit_holdstone_bricks", "emberlit_holdstone", "emberlit_holdstone_bricks", "midnight_plate", "dusk_window", "crystal_window", "teal_canvas", "ochre_canvas", "hewn_stone", "dark_hewn_stone")}
 SHAPE = re.compile(r"(?<=_)(stairs|upright_slab|slab|steep_slope|shallow_slope)$")
 FULL = re.compile(r"""minecraft:(
     .*_(planks|log|wood|hyphae|wool|concrete|concrete_powder|terracotta|ore|bricks|tiles|nylium|froglight|sandstone|copper|copper_bulb|(?<!enchanting_)table|pillar|deepslate|(?<!honey_)(?<!slime_)block)

@@ -16,10 +16,13 @@ import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.ServerTickRateManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.ItemInteractionResult;
@@ -32,6 +35,7 @@ import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -44,10 +48,13 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -65,6 +72,7 @@ import java.util.stream.IntStream;
 @PrefixGameTestTemplate(false)
 public final class FlightGameTests {
     private static final int DECK_GUN = 1;
+    private static final int GREAT_GUN = 2;
     /** So many blocks a way of one tick leads through at most. */
     private static final int MOST_BLOCKS = 32;
     private static final int ARMOUR_PIERCING = 1;
@@ -91,6 +99,33 @@ public final class FlightGameTests {
             helper.assertTrue(level.getBlockState(wall.get(2)).is(Blocks.GLASS), "the third must stop it");
             clear(level, wall);
         }).thenSucceed();
+    }
+
+    /** The skin of each people's ships stops a deck gun's shell as its material does, and what is no armour does not. */
+    @GameTest(template = "empty", batch = "flight_skins", timeoutTicks = 1200)
+    public static void eachSkinHoldsAsItsMaterial(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = List.of(muzzle.east(12), muzzle.east(13), muzzle.east(14));
+        record Skin(String block, int breaks) {}
+        GameTestSequence steps = ticking(helper, muzzle);
+        for (Skin skin : List.of(
+            new Skin("neutron:dark_iron", 0), new Skin("neutron:umber_bronze", 0), new Skin("neutron:white_ceramic", 1), new Skin("neutron:dusk_plate", 1),
+            new Skin("neutron:steel_strake", 1), new Skin("neutron:holdstone_bricks", 1), new Skin("minecraft:polished_blackstone_bricks", 1),
+            new Skin("neutron:brass_strake", 2), new Skin("neutron:red_canvas", 2), new Skin("minecraft:tuff", 2)
+        )) {
+            steps.thenExecute(() -> {
+                Block block = BuiltInRegistries.BLOCK.get(ResourceLocation.parse(skin.block));
+                helper.assertTrue(block != Blocks.AIR, "there must be such a block: " + skin);
+                wall.forEach(at -> level.setBlock(at, block.defaultBlockState(), Block.UPDATE_CLIENTS));
+                fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+            }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+                int broke = gone(level, wall);
+                wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+                helper.assertTrue(broke == skin.breaks, skin + ", but " + broke + " broke");
+            });
+        }
+        steps.thenSucceed();
     }
 
     /** Iron stops it if it comes straight on, and throws it off if it comes flat. */
@@ -233,8 +268,277 @@ public final class FlightGameTests {
     }
 
     /**
+     * A great gun drills a wide hole and tears a rough ball of blocks where it gets stuck, a little more in every tick. Iron
+     * holds better, and what nobody may break stays in the middle of it.
+     */
+    @GameTest(template = "empty", batch = "flight_great", timeoutTicks = 1200)
+    public static void aGreatGunTearsAHole(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        BlockPos near = muzzle.offset(16, -6, -6);
+        List<BlockPos> wall = BlockPos.betweenClosedStream(near, near.offset(15, 12, 12)).map(BlockPos::immutable).toList();
+        BlockPos bedrock = muzzle.offset(18, 1, 0);
+        List<Integer> glass = new ArrayList<>();
+        List<Integer> iron = new ArrayList<>();
+        ticking(helper, muzzle).thenExecute(() -> {
+            wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
+            level.setBlock(bedrock, Blocks.BEDROCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> {
+            glass.add(gone(level, wall));
+            landed(helper);
+        }).thenExecute(() -> {
+            int[] layers = IntStream.range(0, 16).map(x -> (int) wall.stream().filter(at -> at.getX() == near.getX() + x && level.getBlockState(at).isAir()).count()).toArray();
+            Neutron.LOGGER.info("a great shell in glass: {} blocks gone by tick, {} by layer", glass, Arrays.toString(layers));
+            helper.assertTrue(layers[0] >= 4 && layers[0] <= 9, "it goes in through a hole three blocks wide, not of " + layers[0]);
+            helper.assertTrue(Arrays.stream(layers).max().orElse(0) >= 20, "and tears a ball: " + Arrays.toString(layers));
+            helper.assertTrue(layers[15] == 0 && glass.getLast() > 100 && glass.getLast() < 350, "but not everything: " + Arrays.toString(layers));
+            helper.assertTrue(glass.stream().filter(n -> n > 0).distinct().count() >= 3, "it must grow: " + glass);
+            helper.assertTrue(level.getBlockState(bedrock).is(Blocks.BEDROCK), "bedrock stays");
+            helper.assertTrue(wall.stream().filter(at -> at.getY() == near.getY() || at.getZ() == near.getZ()).noneMatch(at -> level.getBlockState(at).isAir()), "the rim stands");
+            wall.forEach(at -> level.setBlock(at, IRON, Block.UPDATE_CLIENTS));
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> {
+            iron.add(gone(level, wall));
+            landed(helper);
+        }).thenExecute(() -> {
+            Neutron.LOGGER.info("a great shell in iron: {} blocks gone by tick", iron);
+            helper.assertTrue(iron.getLast() > 0 && 2 * iron.getLast() < glass.getLast(), "iron holds better: " + iron + ", " + glass);
+            wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+        }).thenSucceed();
+    }
+
+    /** Glass 13 wide and high and 16 deep, 16 blocks before the muzzle: a great shell gets stuck in the middle of it. */
+    private static List<BlockPos> glassBefore(ServerLevel level, BlockPos muzzle) {
+        BlockPos near = muzzle.offset(16, -6, -6);
+        List<BlockPos> wall = BlockPos.betweenClosedStream(near, near.offset(15, 12, 12)).map(BlockPos::immutable).toList();
+        wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
+        return wall;
+    }
+
+    /**
+     * A hole grows for a few ticks. What is decided at the hit goes later only if nothing has changed: not if somebody has put
+     * another block there, even the same kind, not if nobody may break it any more, and not if its chunk was away.
+     */
+    @GameTest(template = "empty", batch = "flight_late", timeoutTicks = 1200)
+    public static void whatChangesBeforeItsTurnStays(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = new ArrayList<>();
+        Consumer<BlockEvent.BreakEvent> protection = event -> event.setCanceled(true);
+        Consumer<BlockEvent.BreakEvent> swap = event -> swapGlass(level, event.getPos());
+        List<Consumer<List<BlockPos>>> changes = List.of(
+            stands -> { },
+            stands -> wall.forEach(at -> swapGlass(level, at)),
+            stands -> NeoForge.EVENT_BUS.addListener(protection),
+            stands -> NeoForge.EVENT_BUS.addListener(swap), // just when it is asked, down to the last block
+            stands -> wall.stream().map(ChunkPos::new).distinct().forEach(chunk -> NeutronSimManager.getInstance().onChunkUnload(new ChunkEvent.Unload(level.getChunk(chunk.x, chunk.z))))
+        );
+        GameTestSequence steps = ticking(helper, muzzle);
+        for (int i = 0; i < changes.size(); i++) {
+            int change = i;
+            List<BlockPos> stands = new ArrayList<>();
+            steps.thenExecute(() -> {
+                wall.clear();
+                wall.addAll(glassBefore(level, muzzle));
+                fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null);
+            }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> {
+                helper.assertTrue(inTheAir() == 0 && NeutronSimManager.getInstance().isBreakingBlocks(), "its hole must grow");
+            }).thenExecute(() -> {
+                changes.get(change).accept(stands);
+                wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).forEach(stands::add);
+            }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+                NeoForge.EVENT_BUS.unregister(protection);
+                NeoForge.EVENT_BUS.unregister(swap);
+                int later = gone(level, stands);
+                wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+                helper.assertTrue(change == 0 ? later > 50 : later == 0, "change " + change + ": " + later + " blocks went after it");
+            });
+        }
+        steps.thenSucceed();
+    }
+
+    /** Another block of the same kind. */
+    private static void swapGlass(ServerLevel level, BlockPos at) {
+        level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(at, GLASS, Block.UPDATE_CLIENTS);
+    }
+
+    /**
+     * Whoever is asked about a block may put another one there without saying no. That one has been asked about by nobody, so it
+     * stands: also if that happens when the next block on the same way is asked about.
+     */
+    @GameTest(template = "empty", batch = "flight_swapped", timeoutTicks = 1200)
+    public static void aBlockThatIsSwappedWhileSomebodyIsAskedStands(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = List.of(muzzle.east(12), muzzle.east(13), muzzle.east(14));
+        GameTestSequence steps = ticking(helper, muzzle);
+        for (int asked = 0; asked < 2; asked++) {
+            BlockPos about = wall.get(asked);
+            int[] times = new int[1];
+            Consumer<BlockEvent.BreakEvent> swap = event -> {
+                if (event.getPos().equals(about)) {
+                    times[0]++;
+                    swapGlass(level, wall.getFirst());
+                }
+            };
+            steps.thenExecute(() -> {
+                wall.forEach(at -> level.setBlockAndUpdate(at, GLASS));
+                NeoForge.EVENT_BUS.addListener(swap);
+                fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+            }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+                NeoForge.EVENT_BUS.unregister(swap);
+                boolean stands = level.getBlockState(wall.getFirst()).is(Blocks.GLASS);
+                clear(level, wall);
+                helper.assertTrue(times[0] == 1, "it must be asked about once, not " + times[0] + " times");
+                helper.assertTrue(stands, "swapped when " + about + " was asked about, it must stand");
+            });
+        }
+        steps.thenSucceed();
+    }
+
+    /** While the game is frozen a hole does not grow, and afterwards it goes on. */
+    @GameTest(template = "empty", batch = "flight_frozen", timeoutTicks = 1200)
+    public static void aHoleWaitsWhileTheGameIsFrozen(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerTickRateManager time = level.getServer().tickRateManager();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = new ArrayList<>();
+        List<Integer> frozen = new ArrayList<>();
+        // Tests do not run in a frozen game, so this looks for them.
+        Consumer<ServerTickEvent.Post> look = event -> {
+            if (time.isFrozen()) {
+                frozen.add(gone(level, wall));
+                time.setFrozen(frozen.size() < 6);
+            }
+        };
+        ticking(helper, muzzle).thenExecute(() -> {
+            wall.addAll(glassBefore(level, muzzle));
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> {
+            helper.assertTrue(inTheAir() == 0 && NeutronSimManager.getInstance().isBreakingBlocks(), "its hole must grow");
+        }).thenExecute(() -> {
+            NeoForge.EVENT_BUS.addListener(look);
+            time.setFrozen(true);
+        }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            NeoForge.EVENT_BUS.unregister(look);
+            int all = gone(level, wall);
+            wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+            helper.assertTrue(frozen.size() == 6 && frozen.stream().distinct().count() == 1, "nothing may go in a frozen game: " + frozen);
+            helper.assertTrue(all > frozen.getLast() + 50, "then it must go on: " + frozen + ", " + all);
+        }).thenSucceed();
+    }
+
+    /**
+     * Neither the ball before a shield nor the wide hole of a round that flies past reaches behind it, and that costs the
+     * shield nothing. A round that hits it is one hit, and there is no ball.
+     */
+    @GameTest(template = "empty", batch = "flight_great_shield", timeoutTicks = 1200)
+    public static void aGreatHoleEndsAtAShield(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos middle = helper.absolutePos(new BlockPos(24, 60, 0));
+        BlockPos motor = middle.below();
+        double radius = 7.5;
+        List<BlockPos> wall = new ArrayList<>();
+        BlockPos bedrock = middle.west(8);
+        BlockPos end = middle.offset(16, 0, 8);
+        float[] before = new float[1];
+        Consumer<String> check = what -> {
+            List<BlockPos> hit = wall.stream().filter(at -> level.getBlockState(at).isAir()).toList();
+            Neutron.LOGGER.info("a great shell {}: {} blocks gone, the shield has {} of {}", what, hit.size(), strength(level, motor), before[0]);
+            helper.assertTrue(hit.stream().noneMatch(at -> at.closerThan(middle, radius)), what + ": behind the shield went " + hit.stream().filter(at -> at.closerThan(middle, radius)).toList());
+        };
+        ticking(helper, middle).thenExecute(() -> {
+            ShieldGameTests.powered(level, motor, 0, 0.8f, 1);
+            // Right before the shield it meets something that stops it. Glass stands around that on both sides of the surface.
+            BlockPos.betweenClosedStream(middle.offset(-10, -5, -5), middle.offset(-4, 5, 5)).map(BlockPos::immutable).forEach(wall::add);
+            wall.remove(bedrock);
+            wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
+            level.setBlock(bedrock, Blocks.BEDROCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }).thenExecuteAfter(3, () -> {
+            before[0] = strength(level, motor);
+            fire(level, middle.west(24), new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecuteAfter(1, () -> {
+            check.accept("before the shield");
+            helper.assertTrue(gone(level, wall) > 30, "outside there must be a ball, not " + gone(level, wall));
+            helper.assertTrue(strength(level, motor) > before[0] - 0.02f, "that is no hit on the shield: " + strength(level, motor));
+            clear(level, List.of(bedrock));
+            wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+            wall.clear();
+            // Past it, half a block away, through a wall that goes on inside.
+            BlockPos.betweenClosedStream(middle.offset(0, -3, 5), middle.offset(0, 3, 12)).map(BlockPos::immutable).forEach(wall::add);
+            wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
+            level.setBlock(end, Blocks.BEDROCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+            fire(level, middle.offset(-24, 0, 8), new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecuteAfter(1, () -> {
+            check.accept("past the shield");
+            helper.assertTrue(level.getBlockState(middle.south(8)).isAir() && level.getBlockState(middle.south(9)).isAir(), "it must have gone through beside it");
+            helper.assertTrue(strength(level, motor) > before[0] - 0.02f, "that is no hit on the shield either: " + strength(level, motor));
+            clear(level, List.of(end));
+            wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+            wall.clear();
+            BlockPos.betweenClosedStream(middle.offset(-6, -3, -3), middle.offset(-4, 3, 3)).map(BlockPos::immutable).forEach(wall::add);
+            wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
+            before[0] = strength(level, motor);
+            fire(level, middle.west(24), new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecuteAfter(1, () -> {
+            check.accept("into the shield");
+            helper.assertTrue(strength(level, motor) < before[0] - 0.05f, "it must cost the shield strength: " + strength(level, motor));
+            wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+            clear(level, List.of(motor.above(), motor));
+        }).thenSucceed();
+    }
+
+    /**
+     * Twenty-five great shells at once tear more than goes in a tick. A shield that comes up meanwhile saves what has not gone
+     * yet behind it.
+     */
+    @GameTest(template = "empty", batch = "flight_barrage", timeoutTicks = 1200)
+    public static void aShieldThatComesUpSavesWhatStillStands(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = BlockPos.betweenClosedStream(muzzle.offset(16, -17, -17), muzzle.offset(31, 17, 17)).map(BlockPos::immutable).toList();
+        BlockPos motor = muzzle.offset(26, -1, 0);
+        List<BlockPos> inside = new ArrayList<>();
+        List<BlockPos> outside = new ArrayList<>();
+        List<Integer> standing = new ArrayList<>();
+        ticking(helper, muzzle).thenExecute(() -> {
+            wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
+            for (int y = -14; y <= 14; y += 7) {
+                for (int z = -14; z <= 14; z += 7) {
+                    fire(level, muzzle.offset(0, y, z), new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null);
+                }
+            }
+        }).thenExecuteAfter(1, () -> landed(helper, 25)).thenWaitUntil(() -> {
+            helper.assertTrue(inTheAir() == 0, "all must have hit");
+        }).thenExecute(() -> ShieldGameTests.powered(level, motor, 0, 0.8f, 1)).thenExecuteAfter(3, () -> {
+            helper.assertTrue(NeutronSimManager.getInstance().isBreakingBlocks(), "there must be blocks left to break");
+            wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).forEach(at -> (at.closerThan(motor.above(), 7.4) ? inside : outside).add(at));
+            standing.add(inside.size() + outside.size());
+        }).thenWaitUntil(() -> {
+            standing.add((int) wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).count());
+            landed(helper);
+        }).thenExecute(() -> {
+            int saved = gone(level, inside);
+            int torn = gone(level, outside);
+            Neutron.LOGGER.info("a shield came up in a barrage: of {} blocks in it {} went, of {} outside {}; standing by tick: {}", inside.size(), saved, outside.size(), torn, standing);
+            wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+            clear(level, List.of(motor.above(), motor));
+            helper.assertTrue(saved == 0 && torn > 100, "of those in it " + saved + " went, and " + torn + " outside");
+            for (int i = 1; i < standing.size(); i++) {
+                helper.assertTrue(standing.get(i - 1) - standing.get(i) <= NeutronSimManager.MOST_BROKEN, "too many in one tick: " + standing);
+            }
+        }).thenSucceed();
+    }
+
+    private static int gone(ServerLevel level, List<BlockPos> blocks) {
+        return (int) blocks.stream().filter(at -> level.getBlockState(at).isAir()).count();
+    }
+
+    /**
      * As many as there may be, all at a wall at once. Each is searched for once in a tick, along its own way and no more. The time
-     * is only told, as that of a busy machine proves nothing.
+     * is only told, as that of a busy machine proves nothing. What they break goes over several ticks, so many blocks in each.
      */
     @GameTest(template = "empty", batch = "flight_many", timeoutTicks = 1200)
     public static void aFullSkyOfShells(GameTestHelper helper) {
@@ -244,6 +548,7 @@ public final class FlightGameTests {
         List<Launch.Result> results = new ArrayList<>();
         List<Long> micros = new ArrayList<>();
         List<FlightWork> work = new ArrayList<>();
+        List<Integer> standing = new ArrayList<>(List.of(wall.size()));
         ticking(helper, muzzle).thenExecute(() -> {
             wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
             for (int y = -16; y < 16; y++) {
@@ -260,9 +565,14 @@ public final class FlightGameTests {
         }).thenWaitUntil(() -> {
             micros.add(NeutronSimManager.getInstance().lastFlightMicros());
             work.add(NeutronSimManager.getInstance().lastFlightWork());
+            standing.add((int) wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).count());
             landed(helper);
         }).thenExecute(() -> {
-            long left = wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).count();
+            long left = standing.getLast();
+            List<Integer> gone = IntStream.range(1, standing.size()).mapToObj(i -> standing.get(i - 1) - standing.get(i)).filter(n -> n > 0).toList();
+            Neutron.LOGGER.info("blocks that went in each tick: {}", gone);
+            helper.assertTrue(gone.stream().allMatch(n -> n <= NeutronSimManager.MOST_BROKEN), "too many in one tick: " + gone);
+            helper.assertTrue(gone.contains(NeutronSimManager.MOST_BROKEN), "that many must have been too many for one tick: " + gone);
             Neutron.LOGGER.info("1024 shells in the air took, in us for each tick: {}, for {}; {} blocks of glass are left", micros, work, left);
             // A shell falls by half a block on its way, so a few meet a hole that another one made.
             helper.assertTrue(left > 900 && left < 1124, "each must break about two blocks, " + left + " of 3072 are left");
@@ -737,6 +1047,7 @@ public final class FlightGameTests {
 
     private static void landed(GameTestHelper helper, int left) {
         helper.assertTrue(inTheAir() == left, inTheAir() + " are in the air, not " + left);
+        helper.assertTrue(left > 0 || !NeutronSimManager.getInstance().isBreakingBlocks(), "blocks still break");
     }
 
     private static float strength(ServerLevel level, BlockPos motor) {

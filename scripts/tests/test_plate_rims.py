@@ -55,6 +55,12 @@ def shape(sides: list[np.ndarray], fills: Fills, turns: int = 0, over: bool = Fa
     return Shape(tuple(plated.side(there(s)) for s in sides), lambda p, more: fills(back(p), more) & (p > -more).all(-1) & (p < 1 + more).all(-1))
 
 
+def wedge(low: float, high: float) -> list[np.ndarray]:
+    """Its walls are north and east."""
+    a, b, c = (0, 0), (1, 0), (1, 1)
+    return [np.array(k, float) for k in ([(x, high, z) for x, z in (c, b, a)], [(x, low, z) for x, z in (a, b, c)], *([(x, low, z), (x, high, z), (u, high, w), (u, low, w)] for (x, z), (u, w) in ((a, b), (b, c), (c, a))))]
+
+
 LOW = box((0, 0, 0), (1, 0.5, 1))
 low, east, south = (lambda p, more: p[..., 1] < 0.5 + more), (lambda p, more: p[..., 0] > 0.5 - more), (lambda p, more: p[..., 2] > 0.5 - more)
 KINDS = {   # as the game's models have them: a side that lies buried is left out
@@ -69,6 +75,7 @@ SHAPES = {
     "slab": shape(LOW, low), "upper slab": shape(LOW, low, over=True),
     **{f"upright slab {n}": shape(box((0, 0, 0), (1, 1, 0.5)), lambda p, m: p[..., 2] < 0.5 + m, n) for n in range(4)},
     **{f"{name} {n}{' over' * over}": shape(*kind, n, over) for name, kind in KINDS.items() for n in range(4) for over in (False, True)},
+    **{f"{part} wedge {n}": shape(wedge(low, high), lambda p, m, low=low, high=high: (p[..., 0] - p[..., 2] > -m) & (p[..., 1] > low - m) & (p[..., 1] < high + m), n) for part, (low, high) in building_blocks.WEDGES.items() for n in range(4)},
 }
 
 
@@ -107,7 +114,7 @@ class Rule(unittest.TestCase):
     """`RimsTest.java` looks at every pair; here it is a part of them, thrown together anew only when the numbers change."""
 
     def test_every_shape_alone_and_in_rows(self) -> None:
-        self.assertEqual(1 + 2 + 4 + 32, len(SHAPES))
+        self.assertEqual(1 + 2 + 4 + 32 + 12, len(SHAPES))
         for name in SHAPES:
             for step in (None, (1, 0, 0), (0, 1, 0), (0, 0, 1)):
                 self.assertEqual("", wrong(name, {} if step is None else {step: name, tuple(-v for v in step): name}))
@@ -132,9 +139,26 @@ class Rule(unittest.TestCase):
         self.assertEqual((8, 6, 11), (plated.steps(8, 0), plated.steps(8, 0.5**0.5), plated.steps(16, 0.5**0.5)))
 
 
+    def test_a_smooth_diagonal_is_one_wall(self) -> None:
+        """Steps of full blocks with a wedge in each notch: along the diagonal the picture runs on, a rim lies only where it ends, and nobody sees the steps."""
+        cells = {(n + back, 0, n): "block" for n in range(5) for back in range(3)} | {(n - 1, 0, n): "full wedge 0" for n in range(1, 5)}
+        for n in range(1, 5):
+            at = (n - 1, 0, n)
+            near = {step: cells[c] for step in plated.AROUND if step != (0, 0, 0) and (c := tuple(map(sum, zip(at, step)))) in cells}
+            self.assertEqual("", wrong(cells[at], near))
+            sides = SHAPES[cells[at]].sides
+            long = next(i for i, s in enumerate(sides) if abs(s.normal[0] * s.normal[2]) > 0.1)
+            self.assertEqual("south", sides[long].face)
+            drawn = np.any([INK[t // 16 * SIZE:t // 16 * SIZE + SIZE, t % 16 * SIZE:t % 16 * SIZE + SIZE] for t in plated.rims(sides, lambda step: SHAPES[near[step]].sides if step in near else None)[long]], axis=0)
+            self.assertEqual((n == 1, n == 4), (bool(drawn[8:24, 0].all()), bool(drawn[8:24, -1].all())), n)     # its ends
+            self.assertFalse(drawn[8:24, 4:-4].any())
+            left, right = (plated.by_place(sides[long], np.array([(x, 0.5, x)], float), at, 8)[0, 0] for x in (0, 1))
+            self.assertAlmostEqual(1 / 8, right - left)
+            self.assertAlmostEqual((n - 1) / 8, left)
+
     def test_no_shape_is_forgotten(self) -> None:
         """A new shape with a rim belongs into `SHAPES` here and into `RimsTest.shapes`."""
-        self.assertEqual({"block", "stairs", "slab", "upright_slab", "slope"}, {shape for m in building_blocks.BLOCKS if m.rim for shape in m.shapes})
+        self.assertEqual({"block", "stairs", "slab", "upright_slab", "slope", "wedge"}, {shape for m in building_blocks.BLOCKS if m.rim for shape in m.shapes})
 
 
 class Stamps(unittest.TestCase):

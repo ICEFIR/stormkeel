@@ -1,5 +1,6 @@
 package dev.projectneutron.ships;
 
+import dev.projectneutron.neutron.ship.Slipway;
 import dev.projectneutron.ships.NeutronShips;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -27,10 +28,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -73,10 +76,12 @@ public final class ServerShips {
     private final Map<ServerPlayer, ShipPlayer> players = new IdentityHashMap<>();
     /** The engine worlds, one per dimension in which a ship has been launched. */
     private final Map<ResourceKey<Level>, ShipFleet> fleets = new LinkedHashMap<>();
-    /** For measurements: nanoseconds of the last tick for finding what was cut off, for the engine's step, and for taking crushed blocks out. */
-    record Spent(long loose, long step, long crushed) {}
+    /** For measurements: nanoseconds of the last tick for finding what was cut off, for reading hulls and how much of that went into the engine, for the engine's step, and for taking crushed blocks out. */
+    record Spent(long loose, long read, long inserted, long step, long crushed) {}
 
-    Spent spent = new Spent(0, 0, 0);
+    Spent spent = new Spent(0, 0, 0, 0, 0);
+    private final HullBlocks.Budget readingBudget = new HullBlocks.Budget();
+    final Slipway slipway = new Slipway();
     private final ShipTargets targets = new ShipTargets(this);
     private final MinecraftServer server;
     private ShipHostLevel host;
@@ -95,6 +100,12 @@ public final class ServerShips {
             instance = null;
             if (stopped != null) { // Null if the server never came as far as starting.
                 stopped.fleets.values().forEach(ShipFleet::close);
+                stopped.slipway.close();
+            }
+        });
+        NeoForge.EVENT_BUS.addListener((LevelEvent.Unload event) -> {
+            if (instance != null && event.getLevel() instanceof ServerLevel level) {
+                instance.closeFleet(level);
             }
         });
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> FlightCommand.register(event.getDispatcher()));
@@ -310,14 +321,17 @@ public final class ServerShips {
         return server.overworld().getGameTime();
     }
 
-    /** Lets the engine move the ship from the next tick on. Gives the reason if the engine refuses it; then it stands still. */
+    /**
+     * Lets the engine move the ship from the next tick on, or a large one as soon as its blocks are read. Gives the reason if
+     * that cannot be; then it stands still.
+     */
     @Nullable
     public String launch(ServerShip ship, Course course) {
         if (ships.get(ship.id) != ship || ship.removal != null) {
             return "this ship is gone"; // Or on its way out: nobody sees it any more.
         }
         String closed = openFleet(ship.world);
-        return closed != null ? closed : fleets.get(ship.world).launch(ship, course);
+        return closed != null ? closed : fleets.get(ship.world).launch(ship, course, ships.values(), tick());
     }
 
     /** What would stop any launch in this dimension now, or null. Asked before somebody builds a ship for nothing. */
@@ -327,10 +341,23 @@ public final class ServerShips {
         return closed != null ? closed : fleets.get(dimension).whyNoLaunch();
     }
 
+    /** This level goes. Its ships stand where they are, and if the dimension comes back it is another level with another engine. */
+    void closeFleet(ServerLevel level) {
+        ShipFleet fleet = fleets.get(level.dimension());
+        if (fleet != null && fleet.ground.level == level) {
+            fleets.remove(level.dimension());
+            fleet.close();
+        }
+    }
+
     @Nullable
     private String openFleet(ResourceKey<Level> dimension) {
+        ServerLevel level = server.getLevel(dimension);
+        if (level == null) {
+            return "this dimension is not loaded";
+        }
         try {
-            fleets.computeIfAbsent(dimension, world -> new ShipFleet());
+            fleets.computeIfAbsent(dimension, world -> new ShipFleet(readingBudget, slipway, level));
             return null;
         } catch (LinkageError | IllegalStateException | UnsupportedOperationException missing) { // No library for this machine, or an old one.
             NeutronShips.LOGGER.error("The ship engine cannot start", missing);
@@ -360,6 +387,14 @@ public final class ServerShips {
     boolean push(ServerShip ship, Vec3 hostPoint, Vec3 worldImpulse) {
         ShipFleet fleet = fleets.get(ship.world);
         return fleet != null && fleet.push(ship, hostPoint, worldImpulse);
+    }
+
+    /** Every change of a block, in every level. */
+    public static void blockChanged(ServerLevel level, BlockPos pos, BlockState before, BlockState now) {
+        ShipFleet fleet = instance == null || instance.fleets.isEmpty() ? null : instance.fleets.get(level.dimension());
+        if (fleet != null) {
+            fleet.ground.changed(pos, before, now);
+        }
     }
 
     /** All shots of a tick together, before the engine moves on. Those at a ship that was unloaded since wait until it is back. */
@@ -397,6 +432,7 @@ public final class ServerShips {
         long start = System.nanoTime();
         dropLoose();
         long loose = System.nanoTime();
+        readingBudget.nextTick();
         for (ShipFleet fleet : fleets.values()) {
             String failure = fleet.step(ships.values(), tick());
             if (failure != null) {
@@ -407,9 +443,18 @@ public final class ServerShips {
         for (ServerShip ship : ships.values()) {
             advance(ship);
         }
+        if (tick() % 40 == 0) {
+            players.values().stream().filter(player -> player.ridden() != null && fleets.containsKey(player.ridden().world)).forEach(player -> {
+                Component held = fleets.get(player.ridden().world).whatHolds(player.ridden());
+                if (held != null) {
+                    player.player().displayClientMessage(held, true);
+                }
+            });
+        }
         long moved = System.nanoTime();
         fleets.values().forEach(this::applyDamage);
-        spent = new Spent(loose - start, moved - loose, System.nanoTime() - moved);
+        long read = fleets.values().stream().mapToLong(fleet -> fleet.spentReading).sum();
+        spent = new Spent(loose - start, read, fleets.values().stream().mapToLong(fleet -> fleet.spentInserting).sum(), moved - loose - read, System.nanoTime() - moved);
         players.values().removeIf(ShipPlayer::isGone);
         List.copyOf(players.values()).forEach(ShipPlayer::tick);
         EntityTraffic.tick(this);

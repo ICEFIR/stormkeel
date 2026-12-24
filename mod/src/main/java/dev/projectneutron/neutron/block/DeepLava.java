@@ -11,6 +11,9 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
@@ -132,6 +135,16 @@ public abstract class DeepLava extends LavaFluid {
             }
         }
         return -pos.getY() + 3 * pos.getX() + 5 * pos.getZ();
+    }
+
+    /** In the open it spits a spark now and then, as lava does. How it flows one hears by whole fields, see {@link LavaFields}, not from every block by itself. */
+    @Override
+    public void animateTick(Level level, BlockPos pos, FluidState state, RandomSource random) {
+        if (random.nextInt(100) == 0 && SubLevelAdapter.getNeighborState(level, pos, pos.above()).isAir()) {
+            double x = pos.getX() + random.nextDouble(), z = pos.getZ() + random.nextDouble();
+            level.addParticle(ParticleTypes.LAVA, x, pos.getY() + 1.0, z, 0, 0, 0);
+            level.playLocalSound(x, pos.getY() + 1.0, z, SoundEvents.LAVA_POP, SoundSource.BLOCKS, 0.2f, 0.9f + 0.15f * random.nextFloat(), false);
+        }
     }
 
     /** Water turns it to stone, as it does lava. */

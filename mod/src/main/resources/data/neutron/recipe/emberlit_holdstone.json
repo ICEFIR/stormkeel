@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "HHH",
+    "HMH",
+    "HHH"
+  ],
+  "key": {
+    "H": {
+      "item": "neutron:firelit_holdstone"
+    },
+    "M": {
+      "item": "minecraft:magma_block"
+    }
+  },
+  "result": {
+    "id": "neutron:emberlit_holdstone",
+    "count": 8
+  }
+}

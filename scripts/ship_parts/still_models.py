@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from even_numbers import digits, rounded
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import Placed, Still, count
 from ship_parts.motion import Node, world_matrices
@@ -85,13 +86,24 @@ def _quaternion(m: np.ndarray) -> tuple[float, float, float, float]:
     """x, y, z, w of a turn, from the largest of its four parts, so that none is lost in the noise."""
     (a, b, c), (d, e, f), (g, h, i) = m
     four = np.array([(1 + a - e - i, b + d, c + g, h - f), (b + d, 1 - a + e - i, f + h, c - g), (c + g, f + h, 1 - a - e + i, d - b), (h - f, c - g, d - b, 1 + a + e + i)])
-    q = four[int(np.argmax(np.diag(four)))]
+    q = four[int(np.argmax(rounded(np.diag(four), 6)))]
     return tuple(float(v) for v in q / np.linalg.norm(q))
+
+
+def _has_area(p: list[list[np.float32]]) -> bool:
+    """Whether the game takes a face with these corners. It is reckoned as `MachineFaces.face` does it, in the same order and in single
+    precision, where a narrow face can come out without an area though it has one."""
+    n = [np.float32(0)] * 3
+    a = [[x - o for x, o in zip(q, p[0])] for q in p[1:]]
+    for u, w in zip(a, a[1:]):
+        n = [n[k] + (u[i] * w[j] + -u[j] * w[i]) for k, (i, j) in enumerate(((1, 2), (2, 0), (0, 1)))]
+    return bool(np.sqrt(n[0] * n[0] + (n[1] * n[1] + n[2] * n[2])) > np.float32(1e-9))
 
 
 def _joined(name: str, models: Mapping[str, tuple[dict[str, str], np.ndarray]]) -> dict[str, str]:
     """The files of many models as one: the numbers of corners go on, the names of materials are told apart by what they show. Each model
-    comes with the place in its own file that is its origin from now on."""
+    comes with the place in its own file that is its origin from now on. A sliver of a face that has no area for the game, as it is
+    written, is left out: the game would refuse the whole file for it."""
     lines, looks, v, vt = [f"mtllib {name}.mtl"], {}, 0, 0
     for shape, (files, middle) in models.items():
         obj, mtl = (next(t for f, t in files.items() if f.endswith(end)) for end in (".obj", ".mtl"))
@@ -103,15 +115,18 @@ def _joined(name: str, models: Mapping[str, tuple[dict[str, str], np.ndarray]]) 
             looks.setdefault(rest, f"look_{len(looks)}")
             mine[own] = looks[rest]
         lines.append(f"o {shape}")
-        has = [0, 0]
+        has, known = [0, 0], []
         for line in obj.split("\n"):
             word, _, rest = line.partition(" ")
             if word in ("v", "vt"):
                 has[word == "vt"] += 1
-                lines.append(line if word == "vt" else "v " + " ".join(f"{x + 0.0:.5g}" for x in (np.array(rest.split(), float) - middle).round(5)))
+                if word == "v":
+                    line = "v " + " ".join(digits(x, 5) for x in rounded(np.array(rest.split(), float) - middle, 5))
+                    known.append([np.float32(x) for x in line.split()[1:]])
+                lines.append(line)
             elif word == "usemtl":
                 lines.append(f"usemtl {mine[rest]}")
-            elif word == "f":
+            elif word == "f" and _has_area([known[int(c.split("/")[0]) - 1] for c in rest.split()]):
                 lines.append("f " + " ".join(f"{int(a) + v}/{int(b) + vt}" for a, b in (c.split("/") for c in rest.split())))
         v, vt = v + has[0], vt + has[1]
     return {f"{name}.obj": "\n".join(lines) + "\n", f"{name}.mtl": "".join(f"newmtl {own}\n{rest}" for rest, own in looks.items())}
@@ -174,7 +189,7 @@ def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Shee
     for cube, some in sorted(cubes.items()):
         if len(some) > most["MODELS"] or sum(faces[shape] for shape, _, _ in some) > most["FACES"]:
             raise ValueError(f"round {(CUBE * np.array(cube) + CUBE // 2).tolist()} stand {len(some):,} still models with {sum(faces[shape] for shape, _, _ in some):,} faces; one unseen block takes {most['MODELS']:,} and {most['FACES']:,}")
-        home = _room(full, np.mean([at for _, _, at in some], axis=0))
+        home = _room(full, placed.glow, np.mean([at for _, _, at in some], axis=0))
         full.add(home)
         corner = WORLD @ home - (0, 0, 1)     # the south side of a block is its -y
         stills[home] = [Still(f"neutron:{name}", shape, tuple((WORLD @ at - corner).tolist()), _quaternion(WORLD @ turn @ MODEL.T)) for shape, turn, at in some]
@@ -186,13 +201,13 @@ def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Shee
     return files
 
 
-def _room(full: set[tuple], near: np.ndarray) -> tuple[int, int, int]:
-    """The free cell next to a place that touches a block by a face: a ship takes along only what hangs together."""
+def _room(full: set[tuple], lit: Collection[tuple], near: np.ndarray) -> tuple[int, int, int]:
+    """The free cell next to a place that touches a block by a face: a ship takes along only what hangs together. A light has its cell for itself and carries nothing."""
     middle = np.floor(near).astype(int)
     for r in range(1, 2 * CUBE):
         around = np.array(np.meshgrid(*[np.arange(-r, r + 1)] * 3, indexing="ij")).reshape(3, -1).T
         for off in sorted(around[np.linalg.norm(around, axis=1) <= r].tolist(), key=lambda o: (sum(v * v for v in o), o)):
             cell = tuple((middle + off).tolist())
-            if cell not in full and any(tuple(c) in full for c in (np.array(cell) + np.concatenate([np.eye(3, dtype=int), -np.eye(3, dtype=int)])).tolist()):
+            if cell not in full and cell not in lit and any(tuple(c) in full for c in (np.array(cell) + np.concatenate([np.eye(3, dtype=int), -np.eye(3, dtype=int)])).tolist()):
                 return cell
     raise ValueError(f"no block of the ship is near the still models at {near.round(1).tolist()}")

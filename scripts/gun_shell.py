@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from even_numbers import rounded
+
 Json = dict[str, Any]
 # Part: its layers from the foot up, as (from, to, half of its width, material).
 LAYERS: dict[str, tuple[tuple[int, int, int, str], ...]] = {
@@ -67,6 +69,6 @@ def icon() -> Json:
             for x, z0, z1 in ((r, -flat, flat), (step, flat, step), (step, -step, -flat), (flat, step, r), (flat, -r, -step)):
                 box = [[8 - x * k, (16 * n + low) * k, 8 + z0 * k], [8 + x * k, (16 * n + high) * k, 8 + z1 * k]]
                 faces = {f: {"uv": [0, 0, 8, 16] if f in ("up", "down") else [2, 16 - high, 14, 16 - low], "texture": f"#{material}"} for f in ("north", "south", "east", "west", "up", "down")}
-                elements.append({"from": [round(c, 4) for c in box[0]], "to": [round(c, 4) for c in box[1]], "faces": faces})
+                elements.append({"from": [rounded(c, 4) for c in box[0]], "to": [rounded(c, 4) for c in box[1]], "faces": faces})
     return {"parent": "minecraft:block/block", "textures": {m: f"neutron:block/{SKIN[m]}" for m in ("iron", "bronze", "groove")} | {"particle": "neutron:block/shell_iron"}, "elements": elements,
             "display": {"gui": {"rotation": [30, 225, 0], "scale": [0.95, 0.95, 0.95]}}}
