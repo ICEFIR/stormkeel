@@ -1,22 +1,40 @@
 {
   "variants": {
-    "glow=0": {
+    "color=blue,glow=0": {
       "model": "neutron:block/wide_blue_light_band_0"
     },
-    "glow=1": {
+    "color=blue,glow=1": {
       "model": "neutron:block/wide_blue_light_band_1"
     },
-    "glow=2": {
+    "color=blue,glow=2": {
       "model": "neutron:block/wide_blue_light_band_2"
     },
-    "glow=3": {
+    "color=blue,glow=3": {
       "model": "neutron:block/wide_blue_light_band_3"
     },
-    "glow=4": {
+    "color=blue,glow=4": {
       "model": "neutron:block/wide_blue_light_band_4"
     },
-    "glow=5": {
+    "color=blue,glow=5": {
       "model": "neutron:block/wide_blue_light_band_5"
+    },
+    "color=gold,glow=0": {
+      "model": "neutron:block/wide_gold_light_band_0"
+    },
+    "color=gold,glow=1": {
+      "model": "neutron:block/wide_gold_light_band_1"
+    },
+    "color=gold,glow=2": {
+      "model": "neutron:block/wide_gold_light_band_2"
+    },
+    "color=gold,glow=3": {
+      "model": "neutron:block/wide_gold_light_band_3"
+    },
+    "color=gold,glow=4": {
+      "model": "neutron:block/wide_gold_light_band_4"
+    },
+    "color=gold,glow=5": {
+      "model": "neutron:block/wide_gold_light_band_5"
     }
   }
 }
