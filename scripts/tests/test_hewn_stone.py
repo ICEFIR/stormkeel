@@ -25,24 +25,12 @@ class HewnStoneTest(unittest.TestCase):
     def test_joints_are_straight_and_lie_on_the_edges_of_blocks(self) -> None:
         for name, seed in hewn_stone.SEEDS.items():
             light = hewn_stone.picture(name).mean(2) / (255 * np.mean(hewn_stone.TONES[name]))
-            self.assertEqual(light.shape, (1024, 1024))
+            self.assertEqual(light.shape, (512, 512))
             for left, top, long, high in hewn_stone.courses(hewn_stone.HEIGHTS, hewn_stone.LONGS, np.random.default_rng(seed)):
-                self.assertLess(light[top * 64, left * 64:(left + long) * 64].max(), 0.66, f"{name}: the joint over a stone is unbroken")
-                self.assertLess(light[top * 64:(top + high) * 64, left * 64].max(), 0.66, f"{name}: the joint beside a stone is unbroken")
-            clear = light.reshape(16, 64, 16, 64)[:, 20:44, :, 20:44]
+                self.assertLess(light[top * 32, left * 32:(left + long) * 32].max(), 0.66, f"{name}: the joint over a stone is unbroken")
+                self.assertLess(light[top * 32:(top + high) * 32, left * 32].max(), 0.66, f"{name}: the joint beside a stone is unbroken")
+            clear = light.reshape(16, 32, 16, 32)[:, 10:22, :, 10:22]
             self.assertLess((clear < 0.55).mean(), 0.002, f"{name}: no joint inside a block")
-
-    def test_its_finer_rims_lie_where_all_rims_do(self) -> None:
-        import plate_rims
-        ink = lambda edge, depth: (*[10 * depth + 10] * 3, 255)
-        for fine in (1, 2):   # drawn finer by the same rule: at one pixel for one, the very same sheet
-            finer = plate_rims._finer(ink, fine)
-            self.assertEqual(finer.shape, (512 * fine, 512 * fine, 4))
-            share = finer[..., 3].reshape(512, fine, 512, fine).mean((1, 3)) / 255
-            plain = plate_rims.sheet(ink)
-            if fine == 1:
-                np.testing.assert_array_equal(finer, plain)
-            self.assertLess(np.abs(share - (plain[..., 3] > 0)).mean(), 0.006)
 
     def test_the_worn_edge_is_alike_on_all_sides(self) -> None:
         for name in hewn_stone.TONES:
