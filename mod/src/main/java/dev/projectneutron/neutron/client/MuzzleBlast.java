@@ -90,9 +90,11 @@ final class MuzzleBlast {
     private static final List<Piece> BLAST = List.of(
         new Piece(26, new Range(0, 15), new Range(0.4, 1.0), new Range(0.1, 0), false, 1.8f, new Range(2.4, 0.8), new Range(4, 3), CORE),        // the white heart of the fire
         new Piece(50, new Range(0, 22), new Range(0.5, 1.8), new Range(0.3, 0), false, 2.0f, new Range(3.2, 1.8), new Range(6, 5), FIRE),       // the tongue around it, three to four barrels wide out
-        new Piece(8, NONE, new Range(0.4, 0), new Range(0.3, 0), false, 2.6f, new Range(5.5, 0), new Range(5, 3), FIRE),                         // the ball at the mouth
-        new Piece(90, NONE, new Range(0.2, 3.6), new Range(0.25, 0), false, 1.3f, new Range(3.0, 1.8), new Range(100, 100), new Range(4, 6)),    // smoke that is thrown far out
-        new Piece(36, NONE, new Range(0.35, 0), new Range(0.5, 0.7), true, 1.2f, new Range(2.6, 1.4), new Range(80, 80), new Range(3, 4))        // and to all sides
+        new Piece(12, NONE, new Range(0.3, 0.3), new Range(0.5, 0), false, 3.4f, new Range(6.0, 1.5), new Range(3, 3), CORE),                    // the white ball at the mouth
+        new Piece(26, NONE, new Range(0.3, 0.6), new Range(0.8, 0), false, 3.0f, new Range(5.5, 2.0), new Range(5, 4), FIRE),                    // the fire around it, three barrels wide
+        new Piece(24, NONE, new Range(0.2, 0.3), new Range(1.4, 1.2), true, 1.6f, new Range(2.6, 1.0), new Range(4, 4), FIRE),                   // jets to all sides
+        new Piece(100, NONE, new Range(0.2, 3.8), new Range(0.3, 0), false, 1.6f, new Range(4.2, 2.4), new Range(150, 130), new Range(4, 6)),    // smoke that is thrown far out
+        new Piece(44, NONE, new Range(0.35, 0), new Range(0.6, 0.9), true, 1.5f, new Range(3.8, 1.8), new Range(130, 110), new Range(3, 4))      // and to all sides
     );
     /** Longer than this, in ticks, only smoke lives, and that of a weaker shot is gone sooner. */
     private static final int SMOKE = 20;
