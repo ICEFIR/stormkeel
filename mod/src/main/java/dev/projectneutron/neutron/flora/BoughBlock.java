@@ -141,7 +141,7 @@ public class BoughBlock extends HorizontalDirectionalBlock {
         return state.getValue(GIRTH) == Girth.THICK ? THICK : bent(state.getValue(GIRTH) == Girth.MIDDLE ? MIDDLE : THIN, state.getValue(FACING));
     }
 
-    private static VoxelShape bent(double[] b, Direction way) {
+    static VoxelShape bent(double[] b, Direction way) {
         return switch (way) {
             case SOUTH -> box(16 - b[5], b[1], b[0], 16 - b[2], b[4], b[3]);
             case WEST -> box(16 - b[3], b[1], 16 - b[5], 16 - b[0], b[4], 16 - b[2]);

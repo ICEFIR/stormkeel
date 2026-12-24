@@ -67,9 +67,10 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF},
     "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")},
     "neutron:brass_hoop": {"axis": ("y", "x", "z")},
-    "neutron:brass_strake": {"butt": ("false", "true")},
+    "neutron:brass_strake": {"plank": ("run", "butt", "up_run", "up_butt")},
     "neutron:cog_crest": {"facing": (*SIDES, "up", "down"), "part": tuple(map(str, range(16)))},
     "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")},
+    "neutron:dark_brass_strake": {"plank": ("run", "butt", "up_run", "up_butt")},
     "neutron:ember_line": {"glow": ("dull", "dark", "lit")},
     "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
     "neutron:ember_seam": {"facing": ("down", "up", *SIDES)},
@@ -84,7 +85,7 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "neutron:quenchglass": {"axis": ("y", "x", "z"), "boiling": ("false", "true")},
     "neutron:red_canvas_seam": {"axis": ("y", "x", "z")},
     "neutron:steel_hoop": {"axis": ("y", "x", "z")},
-    "neutron:steel_strake": {"butt": ("false", "true")},
+    "neutron:steel_strake": {"plank": ("run", "butt", "up_run", "up_butt")},
 }
 LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band"), {"glow": tuple("501234")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.

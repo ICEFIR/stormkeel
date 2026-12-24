@@ -17,6 +17,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DirectionalBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.Rotation;
@@ -88,8 +89,17 @@ public final class BuildingBlocks {
     }
 
     public static final EnumProperty<Temper> TEMPER = EnumProperty.create("temper", Temper.class);
-    /** Whether a plank ends in this block. */
-    public static final BooleanProperty BUTT = BooleanProperty.create("butt");
+    /** A block of a level or an upright plank, and one where such a plank ends. */
+    public enum Plank implements StringRepresentable {
+        RUN, BUTT, UP_RUN, UP_BUTT;
+
+        @Override
+        public String getSerializedName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    public static final EnumProperty<Plank> PLANK = EnumProperty.create("plank", Plank.class);
 
     private static final List<DeferredBlock<? extends Block>> ALL = new ArrayList<>();
 
@@ -112,6 +122,11 @@ public final class BuildingBlocks {
     public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
     public static final DeferredBlock<WallSignBlock> CHALK_MARKS = add("chalk_marks", p -> new WallSignBlock(0.5, p), () -> small(SoundType.CALCITE));
     public static final DeferredBlock<WallSignBlock> TOOL_BOARD = add("tool_board", p -> new WallSignBlock(4, p), () -> small(SoundType.WOOD).ignitedByLava());
+    /** Ladders are the game's own of another make: its shape, its hold on the wall and its water are the same, and they break by hand as it does. */
+    public static final DeferredBlock<LadderBlock> DARK_IRON_LADDER =
+        add("dark_iron_ladder", LadderBlock::new, () -> ladder(MapColor.METAL, SoundType.NETHERITE_BLOCK));
+    public static final DeferredBlock<LadderBlock> PEARL_LADDER =
+        add("pearl_ladder", LadderBlock::new, () -> ladder(MapColor.QUARTZ, SoundType.CALCITE));
     public static final DeferredBlock<StandingBlock> KETTLE = add("kettle", p -> new StandingBlock(Block.box(3, 0, 3, 13, 12, 13), p), () -> small(SoundType.LANTERN));
     public static final DeferredBlock<MugsBlock> MUGS = add("mugs", MugsBlock::new, () -> small(SoundType.LANTERN));
     public static final DeferredBlock<WoodCarvingBlock> WOOD_CARVING = add("wood_carving", WoodCarvingBlock::new, () -> small(SoundType.WOOD).ignitedByLava());
@@ -133,6 +148,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<LanternGlassBlock> LANTERN_GLASS = add("lantern_glass", LanternGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
     public static final DeferredBlock<Block> WHITE_CERAMIC = block("white_ceramic", BuildingBlocks::ceramic);
     public static final DeferredBlock<Block> PEARL = block("pearl", BuildingBlocks::ceramic);
+    public static final DeferredBlock<Block> PEARL_TILES = block("pearl_tiles", BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GILDED_CERAMIC = add("gilded_ceramic", RotatedPillarBlock::new, BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GOLD_TRIM = add("gold_trim", RotatedPillarBlock::new, BuildingBlocks::gold);
     public static final DeferredBlock<Block> VERMILION_INLAY = block("vermilion_inlay", BuildingBlocks::inlay);
@@ -178,9 +194,12 @@ public final class BuildingBlocks {
     public static final DeferredBlock<ForgedSteelBlock> FORGED_STEEL = add("forged_steel", ForgedSteelBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<Block> FORGED_BRASS = block("forged_brass", BuildingBlocks::brass);
     public static final DeferredBlock<Block> FORGED_BRONZE = block("forged_bronze", BuildingBlocks::bronze);
+    public static final DeferredBlock<Block> FORGED_DARK_BRASS = block("forged_dark_brass", BuildingBlocks::brass);
+    public static final DeferredBlock<Block> BOLTED_STEEL = block("bolted_steel", BuildingBlocks::iron);
     public static final DeferredBlock<RotatedPillarBlock> STEEL_HOOP = add("steel_hoop", RotatedPillarBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<RotatedPillarBlock> BRASS_HOOP = add("brass_hoop", RotatedPillarBlock::new, BuildingBlocks::brass);
     public static final DeferredBlock<StrakeBlock> BRASS_STRAKE = add("brass_strake", StrakeBlock::new, BuildingBlocks::brass);
+    public static final DeferredBlock<StrakeBlock> DARK_BRASS_STRAKE = add("dark_brass_strake", StrakeBlock::new, BuildingBlocks::brass);
     public static final DeferredBlock<StrakeBlock> STEEL_STRAKE = add("steel_strake", StrakeBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<CogCrestBlock> COG_CREST = add("cog_crest", CogCrestBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
@@ -238,6 +257,7 @@ public final class BuildingBlocks {
         add("white_ceramic_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::ceramic);
         add("white_ceramic_shallow_slope", p -> new SlopeBlock(SlopeBlock.Pitch.SHALLOW, p), BuildingBlocks::ceramic);
         stairsAndSlab(PEARL, BuildingBlocks::ceramic);
+        stairsAndSlab(PEARL_TILES, BuildingBlocks::ceramic);
         add("pearl_upright_slab", UprightSlabBlock::new, BuildingBlocks::ceramic);
         add("vermilion_inlay_slab", SlabBlock::new, BuildingBlocks::inlay);
         add("vermilion_lacquer_slab", SlabBlock::new, BuildingBlocks::inlay);
@@ -376,6 +396,10 @@ public final class BuildingBlocks {
         return Properties.of().strength(0.3f).sound(sound).noCollission().noOcclusion();
     }
 
+    private static Properties ladder(MapColor color, SoundType sound) {
+        return Properties.of().mapColor(color).forceSolidOff().strength(0.4f).sound(sound).noOcclusion().pushReaction(PushReaction.DESTROY);
+    }
+
     private static Properties glass(MapColor color) {
         return pane(color).isValidSpawn((s, l, p, e) -> false).isRedstoneConductor((s, l, p) -> false)
             .isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false);
@@ -470,17 +494,17 @@ public final class BuildingBlocks {
     public static class StrakeBlock extends Block {
         StrakeBlock(Properties properties) {
             super(properties);
-            registerDefaultState(defaultBlockState().setValue(BUTT, false));
+            registerDefaultState(defaultBlockState().setValue(PLANK, Plank.RUN));
         }
 
         @Override
         protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-            builder.add(BUTT);
+            builder.add(PLANK);
         }
 
         @Override
         protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-            return ByHand.cycle(state, BUTT, level, pos, player, SoundEvents.CHISELED_BOOKSHELF_INSERT, 1, 0.7f);
+            return ByHand.cycle(state, PLANK, level, pos, player, SoundEvents.CHISELED_BOOKSHELF_INSERT, 1, 0.7f);
         }
     }
 

@@ -1,4 +1,5 @@
-"""16x16 tiles of the three empires' building blocks, drawn from code.
+"""Tiles of the three empires' building blocks, drawn from code. The standard is 32 pixels a side, and more where a thing needs it (D-084).
+The older tiles still have 16, until their family is drawn anew.
 
 Every tile is a grid of ink letters. Inks "a" (joint) to "e" (catch edge) are five flat steps of one base
 color, and `settle` moves them until the material averages exactly the color the ships are painted in. Other
@@ -11,22 +12,26 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
+import functools
 import math
 from typing import NamedTuple
 
 RGB = tuple[float, float, float]
 RGBA = tuple[int, int, int, int]
-N = 16
+N = 16   # pixels along a side, where a tile does not say otherwise
+SIZES = (16, 32, 64, 128, 256, 512)   # pixels a block that a texture may have
+LARGE: dict[str, str] = {   # a texture of 128 or more by folder and name, such as "block/throne", and in one line why it needs them
+}
 STEPS = "abcde"
 
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
 # scale; warm iron, holdstone, glass, brass and canvas colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "ladder_iron": (0.225, 0.225, 0.235), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
-    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.215, 0.27, 0.54),
+    "ceramic": (0.85, 0.835, 0.815), "pearl": (0.83, 0.87, 0.91), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.26, 0.253, 0.397),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
-    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "teal": (0.047, 0.294, 0.306), "ochre": (0.345, 0.222, 0.066), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
+    "dark_brass": (0.56, 0.375, 0.14), "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "teal": (0.047, 0.294, 0.306), "ochre": (0.345, 0.222, 0.066), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
 
 
@@ -34,25 +39,36 @@ class Tile(NamedTuple):
     rows: list[str]
     inks: dict[str, RGBA]
 
+    @property
+    def size(self) -> int:
+        return len(self.rows)
+
     def pixels(self) -> list[list[RGBA]]:
         return [[self.inks[k] for k in row] for row in self.rows]
+
+    def enlarged(self, size: int) -> "Tile":
+        """The same picture with more pixels. So a tile can keep the size of its family before it is drawn anew."""
+        times, rest = divmod(size, self.size)
+        if rest or size not in SIZES:
+            raise ValueError(f"a tile of {self.size} pixels cannot grow to {size}")
+        return Tile(["".join(k * times for k in row) for row in self.rows for _ in range(times)], self.inks)
 
 
 class Grid:
     """Drawing surface in ink letters; x runs right, y runs down, ranges exclude their end."""
 
-    def __init__(self, ink: str = "c") -> None:
-        self.g = [[ink] * N for _ in range(N)]
+    def __init__(self, ink: str = "c", size: int = N) -> None:
+        self.size, self.g = size, [[ink] * size for _ in range(size)]
 
     def box(self, x: tuple[int, int], y: tuple[int, int], ink: str) -> "Grid":
         for j in range(*y):
             for i in range(*x):
-                self.g[j % N][i % N] = ink
+                self.g[j % self.size][i % self.size] = ink
         return self
 
     def dots(self, ink: str, *at: tuple[int, int]) -> "Grid":
         for x, y in at:
-            self.g[y % N][x % N] = ink
+            self.g[y % self.size][x % self.size] = ink
         return self
 
     def plate(self, x: tuple[int, int], y: tuple[int, int]) -> "Grid":
@@ -100,17 +116,18 @@ SIDES = ("up", "right", "down", "left")
 CORNERS = (("up", "right"), ("down", "right"), ("down", "left"), ("up", "left"))
 
 
-def _edge(joined: int, x: int, y: int) -> tuple[int, str]:
+@functools.cache
+def _edge(joined: int, x: int, y: int, size: int = N) -> tuple[int, str]:
     """Distance to the nearest edge of a band or pane made of several blocks, and the side that edge is on.
 
     `joined` has a bit for each neighbour it runs on into: the four `SIDES`, then the four `CORNERS`.
-    A missing corner block between two joined sides turns the edge inwards. Without any edge the distance is `N`.
+    A missing corner block between two joined sides turns the edge inwards. Without any edge the distance is the tile's `size`.
     """
-    far = {"up": y, "right": N - 1 - x, "down": N - 1 - y, "left": x}
+    far = {"up": y, "right": size - 1 - x, "down": size - 1 - y, "left": x}
     on = {side: bool(joined >> i & 1) for i, side in enumerate(SIDES)}
     near = [(far[s], s) for s in ("up", "down", "left", "right") if not on[s]]
     near += [max((far[a], a), (far[b], b), key=lambda e: e[0]) for i, (a, b) in enumerate(CORNERS) if on[a] and on[b] and not joined >> 4 + i & 1]
-    return min(near, default=(N, ""), key=lambda e: e[0])
+    return min(near, default=(size, ""), key=lambda e: e[0])
 
 
 def _drawn(pixels: list[list[RGBA]]) -> Tile:
@@ -150,20 +167,12 @@ def vermilion_inlay_joined(joined: int) -> Tile:
     """A lacquered band of any height between two gold lines, closed by gold at its ends; the lozenges run on inside."""
     if not joined & 15:
         return vermilion_inlay()
-    up, right, down, left = (bool(joined >> i & 1) for i in range(4))
-    g = Grid("c")
-    for x in (4, 12):
-        for j, half in enumerate((1, 2, 3, 3, 2, 1)):
-            g.box((x - half, x + half), (5 + j, 6 + j), "d")
-    if not left:
-        g.box((0, 1), (0, 16), "g").box((1, 2), (0, 16), "b")
-    if not right:
-        g.box((14, 15), (0, 16), "b").box((15, 16), (0, 16), "f")
-    if not up:
-        g.box((0, 16), (0, 1), "g").box((0 if left else 1, 16 if right else 15), (1, 2), "b")
-    if not down:
-        g.box((0 if left else 1, 16 if right else 15), (14, 15), "b").box((0, 16), (15, 16), "f")
-    _inner_corners(g, joined, "g", "b")
+    g = _lozenges()
+    for y in range(32):
+        for x in range(32):
+            far, side = _edge(joined, x, y, 32)
+            if side and far < 3:
+                g.dots("b" if far == 2 else "f" if side in ("right", "down") else "g", (x, y))
     return Tile(g.rows(), vermilion_inlay().inks)
 
 
@@ -194,6 +203,26 @@ def riveted_iron(metal: str = "warm_iron") -> Tile:
     for x in (2, 6, 10, 13):
         g.dots("e", (x, 2), (x, 12)).dots("a", (x, 3), (x, 13))
     return solid(g.box((3, 8), (6, 7), "d").box((8, 13), (9, 10), "b"), metal)
+
+
+def dark_iron_ladder() -> Tile:
+    """Two flat bars and four rungs, clear between them. A run of ladders has no seam: the rungs lie a quarter of a block apart. They are a step lighter than the bars, for one looks for them in the dark."""
+    g = Grid("-", 32)
+    for y in range(2, 32, 8):
+        for k, ink in enumerate("eddb"):   # lit above, in shadow below, as a round rung is
+            g.box((6, 26), (y + k, y + k + 1), ink)
+    for x in (2, 26):
+        for k, ink in enumerate("dcca"):
+            g.box((x + k, x + k + 1), (0, 32), ink)
+    return solid(g, "ladder_iron", (0.62, 0.80, 1.0, 1.45, 1.75), extra={"-": (0, 0, 0, 0)})
+
+
+def pearl_ladder() -> Tile:
+    """Four thin rungs and nothing between: lit above and in soft shadow below, so they show on a pearl wall close by and vanish from afar."""
+    g = Grid("-", 32)
+    for y in range(2, 32, 8):
+        g.box((6, 26), (y, y + 1), "d").box((6, 26), (y + 1, y + 2), "a")
+    return solid(g, "pearl", CERAMIC, extra={"-": (0, 0, 0, 0)})
 
 
 def blackened_iron_slab() -> Tile:
@@ -678,26 +707,44 @@ def hearth_window_joined(joined: int) -> Tile:
 
 
 def white_ceramic() -> Tile:
-    """Large glazed plate with clipped corners; four of them leave a small diamond."""
-    g = Grid().plate((0, 16), (0, 16)).dots("b", (0, 0), (14, 0), (0, 14), (14, 14)).dots("e", (1, 1))
-    return solid(g.box((3, 7), (3, 4), "d").box((3, 4), (4, 6), "d").box((10, 13), (12, 13), "b"), "ceramic", CERAMIC)
+    """Large glazed plate with clipped corners; four of them leave a small diamond. A thin joint, one soft step beside it, and nothing on the plate itself."""
+    g = _calm_plate()
+    for x, y in ((0, 0), (1, 0), (0, 1), (30, 0), (29, 0), (30, 1), (0, 30), (0, 29), (1, 30), (30, 30), (29, 30), (30, 29)):
+        g.dots("b", (x, y))
+    return solid(g, "ceramic", CERAMIC)
 
 
 GOLD_LINE = {"g": rgba((0.89, 0.77, 0.47)), "f": rgba((0.64, 0.56, 0.35))}
 
 
+def coarse_ceramic() -> Tile:
+    """The white plate in the 16 pixels of the glass that it frames, until that glass is drawn anew. Large and glazed, with clipped corners; four of them leave a small diamond."""
+    g = Grid().plate((0, 16), (0, 16)).dots("b", (0, 0), (14, 0), (0, 14), (14, 14)).dots("e", (1, 1))
+    return solid(g.box((3, 7), (3, 4), "d").box((3, 4), (4, 6), "d").box((10, 13), (12, 13), "b"), "ceramic", CERAMIC)
+
+
 def gilded_ceramic() -> Tile:
     """The white plate with a gold line threaded through one small diamond."""
-    g = Grid().plate((0, 16), (0, 16)).box((0, 16), (7, 8), "g").box((0, 16), (8, 9), "f")
-    for j, half in enumerate((1, 2, 3, 3, 2, 1)):
-        g.box((8 - half, 8 + half), (5 + j, 6 + j), "g").dots("f", (7 + half, 5 + j))
-    return solid(g.box((7, 9), (7, 9), "c"), "ceramic", CERAMIC, GOLD_LINE)
+    g = _calm_plate()
+    g.box((0, 32), (14, 16), "g").box((0, 32), (16, 17), "f")
+    for y in range(32):
+        reach = 6.5 - abs(y - 15.5)   # a clean slanted edge, its lower side in shadow
+        for x in range(32):
+            if (d := reach - abs(x - 15.5)) >= 0:
+                g.dots("c" if d >= 3 else "f" if y > 15 and d < 1 else "g", (x, y))
+    return solid(g, "ceramic", CERAMIC, GOLD_LINE)
 
 
 def smooth(base: str, steps: tuple[float, ...] = (0.7, 0.8, 1.0, 1.05, 1.1)) -> Tile:
     """Smooth metal or lacquer with one fine line around each block: a hair lighter above and left, a little darker below and right."""
     g = Grid().box((0, 16), (0, 1), "d").box((0, 1), (0, 16), "d").box((15, 16), (0, 16), "b").box((0, 16), (15, 16), "b")
     return solid(g, base, steps)
+
+
+def polished(base: str) -> Tile:
+    """The same in 32 pixels: the line is half as wide, with a soft step inside it."""
+    g = Grid(size=32).box((30, 31), (0, 31), "b").box((0, 31), (30, 31), "b").box((0, 32), (0, 1), "e").box((0, 1), (0, 32), "e").box((31, 32), (0, 32), "a").box((0, 32), (31, 32), "a")
+    return solid(g, base, (0.76, 0.93, 1.0, 1.0, 1.06))
 
 
 def light_band() -> Tile:
@@ -724,43 +771,61 @@ def night_blue() -> Tile:
     return Tile(["aabbbbbbbbbbbbbc", "ddddddddeedddddc", "ddddeeeeffdddddc", "fffddddddddddddc", "ffddddddeeeedddc", "ffffdddddddddddc", "ffddddddfffdfffc", "ddddffdddddddddc", "ddddddddfffdeeec", "ddddddddddddfffg", "fffdddddfffdffdc", "fffffffdddddfffc", "ddddffffeeeefffg", "ffddffddffffdddc", "dddddddddddddddc", "hhhijjjjiiiiiiik"], {k: (*c, 255) for k, c in shades.items()})
 
 
+def _lozenges() -> Grid:
+    """The red band's ground: two plain lozenges in the lacquer's own color."""
+    g = Grid("c", 32)
+    for x in range(32):
+        for y in range(32):
+            if abs(x % 16 - 7.5) + abs(y - 15.5) <= 6:
+                g.dots("d", (x, y))
+    return g
+
+
 def vermilion_inlay() -> Tile:
     """Red lacquer between two gold lines, with plain lozenges in the lacquer's own color."""
-    g = Grid("c").box((0, 16), (0, 1), "g").box((0, 16), (1, 2), "b").box((0, 16), (14, 15), "b").box((0, 16), (15, 16), "f")
-    for x in (4, 12):
-        for j, half in enumerate((1, 2, 3, 3, 2, 1)):
-            g.box((x - half, x + half), (5 + j, 6 + j), "d")
-    return solid(g, "vermilion", (0.66, 0.84, 1.0, 1.24, 1.34), GOLD_LINE)
+    g = _lozenges().box((0, 32), (0, 2), "g").box((0, 32), (2, 3), "b").box((0, 32), (29, 30), "b").box((0, 32), (30, 32), "f")
+    return solid(g, "vermilion", (0.66, 0.84, 1.0, 1.18, 1.34), GOLD_LINE)
 
 
 def vermilion_inlay_slab() -> Tile:
     """Two complete half-height bands, so either half of a slab shows both gold lines."""
-    g = Grid("c")
-    for y in (0, 8):
-        g.box((0, 16), (y, y + 1), "g").box((0, 16), (y + 1, y + 2), "b").box((0, 16), (y + 6, y + 7), "b").box((0, 16), (y + 7, y + 8), "f")
-        for x in (4, 12):
-            g.box((x - 2, x + 2), (y + 3, y + 5), "d")
-    return solid(g, "vermilion", (0.66, 0.84, 1.0, 1.24, 1.34), GOLD_LINE)
+    g = Grid("c", 32)
+    for y in (0, 16):
+        g.box((0, 32), (y, y + 2), "g").box((0, 32), (y + 2, y + 3), "b").box((0, 32), (y + 13, y + 14), "b").box((0, 32), (y + 14, y + 16), "f")
+        for x in range(32):
+            for j in range(16):
+                if abs(x % 16 - 7.5) + abs(j - 7.5) <= 3:
+                    g.dots("d", (x, y + j))
+    return solid(g, "vermilion", (0.66, 0.84, 1.0, 1.18, 1.34), GOLD_LINE)
+
+
+def _calm_plate() -> Grid:
+    """A plate in 32 pixels with nothing on it: a thin light line above and left, a thin joint below and right with one soft step before it."""
+    g = Grid(size=32).box((0, 32), (0, 1), "d").box((0, 1), (0, 32), "d").box((30, 31), (0, 32), "b").box((0, 32), (30, 31), "b")
+    return g.box((31, 32), (0, 32), "a").box((0, 32), (31, 32), "a")
+
+
+DUSK = (0.74, 0.92, 1.0, 1.08, 1.20)   # the steps of the dark hull, its windows included
 
 
 def dusk_rib() -> Tile:
     """Blue-grey stone in two long ribs per block, for joints, undersides and frames."""
-    g = Grid()
-    for y in (0, 8):
-        g.box((0, 16), (y, y + 1), "e").box((0, 16), (y + 1, y + 2), "d").box((0, 16), (y + 6, y + 7), "b").box((0, 16), (y + 7, y + 8), "a")
-    g.box((3, 4), (1, 7), "b").box((11, 12), (9, 15), "b")
+    g = Grid(size=32)
+    for y in (0, 16):
+        for row, ink in ((0, "e"), (1, "d"), (14, "b"), (15, "a")):
+            g.box((0, 32), (y + row, y + row + 1), ink)
+    g.box((7, 8), (2, 14), "b").box((23, 24), (18, 30), "b")
     return solid(g, "dusk", (0.70, 0.88, 1.0, 1.08, 1.20))
 
 
 def dusk_plate() -> Tile:
-    """Dark hull plate, quieter than the rib: one joint per block and two short marks."""
-    g = Grid().plate((0, 16), (0, 16)).box((3, 8), (4, 5), "d").box((8, 13), (11, 12), "b")
-    return solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20))
+    """Dark hull plate, quieter than the rib: one thin joint per block and nothing else."""
+    return solid(_calm_plate(), "dusk_dark", DUSK)
 
 
 def midnight_plate() -> Tile:
-    """The dark hull plate in midnight blue, for domes: a shade lighter, for under weak lamps the hull's own plate is black. Its joints run on into that plate."""
-    return solid(Grid().plate((0, 16), (0, 16)).box((3, 8), (4, 5), "d").box((8, 13), (11, 12), "b"), "midnight", (0.76, 0.92, 1.0, 1.07, 1.16))
+    """A quiet dark wall with a breath of violet: nothing but a thin joint, half a pixel of the older tiles, and one soft step before it. Lit it is nearly black; under weak lamps the hull's own plate is all black."""
+    return solid(Grid(size=32).box((30, 31), (0, 31), "b").box((0, 31), (30, 31), "b").box((31, 32), (0, 32), "a").box((0, 32), (31, 32), "a"), "midnight", (0.90, 0.965, 1.0, 1.0, 1.0))
 
 
 # Lights of a dark window by pattern: deck, slot and color (w white, l blue, g warm gold, o unlit). Decks and slots line up from block to block.
@@ -770,25 +835,28 @@ _LAMP_INKS = {"w": (0.90, 0.98, 1.0), "l": (0.36, 0.76, 0.94), "g": (1.0, 0.80, 
 
 def dusk_window(pattern: int, lights_only: bool = False) -> Tile:
     """Dark plate with lights side by side on two decks; or those lights alone, for the layer that shines in the dark."""
-    g = Grid("-") if lights_only else Grid().box((0, 16), (7, 8), "b").box((0, 16), (8, 9), "d").box((0, 16), (15, 16), "a").box((0, 16), (0, 1), "d")
+    g = Grid("-" if lights_only else "c", 32)
+    if not lights_only:
+        for y, ink in ((0, "d"), (15, "b"), (16, "d"), (30, "b"), (31, "a")):
+            g.box((0, 32), (y, y + 1), ink)
     for row, deck in enumerate(_LAMPS[pattern].split("/")):
         for slot, ink in enumerate(deck):
             if ink != "." and not (lights_only and ink == "o"):
-                x, y = 1 + 8 * slot, 2 + 8 * row
-                g.box((x, x + 6), (y, y + 4), ink)
+                x, y = 2 + 16 * slot, 4 + 16 * row
+                g.box((x, x + 12), (y, y + 8), ink)
     inks = {k: rgba(v) for k, v in _LAMP_INKS.items()} | {"-": (0, 0, 0, 0)}
-    return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
+    return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", DUSK, inks)
 
 
 def gallery_window(lights: str, kind: str = "", lights_only: bool = False) -> Tile:
     """Calm dark plate with two small lights in a row; the row runs on evenly from block to block. In some the `left` or `right` one is out, or one is `bright`."""
-    g = Grid("-") if lights_only else Grid().plate((0, 16), (0, 16))
+    g = Grid("-", 32) if lights_only else _calm_plate()
     ink = {"white": "w", "blue": "l", "amber": "g"}[lights]
     out = "-" if lights_only else "o"
-    g.box((2, 7), (6, 10), out if kind == "left" else ink).box((9, 14), (6, 10), out if kind == "right" else "h" if kind == "bright" else ink)
+    g.box((4, 14), (12, 20), out if kind == "left" else ink).box((18, 28), (12, 20), out if kind == "right" else "h" if kind == "bright" else ink)
     warm = tuple(1 - 0.45 * (1 - c) for c in _LAMP_INKS[ink])
     inks = {ink: rgba(_LAMP_INKS[ink]), "o": rgba(_LAMP_INKS["o"]), "h": rgba(warm), "-": (0, 0, 0, 0)}
-    return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
+    return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", DUSK, inks)
 
 
 # From dark to full: the crystal of a conduit, and the bright heart along its back.
@@ -1104,7 +1172,7 @@ def fishing_net_float() -> Tile:
 
 STEEL = (0.318, 0.325, 0.345)
 # What heat does to bright steel, in steps small enough to run into each other: soot at the muzzle, straw, violet and blue where the charge burns.
-TEMPER = {"black": (0.236, 0.238, 0.248), "soot": (0.264, 0.268, 0.281), "smoke": (0.291, 0.297, 0.313), "plain": STEEL,
+TEMPER = {"black": (0.170, 0.170, 0.178), "soot": (0.215, 0.217, 0.227), "smoke": (0.265, 0.270, 0.285), "plain": STEEL,
           "warm": (0.332, 0.320, 0.315), "straw": (0.342, 0.308, 0.270), "violet": (0.292, 0.268, 0.300), "dusk": (0.250, 0.262, 0.330), "blue": (0.212, 0.245, 0.340)}
 CREST = 4   # blocks across the cog set into a breech
 
@@ -1126,9 +1194,11 @@ def _forged_field() -> list[str]:
 
 
 def forged_plate(joined: int, base) -> Tile:
-    """A plate of any size with one lit and one dark edge, and nothing between its blocks."""
-    faint = _metal_inks(base, (0.60, 0.925, 1.0, 1.065, 1.42))
-    edge = _metal_inks(base, FORGED_STEPS) | {"w": rgba(tuple(1.75 * c for c in base))}   # and where hands and ropes have worn it bright
+    """A plate of any size with one faintly lit and one dark edge, and nothing between its blocks. Hands and ropes have worn it brighter at
+    its corners only: a mark inside every block would run along a rod like stitches."""
+    faint = _metal_inks(base, (0.60, 0.95, 1.0, 1.045, 1.42))
+    edge = _metal_inks(base, (0.58, 0.80, 1.0, 1.12, 1.34)) | {"w": rgba(tuple(1.58 * c for c in base))}
+    up, right, _, left = (not joined >> i & 1 for i in range(4))
     rows = _forged_field()
     out = [[faint[k] for k in row] for row in rows]
     for y in range(N):
@@ -1137,10 +1207,8 @@ def forged_plate(joined: int, base) -> Tile:
             if depth == 0:
                 out[y][x] = edge[{"up": "e", "left": "d", "right": "b", "down": "a"}[side]]
                 along = x if side in ("up", "down") else y
-                if side in ("up", "left") and along in (2, 3, 4, 9, 14):
+                if side in ("up", "left") and up and (left and 0 < along < 11 or side == "up" and right and 9 < along < 15):
                     out[y][x] = edge["w"]
-            elif depth == 1 and side == "up" and x in (3, 14):
-                out[y][x] = edge["e"]
             elif depth == 1:
                 out[y][x] = edge[{"up": "d", "left": "c", "right": "c", "down": "b"}[side]]
     return _drawn(out)
@@ -1151,15 +1219,25 @@ def forged_steel(joined: int, temper: str = "plain") -> Tile:
 
 
 def forged_riveted(joined: int, base) -> Tile:
-    """The same with a rivet every half block along each of its edges."""
+    """The same with a rivet on each block along its edges; a strip one block wide has a single row, and a block alone, such as a tooth, none."""
     px, inks = forged_plate(joined, base).pixels(), _metal_inks(base, (0.62, 0.82, 1.0, 1.2, 1.5))
-    for i, side in enumerate(("up", "right", "down", "left")):
-        if joined >> i & 1:
-            continue
-        for along in (3, 11):
-            x, y = {"up": (along, 4), "down": (along, 10), "left": (4, along), "right": (10, along)}[side]
-            for a, b, ink in ((0, 0, "e"), (1, 0, "d"), (0, 1, "d"), (1, 1, "b"), (2, 1, "a"), (1, 2, "a"), (2, 2, "a")):
-                px[y + b][x + a] = inks[ink]
+    up, right, down, left = (not joined >> i & 1 for i in range(4))
+    if (up or right or down or left) and not (up and right and down and left):
+        x = 6 if left == right else 3 if left else 10
+        y = 6 if up == down else 3 if up else 10
+        for a, b, ink in ((0, 0, "e"), (1, 0, "d"), (0, 1, "d"), (1, 1, "b"), (2, 1, "a"), (1, 2, "a"), (2, 2, "a")):
+            px[y + b][x + a] = inks[ink]
+    return _drawn(px)
+
+
+def bolted(joined: int, base) -> Tile:
+    """A plate with one broad bolt head on each block, for the rings where a door or a flange is held."""
+    px, inks = forged_plate(joined, base).pixels(), _metal_inks(base, (0.60, 0.80, 1.0, 1.25, 1.6))
+    for y in range(6):
+        for x in range(6):
+            if (x, y) in ((0, 0), (5, 0), (0, 5), (5, 5)):
+                continue
+            px[5 + y][5 + x] = inks["a" if x == 5 or y == 5 else "e" if x == 0 or y == 0 else "d"]
     return _drawn(px)
 
 
@@ -1198,17 +1276,19 @@ def gun_slope_end(base) -> Tile:
     return _drawn(out)
 
 
-def strake(butt: bool, base) -> Tile:
+def strake(butt: bool, base, upright: bool = False) -> Tile:
     """One block of a long plank on a hull or a wall. Nothing is joined: its ends are open, and where a plank ends stands a `butt`."""
     inks = _metal_inks(base, (0.58, 0.86, 1.0, 1.08, 1.34))
     g = Grid("c").box((0, 16), (0, 1), "d").box((0, 16), (15, 16), "a").box((0, 16), (14, 15), "b")
     for x, y, long in ((2, 5, 6), (10, 9, 5), (15, 5, 3), (4, 11, 4)):
-        g.box((x, x + long), (y, y + 1), "d" if y < 10 else "b")
+        g.box((x, x + long), (y, y + 1), "l" if y < 10 else "k")
+    inks |= {"l": rgba(tuple(1.035 * c for c in base)), "k": rgba(tuple(0.955 * c for c in base))}
     if butt:
         g.box((0, 1), (1, 15), "a").box((1, 2), (1, 14), "e")
         for y in (4, 10):
             g.box((3, 5), (y, y + 2), "e").dots("a", (5, y + 2), (4, y + 2), (5, y + 1)).dots("d", (4, y + 1))
-    return Tile(g.rows(), inks)
+    rows = g.rows()
+    return Tile(["".join(c) for c in zip(*rows)] if upright else rows, inks)
 
 
 def forged_hoop(joined: int, base, rivets: bool) -> Tile:
@@ -1259,7 +1339,7 @@ def cog_crest(row: int, column: int, temper: str = "blue") -> Tile:
 
 HOOP_STEEL = tuple(0.82 * c for c in STEEL)
 GUN_METALS = {"dark_iron": (0.286, 0.267, 0.251), "dark_bronze": (0.416, 0.294, 0.161), "worn_iron": (0.388, 0.365, 0.341), "old_bronze": (0.290, 0.212, 0.149)}
-STRAKES = {"brass_strake": BASE["brass"], "steel_strake": tuple(1.06 * c for c in STEEL)}
+STRAKES = {"brass_strake": BASE["brass"], "dark_brass_strake": BASE["dark_brass"], "steel_strake": tuple(1.06 * c for c in STEEL)}
 
 
 # One tile a line and sorted, so that two patches with new blocks do not clash.
@@ -1309,6 +1389,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "shell_foot": shell_foot,
         "shell_groove": shell_groove,
         "shell_iron": shell_iron,
+        "dark_iron_ladder": dark_iron_ladder,
         "tool_board": tool_board,
         "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)),
         **{name: (lambda base=base: gun_plate(0, base)) for name, base in GUN_METALS.items()},
@@ -1324,6 +1405,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "bore": lambda: Tile(Grid("u").rows(), {"u": rgba((0.05, 0.06, 0.08))}),
         "ceramic_plain": lambda: solid(Grid(), "ceramic", CERAMIC),
         "conduit_bed": conduit_bed,
+        "coarse_ceramic": coarse_ceramic,
         "crystal_blade_bud": lambda: crystal_blade("bud"),
         "crystal_blade_foot": lambda: crystal_blade("foot"),
         "crystal_blade_shaft": lambda: crystal_blade("shaft"),
@@ -1344,14 +1426,15 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "fiorwing_pane": lambda: Tile(Grid("p").rows(), {"p": rgba((0.38, 0.68, 1.0))}),
         "gilded_ceramic": gilded_ceramic,
         "gold_plain": lambda: solid(Grid(), "court_gold"),
-        "gold_trim": lambda: smooth("court_gold"),
+        "gold_trim": lambda: polished("court_gold"),
         "light_band": light_band,
         "midnight_plate": midnight_plate,
         "night_blue": night_blue,
         "vermilion_inlay": vermilion_inlay,
         "vermilion_inlay_slab": vermilion_inlay_slab,
-        "vermilion_lacquer": lambda: smooth("vermilion"),
+        "vermilion_lacquer": lambda: polished("vermilion"),
         "vermilion_plain": lambda: solid(Grid(), "vermilion"),
+        "pearl_ladder": pearl_ladder,
         "white_ceramic": white_ceramic,
         **{f"crystal_panel_{t}": (lambda t=t: crystal_panel_hot(t)) for t in ("amber", "gold")},
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")},
@@ -1362,6 +1445,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
     },
     "solaric": {
+        "bolted_steel": lambda: bolted(0, STEEL),
         "brass_hoop": lambda: forged_hoop(10, BASE["brass"], False),
         "brass_plate": brass_plate,
         "brass_window": brass_window,
@@ -1373,6 +1457,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "fishing_net_heap": fishing_net_heap,
         "forged_brass": lambda: forged_riveted(0, BASE["brass"]),
         "forged_bronze": lambda: forged_riveted(0, BASE["bronze"]),
+        "forged_dark_brass": lambda: forged_plate(0, BASE["dark_brass"]),
         "oxblood_panel": oxblood_panel,
         "red_canvas": lambda: red_canvas(False),
         "red_canvas_seam": lambda: red_canvas(True),
@@ -1384,7 +1469,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"{dye}_canvas": (lambda dye=dye: red_canvas(False, dye)) for dye in ("crimson", "teal", "ochre")},
         **{f"curtain_{c}": (lambda c=c: curtain(c)) for c in CURTAINS},
         **{f"forged_steel_{t}": (lambda t=t: forged_steel(0, t)) for t in TEMPER},
-        **{f"{name}_{'butt' if butt else 'run'}": (lambda base=base, butt=butt: strake(butt, base)) for name, base in STRAKES.items() for butt in (False, True)},
+        **{f"{name}_{'up_' if up else ''}{'butt' if butt else 'run'}": (lambda base=base, butt=butt, up=up: strake(butt, base, up)) for name, base in STRAKES.items() for butt in (False, True) for up in (False, True)},
         **{f"cog_crest_{n}": (lambda n=n: cog_crest(*divmod(n, CREST))) for n in range(CREST * CREST)},
     },
 }
@@ -1399,6 +1484,7 @@ def shipped_tiles() -> dict[str, Tile]:
 JOINED: dict[str, Callable[[int], Tile]] = {
     "amberglass": amberglass,
     "amberglass_pane": lambda k: amberglass(k, False),
+    "bolted_steel": lambda k: bolted(k, STEEL),
     "brass_hoop": lambda k: forged_hoop(k, BASE["brass"], False),
     "bronze_trim": bronze_trim_joined,
     "clearglass": clearglass,
@@ -1407,6 +1493,7 @@ JOINED: dict[str, Callable[[int], Tile]] = {
     "faeglass": faeglass,
     "forged_brass": lambda k: forged_riveted(k, BASE["brass"]),
     "forged_bronze": lambda k: forged_riveted(k, BASE["bronze"]),
+    "forged_dark_brass": lambda k: forged_plate(k, BASE["dark_brass"]),
     "hearth_window": hearth_window_joined,
     "lantern_glass": lantern_glass,
     "lantern_side": lantern_side,
