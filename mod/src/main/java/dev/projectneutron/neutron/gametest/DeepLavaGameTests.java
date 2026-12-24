@@ -17,6 +17,7 @@ import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -853,6 +854,35 @@ public final class DeepLavaGameTests {
             }
             helper.assertTrue(moved == 1, moved + " of the two pumps moved it all");
         });
+    }
+
+    /** Side by side one fall shows one picture, from the edge it pours over down to the pool; falls that stand apart each show another. */
+    @GameTest(template = "empty")
+    public static void aBroadFallIsOnePictureUpToItsEdge(GameTestHelper helper) {
+        BlockState falling = source().setValue(LiquidBlock.LEVEL, 8);
+        clearAfter(helper, new BlockPos(0, 0, 0), new BlockPos(7, 6, 4));
+        for (int x : new int[] {1, 2, 5}) {
+            helper.setBlock(new BlockPos(x, 5, 1), source());   // the edge
+            helper.setBlock(new BlockPos(x, 4, 1), falling);
+            helper.setBlock(new BlockPos(x, 3, 1), falling);
+        }
+        for (int x : new int[] {1, 2}) {   // an edge right above a pool
+            helper.setBlock(new BlockPos(x, 2, 3), source());
+            helper.setBlock(new BlockPos(x, 1, 3), source());
+        }
+        int[] left = places(helper, 1, 1, 5, 4, 3), right = places(helper, 2, 1, 5, 4, 3), apart = places(helper, 5, 1, 5, 4, 3);
+        helper.assertTrue(Arrays.equals(left, right), "a broad fall shows " + Arrays.toString(left) + " beside " + Arrays.toString(right));
+        for (int[] fall : List.of(left, apart)) {
+            helper.assertTrue(fall[1] == (fall[0] + 1) % 8 && fall[2] == (fall[0] + 2) % 8, "a fall does not run through: " + Arrays.toString(fall));
+        }
+        BlockPos one = helper.absolutePos(new BlockPos(5, 5, 1));
+        helper.assertTrue(apart[0] == Math.floorMod(-one.getY() + 3 * one.getX() + 5 * one.getZ(), 8), "a single fall has no place of its own");
+        helper.assertTrue(Arrays.equals(places(helper, 1, 3, 2), places(helper, 2, 3, 2)), "an edge right above a pool is broken");
+        helper.succeed();
+    }
+
+    private static int[] places(GameTestHelper helper, int x, int z, int... heights) {
+        return Arrays.stream(heights).map(y -> Math.floorMod(DeepLava.fallPlace(helper.getLevel(), helper.absolutePos(new BlockPos(x, y, z))), 8)).toArray();
     }
 
     private static IFluidHandler tank(GameTestHelper helper, BlockPos at) {

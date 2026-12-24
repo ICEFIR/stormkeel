@@ -13,6 +13,7 @@ import numpy as np
 from ship_parts.block_grid import Blocks
 from ship_parts.build_check import FAMILIES, FLUID, role
 from ship_parts.forge_lava import LIQUID, PLACES, POOL, PX, SHADES, picture
+from ship_parts.room_light import shines
 
 JAVA = Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron"
 
@@ -70,6 +71,12 @@ class DeepLavaTest(unittest.TestCase):
         look, block = ((JAVA / name).read_text(encoding="utf-8") for name in ("client/DeepLavaLook.java", "block/DeepLava.java"))
         self.assertEqual((POOL, PLACES), tuple(map(int, re.search(r"POOL = (\d+), PLACES = (\d+)", look).groups())))
         self.assertEqual(int(re.search(r"REACH = (\d+)", block)[1]) + 1, len(FAMILIES["deep_lava"][1]["run"]))
+
+    def test_it_shines_alike_everywhere(self) -> None:
+        light = int(re.search(r"int LIGHT = (\d+)", (JAVA / "block/DeepLava.java").read_text(encoding="utf-8"))[1])
+        for state in ("deep_lava", "deep_lava[level=8]", "heat_glass_pipe[filled=true]"):
+            self.assertEqual(light, shines(f"neutron:{state}"), state)
+        self.assertEqual(0, shines("neutron:heat_glass_pipe"))
 
     def test_a_ship_can_have_it(self) -> None:
         b = Blocks()

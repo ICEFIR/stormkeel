@@ -15,6 +15,7 @@ import re
 
 import numpy as np
 
+from building_blocks import DEEP_LAVA_LIGHT
 from ship_parts.block_grid import SLOPES
 from ship_parts.build_check import WAYS, patch, read
 
@@ -38,6 +39,7 @@ LAMPS: dict[str, Shine] = {f"minecraft:{name}": shine for name, shine in {
     **dict.fromkeys(("cave_vines", "cave_vines_plant"), ("berries=false", (("berries=true", 14),))),
     "respawn_anchor": ("charges=0", (("charges=1", 3), ("charges=2", 7), ("charges=3", 11), ("charges=4", 15))),
     "sea_pickle": ("pickles=1,waterlogged=true", (("waterlogged=false", 0), ("pickles=1", 6), ("pickles=2", 9), ("pickles=3", 12), ("pickles=4", 15)))}.items()}
+LAMPS["neutron:deep_lava"] = _always(DEEP_LAVA_LIGHT)
 UNSURE = {"minecraft:trial_spawner", "minecraft:vault"}   # shine by what they are doing
 CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:heat_glass", "neutron:heat_glass_floor", "neutron:kindled_heat_glass", "neutron:lantern_glass", "neutron:faeglass", "neutron:petal_glass", "neutron:petal_glass_vein",
          *(f"minecraft:{dye}_stained_glass" for dye in "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()),

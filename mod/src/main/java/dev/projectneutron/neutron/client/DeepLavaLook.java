@@ -8,7 +8,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.BlockAndTintGetter;
-import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
@@ -44,17 +43,6 @@ final class DeepLavaLook implements IClientFluidTypeExtensions {
     static int along(BlockPos pos, Vec3 flow) {
         Direction way = Direction.getNearest(flow.x, 0, flow.z);
         return Math.floorMod(way.getStepX() * pos.getX() + way.getStepZ() * pos.getZ(), PLACES);
-    }
-
-    /** A single stream has its place in the picture by where it stands, so that two pipes do not show the same at once; a broad fall is one picture. */
-    private static boolean alone(BlockAndTintGetter level, BlockPos pos) {
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            FluidState beside = SubLevelAdapter.getNeighborState(level, pos, pos.relative(side)).getFluidState();
-            if (beside.getType() instanceof DeepLava && beside.getValue(FlowingFluid.FALLING)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /**
@@ -98,7 +86,6 @@ final class DeepLavaLook implements IClientFluidTypeExtensions {
         if (step >= 0) {
             return BRINK[step];
         }
-        boolean falls = state.getValue(FlowingFluid.FALLING) || SubLevelAdapter.getNeighborState(level, pos, pos.below()).getFluidState().getType() instanceof DeepLava;   // or pours over an edge
-        return falls ? FALL[Math.floorMod(-pos.getY() + (alone(level, pos) ? 3 * pos.getX() + 5 * pos.getZ() : 0), PLACES)] : RUN[along(pos, state.getFlow(level, pos))];
+        return DeepLava.falls(level, pos, pos) ? FALL[Math.floorMod(DeepLava.fallPlace(level, pos), PLACES)] : RUN[along(pos, state.getFlow(level, pos))];
     }
 }

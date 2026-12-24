@@ -15,6 +15,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Blocks;
@@ -101,6 +102,36 @@ public abstract class DeepLava extends LavaFluid {
         if (entity.isInFluidType(NeutronBlocks.DEEP_LAVA_TYPE.get()) && SubLevelAdapter.reachesInto(level, pos, entity.getBoundingBox(), space)) {
             entity.lavaHurt();
         }
+    }
+
+    private static FluidState fluid(BlockGetter blocks, BlockPos from, BlockPos at) {
+        return SubLevelAdapter.getNeighborState(blocks, from, at).getFluidState();
+    }
+
+    private static boolean dropping(FluidState fluid) {
+        return fluid.getType() instanceof DeepLava && fluid.getValue(FALLING);
+    }
+
+    /** Whether the deep lava at `at`, looked at from `from`, falls or pours over an edge. */
+    public static boolean falls(BlockGetter blocks, BlockPos from, BlockPos at) {
+        FluidState fluid = fluid(blocks, from, at);
+        return dropping(fluid) || fluid.getType() instanceof DeepLava && fluid(blocks, from, at.below()).getType() instanceof DeepLava;
+    }
+
+    /**
+     * The place of falling lava in its picture, one more with every block down. A single fall has its own by where it stands, so that two pipes do not show the
+     * same at once; a broad one is one picture. The edge a fall pours over goes by the column under it, or by its neighbours if it drops no farther than into a pool.
+     */
+    public static int fallPlace(BlockGetter blocks, BlockPos pos) {
+        boolean edge = !dropping(fluid(blocks, pos, pos)), column = edge && dropping(fluid(blocks, pos, pos.below()));
+        BlockPos at = column ? pos.below() : pos;
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockPos beside = at.relative(side);
+            if (edge && !column ? falls(blocks, pos, beside) : dropping(fluid(blocks, pos, beside))) {
+                return -pos.getY();
+            }
+        }
+        return -pos.getY() + 3 * pos.getX() + 5 * pos.getZ();
     }
 
     /** Water turns it to stone, as it does lava. */
