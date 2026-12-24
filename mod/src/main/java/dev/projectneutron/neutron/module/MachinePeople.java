@@ -265,14 +265,10 @@ public final class MachinePeople {
         return (float) Mth.wrapDegrees(Math.toDegrees(Math.atan2(-now.x, now.z) - Math.atan2(-before.x, before.z)));
     }
 
-    /** Whether a part is in the way of somebody who wants to be this high. Only what they would add counts: who stands is not made to crouch. */
+    /** Whether a part is in the way of somebody who wants to be this high, see {@link Moved#over}. */
     public static boolean over(LivingEntity one, float height) {
         AABB person = one.getBoundingBox();
-        if (height <= person.getYsize() || !counts(one)) {
-            return false;
-        }
-        AABB added = new AABB(person.minX, person.maxY, person.minZ, person.maxX, person.minY + height, person.maxZ);
-        return MachineNear.about(one.level(), added).stream().anyMatch(body -> body.solid().stream().anyMatch(box -> Moved.cuts(List.of(box), added) && !Moved.cuts(List.of(box), person)));
+        return Moved.taller(person, height) && counts(one) && MachineNear.about(one.level(), person.setMaxY(person.minY + height)).stream().anyMatch(body -> Moved.over(body.solid(), person, height));
     }
 
     /** How far somebody gets who walks this way. `blocks` says it for blocks alone, for where they are when it is asked. */

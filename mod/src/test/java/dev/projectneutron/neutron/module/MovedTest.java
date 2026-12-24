@@ -287,6 +287,41 @@ class MovedTest {
         }
     }
 
+    /** Who crouches stays down under a part until there is room, also if they touch it already. Who stands is not made to crouch, wherever in the world. */
+    @Test
+    void nobodyStandsUpIntoAPart() {
+        AABB low = person(0, 0, 0).setMaxY(1.5);
+        for (double under : new double[] {1.3, 1.48, 1.5, 1.6, 1.78}) {
+            List<Turned> press = turned(0).of(List.of(new AABB(-4, under, -4, 4, 3, 4)));
+            assertTrue(Moved.over(press, low, 1.8), "a press at " + under);
+            assertTrue(!Moved.over(press, person(0, 0, 0), 1.8f), "who stands under a press at " + under);
+        }
+        assertTrue(!Moved.over(turned(0).of(List.of(new AABB(-4, 1.8, -4, 4, 3, 4))), low, 1.8), "there is room");
+        assertTrue(!Moved.over(turned(0).of(List.of(new AABB(0.29, 0, -4, 4, 1.4, 4))), low, 1.8), "what only touches the side leaves room above");
+        Random random = new Random(7);
+        int up = 0, down = 0;
+        for (int i = 0; i < 20_000; i++) {
+            Vector3d at = new Vector3d(random.nextInt(-30_000_000, 30_000_000), random.nextInt(-60, 300) + random.nextDouble(), random.nextInt(-30_000_000, 30_000_000));
+            Pose pose = new Pose(at, new Quaterniond().rotateYXZ(random.nextDouble(6.3), random.nextGaussian() * 0.2, random.nextGaussian() * 0.2));
+            double x = random.nextDouble(-2, 1), y = random.nextDouble(-1, 2), z = random.nextDouble(-2, 1);
+            AABB own = new AABB(x, y, z, x + random.nextDouble(0.2, 3), y + random.nextDouble(0.2, 3), z + random.nextDouble(0.2, 3));
+            List<Turned> box = pose.of(List.of(own));
+            AABB stands = new AABB(at.x - 0.3f, at.y, at.z - 0.3f, at.x + 0.3f, at.y + 1.8f, at.z + 0.3f), crouches = stands.setMaxY(at.y + 1.5f);      // as the game makes them
+            assertTrue(!Moved.over(box, stands, 1.8f), "made to crouch at " + at);
+            boolean over = Moved.over(box, crouches, 1.8f), in = false, near = false;
+            for (int k = 0; k < 7 * 7 * 7; k++) {      // points of what they would add, each by itself
+                Vec3 point = pose.in(new Vec3(stands.minX + k % 7 * 0.1, stands.minY + 1.5 + k / 7 % 7 * 0.05, stands.minZ + k / 49 * 0.1));
+                in |= own.deflate(2 * Moved.PLAY).contains(point);
+                near |= own.inflate(0.1).contains(point);
+            }
+            assertTrue(over || !in, "stands up into the box at " + at);
+            assertTrue(!over || near, "stays down though nothing is above at " + at);
+            down += over ? 1 : 0;
+            up += over ? 0 : 1;
+        }
+        assertTrue(up > 2_000 && down > 2_000, up + " up, " + down + " down");
+    }
+
     @Test
     void whatItCosts() {
         Blocks none = new Blocks(List.of());

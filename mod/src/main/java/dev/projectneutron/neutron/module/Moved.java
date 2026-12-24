@@ -98,6 +98,20 @@ public final class Moved {
         return boxes.stream().anyMatch(b -> b.around().intersects(person) && out(b, person) != null);
     }
 
+    /** Whether this is higher than somebody is. A height that has gone through a place far out in the world is not quite what it was. */
+    static boolean taller(AABB person, double height) {
+        return height > person.getYsize() + 1e-3;
+    }
+
+    /**
+     * Whether a box is in the way of somebody who wants to be this high. Only what they would add counts, so nobody who stands is made to
+     * crouch; but it counts for every box, also for one that they are in already.
+     */
+    static boolean over(List<Turned> boxes, AABB person, double height) {
+        AABB added = new AABB(person.minX, person.maxY, person.minZ, person.maxX, person.minY + height, person.maxZ);
+        return taller(person, height) && cuts(boxes, added);
+    }
+
     /** How deep somebody is in the box that holds them most. */
     public static double deep(List<Turned> boxes, AABB person) {
         return boxes.stream().filter(b -> b.around().intersects(person)).map(b -> out(b, person)).filter(Objects::nonNull).mapToDouble(Vec3::length).max().orElse(0);
