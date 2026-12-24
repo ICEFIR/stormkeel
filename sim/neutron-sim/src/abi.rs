@@ -8,7 +8,7 @@
 //! layered AA, bounded `<= 200 ms` server lag compensation, GPU VFX, and priority-budgeted spatial
 //! audio (`EVT_AUDIO_EMIT`) with zero per-entity JNI calls (D-002).
 
-pub const ABI_VERSION: u32 = 15;
+pub const ABI_VERSION: u32 = 16;
 
 /// Fixed 32-byte input header placed at the start of the reusable direct `ByteBuffer` each tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,17 +91,20 @@ pub const CMD_SHIELD_HELPER: u32 = 26;
 /// Opens a shot: tag; kind of damage, damage, unit, share of the way after which something else stops it. The paths that
 /// follow are the same flight as seen from each shield it may meet. The first shield it enters takes all of it.
 pub const CMD_SHOT: u32 = 27;
-/// Shield id; from, to.
+/// Shield id, as seen from its block; or the number of a ship, as seen from the middle of the oval round her; from, to. Shields and
+/// spaces share one row of numbers. Of the projectors of a ship the first that stands takes the hit.
 pub const CMD_SHOT_PATH: u32 = 28;
 /// Opens an explosion: tag; reach, damage in its middle, unit.
 pub const CMD_BLAST: u32 = 29;
-/// Shield id; middle of the explosion.
+/// Shield id or number of a ship, as for a path; middle of the explosion.
 pub const CMD_BLAST_AT: u32 = 30;
 /// The paths after this one are only a part of the shot's flight: from this share of the way to that. A shield that turns
 /// with its ship moves on an arc, which is sent as a few straight pieces.
 pub const CMD_SHOT_PART: u32 = 31;
 /// The last command of a batch: more paths of the open shot come in the next one, and only then does it land.
 pub const CMD_SHOT_HOLD: u32 = 32;
+/// Shield id; middle, half its length along each axis: a smooth oval. Without it a shield is the ball of its maker.
+pub const CMD_SHIELD_OVAL: u32 = 33;
 // Whatever was fired and flies, see `flights.rs`. A batch first says how ships move, then what was found on each way, then
 // what is launched. A place in the world is a block (3 words) and an offset from its corner, so it is exact everywhere.
 /// Space; block, offset: the middle that the ship turns around. Its motion follows.
@@ -124,7 +127,7 @@ pub const CMD_FOUND_BLOCK: u32 = 45;
 pub const CMD_FOUND_BODY: u32 = 46;
 /// The shields after this one see only a part of the way: from this share to that.
 pub const CMD_FOUND_PART: u32 = 47;
-/// Shield id; the way as seen from its block, from, to.
+/// Shield id or number of a ship, as for a path; the way from, to, counted from the middle of the block or oval.
 pub const CMD_FOUND_SHIELD: u32 = 48;
 /// The caller's number of a target; block, offset: where missiles aim. Its motion follows. Every target that something flies
 /// at comes in every batch, before the looks.
@@ -583,6 +586,10 @@ impl RawCommand {
 
     pub fn found_shield(id: u32, from: glam::Vec3, to: glam::Vec3) -> Self {
         Self::with(CMD_FOUND_SHIELD, id, Self::vectors(from, to))
+    }
+
+    pub fn shield_oval(id: u32, middle: glam::Vec3, half: glam::Vec3) -> Self {
+        Self::with(CMD_SHIELD_OVAL, id, Self::vectors(middle, half))
     }
 
     pub fn shot_part(from: f32, to: f32) -> Self {

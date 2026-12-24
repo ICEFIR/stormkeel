@@ -101,10 +101,10 @@ hashed!(FlightBank { slots } if Self::fits);
 
 /// The way to the shields, and to the facts that both share.
 pub trait Shields {
-    /// Where this way comes in, if the shield is up.
-    fn entry(&self, id: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry>;
+    /// Where this way comes into the shield or the ship with this number, if it is up, and which shield takes the hit.
+    fn entry(&mut self, number: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry>;
     /// The shield takes this hit, if it is still up. Whatever hits it ends there.
-    fn take(&mut self, id: u32, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32) -> bool;
+    fn take(&mut self, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32) -> bool;
     fn facts(&mut self) -> &mut Vec<RawEvent>;
 }
 
@@ -120,7 +120,7 @@ struct Moving {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum What {
     Block { space: u32, block: [i32; 3], material: u8, plate: u8, own: bool, normal: Vec3 },
-    Shield { id: u32, entry: ShieldEntry },
+    Shield(ShieldEntry),
     Body(u32),
 }
 
@@ -135,7 +135,7 @@ impl Find {
     /// outside, somebody stands before a wall.
     fn rank(&self) -> (u8, u32, [i32; 3]) {
         match self.what {
-            What::Shield { id, .. } => (0, id, [0; 3]),
+            What::Shield(entry) => (0, entry.id, [0; 3]),
             What::Body(id) => (1, id, [0; 3]),
             What::Block { space, block, .. } => (2, space, block),
         }
@@ -401,7 +401,7 @@ impl FlightBank {
                     batch.refuse();
                 } else if let Some(entry) = shields.entry(cmd.tag, from, to) {
                     let share = batch.part.0 + (batch.part.1 - batch.part.0) * entry.share;
-                    batch.finds.push(Find { share, what: What::Shield { id: cmd.tag, entry: ShieldEntry { share, ..entry } } });
+                    batch.finds.push(Find { share, what: What::Shield(ShieldEntry { share, ..entry }) });
                 }
             }
             _ => batch.refuse(),
@@ -569,8 +569,8 @@ fn meet(
         let share = find.share;
         let vel = flight.vel_after(share);
         match find.what {
-            What::Shield { id, entry } => {
-                if shields.take(id, &entry, kind, flight.damage, handle.index) {
+            What::Shield(entry) => {
+                if shields.take(&entry, kind, flight.damage, handle.index) {
                     shields.facts().push(over(share, OVER_SHIELD));
                     return false;
                 }
@@ -665,8 +665,8 @@ fn meet_as_missile(
         // One that is not armed only breaks.
         let (damage, end) = if armed { (flight.damage, OVER_BURST) } else { (rules.spent_damage.min(flight.damage), OVER_STOPPED) };
         match find.what {
-            What::Shield { id, entry } => {
-                if shields.take(id, &entry, kind, damage * warhead.map_or(1.0, |w| w.shield_mult), handle.index) {
+            What::Shield(entry) => {
+                if shields.take(&entry, kind, damage * warhead.map_or(1.0, |w| w.shield_mult), handle.index) {
                     shields.facts().push(over(handle, way, share, OVER_SHIELD));
                     return false;
                 }

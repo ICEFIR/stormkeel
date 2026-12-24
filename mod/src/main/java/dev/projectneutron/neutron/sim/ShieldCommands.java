@@ -23,6 +23,7 @@ public final class ShieldCommands {
     private static final int BLAST_AT = 30;
     private static final int SHOT_PART = 31;
     private static final int SHOT_HOLD = 32;
+    private static final int OVAL = 33;
     private static final int IN_HALF_HEARTS = 1;
 
     private final ByteBuffer buffer;
@@ -100,6 +101,13 @@ public final class ShieldCommands {
         must(TUNE, id, shieldType, 0, 0, 0, 0, 0);
     }
 
+    /** The oval round a whole ship instead of the ball of its maker. */
+    public void body(int id, ShieldBody body) {
+        Vec3 middle = body.middle();
+        Vec3 half = body.half();
+        must(OVAL, id, bits(middle.x + 0.5), bits(middle.y + 0.5), bits(middle.z + 0.5), bits(half.x), bits(half.y), bits(half.z));
+    }
+
     public void remove(int id) {
         must(REMOVE, id, 0, 0, 0, 0, 0, 0);
     }
@@ -118,9 +126,9 @@ public final class ShieldCommands {
         must(SHOT, tag, damageKind, bits(halfHearts), IN_HALF_HEARTS, bits(limit), 0, 0);
     }
 
-    /** The flight of the last {@link #shot}, or a part of it, as seen from the middle of this shield. */
-    public void path(int shield, Vec3 from, Vec3 to) {
-        must(SHOT_PATH, shield, bits(from.x + 0.5), bits(from.y + 0.5), bits(from.z + 0.5), bits(to.x + 0.5), bits(to.y + 0.5), bits(to.z + 0.5));
+    /** The flight of the last {@link #shot}, or a part of it, as seen from this shield or from the oval round this ship, see {@link ShieldWay}. */
+    public void path(int number, Vec3 from, Vec3 to) {
+        must(SHOT_PATH, number, bits(from.x + 0.5), bits(from.y + 0.5), bits(from.z + 0.5), bits(to.x + 0.5), bits(to.y + 0.5), bits(to.z + 0.5));
     }
 
     /** The paths that follow are the flight between these shares of its way. */
@@ -138,8 +146,9 @@ public final class ShieldCommands {
         must(BLAST, tag, bits(reach), bits(halfHearts), IN_HALF_HEARTS, 0, 0, 0);
     }
 
-    public void blastAt(int shield, BlockPos block, Vec3 middle) {
+    /** @param middle of the explosion, as seen from the shield or ship like {@link #path} */
+    public void blastAt(int number, Vec3 middle) {
         asked++;
-        must(BLAST_AT, shield, bits(middle.x - block.getX()), bits(middle.y - block.getY()), bits(middle.z - block.getZ()), 0, 0, 0);
+        must(BLAST_AT, number, bits(middle.x + 0.5), bits(middle.y + 0.5), bits(middle.z + 0.5), 0, 0, 0);
     }
 }

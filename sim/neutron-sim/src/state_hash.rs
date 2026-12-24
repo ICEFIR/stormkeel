@@ -423,7 +423,7 @@ pub(crate) mod tests {
             w.shields.helpers[0].bonus += 0.1;
             w.shields.placed[0].volume.sub_level_id += 1;
             w.shields.placed[0].volume.local_center.y = 1.0;
-            w.shields.placed[0].volume.radius += 1.0;
+            w.shields.placed[0].volume.half.z += 1.0;
             w.shields.placed[0].volume.field_type = other(w.shields.placed[0].volume.field_type, [ShieldFieldType::BalancedHex, ShieldFieldType::FaradayWard]);
             w.shields.placed[0].volume.integrity -= 1.0;
             w.shields.placed[0].volume.max_integrity += 1.0;
