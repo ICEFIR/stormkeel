@@ -1265,6 +1265,17 @@ def gun_plate(joined: int, base) -> Tile:
     return _drawn(out)
 
 
+HALVED = ("dark_iron", "worn_iron")   # gun metals that also come as slabs
+
+
+def gun_edge(base) -> Tile:
+    """The thin sides of half a plate: two strips one above the other, each lit along its upper edge and dark along its lower one."""
+    tone = lambda k: rgba(tuple(k * c for c in base))
+    rows = _forged_field()
+    middle = lambda x, y: {"b": 0.94, "d": 1.07}.get(rows[y][x], 1.0)
+    return _drawn([[tone({0: 1.34, 1: 1.12, 6: 0.80, 7: 0.58}.get(y % 8) or middle(x, y)) for x in range(N)] for y in range(N)])
+
+
 def gun_slope_end(base) -> Tile:
     """The same plate as a triangle, which closes a slope: its back is on the left, its foot below."""
     tone = lambda k: rgba(tuple(k * c for c in base))
@@ -1393,6 +1404,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "tool_board": tool_board,
         "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)),
         **{name: (lambda base=base: gun_plate(0, base)) for name, base in GUN_METALS.items()},
+        **{f"{name}_edge": (lambda base=GUN_METALS[name]: gun_edge(base)) for name in HALVED},
         **{f"{name}_slope_end": (lambda base=base: gun_slope_end(base)) for name, base in GUN_METALS.items()},
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         **{f"chalk_marks_{k}": (lambda k=k: chalk_marks(k)) for k in range(3)},

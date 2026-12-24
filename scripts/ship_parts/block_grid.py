@@ -90,10 +90,11 @@ KINDS: dict[str, Kind] = {
     "hoop_dk": Kind("hoop_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab"),
     "barrel": Kind("crate", "minecraft:barrel"),
     "iron": Kind("iron_plate", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", "neutron:riveted_iron_wall", half="neutron:riveted_iron_upright_slab"),
-    "black": Kind("iron_black", "neutron:blackened_iron", "neutron:blackened_iron_slab"),   # the skin of old guns
+    "black": Kind("iron_black", "neutron:blackened_iron", "neutron:blackened_iron_slab", half="neutron:blackened_iron_upright_slab"),   # the skin of old guns
     "iron_worn": Kind("iron_worn", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", half="neutron:riveted_iron_upright_slab"),
     # Heavy plates of the old guns. Their blocks and their slopes join into long plates, as `forged.py` draws them.
-    **{name: Kind(tile, f"neutron:{name}", slope=f"neutron:{name}_slope") for name, tile in (("dark_iron", "iron_worn"), ("dark_bronze", "umber"), ("worn_iron", "iron_plate"), ("old_bronze", "hoop_dk"))},
+    **{name: Kind(tile, f"neutron:{name}", slab, half=half, slope=f"neutron:{name}_slope") for name, tile, slab, half in (("dark_iron", "iron_worn", "neutron:dark_iron_slab", "neutron:dark_iron_upright_slab"),
+       ("dark_bronze", "umber", "", ""), ("worn_iron", "iron_plate", "neutron:worn_iron_slab", ""), ("old_bronze", "hoop_dk", "", ""))},
     "umber": Kind("umber", "neutron:umber_bronze", "neutron:umber_bronze_slab", "neutron:umber_bronze_stairs", half="neutron:umber_bronze_upright_slab"),   # dark bronze, so that window and fire are brighter than any metal
     "copper": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),  # pipes: the game's copper turns pink in evening light
     "plank": Kind("plank", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),

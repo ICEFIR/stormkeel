@@ -113,6 +113,38 @@ def slopes(cells: dict, solid=lambda b: b.shape == "cube"):
                 yield np.array([place(*c) for c in ring]), ((0, 1), (1, 1), (1, 0), (0, 0)), tile(b.kind, "", 0)
 
 
+def halves(cells: dict, solid=lambda b: b.shape == "cube"):
+    """Every open side of the half plates of the gun metals, in the ship's axes, as `slopes` gives them. A half runs on into its like alone,
+    the same way up and round; its thin sides carry a strip that is lit along one edge, as the game's models of them have it."""
+    for at, b in cells.items():
+        if b.shape not in ("slab", "half") or b.kind not in fb.HALVED:
+            continue
+        full = (0, 0, 1 if b.top else -1) if b.shape == "slab" else (*STEP[(b.facing + 2) % 4], 0)     # towards the side it fills
+        like = lambda c: (o := cells.get(c)) is not None and (o.kind, o.shape, o.top) == (b.kind, b.shape, b.top) and (b.shape == "slab" or o.facing == b.facing)
+        middle = np.array(at) + 0.5
+        for face, (o, r, d) in SIDES.items():
+            out, right, down = map(TO_SHIP, (o, r, d))
+            large, inner = abs(np.dot(out, full)) == 1, np.dot(out, full) == -1
+            beside = cells.get(n := _add(at, out))
+            if not inner and beside is not None and (solid(beside) or not large and like(n)):
+                continue
+            r_, d_ = 0.5 * np.array(right), 0.5 * np.array(down)
+            if large:
+                up, left = tuple(-v for v in down), tuple(-v for v in right)
+                bits = [like(_add(at, s)) for s in (up, right, down, left)]
+                bits += [bits[p] and bits[q] and like(_add(_add(at, s), t)) for p, q, s, t in ((0, 1, up, right), (2, 1, down, right), (2, 3, down, left), (0, 3, up, left))]
+                c = middle + (0 if inner else 0.5) * np.array(out)
+                yield np.array([c - r_ + d_, c + r_ + d_, c + r_ - d_, c - r_ - d_]), ((0, 1), (1, 1), (1, 0), (0, 0)), tile(b.kind, "", sum(1 << i for i, v in enumerate(bits) if v))
+                continue
+            across = np.array(full)     # the strip is half a block wide, and its lit edge lies up, or at the back of an upright one
+            head = across if b.shape == "half" or b.top else -across
+            along = np.cross(-head, -np.array(out))
+            c = middle + 0.5 * np.array(out) + 0.25 * across
+            u, v = 0.5 * along, 0.25 * head
+            low = 0.5 if b.shape == "slab" and not b.top else 0     # a lying half shows the part of the picture that lies at its height
+            yield np.array([c - u - v, c + u - v, c + u + v, c - u + v]), ((0, low + 0.5), (1, low + 0.5), (1, low), (0, low)), fb.shipped_tile(f"{b.kind}_edge")
+
+
 def crest_cells(x: int, r: int):
     """The cog on both sides and on the back of a barrel of this radius, drawn about its axis: each place with its kind and the way it looks."""
     half = CREST // 2
