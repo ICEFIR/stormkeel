@@ -19,7 +19,6 @@ public final class Combat {
 
     public static void register(IEventBus modEventBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.SERVER, NeutronConfig.SERVER_SPEC);
-        container.registerConfig(ModConfig.Type.CLIENT, NeutronConfig.CLIENT_SPEC);
         CombatBlocks.register(modEventBus);
         CombatItems.register(modEventBus);
         NeutronSounds.register(modEventBus);

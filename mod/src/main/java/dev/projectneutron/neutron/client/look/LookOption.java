@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.client.look;
 
+import dev.projectneutron.neutron.client.CombatClient;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.TranslatableEnum;
@@ -21,6 +22,7 @@ public enum LookOption implements TranslatableEnum {
                 "OFF: the plain game. LIGHT: fuller colours, and a glow round what shines. FULL: also the light of the sun on every side."
             )
             .defineEnum("ownShader", FULL);
+        CombatClient.defineOptions(builder); // a second file of this kind is refused, and the game does not start
         SPEC = builder.build();
     }
 

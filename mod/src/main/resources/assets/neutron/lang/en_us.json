@@ -391,6 +391,8 @@
   "neutron.configuration.ownShader.off": "Off",
   "neutron.configuration.ownShader.light": "Light",
   "neutron.configuration.ownShader.full": "Full",
+  "neutron.configuration.shieldShake": "Shaking on shield hits",
+  "neutron.configuration.shieldShake.tooltip": "Whether the view shakes for a moment when the shield round you takes a heavy blow. How much follows Minecraft's setting for distortion effects.",
   "neutron.configuration.worldSpeedPercent": "Speed of the living world",
   "neutron.configuration.worldSpeedPercent.tooltip": "How fast trade, wars and Strain move while somebody is on the server, in percent. 0 switches it off.",
   "block.neutron.dark_iron_chain": "Dark Iron Chain",
