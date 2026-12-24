@@ -190,7 +190,11 @@ public final class ShipShieldGameTests {
             }
         }).thenExecuteAfter(SEEN, () -> {
             ShieldBody after = body(level, ship[0]);
-            helper.assertTrue(Math.abs(after.middle().x + 3.0) < 1.0e-6 && after.half().x < before[0].half().x - 1.0, "it must fit what is left: " + before[0] + ", then " + after);
+            for (int x = -9; x <= 3; x++) {
+                helper.assertTrue(holds(after, middle[0].offset(x, 0, 0), middle[0].above(3)), "what is left must be inside, also at " + x);
+            }
+            // Her floor now ends at 3, but the hull beside it goes on to 4: from -9 to 4 the middle is at -2.5.
+            helper.assertTrue(Math.abs(after.middle().x + 2.5) < 1.0e-6 && after.half().x < before[0].half().x, "it must fit what is left: " + before[0] + ", then " + after);
         }).thenSucceed();
     }
 
