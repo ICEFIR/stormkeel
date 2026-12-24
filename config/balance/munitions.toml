@@ -1,10 +1,13 @@
 # Stormkeel v0.6.5 Modular Cannon Shells, Fuses, Missile Warheads & Armored Sky-Torpedoes
 # Forged live on shipboard Create Munitions Workshops and fed via Brass Ammo Rails.
 
-# What holds for every round in the air.
+# What holds for every gun and every round in the air.
 [flight]
 bounce_keeps = 0.6 # share of speed, damage and penetration after a bounce
 spent_damage = 1.0 # with less than this it has stopped
+# How many times harder a shot pushes its gun than the formula in `cannon.rs` says. The blow of a gun must be felt: without it
+# the three shots of a great ship of 148,000 t change her speed by 2 mm/s, with it by 0.15 m/s.
+recoil = 60.0
 
 # One shot of each gun. The recoil follows from caliber and barrel (`cannon.rs`). Rough values, not balanced yet.
 [[gun]]
