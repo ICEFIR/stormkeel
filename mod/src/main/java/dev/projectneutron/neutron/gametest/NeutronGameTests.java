@@ -59,6 +59,14 @@ public final class NeutronGameTests {
         event.register(ShipSaveGameTests.class);
     }
 
+    /** The game would put all tests anywhere within 15 million blocks. Far out, ships may fall through the ground, by chance from run to run. */
+    @GameTest(template = "empty")
+    public static void testsStandNearTheMiddleOfTheWorld(GameTestHelper helper) {
+        BlockPos at = helper.absolutePos(BlockPos.ZERO);
+        helper.assertTrue(Math.max(Math.abs(at.getX()), Math.abs(at.getZ())) < 10_000, "tests must stand near the middle of the world, not at " + at);
+        helper.succeed();
+    }
+
     @GameTest(template = "empty")
     public static void rustSimLiveAndAllBlocksPlaceable(GameTestHelper helper) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();

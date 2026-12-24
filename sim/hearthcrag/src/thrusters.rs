@@ -7,13 +7,13 @@
 //! All pushes and turns here are on hull axes, turns about the centre of mass. Nothing takes memory after
 //! [`Thrusters::new`], and nothing depends on time or on the order in which thrusters were named.
 
-use glam::{DMat3, DVec3};
+use glam::{DMat3, DQuat, DVec3};
 
 use crate::body::{Body, ShipMut};
 use crate::hull::Hull;
 use crate::world::TICK;
 
-const G: f64 = 9.81;
+pub(crate) const G: f64 = 9.81;
 /// Thrusters this close to each other along every axis are side by side.
 const NEAR: i32 = 3;
 /// A group is at most this part of the length between all thrusters, or three blocks. A row of lift cores along the
@@ -23,8 +23,16 @@ const PARTS: i32 = 8;
 const HARDEST: f64 = 3.0;
 /// Share of her lift that a ship uses at most to carry herself.
 const SPARE: f64 = 0.8;
-/// Most steps to find out who does how much.
-const STEPS: usize = 30;
+/// Steps that Newton's method gets to find out who does how much. Mostly it needs two or three. Then the surer way has so
+/// many more, and mostly needs about ten.
+const QUICK: usize = 8;
+const SURE: usize = 30;
+/// Most of both together. Whoever needs them all has not found the answer.
+pub const STEPS: usize = QUICK + SURE;
+/// How hard the bounds push back at its beginning. From too little it takes long to find much.
+const BEGINS: f64 = 30.0;
+/// How much closer to the bounds each step of the surer way aims.
+const TIGHTER: f64 = 0.05;
 /// Share of the weight by which the answer may be off.
 const CLOSE: f64 = 1e-7;
 /// Farthest cell along an axis, far beyond any hull.
@@ -67,6 +75,8 @@ pub struct Make {
     pub cruise: f64,
     /// How dear its power is next to that of others. The dear ones only do what the cheap ones cannot, or not yet.
     pub cost: f64,
+    /// Watts for each newton it gives.
+    pub draws: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -100,6 +110,9 @@ pub struct Order {
     pub want: Wrench,
     /// How much each number of it matters: along, up, across, and the turns about these axes.
     pub weights: [f64; 6],
+    /// The level way, as shares ahead and to starboard, that the first of the weights is about. The third is about the way
+    /// across it.
+    pub along: [f64; 2],
     /// What the thrusters do besides, if a hand is on the levers.
     pub levers: Option<Levers>,
     /// How quickly the thrusters may follow, next to how quickly they can. Below 1 while one hands over to another.
@@ -122,6 +135,7 @@ impl Make {
             && (0.0..=10.0).contains(&self.swing)
             && time(self.swing_time)
             && time(self.spool)
+            && time(self.draws)
     }
 
     /// Share that is left of the push along a way and against it, in air that streams by like this.
@@ -160,10 +174,92 @@ impl Order {
         Self {
             want: if sound { self.want } else { Wrench::default() },
             weights: self.weights.map(|w| tame(w, 1e-12, 1e12, 1e-12)),
+            along: match DVec3::new(self.along[0], 0.0, self.along[1]).try_normalize() {
+                Some(way) => [way.x, way.z],
+                None => [1.0, 0.0],
+            },
             levers: self.levers.map(Levers::tamed),
             ease: tame(self.ease, 0.0, 1.0, 1.0),
             wheel: finite(self.wheel),
         }
+    }
+}
+
+/// What a helm knows of a ship, on axes on which her bow is along x and up along y.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    pub rot: DQuat,
+    /// Of the centre of mass, like the velocity.
+    pub pos: DVec3,
+    pub vel: DVec3,
+    pub spin: DVec3,
+    pub mass: f64,
+    /// In host coordinates, but on these axes.
+    pub centre: DVec3,
+    pub radius: f64,
+    /// In the world, and the other way round.
+    pub inertia: DMat3,
+    pub inv_inertia: DMat3,
+}
+
+impl Seen {
+    /// With the bow turned from the ship's own x by so many quarters about her y.
+    pub fn of(ship: &Body, bow: Quarter) -> Self {
+        Self {
+            rot: ship.rot * bow.turn(),
+            pos: ship.pos,
+            vel: ship.vel,
+            spin: ship.spin,
+            mass: ship.mass(),
+            centre: bow.to_bow(ship.centre()),
+            radius: ship.radius(),
+            inertia: ship.world_inertia(),
+            inv_inertia: ship.inv_world_inertia(),
+        }
+    }
+}
+
+impl From<&Body> for Seen {
+    fn from(ship: &Body) -> Self {
+        Self::of(ship, Quarter::default())
+    }
+}
+
+/// Which way a ship was built: her bow is along x, -z, -x or z of her own coordinates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Quarter(pub u8);
+
+impl Quarter {
+    fn turn(self) -> DQuat {
+        // Exact, so that a ship flies the same whichever way she was built.
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        let (y, w) = [(0.0, 1.0), (half, half), (1.0, 0.0), (half, -half)][self.0 as usize % 4];
+        DQuat::from_xyzw(0.0, y, 0.0, w)
+    }
+
+    /// From the ship's own axes to those of the bow, and back.
+    pub fn to_bow(self, v: DVec3) -> DVec3 {
+        let DVec3 { x, y, z } = v;
+        [
+            v,
+            DVec3::new(-z, y, x),
+            DVec3::new(-x, y, -z),
+            DVec3::new(z, y, -x),
+        ][self.0 as usize % 4]
+    }
+
+    pub fn to_own(self, v: DVec3) -> DVec3 {
+        Self((4 - self.0 % 4) % 4).to_bow(v)
+    }
+
+    /// The same for cells: that in which the middle of this one comes to lie.
+    fn cell_to_bow(self, at: [i32; 3]) -> [i32; 3] {
+        let middle = DVec3::from_array(at.map(|v| f64::from(v) + 0.5));
+        self.to_bow(middle).to_array().map(|v| v.floor() as i32)
+    }
+
+    fn cell_to_own(self, at: [i32; 3]) -> [i32; 3] {
+        Self((4 - self.0 % 4) % 4).cell_to_bow(at)
     }
 }
 
@@ -198,6 +294,8 @@ struct Group {
     real: Sum,
     /// Shares of the full push along its way and to both sides.
     now: [f64; 3],
+    /// The same before the last [`Thrusters::share_out`].
+    was: [f64; 3],
 }
 
 /// One number to be found: how much of a push that somebody can give is used.
@@ -214,22 +312,32 @@ struct Row {
     /// Scratch of [`find`]: the share without bounds, and how it changes along the way it looks.
     pull: f64,
     along: f64,
+    /// Scratch of [`find_inside`]: how far it is from its bounds. Kept by themselves, because the share beside a bound is
+    /// rounded onto it.
+    gaps: [f64; 2],
 }
 
 #[derive(Clone, Debug)]
 pub struct Thrusters {
     makes: Vec<Make>,
+    /// Everything else here is on the axes of the bow.
+    pub bow: Quarter,
+    /// By place.
     all: Vec<Thruster>,
     /// Which group each belongs to.
     of: Vec<usize>,
+    /// Where each one that was named is in these.
+    named: Vec<usize>,
     groups: Vec<Group>,
     rows: Vec<Row>,
-    /// What the last tick found, to begin with.
-    last: [f64; 6],
+    /// What the last tick found, to begin with: the first time it asked, and the second, see [`Thrusters::take_back`].
+    /// What matters is so different in these that one is a bad beginning for the other.
+    last: [[f64; 6]; 2],
+    again: usize,
     given: Wrench,
     /// Newtons of all lift when the ship was built.
     built: f64,
-    /// The steps that took, for measurements.
+    /// The steps that took, the most of all in a tick.
     pub steps: usize,
 }
 
@@ -241,9 +349,15 @@ impl std::fmt::Debug for Row {
 }
 
 impl Thrusters {
-    /// Finds the groups. If a thruster cannot be, it says which: its make does not exist or has numbers that make no sense,
-    /// its way is not of length 1, its power no share, its cell beyond any hull, or another one is in that.
+    /// For a ship whose bow is along her own x.
     pub fn new(makes: &[Make], thrusters: &[Thruster]) -> Result<Self, usize> {
+        Self::turned(makes, thrusters, Quarter::default())
+    }
+
+    /// Finds the groups. The thrusters are named on the ship's own axes, and all else afterwards is on those of the bow. If a
+    /// thruster cannot be, it says which: its make does not exist or has numbers that make no sense,
+    /// its way is not of length 1, its power no share, its cell beyond any hull, or another one is in that.
+    pub fn turned(makes: &[Make], thrusters: &[Thruster], bow: Quarter) -> Result<Self, usize> {
         let bad = |t: &Thruster| {
             let way = (t.way.length_squared() - 1.0).abs() < 1e-6;
             let make = makes.get(t.make).is_some_and(Make::is_sound);
@@ -253,11 +367,23 @@ impl Thrusters {
         if let Some(bad) = thrusters.iter().position(bad) {
             return Err(bad);
         }
-        let mut all = thrusters.to_vec();
-        all.sort_by_key(|t| t.at);
-        if let Some(two) = all.windows(2).find(|w| w[0].at == w[1].at) {
-            return Err(thrusters.iter().rposition(|t| t.at == two[0].at).unwrap());
+        let on_bow = |t: &Thruster| Thruster {
+            at: bow.cell_to_bow(t.at),
+            way: bow.to_bow(t.way),
+            ..*t
+        };
+        let mut by_place: Vec<usize> = (0..thrusters.len()).collect();
+        by_place.sort_by_key(|&i| on_bow(&thrusters[i]).at);
+        let all: Vec<Thruster> = by_place.iter().map(|&i| on_bow(&thrusters[i])).collect();
+        // Of two in one cell the later one is at fault.
+        if let Some(two) = all.windows(2).position(|w| w[0].at == w[1].at) {
+            return Err(by_place[two + 1]);
         }
+        let mut named = vec![0; all.len()];
+        by_place
+            .iter()
+            .enumerate()
+            .for_each(|(place, &i)| named[i] = place);
         let mut of = vec![usize::MAX; all.len()];
         let mut groups = Vec::new();
         let mut open = Vec::new();
@@ -275,10 +401,17 @@ impl Thrusters {
             let (mut lo, mut hi) = (all[first].at, all[first].at);
             while let Some(i) = open.pop() {
                 let a = all[i];
-                for (j, b) in all.iter().enumerate() {
-                    let near = (0..3).all(|k| (a.at[k] - b.at[k]).abs() <= NEAR);
+                // They lie by x, then y, then z, so those near it are in short rows.
+                let rows = (-NEAR..=NEAR).flat_map(|x| (-NEAR..=NEAR).map(move |y| (x, y)));
+                let near = rows.flat_map(|(x, y)| {
+                    let row = |z: i32| [a.at[0] + x, a.at[1] + y, a.at[2] + z];
+                    all.partition_point(|t| t.at < row(-NEAR))
+                        ..all.partition_point(|t| t.at <= row(NEAR))
+                });
+                for j in near {
+                    let b = all[j];
                     let fits = (0..3).all(|k| hi[k].max(b.at[k]) - lo[k].min(b.at[k]) <= reach);
-                    if of[j] == usize::MAX && near && fits && a.make == b.make && a.way == b.way {
+                    if of[j] == usize::MAX && fits && a.make == b.make && a.way == b.way {
                         (0..3).for_each(|k| {
                             (lo[k], hi[k]) = (lo[k].min(b.at[k]), hi[k].max(b.at[k]))
                         });
@@ -300,22 +433,45 @@ impl Thrusters {
                 sides: [side, way.cross(side)],
                 real: Sum::default(),
                 now: [0.0; 3],
+                was: [0.0; 3],
             });
         }
         let mut found = Self {
             makes: makes.to_vec(),
+            bow,
             rows: Vec::with_capacity(3 * groups.len()),
             all,
             of,
+            named,
             groups,
-            last: [0.0; 6],
+            last: [[0.0; 6]; 2],
+            again: 0,
             given: Wrench::default(),
             built: 0.0,
             steps: 0,
         };
         found.add_up();
-        found.built = found.lift();
+        // Whether they have power yet or not.
+        let lifts = found.all.iter().map(|t| &found.makes[t.make]);
+        let lifts = lifts.filter(|m| m.aim == Aim::Lift);
+        found.built = lifts.map(|m| m.strongest).sum::<f64>().max(1e-9);
         Ok(found)
+    }
+
+    /// Lets each group begin with what thrusters of its kind did in the cell of one of its own, also if the bow is another.
+    pub fn take_over(&mut self, before: &Self) {
+        let (old, new) = (before.bow, self.bow);
+        for (t, &g) in self.all.iter().zip(&self.of) {
+            let at = old.cell_to_bow(new.cell_to_own(t.at));
+            if let Ok(i) = before.all.binary_search_by_key(&at, |b| b.at) {
+                let (was, now) = (&before.groups[before.of[i]], &mut self.groups[g]);
+                let turned = |v: DVec3| new.to_bow(old.to_own(v));
+                if was.make == now.make && turned(was.way) == now.way {
+                    let aside = turned(was.sides[0] * was.now[1] + was.sides[1] * was.now[2]);
+                    now.now = [was.now[0], aside.dot(now.sides[0]), aside.dot(now.sides[1])];
+                }
+            }
+        }
     }
 
     /// Sums the groups. One that lost all is empty and does nothing.
@@ -337,7 +493,7 @@ impl Thrusters {
     pub fn check(&mut self, hull: &Hull) -> bool {
         let mut lost = false;
         for t in self.all.iter_mut().filter(|t| t.power > 0.0) {
-            if !hull.has_block(t.at) {
+            if !hull.has_block(self.bow.cell_to_own(t.at)) {
                 t.power = 0.0;
                 lost = true;
             }
@@ -348,20 +504,58 @@ impl Thrusters {
         lost
     }
 
+    /// Gives some more or less power, each by its place in the list that was named. Returns whether that changed
+    /// anything. One whose block is gone loses it again at the next [`Thrusters::check`].
+    pub fn set_power(&mut self, powers: impl Iterator<Item = (usize, f64)>) -> bool {
+        let mut changed = false;
+        for (thruster, power) in powers {
+            let has = &mut self.all[self.named[thruster]].power;
+            changed |= std::mem::replace(has, power) != power;
+        }
+        if changed {
+            self.add_up();
+        }
+        changed
+    }
+
+    /// The group of each that was named, by the number it has in [`Thrusters::pushes`].
+    pub fn group_of(&self) -> impl Iterator<Item = usize> {
+        self.named.iter().map(|&i| self.of[i])
+    }
+
+    /// Groups there ever were, also those that lost all.
+    pub fn most_groups(&self) -> usize {
+        self.groups.len()
+    }
+
+    /// Watts that they take for what they give now.
+    pub fn power(&self) -> f64 {
+        let each = |g: &Group| {
+            let make = &self.makes[g.make];
+            make.draws * make.strongest * g.real.count * g.now[0].abs()
+        };
+        self.groups.iter().map(each).sum()
+    }
+
     pub fn groups(&self) -> usize {
         self.groups.iter().filter(|g| g.real.count > 0.0).count()
     }
 
-    /// What each group does now, for whoever carries it out or draws it: where it pushes in host coordinates, with how
+    /// What each group that is left does now, for whoever carries it out or draws it: its number, where it pushes in host coordinates, with how
     /// many newtons, and what share of its full push that is.
-    pub fn pushes(&self, ship: &Body) -> impl Iterator<Item = (DVec3, DVec3, f64)> {
-        let (up, vel, spin) = local(ship);
-        let (calm, turns) = self.calmed(ship);
-        let centre = ship.centre();
+    pub fn pushes(
+        &self,
+        ship: impl Into<Seen>,
+    ) -> impl Iterator<Item = (usize, DVec3, DVec3, f64)> {
+        let ship: Seen = ship.into();
+        let (up, vel, spin) = local(&ship);
+        let (calm, turns) = self.calmed(&ship);
+        let centre = ship.centre;
         self.groups
             .iter()
-            .filter(|g| g.real.count > 0.0)
-            .map(move |g| {
+            .enumerate()
+            .filter(|(_, g)| g.real.count > 0.0)
+            .map(move |(i, g)| {
                 let at = self.place(g, g.real, centre);
                 let arm = at - centre;
                 let wind = vel + spin.cross(arm);
@@ -373,7 +567,7 @@ impl Thrusters {
                 };
                 let push = way * g.now[0] + g.sides[0] * g.now[1] + g.sides[1] * g.now[2];
                 let held = self.hold(g, wind) * (calm + turns.cross(arm)).dot(g.way);
-                (at, push * full - g.way * held, g.now[0])
+                (i, at, push * full - g.way * held, g.now[0])
             })
     }
 
@@ -410,14 +604,14 @@ impl Thrusters {
     /// Velocity and spin on hull axes as the fins alone would leave them after a tick. All of them hold against the wind
     /// that is left when all have done so. That way they only ever slow a ship, however many there are and however fast
     /// she is.
-    fn calmed(&self, ship: &Body) -> (DVec3, DVec3) {
+    fn calmed(&self, ship: &Seen) -> (DVec3, DVec3) {
         let (_, vel, spin) = local(ship);
-        let centre = ship.centre();
+        let centre = ship.centre;
         let own = DMat3::from_quat(ship.rot.conjugate());
-        let inertia = own * ship.world_inertia() * own.transpose();
+        let inertia = own * ship.inertia * own.transpose();
         let mut all = [[0.0; 6]; 6];
         for a in 0..3 {
-            all[a][a] = ship.mass();
+            all[a][a] = ship.mass;
             (0..3).for_each(|b| all[3 + a][3 + b] = inertia.col(b)[a]);
         }
         let mut any = false;
@@ -440,7 +634,7 @@ impl Thrusters {
             return (vel, spin);
         }
         let had = Wrench {
-            push: vel * ship.mass(),
+            push: vel * ship.mass,
             turn: inertia * spin,
         };
         let [x, y, z, a, b, c] = solve(all, had.row());
@@ -448,10 +642,10 @@ impl Thrusters {
     }
 
     /// What the fins give together.
-    fn fins(&self, ship: &Body) -> Wrench {
+    fn fins(&self, ship: &Seen) -> Wrench {
         let (_, vel, spin) = local(ship);
         let (calm, turns) = self.calmed(ship);
-        let centre = ship.centre();
+        let centre = ship.centre;
         let mut all = Wrench::default();
         for g in &self.groups {
             let arm = self.place(g, g.real, centre) - centre;
@@ -464,16 +658,16 @@ impl Thrusters {
     }
 
     /// Fills the rows: with what they can do in one tick with that much ease, or otherwise with all they can do in time.
-    fn look(&mut self, ship: &Body, ease: Option<f64>, hand: Option<Levers>) {
+    fn look(&mut self, ship: &Seen, ease: Option<f64>, hand: Option<Levers>) {
         // In the long run she lies level, and how fast she goes at this moment says nothing.
         let (up, vel, spin) = match ease {
             Some(_) => local(ship),
             None => (DVec3::Y, DVec3::ZERO, DVec3::ZERO),
         };
-        let centre = ship.centre();
+        let centre = ship.centre;
         let unit = units(ship);
         // Amidships the lever stands where all that were built in would carry her. It does not know of any that are lost.
-        let lift = hand.map_or(0.0, |l| l.lift.unwrap_or(ship.mass() * G / self.built));
+        let lift = hand.map_or(0.0, |l| l.lift.unwrap_or(ship.mass * G / self.built));
         let mut rows = std::mem::take(&mut self.rows);
         rows.clear();
         for g in &self.groups {
@@ -581,27 +775,86 @@ impl Thrusters {
             .max(1e-9)
     }
 
-    /// How fast the lift alone could take her up, by the strength of each core.
+    /// How fast the lift alone could take her up, and the main thrusters ahead.
     fn rises(&self) -> f64 {
-        let lifts = self
-            .groups
-            .iter()
-            .filter(|g| self.makes[g.make].aim == Aim::Lift);
-        let each = |g: &Group| self.makes[g.make].strongest * g.real.count / self.makes[g.make].top;
-        self.lift() / lifts.map(each).sum::<f64>().max(1e-9)
+        self.top(|g| self.makes[g.make].aim == Aim::Lift)
+    }
+
+    fn fastest(&self) -> f64 {
+        self.top(|g| self.makes[g.make].aim == Aim::Nozzle && g.way.x > 0.7)
+    }
+
+    /// Speed at which these can push no more, by the strength of each.
+    fn top(&self, these: impl Fn(&Group) -> bool) -> f64 {
+        let (mut all, mut slow) = (0.0, 0.0);
+        for g in self.groups.iter().filter(|g| these(g)) {
+            let make = &self.makes[g.make];
+            let strong = make.strongest * g.real.count;
+            all += strong;
+            slow += strong / make.top;
+        }
+        if slow > 0.0 { all / slow } else { 1.0 }
+    }
+
+    /// What she can do at this moment: more than in the long run, because engines that push can be swung aside, and because
+    /// rudders have wind. A ship without jets steers by nothing else.
+    pub fn now_can(&self, ship: impl Into<Seen>, mut can: Envelope) -> Envelope {
+        let ship = &ship.into();
+        let (_, vel, spin) = local(ship);
+        for g in &self.groups {
+            let make = &self.makes[g.make];
+            let arm = self.place(g, g.real, ship.centre) - ship.centre;
+            let full = self.full(g, g.real, vel + spin.cross(arm));
+            let (turns, time) = match make.aim {
+                Aim::Vane => (arm.cross(g.way).y.abs(), make.swing_time),
+                Aim::Nozzle => {
+                    let far = make.swing * g.now[0].max(0.0);
+                    let most = g.sides.map(|way| arm.cross(way).y.abs());
+                    (far * (most[0] + most[1]), make.swing_time)
+                }
+                _ => continue,
+            };
+            if turns * full > 1e-3 * can.turn.y {
+                can.turn.y += turns * full;
+                can.turn_lag.y = can.turn_lag.y.max(time);
+            }
+        }
+        can
+    }
+
+    /// Undoes the last [`Thrusters::share_out`], to ask for something else in the same tick.
+    pub fn take_back(&mut self) {
+        self.groups.iter_mut().for_each(|g| g.now = g.was);
+        self.again = 1;
     }
 
     /// Shares out what is wanted for the next tick, as well as they can within it. Returns what comes of it.
-    pub fn share_out(&mut self, ship: &Body, order: &Order) -> Wrench {
+    pub fn share_out(&mut self, ship: impl Into<Seen>, order: &Order) -> Wrench {
+        let ship = &ship.into();
         let order = &order.tamed();
         self.look(ship, Some(order.ease), order.levers);
         let unit = units(ship);
         let fins = self.fins(ship);
-        let want = std::array::from_fn(|k| (order.want.row()[k] - fins.row()[k]) / unit[k]);
-        self.steps = find(&mut self.rows, want, &order.weights, &mut self.last);
-        let (centre, mut given, mut i) = (ship.centre(), Wrench::default(), 0);
+        let mut want = std::array::from_fn(|k| (order.want.row()[k] - fins.row()[k]) / unit[k]);
+        // Everything is looked at along that way and across it, and `last` is kept on hull axes.
+        let [x, z] = order.along;
+        let turned = |v: &mut [f64; 6]| (v[0], v[2]) = (x * v[0] + z * v[2], x * v[2] - z * v[0]);
+        turned(&mut want);
+        let last = &mut self.last[self.again];
+        turned(last);
+        self.rows.iter_mut().for_each(|r| turned(&mut r.whole));
+        let steps = find(&mut self.rows, want, &order.weights, last);
+        self.steps = if self.again > 0 {
+            self.steps.max(steps)
+        } else {
+            steps
+        };
+        self.again = 0;
+        (last[0], last[2]) = (x * last[0] - z * last[2], x * last[2] + z * last[0]);
+        let (centre, mut given, mut i) = (ship.centre, Wrench::default(), 0);
         for g in &mut self.groups {
             let make = &self.makes[g.make];
+            g.was = g.now;
             g.now[0] = self.rows[i].share;
             i += 1;
             if make.aim == Aim::Nozzle && make.swing > 0.0 {
@@ -612,7 +865,7 @@ impl Thrusters {
                 }
             }
         }
-        for (at, push, _) in self.pushes(ship) {
+        for (_, at, push, _) in self.pushes(*ship) {
             given.push += push;
             given.turn += (at - centre).cross(push);
         }
@@ -623,8 +876,9 @@ impl Thrusters {
 
     /// Where the levers would stand for what the thrusters do now. They move along with a control, so that nothing jerks
     /// when a hand takes over from it.
-    pub fn levers(&self, ship: &Body) -> Levers {
-        let centre = ship.centre();
+    pub fn levers(&self, ship: impl Into<Seen>) -> Levers {
+        let ship = &ship.into();
+        let centre = ship.centre;
         let (up, vel, spin) = local(ship);
         let mut sums = [(0.0, 0.0); 3];
         for g in self.groups.iter().filter(|g| g.real.count > 0.0) {
@@ -662,7 +916,8 @@ impl Thrusters {
 
     /// What they can do together at most, each way without turning or pushing the ship any other way and while they
     /// carry her, lying level and at rest. It takes some tens of microseconds, and is needed only when a thruster comes or goes.
-    pub fn envelope(&mut self, ship: &Body) -> Envelope {
+    pub fn envelope(&mut self, ship: impl Into<Seen>) -> Envelope {
+        let ship = &ship.into();
         let unit = units(ship);
         self.look(ship, None, None);
         // Whatever else she does, she carries herself. If she cannot, she keeps some of what is left to stay level.
@@ -710,6 +965,7 @@ impl Thrusters {
             lift: self.lift(),
             built: self.built,
             rises: self.rises(),
+            fastest: self.fastest(),
             turn: DVec3::from_array(turn.map(|t| t.0)),
             push_lag: DVec3::new(ahead.1.max(astern.1), up.1, side.1),
             turn_lag: DVec3::from_array(turn.map(|t| t.1)),
@@ -731,6 +987,8 @@ pub struct Envelope {
     pub turn: DVec3,
     /// Metres per second at which a ship can rise no more, see [`Make::top`].
     pub rises: f64,
+    /// The same for the main thrusters ahead.
+    pub fastest: f64,
     /// Seconds that they take to it.
     pub push_lag: DVec3,
     pub turn_lag: DVec3,
@@ -738,13 +996,14 @@ pub struct Envelope {
 
 impl Envelope {
     /// What is left of the lift while she rises, or how much more it is while she is forced down.
-    pub(crate) fn lifts(&self, ship: &Body) -> f64 {
+    pub(crate) fn lifts(&self, ship: &Seen) -> f64 {
         (1.0 - ship.vel.y / self.rises).clamp(0.0, HARDEST)
     }
 
     /// For ships that nobody aboard flies: moves what is given towards what is wanted, as far as the thrusters could that
     /// were counted into this. No thruster is looked at.
-    pub fn follow(&self, ship: &Body, given: &mut Wrench, order: &Order) {
+    pub fn follow(&self, ship: impl Into<Seen>, given: &mut Wrench, order: &Order) {
+        let ship = &ship.into();
         let want = order.tamed().want;
         let lo = DVec3::new(-self.astern, 0.0, -self.side);
         let hi = DVec3::new(self.ahead, self.up * self.lifts(ship), self.side);
@@ -769,15 +1028,15 @@ pub fn carry_out(ship: &mut ShipMut, given: Wrench) {
 }
 
 /// Up, velocity and spin on hull axes.
-fn local(ship: &Body) -> (DVec3, DVec3, DVec3) {
+fn local(ship: &Seen) -> (DVec3, DVec3, DVec3) {
     let back = ship.rot.conjugate();
     (back * DVec3::Y, back * ship.vel, back * ship.spin)
 }
 
 /// The weight, and that at the end of the ship. In these units all numbers are about 1.
-fn units(ship: &Body) -> [f64; 6] {
-    let weight = ship.mass() * G;
-    let turn = weight * ship.radius();
+fn units(ship: &Seen) -> [f64; 6] {
+    let weight = ship.mass * G;
+    let turn = weight * ship.radius;
     [weight, weight, weight, turn, turn, turn]
 }
 
@@ -785,8 +1044,11 @@ fn units(ship: &Body) -> [f64; 6] {
 /// far the shares are from where they are set, by their cost, add up to the least. Six numbers `y` say it all: what is missing, times its weight. Each
 /// share follows from them alone. Newton's method finds them, usually in a few steps, each as long as is best. `y` is
 /// where it begins and what it finds. Returns the steps it took.
+///
+/// Where many thrusters are at their bounds and the ship is still asked for more, that way has a bend at every bound, and
+/// takes too long. Then [`find_inside`] does it.
 fn find(rows: &mut [Row], want: [f64; 6], weights: &[f64; 6], y: &mut [f64; 6]) -> usize {
-    for step in 0..STEPS {
+    for step in 0..QUICK {
         let mut slope: [f64; 6] = std::array::from_fn(|k| y[k] / weights[k] - want[k]);
         let mut bend = [[0.0; 6]; 6];
         (0..6).for_each(|k| bend[k][k] = 1.0 / weights[k]);
@@ -840,11 +1102,105 @@ fn find(rows: &mut [Row], want: [f64; 6], weights: &[f64; 6], y: &mut [f64; 6]) 
         }
         (0..6).for_each(|k| y[k] += far * way[k]);
     }
+    QUICK + find_inside(rows, want, weights, y)
+}
+
+/// The same from the inside: every share keeps away from its bounds, by less from step to step, so there are no bends. How
+/// many steps it takes hardly depends on how many are at their bounds in the end.
+fn find_inside(rows: &mut [Row], want: [f64; 6], weights: &[f64; 6], y: &mut [f64; 6]) -> usize {
+    // Those that have no choice only count with what they do.
+    let moves = |r: &Row| r.hi - r.lo > 1e-9;
+    let mut free = 0.0f64;
     for row in rows.iter_mut() {
-        let pull = row.set + (0..6).map(|k| row.whole[k] * y[k]).sum::<f64>() / row.cost;
-        row.share = pull.clamp(row.lo, row.hi);
+        row.share = 0.5 * (row.lo + row.hi);
+        (row.pull, row.along) = (BEGINS, BEGINS);
+        row.gaps = [0.5 * (row.hi - row.lo); 2];
+        free += if moves(row) { 2.0 } else { 0.0 };
     }
-    STEPS
+    *y = [0.0; 6];
+    for step in 0..SURE {
+        // `pull` and `along` hold how hard the lower and the upper bound push back.
+        let near: f64 = rows
+            .iter()
+            .filter(|r| moves(r))
+            .map(|r| r.pull * r.gaps[0] + r.along * r.gaps[1])
+            .sum();
+        let near = near / free.max(1.0);
+        let mut miss: [f64; 6] = std::array::from_fn(|k| y[k] / weights[k] - want[k]);
+        let mut off = 0.0f64;
+        for row in rows.iter() {
+            (0..6).for_each(|k| miss[k] += row.whole[k] * row.share);
+            if moves(row) {
+                off = off.max(lean(row, y).abs());
+            }
+        }
+        if near < 1e-4 * CLOSE && off < CLOSE && miss.iter().all(|m| m.abs() < CLOSE) {
+            return step;
+        }
+        let aim = TIGHTER * near;
+        // What each wants to change by itself, and how stiff it is.
+        let own = |r: &Row, y: &[f64; 6]| {
+            let [a, b] = r.gaps;
+            let stiff = r.cost + r.pull / a + r.along / b;
+            let push = -lean(r, y) + (aim / a - r.pull) - (aim / b - r.along);
+            (push, stiff)
+        };
+        let mut bend = [[0.0; 6]; 6];
+        (0..6).for_each(|k| bend[k][k] = 1.0 / weights[k]);
+        let mut slope = miss.map(|m| -m);
+        for row in rows.iter().filter(|r| moves(r)) {
+            let (push, stiff) = own(row, y);
+            for a in 0..6 {
+                let w = row.whole[a] / stiff;
+                slope[a] -= w * push;
+                (0..=a).for_each(|b| bend[a][b] += w * row.whole[b]);
+            }
+        }
+        let way = solve(bend, slope);
+        if !way.iter().all(|v| v.is_finite()) {
+            // The numbers are at their end. What was found so far is possible and close.
+            break;
+        }
+        // All go as far as the first one gets close to a bound.
+        let change = |r: &Row| {
+            let (push, stiff) = own(r, y);
+            let by = (push + (0..6).map(|k| r.whole[k] * way[k]).sum::<f64>()) / stiff;
+            let [a, b] = r.gaps;
+            let low = (aim - r.pull * (a + by)) / a;
+            let high = (aim - r.along * (b - by)) / b;
+            (by, low, high)
+        };
+        let mut far = 1.0f64;
+        for row in rows.iter().filter(|r| moves(r)) {
+            let ((by, low, high), [a, b]) = (change(row), row.gaps);
+            for (has, gets) in [(a, by), (b, -by), (row.pull, low), (row.along, high)] {
+                if gets < 0.0 {
+                    far = far.min(-0.995 * has / gets);
+                }
+            }
+        }
+        for i in 0..rows.len() {
+            if moves(&rows[i]) {
+                let (by, low, high) = change(&rows[i]);
+                let row = &mut rows[i];
+                // Nothing gets nearer to 0 than a two hundredth of what it was, so all of these stay above it.
+                row.gaps = [row.gaps[0] + far * by, row.gaps[1] - far * by];
+                let [a, b] = row.gaps;
+                let share = if a < b { row.lo + a } else { row.hi - b };
+                row.share = share.clamp(row.lo, row.hi);
+                row.pull += far * low;
+                row.along += far * high;
+            }
+        }
+        (0..6).for_each(|k| y[k] += far * way[k]);
+    }
+    SURE
+}
+
+/// How far a share is from where effort, bounds and what is missing are even.
+fn lean(r: &Row, y: &[f64; 6]) -> f64 {
+    let pull: f64 = (0..6).map(|k| r.whole[k] * y[k]).sum();
+    r.cost * (r.share - r.set) - pull - r.pull + r.along
 }
 
 fn level_of(slope: &[f64; 6], way: &[f64; 6]) -> f64 {
@@ -870,4 +1226,41 @@ fn solve(mut m: [[f64; 6]; 6], mut v: [f64; 6]) -> [f64; 6] {
         v[a] = (v[a] - known) / m[a][a];
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One thruster that is asked for far more than it can, or for less, ends at its bound and with numbers one can go on
+    /// with; so do many at once, of which some have no choice.
+    #[test]
+    fn the_surer_way_ends_at_a_bound_with_sound_numbers() {
+        let row = |push: f64, hi: f64| Row {
+            whole: [push, 0.0, 0.0, 0.0, 0.1 * push, 0.0],
+            cost: EFFORT,
+            hi,
+            ..Row::default()
+        };
+        for weight in [1.0, 1e6, 1e12] {
+            for (asked, at) in [(2.0, 1.0), (-2.0, 0.0), (1e6, 1.0), (1.0, 1.0), (0.0, 0.0)] {
+                for count in [1, 40] {
+                    let mut rows = vec![row(1.0 / count as f64, 1.0); count];
+                    rows.push(row(0.0, 0.0));
+                    let (want, weights) = (
+                        [asked, 0.0, 0.0, 0.0, 0.0, 0.0],
+                        [weight, 1.0, 1.0, 1.0, 1e-9, 1.0],
+                    );
+                    let mut y = [0.0; 6];
+                    find_inside(&mut rows, want, &weights, &mut y);
+                    assert!(y.iter().all(|v| v.is_finite()), "{asked} {weight}: {y:?}");
+                    for r in &rows[..count] {
+                        assert!((0.0..=1.0).contains(&r.share), "{}", r.share);
+                        assert!((r.share - at).abs() < 5e-3, "{asked} {weight}: {}", r.share);
+                    }
+                    assert_eq!(rows[count].share, 0.0);
+                }
+            }
+        }
+    }
 }
