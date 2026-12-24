@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "neutron:block/lunarel_sapling"
+      },
+      {
+        "model": "neutron:block/lunarel_sapling",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/lunarel_sapling",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/lunarel_sapling",
+        "y": 270
+      }
+    ]
+  }
+}

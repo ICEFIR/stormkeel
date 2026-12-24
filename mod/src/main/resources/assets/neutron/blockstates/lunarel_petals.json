@@ -1,0 +1,55 @@
+{
+  "variants": {
+    "dense=1": [
+      {
+        "model": "neutron:block/lunarel_petals_1"
+      },
+      {
+        "model": "neutron:block/lunarel_petals_1",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/lunarel_petals_1",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/lunarel_petals_1",
+        "y": 270
+      }
+    ],
+    "dense=2": [
+      {
+        "model": "neutron:block/lunarel_petals_2"
+      },
+      {
+        "model": "neutron:block/lunarel_petals_2",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/lunarel_petals_2",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/lunarel_petals_2",
+        "y": 270
+      }
+    ],
+    "dense=3": [
+      {
+        "model": "neutron:block/lunarel_petals_3"
+      },
+      {
+        "model": "neutron:block/lunarel_petals_3",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/lunarel_petals_3",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/lunarel_petals_3",
+        "y": 270
+      }
+    ]
+  }
+}

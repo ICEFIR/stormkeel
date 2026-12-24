@@ -1,0 +1,21 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "cherry_bark_cerisel": "neutron:block/fae_flora_cherry_bark_cerisel",
+    "sprigs_tip_cerisel": "neutron:block/fae_flora_sprigs_tip_cerisel",
+    "spray_tip_cerisel": "neutron:block/fae_flora_spray_tip_cerisel",
+    "particle": "neutron:block/fae_flora_cherry_bark_cerisel"
+  },
+  "elements": [
+    {"from": [7.3, 8, 7.3], "to": [8.6, 16, 8.6], "faces": {"down": {"uv": [7.3, 7.4, 8.6, 8.7], "texture": "#cherry_bark_cerisel"}, "up": {"uv": [7.3, 7.3, 8.6, 8.6], "texture": "#cherry_bark_cerisel", "cullface": "up"}, "north": {"uv": [7.4, 0, 8.7, 8], "texture": "#cherry_bark_cerisel"}, "south": {"uv": [7.3, 0, 8.6, 8], "texture": "#cherry_bark_cerisel"}, "west": {"uv": [7.3, 0, 8.6, 8], "texture": "#cherry_bark_cerisel"}, "east": {"uv": [7.4, 0, 8.7, 8], "texture": "#cherry_bark_cerisel"}}},
+    {"from": [7.5, 5, 7.4], "to": [8.7, 8, 8.6], "faces": {"down": {"uv": [7.5, 7.4, 8.7, 8.6], "texture": "#cherry_bark_cerisel"}, "up": {"uv": [7.5, 7.4, 8.7, 8.6], "texture": "#cherry_bark_cerisel"}, "north": {"uv": [7.300000000000001, 8, 8.5, 11], "texture": "#cherry_bark_cerisel"}, "south": {"uv": [7.5, 8, 8.7, 11], "texture": "#cherry_bark_cerisel"}, "west": {"uv": [7.4, 8, 8.6, 11], "texture": "#cherry_bark_cerisel"}, "east": {"uv": [7.4, 8, 8.6, 11], "texture": "#cherry_bark_cerisel"}}},
+    {"from": [0.0, 0, 7.85], "to": [16.0, 16, 8.05], "faces": {"north": {"uv": [0, 0, 16, 16], "texture": "#sprigs_tip_cerisel"}, "south": {"uv": [16, 0, 0, 16], "texture": "#sprigs_tip_cerisel"}}, "shade": false},
+    {"from": [7.95, 0, 0.0], "to": [8.15, 16, 16.0], "faces": {"east": {"uv": [0, 0, 16, 16], "texture": "#sprigs_tip_cerisel"}, "west": {"uv": [16, 0, 0, 16], "texture": "#sprigs_tip_cerisel"}}, "shade": false},
+    {"from": [0.0, 0, 7.85], "to": [16.0, 16, 8.05], "faces": {"north": {"uv": [0, 0, 16, 16], "texture": "#spray_tip_cerisel"}, "south": {"uv": [16, 0, 0, 16], "texture": "#spray_tip_cerisel"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 0, 8]}},
+    {"from": [7.95, 0, 0.0], "to": [8.15, 16, 16.0], "faces": {"east": {"uv": [0, 0, 16, 16], "texture": "#spray_tip_cerisel"}, "west": {"uv": [16, 0, 0, 16], "texture": "#spray_tip_cerisel"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 0, 8]}},
+    {"from": [0.0, 0, 6.5], "to": [16.0, 16, 6.7], "faces": {"north": {"uv": [0, 0, 16, 16], "texture": "#spray_tip_cerisel"}, "south": {"uv": [16, 0, 0, 16], "texture": "#spray_tip_cerisel"}}, "shade": false},
+    {"from": [6.5, 0, 0.0], "to": [6.7, 16, 16.0], "faces": {"west": {"uv": [0, 0, 16, 16], "texture": "#spray_tip_cerisel"}, "east": {"uv": [16, 0, 0, 16], "texture": "#spray_tip_cerisel"}}, "shade": false}
+  ]
+}

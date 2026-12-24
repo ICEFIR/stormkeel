@@ -1,0 +1,38 @@
+{
+  "variants": {
+    "tip=false": [
+      {
+        "model": "neutron:block/lunarel_branch"
+      },
+      {
+        "model": "neutron:block/lunarel_branch",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/lunarel_branch",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/lunarel_branch",
+        "y": 270
+      }
+    ],
+    "tip=true": [
+      {
+        "model": "neutron:block/lunarel_branch_tip"
+      },
+      {
+        "model": "neutron:block/lunarel_branch_tip",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/lunarel_branch_tip",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/lunarel_branch_tip",
+        "y": 270
+      }
+    ]
+  }
+}

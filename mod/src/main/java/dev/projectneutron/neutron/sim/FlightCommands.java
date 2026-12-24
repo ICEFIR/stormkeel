@@ -12,8 +12,16 @@ final class FlightCommands {
     private static final int FOUND_BODY = 46;
     private static final int FOUND_PART = 47;
     private static final int FOUND_SHIELD = 48;
+    private static final int TARGET = 49;
+    private static final int TARGET_MOTION = 50;
+    private static final int IS_MISSILE = 1 << 16;
+    private static final int MOST_CLEAR = (1 << 15) - 1;
     /** What {@link #launch} takes. */
     static final int FOR_LAUNCH = 2;
+    /** What {@link #target} takes. */
+    static final int FOR_TARGET = 2;
+    /** What launching a missile with its initial target takes. */
+    static final int FOR_MISSILE_LAUNCH = FOR_TARGET + FOR_LAUNCH;
 
     private final ShieldCommands out;
 
@@ -43,6 +51,20 @@ final class FlightCommands {
         BlockPos block = BlockPos.containing(muzzle);
         must(LAUNCH, tag, space, block.getX(), block.getY(), block.getZ(), gun | shell << 8, tag);
         vectors(LAUNCH_FROM, 0, muzzle.subtract(Vec3.atLowerCornerOf(block)), bore);
+    }
+
+    /** Sends a missile target's position and velocity for this tick. Must come before looks and missile launches. */
+    void target(int id, Vec3 at, Vec3 velocity) {
+        BlockPos block = BlockPos.containing(at);
+        must(TARGET, id, block.getX(), block.getY(), block.getZ(), bits(at.x - block.getX()), bits(at.y - block.getY()), bits(at.z - block.getZ()));
+        vectors(TARGET_MOTION, id, velocity, Vec3.ZERO);
+    }
+
+    void launchMissile(int tag, int space, Vec3 muzzle, Vec3 bore, int missile, int clear, int targetId) {
+        BlockPos block = BlockPos.containing(muzzle);
+        int what = (missile & 0xFF) | IS_MISSILE | (Math.clamp(clear, 0, MOST_CLEAR) << 17);
+        must(LAUNCH, tag, space, block.getX(), block.getY(), block.getZ(), what, tag);
+        vectors(LAUNCH_FROM, targetId, muzzle.subtract(Vec3.atLowerCornerOf(block)), bore);
     }
 
     /** Begins what was found on the way of one round. It flies no farther than this share of its way. */

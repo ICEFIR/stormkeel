@@ -83,7 +83,7 @@ def walk(g: Blocks, start: Cell) -> set[Spot]:
 
     def ladder_top(q: Quarter, h: float) -> float:
         x, y, z = q[0] // 2, q[1] // 2, floor(h + 1e-6)
-        while (b := g.cells.get((x, y, z))) and b is not AIR and _name(b) == "ladder":
+        while (b := g.cells.get((x, y, z))) and b is not AIR and _name(b).endswith("ladder"):
             z += 1
         return z if z > h else h
 

@@ -9,7 +9,7 @@ use crate::WorldSim;
 
 const MARK: &[u8; 4] = b"NSIM";
 /// Raise it when the layout of any stored struct changes. Other versions are refused, not guessed at.
-const VERSION: u32 = 6;
+const VERSION: u32 = 9;
 const HEAD: usize = 4 + 4 + 8;
 
 /// Why bytes are not a world. It ends up in the server's log.
@@ -101,11 +101,10 @@ mod tests {
     use super::*;
     use crate::abi::{RawCommand, StepInputHeader, ABI_VERSION};
     use crate::fluid::{FluidKind, FluidVessel};
-    use crate::missile::MissileSpawn;
     use crate::politics::{EmpireId, PowerBlocId, SplitMix64};
     use crate::shield::ShieldVolume;
     use crate::ship_graph::ShipSubsystemGraph;
-    use crate::state_hash::tests::{changes, missile, world};
+    use crate::state_hash::tests::{changes, world};
     use crate::state_hash::Range;
     use glam::Vec3;
 
@@ -134,12 +133,12 @@ mod tests {
             "ships: 0: edge 2 leads" w.ships[0].edges[2].b = 999;
             "nodes: 3: hp: NaN" w.ships[0].nodes[3].hp = f32::NAN;
             "257 ships" w.ships = (0..257).map(|i| ShipSubsystemGraph::canonical_cruiser(i, EmpireId::Koldrun)).collect();
-            "slot 0 is free twice" w.missiles.free_slot(0);
-            "slot 9 is free, but" w.missiles.free_slot(9);
-            "are counted" w.missiles.active[0] = false;
-            "differ in length" w.missiles.pos.clear();
-            "missiles: 0: " w.missiles.vel[0].x = f32::INFINITY;
-            "missiles: 0: " w.missiles.age[0] = f32::NAN;
+            "slots: 0: flight: x: NaN" w.flights.slots[0].flight.x = f64::NAN;
+            "slots: 1: flight: homing: seen_x: inf" w.flights.slots[1].flight.homing.as_mut().unwrap().seen_x = f64::INFINITY;
+            "slots: 1: flight: homing: origin_x: inf" w.flights.slots[1].flight.homing.as_mut().unwrap().origin_x = f64::INFINITY;
+            "homing: clear: -1" w.flights.slots[1].flight.homing.as_mut().unwrap().clear = -1.0;
+            "homing: flown: -1" w.flights.slots[1].flight.homing.as_mut().unwrap().flown = -1.0;
+            "1025 rounds" w.flights.slots = vec![w.flights.slots[1].clone(); crate::abi::MAX_FLIGHTS + 1];
             "1 are flying, but 2" w.squadrons.active_count += 1;
             "squadrons: 0: " w.squadrons.target_pos[0].z = f32::NAN;
             "integrity: NaN" w.shields.placed[0].volume.integrity = f32::NAN;
@@ -206,10 +205,8 @@ mod tests {
             change(&mut w);
             let Err(Refused(said)) = w.to_snapshot() else { panic!("saved: {why}") };
             assert!(said.contains(why), "{said}");
-            if why != "differ in length" {
-                let Err(Refused(said)) = WorldSim::from_snapshot(&w.encode().unwrap()) else { panic!("loaded: {why}") };
-                assert!(said.contains("impossible world") && said.contains(why), "{said}");
-            }
+            let Err(Refused(said)) = WorldSim::from_snapshot(&w.encode().unwrap()) else { panic!("loaded: {why}") };
+            assert!(said.contains("impossible world") && said.contains(why), "{said}");
         }
     }
 
@@ -275,7 +272,8 @@ mod tests {
     /// Hits, squadrons, trade and time, a little different every tick.
     fn step(w: &mut WorldSim, tick: u64) -> (u64, Vec<[u8; 32]>) {
         let n = tick as u32;
-        let mut commands = vec![];
+        let mut commands = vec![RawCommand::target(5, [300, 120, 40 - n as i32], Vec3::ZERO), RawCommand::target_motion(5, Vec3::Z * -20.0)];
+        commands.extend(crate::flights::tests::all_looks(w));
         if tick % 5 == 0 {
             commands.push(RawCommand::ship_localized_hit(n, (n / 5) % 3, (n % 9) as f32, 2.0, 3.0, 2.5, 40.0));
         }
@@ -284,7 +282,7 @@ mod tests {
             commands.push(RawCommand::launch_strike_wing(n, 1, 0, 4, 1, 900.0, 20.0, 5.0));
         }
         if tick % 3 == 0 {
-            w.missiles.spawn(MissileSpawn { target_pos: Vec3::splat(9e3), fuel_seconds: 3.0, ..missile() });
+            commands.extend([RawCommand::launch_missile(n, 0, [0, 90, 0], 1, 20, 0), RawCommand::launch_at(5, Vec3::ZERO, Vec3::new(0.3, 1.0, 0.1 * (n % 7) as f32))]);
         }
         w.pose_history.record_pose(tick, 1, Vec3::splat(n as f32), Vec3::X, 9.0);
         let header = StepInputHeader { abi_version: ABI_VERSION, _pad0: 0, tick, dt_seconds: 0.05, command_count: commands.len() as u32, flags: 0, _reserved: 0 };
@@ -310,7 +308,7 @@ mod tests {
             }
         }
         assert_eq!(one.tick, 800);
-        assert!(one.missiles.active_count() > 10 && one.missiles.active_count() < one.missiles.active.len(), "{} missiles in {} slots", one.missiles.active_count(), one.missiles.active.len());
+        assert!(one.flights.missiles() > 10 && one.flights.slots.iter().any(|s| s.generation > 1), "{} missiles in {} slots", one.flights.missiles(), one.flights.slots.len());
         assert!(one.squadrons.active_count > 0 && one.ships.iter().any(|s| s.nodes.iter().any(|n| n.hp < n.max_hp)));
     }
 
@@ -326,8 +324,8 @@ mod tests {
     fn bytes_that_are_no_snapshot_are_refused_with_a_reason() {
         let good = world().to_snapshot().unwrap();
         let longer = [&good[..], &[0]].concat();
-        let version = [&good[..4], &9u32.to_le_bytes(), &good[8..]].concat();
-        for (bytes, why) in [(&[][..], "cut off"), (&good[..3], "cut off"), (&b"<html>not a world at all</html>"[..], "not a snapshot"), (&longer[..], "too many"), (&version[..], "version 9"), (&vec![0; MAX_SNAPSHOT_BYTES + 1][..], "more than")] {
+        let version = [&good[..4], &99u32.to_le_bytes(), &good[8..]].concat();
+        for (bytes, why) in [(&[][..], "cut off"), (&good[..3], "cut off"), (&b"<html>not a world at all</html>"[..], "not a snapshot"), (&longer[..], "too many"), (&version[..], "version 99"), (&vec![0; MAX_SNAPSHOT_BYTES + 1][..], "more than")] {
             let Err(Refused(said)) = WorldSim::from_snapshot(bytes) else { panic!("accepted: {why}") };
             assert!(said.contains(why), "{said}");
         }
@@ -336,8 +334,8 @@ mod tests {
     /// Written by the code of that time. It has a tick, ships and shields, but no rounds in the air.
     #[test]
     fn saves_of_older_versions_are_refused_by_their_version() {
-        // 3 is from before the guns. 4 holds three projectors, from before a shield said what makes it, and 5 a shield that is still a ball.
-        for (version, old) in [(3, &include_bytes!("../tests/saves/version-3.nsim")[..]), (4, include_bytes!("../tests/saves/version-4.nsim")), (5, include_bytes!("../tests/saves/version-5.nsim"))] {
+        // 3 is from before the guns. 4 holds three projectors, from before a shield said what makes it, 5 a shield that is still a ball, and 8 is from the first missiles.
+        for (version, old) in [(3, &include_bytes!("../tests/saves/version-3.nsim")[..]), (4, include_bytes!("../tests/saves/version-4.nsim")), (5, include_bytes!("../tests/saves/version-5.nsim")), (8, include_bytes!("../tests/saves/version-8.nsim"))] {
             let Err(Refused(said)) = WorldSim::from_snapshot(old) else { panic!("version {version} was read") };
             assert_eq!(said, format!("written in version {version}, but this is version {VERSION}"));
         }
@@ -349,7 +347,7 @@ mod tests {
         let size = |w: &WorldSim| w.encode().unwrap().len();
         let (empty, mut one) = (WorldSim::new(), WorldSim::new());
         one.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
-        assert_eq!((VERSION, size(&world()), size(&one) - size(&empty)), (6, 40985, 78));
+        assert_eq!((VERSION, size(&world()), size(&one) - size(&empty)), (9, 41059, 78));
     }
 
     #[test]
