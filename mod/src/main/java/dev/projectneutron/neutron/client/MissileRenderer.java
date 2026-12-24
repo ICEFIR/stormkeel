@@ -22,7 +22,6 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
-import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.Deque;
@@ -161,16 +160,17 @@ public final class MissileRenderer {
 
         // Rocket motor flame plume while burning
         if (burns) {
-            VertexConsumer glow = buffers.getBuffer(RenderType.lightning());
-            plume(glow, current.pose(), 0.24f, 3.6f, 0.72f, 0.96f, 1.00f, 0.92f, 1.00f, 0.78f, 0.28f);
-            plume(glow, current.pose(), 0.40f, 2.4f, 1.00f, 0.84f, 0.36f, 0.55f, 0.95f, 0.42f, 0.12f);
+            // Two four-sided jets behind the nozzle.
+            Glow glow = Glow.in(buffers);
+            glow.jet(current, 0.24f, Z_SHIFT - 0.05f, 3.6f, 0.12f, new float[] {0.72f, 0.96f, 1.00f, 0.92f}, new float[] {1.00f, 0.78f, 0.28f, 0.0f});
+            glow.jet(current, 0.40f, Z_SHIFT - 0.05f, 2.4f, 0.12f, new float[] {1.00f, 0.84f, 0.36f, 0.55f}, new float[] {0.95f, 0.42f, 0.12f, 0.0f});
         }
         pose.popPose();
 
         // World-space curved ribbon trail showing the exact launch + ignition + turn arc
         if (!trail.isEmpty()) {
             Vec3 currentTail = worldPos.add(heading.scale(Z_SHIFT));
-            ribbon(buffers.getBuffer(RenderType.lightning()), pose.last().pose(), eye, trail, currentTail);
+            ribbon(Glow.in(buffers), pose.last(), eye, trail, currentTail);
         }
     }
 
@@ -227,26 +227,8 @@ public final class MissileRenderer {
         out.addVertex(pose, dx, dy, dz).setColor(cr, cg, cb, 1.0f).setUv(u0, v0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
     }
 
-    /** Tapered 4-sided glowing jet behind the motor nozzle (z = Z_SHIFT backwards). */
-    private static void plume(
-        VertexConsumer out, Matrix4f pose, float wide, float length,
-        float r0, float g0, float b0, float a0, float r1, float g1, float b1
-    ) {
-        float[][] corners = {{-wide, -wide}, {wide, -wide}, {wide, wide}, {-wide, wide}};
-        float zBase = Z_SHIFT - 0.05f;
-        float zTip = zBase - length;
-        for (int i = 0; i < 4; i++) {
-            float[] a = corners[i];
-            float[] b = corners[(i + 1) % 4];
-            out.addVertex(pose, a[0], a[1], zBase).setColor(r0, g0, b0, a0);
-            out.addVertex(pose, b[0], b[1], zBase).setColor(r0, g0, b0, a0);
-            out.addVertex(pose, b[0] * 0.12f, b[1] * 0.12f, zTip).setColor(r1, g1, b1, 0.0f);
-            out.addVertex(pose, a[0] * 0.12f, a[1] * 0.12f, zTip).setColor(r1, g1, b1, 0.0f);
-        }
-    }
-
     /** Camera-facing curved ribbon along the missile's burning trajectory. */
-    private static void ribbon(VertexConsumer out, Matrix4f pose, Vec3 eye, Deque<Vec3> history, Vec3 currentTail) {
+    private static void ribbon(Glow glow, PoseStack.Pose pose, Vec3 eye, Deque<Vec3> history, Vec3 currentTail) {
         int n = history.size() + 1;
         if (n < 2) {
             return;
@@ -267,8 +249,8 @@ public final class MissileRenderer {
             }
             float t0 = (float) i / (n - 1);
             float t1 = (float) (i + 1) / (n - 1);
-            float w0 = 0.06f + 0.24f * t0;
-            float w1 = 0.06f + 0.24f * t1;
+            float w0 = (0.06f + 0.24f * t0) * (glow.solid() ? Math.max(0.1f, t0) : 1.0f);
+            float w1 = (0.06f + 0.24f * t1) * (glow.solid() ? Math.max(0.1f, t1) : 1.0f);
             float a0 = 0.72f * t0 * t0;
             float a1 = 0.72f * t1 * t1;
 
@@ -290,10 +272,11 @@ public final class MissileRenderer {
             float cr0 = lerp(0.55f, 0.85f, t0), cg0 = lerp(0.82f, 0.96f, t0), cb0 = 1.0f;
             float cr1 = lerp(0.55f, 1.00f, t1), cg1 = lerp(0.82f, 0.94f, t1), cb1 = lerp(1.0f, 0.78f, t1);
 
-            out.addVertex(pose, (float) (r0.x - s0.x), (float) (r0.y - s0.y), (float) (r0.z - s0.z)).setColor(cr0, cg0, cb0, a0);
-            out.addVertex(pose, (float) (r0.x + s0.x), (float) (r0.y + s0.y), (float) (r0.z + s0.z)).setColor(cr0, cg0, cb0, a0);
-            out.addVertex(pose, (float) (r1.x + s1.x), (float) (r1.y + s1.y), (float) (r1.z + s1.z)).setColor(cr1, cg1, cb1, a1);
-            out.addVertex(pose, (float) (r1.x - s1.x), (float) (r1.y - s1.y), (float) (r1.z - s1.z)).setColor(cr1, cg1, cb1, a1);
+            Vec3 facing = toEye.normalize();
+            glow.side(pose, new float[] {
+                (float) (r0.x - s0.x), (float) (r0.y - s0.y), (float) (r0.z - s0.z), (float) (r0.x + s0.x), (float) (r0.y + s0.y), (float) (r0.z + s0.z),
+                (float) (r1.x + s1.x), (float) (r1.y + s1.y), (float) (r1.z + s1.z), (float) (r1.x - s1.x), (float) (r1.y - s1.y), (float) (r1.z - s1.z)
+            }, new float[] {cr0, cg0, cb0, a0}, new float[] {cr1, cg1, cb1, a1}, (float) facing.x, (float) facing.y, (float) facing.z);
         }
     }
 }
