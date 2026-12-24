@@ -3,39 +3,44 @@ package dev.projectneutron.neutron.net;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.projectneutron.neutron.net.Delay.Mean;
 import org.junit.jupiter.api.Test;
 
 class DelayTest {
-    /** As the game reckons it. */
-    private static int[] known(int... times) {
-        int[] known = new int[times.length];
-        int old = 0;
-        for (int i = 0; i < times.length; i++) {
-            old = known[i] = Delay.after(Math.min(i, Delay.GAMES), old, (old * 3 + times[i]) / 4);
+    private static float[] known(int... answers) {
+        float[] known = new float[answers.length];
+        Mean mean = new Mean(0, 0);
+        for (int i = 0; i < answers.length; i++) {
+            mean = mean.and(answers[i]);
+            known[i] = mean.ms();
         }
         return known;
     }
 
     @Test
-    void oneTimeIsEnoughToKnowIt() {
+    void oneAnswerIsEnoughToKnowIt() {
         for (int delay : new int[] {0, 1, 40, 100, 333, 2000}) {
-            for (int known : known(delay, delay, delay, delay, delay, delay)) {
-                assertTrue(Math.abs(known - delay) <= 4, known + " for " + delay);   // whole numbers lose a little
+            for (float known : known(delay, delay, delay, delay, delay, delay)) {
+                assertEquals(delay, known, 1e-3);
             }
         }
     }
 
     @Test
-    void oneSlowAnswerAtTheStartIsForgottenNoSlowerThanTheGameForgets() {
-        int[] known = known(1000, 100, 100, 100, 100, 100);
-        assertEquals(1000, known[0]);
-        for (int i = 1; i < known.length; i++) {
-            assertTrue(known[i] - 100 <= (known[i - 1] - 100) * 3 / 4 + 4, known[i - 1] + " then " + known[i]);
-        }
+    void theFirstOnesAreAPlainMeanAndThenAQuarterCounts() {
+        float[] known = known(100, 200, 600, 700, 0);
+        assertEquals(100, known[0], 1e-3);
+        assertEquals(150, known[1], 1e-3);
+        assertEquals(300, known[2], 1e-3);
+        assertEquals(400, known[3], 1e-3);
+        assertEquals(300, known[4], 1e-3);
     }
 
     @Test
-    void afterThreeTimesItIsTheGamesOwnWay() {
-        assertEquals(77, Delay.after(Delay.GAMES, 100, 77));
+    void oneSlowAnswerAtTheStartIsForgottenNoSlowerThanTheGameForgets() {
+        float[] known = known(1000, 100, 100, 100, 100, 100);
+        for (int i = 1; i < known.length; i++) {
+            assertTrue(known[i] - 100 <= (known[i - 1] - 100) * 0.75f + 1e-3f, known[i - 1] + " then " + known[i]);
+        }
     }
 }

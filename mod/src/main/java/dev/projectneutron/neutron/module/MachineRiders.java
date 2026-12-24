@@ -4,6 +4,7 @@ import com.google.common.collect.MapMaker;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
+import dev.projectneutron.neutron.net.Delay;
 import dev.projectneutron.neutron.net.PlayerSyncState;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -322,7 +323,7 @@ public final class MachineRiders {
         AABB person = player.getBoundingBox();
         List<MachineBody> about = MachinePeople.counts(player) ? MachineNear.about(player.level(), person.inflate(CLOSE)) : List.of();
         about.forEach(MachineBody::remember);
-        int late = Math.round(player.connection.latency() / (float) A_TICK);
+        int late = Math.round(Delay.of(player.connection) / A_TICK);
         Known was = KNOWN.get(player), known = null;
         for (MachineBody body : about) {
             for (Moving part : body.ago(late)) {

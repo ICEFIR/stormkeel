@@ -1,23 +1,24 @@
 package dev.projectneutron.neutron.mixin;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.projectneutron.neutron.net.Delay;
+import net.minecraft.Util;
+import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** See {@link Delay}. */
+/** Hears how long a player's answer took, and changes nothing. See {@link Delay}. */
 @Mixin(ServerCommonPacketListenerImpl.class)
 abstract class PlayerConnectionMixin {
-    @Unique
-    private int neutron$measured;
+    @Shadow
+    private long keepAliveTime;
 
-    @WrapOperation(method = "handleKeepAlive", at = @At(value = "FIELD", target = "Lnet/minecraft/server/network/ServerCommonPacketListenerImpl;latency:I", opcode = Opcodes.PUTFIELD))
-    private void neutron$knowItSooner(ServerCommonPacketListenerImpl connection, int games, Operation<Void> put) {
-        put.call(connection, Delay.after(neutron$measured, connection.latency(), games));
-        neutron$measured = Math.min(neutron$measured + 1, Delay.GAMES);
+    @Inject(method = "handleKeepAlive", at = @At(value = "FIELD", target = "Lnet/minecraft/server/network/ServerCommonPacketListenerImpl;latency:I", opcode = Opcodes.PUTFIELD))
+    private void neutron$answered(ServerboundKeepAlivePacket packet, CallbackInfo info) {
+        Delay.answered((ServerCommonPacketListenerImpl) (Object) this, (int) (Util.getMillis() - keepAliveTime));
     }
 }
