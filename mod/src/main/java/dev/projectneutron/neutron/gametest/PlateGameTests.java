@@ -352,23 +352,23 @@ public final class PlateGameTests {
         steps.thenSucceed();
     }
 
-    /** Where a ramp and a deck share a space the thicker one counts, and of equal ones the one that was set first. */
+    /** Where two plates side by side share a space the thicker one counts, and of equal ones the one that was set first. */
     @GameTest(template = "empty", batch = "plate_shared_armour")
     public static void aSharedSpaceIsAsItsThickerPlate(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = place(helper);
-        Vector3d[] deck = at(at, 0, 4, 1, 4, 4, 1, 4, 4, -3, 0, 4, -3);
         Block iron = BuildingBlocks.RIVETED_IRON.get();
         Block ceramic = BuildingBlocks.WHITE_CERAMIC.get();
-        record Pair(Block ramp, int rampStep, Block deck, int deckStep, int material, int step) {}
+        record Pair(Block one, int oneStep, Block other, int otherStep, int material, int step) {}
         for (Pair pair : List.of(
             new Pair(iron, 1, ceramic, 1, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, 1), new Pair(ceramic, 1, iron, 1, NativeSimBridge.MATERIAL_ABLATIVE_CRYSTAL_CERAMIC, 1),
             new Pair(iron, 0, ceramic, 2, NativeSimBridge.MATERIAL_ABLATIVE_CRYSTAL_CERAMIC, 2), new Pair(iron, 2, ceramic, 0, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, 2)
         )) {
-            ends(level, at);
-            stone(level, at.offset(0, 3, -4));
-            built(helper, Plates.place(level, at.offset(0, 3, 0), ramp(at), Plate.STEPS[pair.rampStep], pair.ramp.defaultBlockState()), "a ramp, " + pair);
-            built(helper, Plates.place(level, at.offset(0, 3, 0), deck, Plate.STEPS[pair.deckStep], pair.deck.defaultBlockState()), "a deck, " + pair);
+            // They meet in the middle of a block.
+            BlockPos.betweenClosed(at.offset(0, 0, 4), at.offset(7, 0, 4)).forEach(p -> stone(level, p));
+            BlockPos.betweenClosed(at.offset(0, 3, 0), at.offset(7, 3, 0)).forEach(p -> stone(level, p));
+            built(helper, Plates.place(level, at.offset(3, 3, 0), at(at, 0, 1, 5, 3.5, 1, 5, 3.5, 4, 1, 0, 4, 1), Plate.STEPS[pair.oneStep], pair.one.defaultBlockState()), "one, " + pair);
+            built(helper, Plates.place(level, at.offset(7, 3, 0), at(at, 3.5, 1, 5, 7, 1, 5, 7, 4, 1, 3.5, 4, 1), Plate.STEPS[pair.otherStep], pair.other.defaultBlockState()), "the other, " + pair);
             List<Armour> shared = bodies(level, at).stream().filter(body -> body.fills().parts().values().stream().filter(fill -> fill.solid() != 0).count() > 1)
                 .map(body -> NeutronBlocks.MODULE_BODY.get().armourAt(level, body.getBlockPos())).distinct().toList();
             helper.assertTrue(shared.equals(List.of(new Armour(pair.material, pair.step))), pair + ", but in the spaces they share a shell finds " + shared);
