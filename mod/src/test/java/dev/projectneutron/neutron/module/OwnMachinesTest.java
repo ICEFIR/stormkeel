@@ -30,7 +30,11 @@ class OwnMachinesTest {
     @Test
     void allFilesOfOurMachinesCanBeUsed() throws IOException, URISyntaxException {
         Path machines = Path.of(Objects.requireNonNull(OwnMachinesTest.class.getResource("/data/neutron/machines")).toURI()), data = machines.getParent();
-        assertTrue(in(machines).stream().anyMatch(file -> file.endsWith("cog_pair.json")));
+        for (String cogs : List.of("cog_pair.json", "cog_pair_mirrored.json")) {      // so that nothing is missing without a word
+            for (String folder : List.of("machines", "machine_moves", "machine_drives")) {
+                assertTrue(Files.exists(data.resolve(folder).resolve(cogs)), "there is no " + folder + "/" + cogs);
+            }
+        }
         for (Path file : in(machines)) {
             Path name = file.getFileName(), own = data.resolve("machine_moves").resolve(name);
             Machine machine = Machine.read(name.toString(), json(file));
