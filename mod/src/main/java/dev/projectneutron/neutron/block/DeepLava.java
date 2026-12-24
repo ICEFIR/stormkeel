@@ -69,13 +69,16 @@ public abstract class DeepLava extends LavaFluid {
 
     /** A full gutter, and its last block, from which nothing runs on. */
     private static final int FULL = 7, LAST = 2;
-    /** The light of a pool, and that of a narrow stream and a fall: less, or shader packs draw them brighter than the lava behind a window. */
-    static final int POOL_LIGHT = 15, STREAM_LIGHT = 12;
+    /**
+     * Its light, wherever it lies, runs or falls. With more, shader packs draw it brighter than the lava behind a window; and all has the same, for the game
+     * lights a liquid by what stands above it too, and a brighter spring would show in the top of its pipe.
+     */
+    static final int LIGHT = 12;
     /** How much the surface falls over the whole reach. */
     private static final float SLOPE = 0.05f;
 
     static FluidType type() {
-        return new FluidType(FluidType.Properties.create().descriptionId("block.neutron.deep_lava").canSwim(false).canDrown(false).pathType(PathType.LAVA).adjacentPathType(null).lightLevel(15)
+        return new FluidType(FluidType.Properties.create().descriptionId("block.neutron.deep_lava").canSwim(false).canDrown(false).pathType(PathType.LAVA).adjacentPathType(null).lightLevel(LIGHT)
             .density(3000).viscosity(6000).temperature(1300).sound(SoundActions.BUCKET_FILL, SoundEvents.BUCKET_FILL_LAVA).sound(SoundActions.BUCKET_EMPTY, SoundEvents.BUCKET_EMPTY_LAVA)) {
             @Override
             public double motionScale(Entity entity) {
