@@ -397,10 +397,7 @@ public final class MachineGameTests {
     public static void othersAreToldWhereOnThePartSomebodyIs(GameTestHelper helper) {
         MachineFootEntity foot = machine(helper);
         ServerLevel level = helper.getLevel();
-        ServerPlayer near = SubLevelGameTests.joinWithRecordedPackets(level);
-        whenOver(helper, () -> level.getServer().getPlayerList().remove(near));
-        near.setNoGravity(true);
-        near.setPos(Vec3.atCenterOf(foot.getBlockPos()).add(0, 12, 0));
+        ServerPlayer near = onlooker(helper, foot);
         ArmorStand one = someone(helper, foot, new Vec3(2.5, 3, 0)), beside = someone(helper, foot, new Vec3(-6, 0, 5));
         MachineRiders.Place[] told = new MachineRiders.Place[1];
         int[] messages = new int[1];
@@ -411,13 +408,13 @@ public final class MachineGameTests {
                 messages[0]++;
             }
         });
-        helper.startSequence().thenExecuteAfter(20, () -> {
+        helper.startSequence().thenExecuteAfter(20, () -> comeCloser(near)).thenExecuteAfter(10, () -> {
             read.run();
             helper.assertTrue(told[0] != null, "whoever sees them must hear of them");
             messages[0] = 0;
             send(helper, foot, "bar", 90, 3);
         }).thenExecuteFor(25, () -> {
-            Vec3 there = MachineRiders.world(level, told[0]);
+            Vec3 there = told[0] == null ? null : MachineRiders.world(level, told[0]);
             helper.assertTrue(there != null && there.distanceTo(one.position()) < 0.01, "told to be at " + there + " and not at " + one.position());
         }).thenExecute(() -> {
             read.run();
@@ -441,12 +438,8 @@ public final class MachineGameTests {
         ServerPlayer[] late = new ServerPlayer[1];
         List<Integer> heard = new ArrayList<>();
         helper.startSequence().thenExecuteAfter(20, () -> {
-            late[0] = SubLevelGameTests.joinWithRecordedPackets(level);
-            whenOver(helper, () -> level.getServer().getPlayerList().remove(late[0]));
-            late[0].setNoGravity(true);
-            late[0].setPos(Vec3.atCenterOf(foot.getBlockPos()).add(0, 12, 0));
-            // The game shows somebody when one of the two gets into another section, and only once their chunk was sent; and it sends no more chunks before the last ones have come.
-        }).thenExecuteFor(20, () -> late[0].connection.chunkSender.onChunkBatchReceivedByClient(64)).thenExecute(() -> late[0].setPos(late[0].position().add(0, 16, 0))).thenExecuteFor(20, () -> {
+            late[0] = onlooker(helper, foot);
+        }).thenExecuteAfter(20, () -> comeCloser(late[0])).thenExecuteFor(20, () -> {
             List<MachineRiders.One> news = ridersTold(late[0]);
             helper.assertTrue(news.stream().mapToInt(MachineRiders.One::bytes).sum() <= MachineRiders.SHARE, news.size() + " at once are too many");
             news.stream().map(MachineRiders.One::who).filter(riders::contains).forEach(heard::add);
@@ -456,6 +449,21 @@ public final class MachineGameTests {
             helper.assertTrue(new HashSet<>(heard).equals(riders), "chunk still to be sent: " + late[0].connection.chunkSender.isPending(new ChunkPos(foot.getBlockPos()).toLong()) + "; of " + riders.size() + " only " + new HashSet<>(heard).size() + " were told");
             helper.assertTrue(heard.size() == riders.size(), "each once, not " + heard.size() + " in all");
         }).thenSucceed();
+    }
+
+    /** Somebody who sees the machine from far above, 20 ticks from now on and once they {@link #comeCloser}. */
+    private static ServerPlayer onlooker(GameTestHelper helper, MachineFootEntity foot) {
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(helper.getLevel());
+        whenOver(helper, () -> helper.getLevel().getServer().getPlayerList().remove(player));
+        player.setNoGravity(true);
+        player.setPos(Vec3.atCenterOf(foot.getBlockPos()).add(0, 28, 0));
+        helper.onEachTick(() -> player.connection.chunkSender.onChunkBatchReceivedByClient(64));   // else the game sends them no more than the first few chunks
+        return player;
+    }
+
+    /** The game shows people to a player only when one of them gets into another section after the chunk was sent. */
+    private static void comeCloser(ServerPlayer player) {
+        player.setPos(player.position().add(0, -16, 0));
     }
 
     /** All that this player was sent of riders since the last time. */
