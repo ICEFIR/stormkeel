@@ -123,7 +123,7 @@ class GameTextures(unittest.TestCase):
         """A clock lies against the wall behind it, with its dial on the side it faces, and every hour has a hand of its own."""
         for facing, away in {"north": (0, 1), "south": (0, -1), "west": (-1, 0), "east": (1, 0)}.items():   # x east, y north
             faces = Models(self.files).faces(f"neutron:clock_face[facing={facing},hour=3,quarter=0]")
-            self.assertEqual({"neutron:block/clock_dial", "neutron:block/clock_hand", "neutron:block/riveted_bronze"}, {f.texture for f in faces})
+            self.assertEqual({"neutron:block/clock_dial", "neutron:block/clock_hand", "neutron:block/clock_rim"}, {f.texture for f in faces})
             points = np.concatenate([f.corners for f in faces])[:, :2] - 0.5
             self.assertTrue((points @ np.array(away) < 0).all(), facing)
             dial = next(f.corners for f in faces if f.texture.endswith("dial"))

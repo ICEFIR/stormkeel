@@ -4,10 +4,13 @@ import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.DoubleStream;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -23,7 +26,12 @@ import org.joml.Vector3d;
  */
 final class MachineBody {
     /** Boxes of one part that lie the same way: `at` and `turn` as seen from the part's hinge. */
-    private record Group(int part, List<AABB> boxes, Vector3d at, Quaterniond turn) {}
+    private record Group(int part, List<AABB> boxes, Vector3d at, Quaterniond turn) {
+        int kind() {
+            double[] all = DoubleStream.concat(DoubleStream.of(part, at.x, at.y, at.z, turn.x, turn.y, turn.z, turn.w), boxes.stream().flatMapToDouble(b -> DoubleStream.of(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ))).toArray();
+            return Arrays.hashCode(all);
+        }
+    }
 
     /** Ticks by which a client's clock may be set right without its people being left behind. */
     private static final int SAME = 5;
@@ -34,8 +42,13 @@ final class MachineBody {
     private final MachineFootEntity foot;
     private @Nullable Machine machine;
     private List<Group> groups = List.of();
+    private int kind;
+    private final Past past = new Past();
     private Map<Integer, Double> lastJoints = Map.of(), joints = Map.of();
+    /** By group; null while its part is not there, see {@link Machine#there}. */
     private List<Pose> last = List.of(), now = List.of();
+    /** By group: in which tick it appeared; far back if it was there from the start. */
+    private long[] came = {};
     private List<Turned> solid = List.of();
     private @Nullable AABB around, room;
     private boolean leapt;
@@ -57,6 +70,10 @@ final class MachineBody {
         Pose[] of = new Pose[places.length];
         List<Pose> out = new ArrayList<>(groups.size());
         for (Group group : groups) {
+            if (!machine.there(group.part, joints)) {
+                out.add(null);
+                continue;
+            }
             if (of[group.part] == null) {
                 Matrix4f m = places[group.part];
                 of[group.part] = new Pose(new Vector3d(m.m30(), m.m31(), m.m32()), new Quaterniond().setFromNormalized(m).normalize());
@@ -88,11 +105,15 @@ final class MachineBody {
         if (is != machine) {
             machine = is;
             groups = is == null ? List.of() : groups(is);
+            kind = groups.stream().mapToInt(Group::kind).reduce(is == null ? 0 : is.id().hashCode(), (a, b) -> 31 * a + b);
             around = room = null;
             shown = null;
             now = List.of();
+            came = new long[groups.size()];
+            Arrays.fill(came, Long.MIN_VALUE / 2);
             solid = List.of();
             stepped = false;
+            past.clear();
         }
         return is != null;
     }
@@ -124,6 +145,11 @@ final class MachineBody {
             joints = foot.values(machine, to);
             List<Pose> next = at(joints);
             if (!next.equals(now)) {   // most machines stand still most of the time
+                for (int i = 0; i < now.size(); i++) {
+                    if (now.get(i) == null && next.get(i) != null) {
+                        came[i] = to;
+                    }
+                }
                 now = next;
                 shown = null;
             }
@@ -199,7 +225,10 @@ final class MachineBody {
     private List<Moving> moving(Pose shipFrom, List<Pose> from, Pose shipTo, List<Pose> to) {
         List<Moving> out = new ArrayList<>(groups.size());
         for (int i = 0; i < groups.size(); i++) {
-            out.add(new Moving(groups.get(i).boxes, on(shipFrom, from.get(i)), on(shipTo, to.get(i))));
+            Pose was = from.get(i), is = to.get(i);
+            if (is != null) {
+                out.add(new Moving(groups.get(i).boxes, on(shipFrom, was == null ? is : was), on(shipTo, is), was == null ? 0 : (int) Math.clamp(tick - came[i], 1, Moving.NEW)));
+            }
         }
         return out;
     }
@@ -223,9 +252,14 @@ final class MachineBody {
         return moving(ship, now, ship, now);
     }
 
-    /** Whether nothing of it is solid. */
+    /** Whether nothing of it is solid now. False if it is not known yet where it is. */
     boolean empty() {
-        return groups.isEmpty();
+        return groups.isEmpty() || stepped && now.stream().allMatch(Objects::isNull);
+    }
+
+    /** Whether a part is drawn: as it is in this tick, for between two ticks a joint that jumps would pass by all that others hang on. */
+    boolean shows(Machine of, int part) {
+        return of.there(part, stepped && of == machine ? joints : foot.values(of, foot.getLevel().getGameTime()));
     }
 
     /** As if one joint went to a place at once and nothing else moved. */
@@ -242,6 +276,42 @@ final class MachineBody {
             ahead(ship, ticks * k / 5).forEach(part -> out.addAll(part.to().of(part.boxes())));
         }
         return out;
+    }
+
+    /** Whether it is known where its parts are: not between a new machine and the next {@link #step}. */
+    boolean ready() {
+        return here() && stepped;
+    }
+
+    /** Once a tick, as long as a player is near: where it is now, for {@link #ago}. */
+    void remember() {
+        past.add(foot.getLevel().getGameTime(), ship(false), now);
+    }
+
+    /** Its solid parts as they were for somebody whose word of it took so many ticks, there and back. */
+    List<Moving> ago(int ticks) {
+        Past.At at = past.ago(ticks);
+        return at.places().size() < groups.size() ? List.of() : moving(at.ship(), at.places(), at.ship(), at.places());
+    }
+
+    /** The same number for the same solid parts, on every computer. */
+    int kind() {
+        return kind;
+    }
+
+    /** The one with this {@link #index}, wherever it stands in the list, for that has only what is there now; null if it is not. */
+    @Nullable Moving part(List<Moving> parts, int index) {
+        return index >= groups.size() ? null : parts.stream().filter(part -> part.boxes() == groups.get(index).boxes).findFirst().orElse(null);
+    }
+
+    /** Which of its solid parts this is, the same on every computer; -1 if none, for the machine may be another one by now. */
+    int index(Moving part) {
+        for (int i = 0; i < groups.size(); i++) {
+            if (groups.get(i).boxes == part.boxes()) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /** What somebody stood on a tick ago; if it is two parts, the one that rides on the other. */

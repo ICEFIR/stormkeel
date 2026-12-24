@@ -94,6 +94,11 @@ final class ShipFleet implements AutoCloseable {
         private double wilder;
         /** For how many ticks it has rested before land that is not loaded. */
         private int atEdge;
+        /** Orders of its helm that the engine could not take. Only the first one is told. */
+        private int wrong;
+        /** What its thrusters did in the last tick, or null if it has none. */
+        @Nullable
+        private ShipDrive drive;
 
         private Flight(ServerShip ship, Course course) {
             this.ship = ship;
@@ -148,6 +153,7 @@ final class ShipFleet implements AutoCloseable {
     private final Deque<Reading> laid = new ArrayDeque<>();
     /** Read into again and again. */
     private final Vector3d corner = new Vector3d();
+    private final ShipGround.Room room = new ShipGround.Room();
     private final Quaterniond attitude = new Quaterniond();
     private final Map<ServerShip, List<BlockPos>> brokenOff = new LinkedHashMap<>();
     private final List<ServerShip> ended = new ArrayList<>();
@@ -226,6 +232,12 @@ final class ShipFleet implements AutoCloseable {
             return FAILED;
         }
         return reading.refused;
+    }
+
+    /** Whether the ship flies this course, or will as soon as it is in the engine. */
+    boolean follows(ServerShip ship, Course course) {
+        Reading reading = readingOf(ship);
+        return reading != null ? reading.course == course : carries(ship) && !flights.get(ship.id).resting && flights.get(ship.id).course == course;
     }
 
     /** False, and nothing changes, if the ship is neither flying nor about to, or nobody could fly that course. */
@@ -335,17 +347,25 @@ final class ShipFleet implements AutoCloseable {
                 engine.steer(flight.ship.id, vector(wish.velocity()), wish.facing(), MAX_PUSH, MAX_TURN, 1);
                 continue;
             }
+            if (flight.drive != null && flight.course == flight.ship.helm && flight.ship.helm.helmsman() != null) {
+                try {
+                    engine.order(flight.ship.id, bounded(flight, flight.ship.helm.order(flight.drive)));
+                    continue;
+                } catch (IllegalArgumentException wrong) { // No number may end the server's tick. The engine carries the ship by itself then.
+                    if (flight.wrong++ == 0) {
+                        LOGGER.error("An order for ship {} was wrong", flight.ship.id, wrong);
+                    }
+                }
+            }
             // It must be able to stop before land that is not there. It looks as far as it needs at the speed that it is meant to
             // get, and three seconds more: at its present speed alone, a slow disk would keep a slow ship slow for ever.
             double speed = flight.velocity.length();
             double soon = Math.max(speed, wish.velocity().length());
             double far = Math.min(FARTHEST, soon * soon / (2 * BRAKE) + 3 * soon + 32);
-            double free = ground.freeWay(ShipTargets.box(flight.ship, flight.pose), speed < 0.5 ? wish.velocity() : flight.velocity, soon, far);
-            double most = free < far ? fastest(free, BRAKE, STEER_LAG) : Double.MAX_VALUE;
-            double wished = wish.velocity().length();
-            flight.atEdge = wished > most && speed < 1 ? flight.atEdge + 1 : 0;
-            Vec3 velocity = wished > most ? wish.velocity().scale(most / wished) : wish.velocity();
-            engine.steer(flight.ship.id, vector(velocity), wish.facing(), speed > most ? BRAKE : MAX_PUSH, MAX_TURN, 1);
+            look(flight, wish.velocity(), soon, far, BRAKE, STEER_LAG);
+            double share = Math.min(1, shareOf(wish.velocity())); // It keeps its course and does not slide along the edge.
+            flight.atEdge = share < 1 && speed < 1 ? flight.atEdge + 1 : 0;
+            engine.steer(flight.ship.id, vector(wish.velocity().scale(share)), wish.facing(), shareOf(flight.velocity) < 1 ? BRAKE : MAX_PUSH, MAX_TURN, 1);
         }
         turn = (turn + 1) % flights.size();
         try {
@@ -371,6 +391,10 @@ final class ShipFleet implements AutoCloseable {
                 flight.speed = moved.velocity(i, corner).length() + moved.spin(i, corner).length() * flight.reach;
                 flight.calm = flight.speed < STILL ? flight.calm + 1 : 0;
             }
+            EngineWorld.Flown flown = moved.flown();
+            for (int i = 0; i < flown.count(); i++) {
+                flights.get((int) flown.id(i)).drive.read(flown, i);
+            }
             List.copyOf(flights.values()).stream().filter(flight -> flight.resting && flight.calm > CALM_TICKS).forEach(flight -> remove(flight.ship));
         } catch (EngineFault fault) {
             standStill(fault);
@@ -379,10 +403,104 @@ final class ShipFleet implements AutoCloseable {
         return null;
     }
 
-    /** How fast a ship may be so that it can still rest before land that is missing after this many blocks, if its brakes come so many seconds late. */
-    private static double fastest(double free, double brake, double late) {
-        double way = Math.max(0, free - GAP);
-        return Math.sqrt(brake * brake * late * late + 2 * brake * way) - brake * late;
+    /**
+     * How fast a ship may be so that it can still rest before land that is missing after this many blocks, if its brakes come so
+     * many seconds late. Never below 0 and never more than the engine takes, whatever the numbers are.
+     */
+    static double fastest(double free, double brake, double late) {
+        double way = Math.min(free - GAP, 2 * EngineWorld.MAX_REACH);
+        if (!(way > 0 && brake > 0 && late >= 0)) { // Not a number is not above anything.
+            return 0;
+        }
+        double lag = brake * late;
+        double most = 2 * brake * way / (Math.sqrt(lag * lag + 2 * brake * way) + lag);
+        return most >= 0 ? Math.min(EngineWorld.MAX_SPEED, most) : 0;
+    }
+
+    /** Fills {@link #room} and turns its blocks into metres per second: how fast the ship may be to each side. */
+    private void look(Flight flight, Vec3 wish, double soon, double far, double brake, double late) {
+        room.clear();
+        AABB hull = ShipTargets.box(flight.ship, flight.pose);
+        ground.look(hull, flight.reach / 2, wish, soon, far, room);
+        if (flight.velocity.horizontalDistance() > 0.1) {
+            ground.look(hull, flight.reach / 2, flight.velocity, soon, far, room);
+        }
+        for (int i = 0; i < 4; i++) {
+            room.ways[i] = room.ways[i] < far ? fastest(room.ways[i], brake, late) : Double.POSITIVE_INFINITY;
+        }
+    }
+
+    /** Which part of this velocity the ship may have. Above 1 all of it. */
+    private double shareOf(Vec3 velocity) {
+        double[] towards = {velocity.x, -velocity.x, velocity.z, -velocity.z};
+        double share = room.speed / Math.max(velocity.length(), 1.0E-9);
+        for (int i = 0; i < 4; i++) {
+            if (towards[i] > 1.0E-6) {
+                share = Math.min(share, room.ways[i] / towards[i]);
+            }
+        }
+        return share;
+    }
+
+    /**
+     * A ship that flies by its thrusters has to stop before land that is not there as well, with what it has: four fifths of
+     * what the engine says, because to stay level comes first, and only once the thrusters have come round. Along the edge and
+     * away from it the pilot stays free.
+     */
+    private EngineWorld.Order bounded(Flight flight, EngineWorld.Order order) {
+        Vec3 level = flight.velocity.multiply(1, 0, 1);
+        double speed = level.length();
+        Vec3 asked = flight.ship.helm.wayAsked();
+        double brake = 0.8 * Math.clamp(flight.drive.brake, 0, EngineWorld.MAX_ACCEL);
+        double late = 4 * Math.clamp(flight.drive.brakesAfter, 0, 60);
+        double soon = Math.max(speed, ShipHelm.AHEAD);
+        look(flight, asked, soon, brake < 0.1 ? FARTHEST : Math.min(FARTHEST, soon * soon / (2 * brake) + soon * (late + 3) + 32), brake, late);
+        flight.atEdge = speed < 1 && asked.length() > 1 && shareOf(asked) * asked.length() < 1 ? flight.atEdge + 1 : 0;
+        Bound bound = Bound.of(room, level, asked);
+        return bound == null ? order.noBound() : order.bound(bound.x, bound.z, bound.most);
+    }
+
+    /**
+     * The one limit that the engine takes: metres per second along a level direction. There can be several at once, for each
+     * side with missing land and for being near it at all. Whoever keeps to all of them also keeps to any sum of them, so what
+     * is passed or soon will be goes into the sum, the more the further it is passed. Nothing is held back that keeps to all.
+     */
+    record Bound(double x, double z, double most) {
+        /** Metres per second that the ship may gain towards where the pilot asks, before the limit comes round. */
+        private static final double LEAD = 3;
+
+        /** @param room with metres per second for each side, as {@link #look} leaves it */
+        @Nullable
+        static Bound of(ShipGround.Room room, Vec3 level, Vec3 asked) {
+            Vec3 soon = level.add(asked.scale(LEAD / ShipHelm.AHEAD));
+            Vec3 on = (level.length() < 0.5 ? asked : level).normalize();
+            double[][] limits = {{1, 0, room.ways[0]}, {-1, 0, room.ways[1]}, {0, 1, room.ways[2]}, {0, -1, room.ways[3]}, {on.x, on.z, room.speed}};
+            Bound nearest = null;
+            double passed = Double.NEGATIVE_INFINITY;
+            double x = 0;
+            double z = 0;
+            double most = 0;
+            for (double[] limit : limits) {
+                if (!(limit[2] < EngineWorld.MAX_SPEED) || limit[0] == 0 && limit[1] == 0) {
+                    continue;
+                }
+                double over = Math.max(level.x * limit[0] + level.z * limit[1], soon.x * limit[0] + soon.z * limit[1]) - limit[2];
+                if (over > passed) {
+                    passed = over;
+                    nearest = new Bound(limit[0], limit[1], Math.max(0, limit[2]));
+                }
+                if (over > 0) {
+                    x += over * limit[0];
+                    z += over * limit[1];
+                    most += over * Math.max(0, limit[2]);
+                }
+            }
+            double length = Math.sqrt(x * x + z * z);
+            if (length < 1.0E-6) {
+                return nearest; // None is passed, or two sides are against each other. The worst one counts then.
+            }
+            return new Bound(x / length, z / length, Math.min(EngineWorld.MAX_SPEED, most / length));
+        }
     }
 
     // --- Parked ships are not in the engine and cost nothing, until something comes that could touch them. ---
@@ -504,6 +622,9 @@ final class ShipFleet implements AutoCloseable {
         reading.refused = why.getMessage();
         reading.ship.unfitUntil = tick + 1200;
         LOGGER.warn("Ship {} cannot fly, and others will fly through it: {}", reading.ship.id, why.getMessage());
+        if (reading.course == reading.ship.helm) {
+            reading.ship.helm.refused(why.getMessage());
+        }
     }
 
     private void callOff(Reading reading) {
@@ -705,6 +826,12 @@ final class ShipFleet implements AutoCloseable {
         return cells;
     }
 
+    /** Null if it does not fly, or not by thrusters. */
+    @Nullable
+    ShipDrive driveOf(ServerShip ship) {
+        return carries(ship) ? flights.get(ship.id).drive : null;
+    }
+
     EngineWorld.State stateOf(ServerShip ship) {
         for (int i = 0; i < newest.count(); i++) {
             if (newest.id(i) == ship.id) {
@@ -756,32 +883,43 @@ final class ShipFleet implements AutoCloseable {
      * engine takes in a tick, the ship is read again instead.
      */
     private void join(Reading reading, EngineWorld.Hull hull) throws EngineFault {
-        ServerShip ship = reading.ship;
-        EngineWorld.Edits lost = new EngineWorld.Edits();
-        List<BlockPos> cells = reading.damage.stream().filter(reading.hull::has).distinct().toList();
-        if (!cells.isEmpty() && (cells.size() > engine.setsLeft() || engine.batchesLeft() == 0)) {
-            hull.close();
-            reading.hull = new HullBlocks(ship, mostBlocks);
-            reading.launch = null;
-            reading.damage.clear();
-            return;
+        try (hull) { // Whatever comes of it: the engine keeps a hull until somebody takes it or gives it back.
+            ServerShip ship = reading.ship;
+            EngineWorld.Edits lost = new EngineWorld.Edits();
+            List<BlockPos> cells = reading.damage.stream().filter(reading.hull::has).distinct().toList();
+            if (!cells.isEmpty() && (cells.size() > engine.setsLeft() || engine.batchesLeft() == 0)) {
+                reading.hull = new HullBlocks(ship, mostBlocks);
+                reading.launch = null;
+                reading.damage.clear();
+                return;
+            }
+            ShipDrive drive = ShipDrive.of(reading.hull);
+            ShipPose pose = ship.pose();
+            Vec3 corner = pose.toWorld(Vec3.atLowerCornerOf(ship.origin));
+            engine.join(ship.id, hull, vector(corner), pose.rotation(), new Vector3d(), new Vector3d());
+            if (!cells.isEmpty()) {
+                cells.forEach(cell -> lost.set(cell.getX(), cell.getY(), cell.getZ(), 0));
+                engine.damage(ship.id, lost);
+            }
+            if (drive != null) {
+                try {
+                    engine.setThrusters(ship.id, drive.bow, drive.thrusters);
+                } catch (IllegalArgumentException | IllegalStateException refused) { // Without them it would be another ship than the one that was built.
+                    engine.remove(ship.id);
+                    throw refused;
+                }
+            }
+            readings.remove(ship.id);
+            boolean resting = reading.course == null;
+            Flight flight = new Flight(ship, resting ? Course.fly(Vec3.ZERO, pose.rotation().normalize(new Quaterniond())) : reading.course);
+            flight.resting = resting;
+            flight.drive = drive;
+            flight.mass = reading.hull.mass();
+            flight.heaviest = reading.hull.materials().stream().mapToInt(EngineWorld.Material::kg).max().orElse(0);
+            flights.put(ship.id, flight);
+            ship.motion = flight;
+            LOGGER.info("Ship {} is in the engine with {} blocks", ship.id, hull.made().blocks());
         }
-        ShipPose pose = ship.pose();
-        Vec3 corner = pose.toWorld(Vec3.atLowerCornerOf(ship.origin));
-        engine.join(ship.id, hull, vector(corner), pose.rotation(), new Vector3d(), new Vector3d());
-        if (!cells.isEmpty()) {
-            cells.forEach(cell -> lost.set(cell.getX(), cell.getY(), cell.getZ(), 0));
-            engine.damage(ship.id, lost);
-        }
-        readings.remove(ship.id);
-        boolean resting = reading.course == null;
-        Flight flight = new Flight(ship, resting ? Course.fly(Vec3.ZERO, pose.rotation().normalize(new Quaterniond())) : reading.course);
-        flight.resting = resting;
-        flight.mass = reading.hull.mass();
-        flight.heaviest = reading.hull.materials().stream().mapToInt(EngineWorld.Material::kg).max().orElse(0);
-        flights.put(ship.id, flight);
-        ship.motion = flight;
-        LOGGER.info("Ship {} is in the engine with {} blocks", ship.id, hull.made().blocks());
     }
 
     private static Vector3d vector(Vec3 v) {

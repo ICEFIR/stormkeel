@@ -134,6 +134,17 @@ def bolt(blocks, places) -> None:
             blocks.cells[c] = blocks.cells[c]._replace(kind="bolted_steel")
 
 
+def plates(blocks) -> None:
+    """Turns the metal of a room into forged plates that run on over many blocks. Slabs, stairs and posts keep their own look."""
+    new = {"plate": "forged_brass", "bright": "forged_brass", "steel": "forged_steel plain", "aged": "forged_dark_brass"}
+    for c, b in blocks.cells.items():
+        if b.shape == "cube" and b.kind in new:
+            blocks.cells[c] = b._replace(kind=new[b.kind])
+            name, was = (kept := getattr(blocks, "kept", {})).get(c, (None, None))
+            if was == b:   # a door stays whole, in its new metal; where something else stands in it, the check must still find that
+                kept[c] = name, blocks.cells[c]
+
+
 def _runs(look: dict) -> dict:
     """How far one look goes on through each cell, along x, y and z."""
     run = {c: [0, 0, 0] for c in look}
@@ -152,7 +163,7 @@ def _runs(look: dict) -> dict:
 def planks(blocks, long: int = 9, least: int = 3, level_only: tuple = ()) -> None:
     """Turns the metal of what stands into planks that join nothing. They lie level, and stand upright only where the metal is more than twice as
     high as it is long; their ends are staggered from row to row. `level_only`: planks that never stand upright. Brass frames and bosses that are
-    shorter than `least` every way stay as they are. Pipes are dark steel with brass collars across them."""
+    shorter than `least` every way become forged brass, which runs on from block to block. Pipes are dark steel with brass collars across them."""
     new = {"plate": "brass_strake", "bright": "brass_strake", "steel": "steel_strake", "aged": "dark_brass_strake"}
     look = {c: new[b.kind] for c, b in blocks.cells.items() if b.shape == "cube" and b.kind in new}
     run = _runs(look)
@@ -163,6 +174,7 @@ def planks(blocks, long: int = 9, least: int = 3, level_only: tuple = ()) -> Non
     run = _runs(look)
     for (x, y, z), kind in look.items():
         if (x, y, z) in small:
+            blocks.cells[x, y, z] = blocks.cells[x, y, z]._replace(kind="forged_brass")
             continue
         a, b, up = run[x, y, z]
         level = max(a, b)
@@ -171,3 +183,12 @@ def planks(blocks, long: int = 9, least: int = 3, level_only: tuple = ()) -> Non
         else:
             turn = "butt" if level >= 6 and (x + y + 4 * (z % 5) + 2 * (z // 5)) % long == 0 else "run"
         blocks.cells[x, y, z] = blocks.cells[x, y, z]._replace(kind=f"{kind} {turn}")
+
+
+def joint(blocks, places) -> None:
+    """Ends the planks at these blocks, so that a row of them shows as one fine riveted joint. After `planks`."""
+    for c in places:
+        kind, _, turn = blocks.cells[c].kind.partition(" ")
+        if turn not in ("run", "butt"):
+            raise ValueError(f"no level plank to end at {c}, but {blocks.cells[c].kind}")
+        blocks.cells[c] = blocks.cells[c]._replace(kind=f"{kind} butt")

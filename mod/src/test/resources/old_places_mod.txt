@@ -65,7 +65,7 @@ LavaSound.LOOPS -> static Map
 LavaSound.heardIn -> static Level
 LavaSound.onClientTick -> LavaSound$Voice.new x2
 
-[9 tables of machines] Read from files, and those of the server stay after it has stopped (audit, B4). Their builder moves them.
+[9 tables of machines] Read from files. The server forgets its own by hand when it stops. Their builder moves them.
 Drives.KNOWN -> static Map
 Drives.LOADED -> static Map
 MachineModels.all -> static Map
@@ -88,8 +88,11 @@ WingGhost.said -> static Component
 
 [11 lists for the eye] Emptied by whoever draws them next, without a limit until then (audit, C).
 ClientTrajectoryInterpolator.actors -> growing Map
+MachineRenderer.DRAWN -> static Map
 MachineRenderer.SEEN -> static Map
+MachineRenderer.SLOTS -> static Map
 NeutronClientRenderer.ACTIVE_DRYDOCKS -> static List
+Slots.of -> growing Map
 
 [13 machines and modules] Emptied by hand when a level is unloaded.
 CraneShells.all -> growing Map
@@ -111,6 +114,11 @@ MachinePeople.LEFT -> static Map
 MachinePeople.RIDERS -> static Map
 MachinePeople.TAKEN -> static Map
 MachinePeople.TURNED -> static Map
+MachineRiders.KNOWN -> static Map
+MachineRiders.NOW -> static Map
+MachineRiders.SEES -> static Map
+MachineRiders.SHOWN -> static Map
+Past.ticks -> growing List
 Plate.fills -> growing Map
 PlateKeeper.plates -> growing Map
 Turbines.LOADED -> static Map

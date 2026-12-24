@@ -36,6 +36,7 @@ ClientShips.miningOn -> static ClientShip
 ClientShips.target -> static ClientShips$Target
 ClientShips.ticking -> static ClientShip
 ClientShips.usingOn -> static ClientShip
+HelmControls.state -> static HelmPackets$State
 ShipRiding.hostFeet -> static Vec3
 ShipRiding.lastWorld -> static Vec3
 ShipRiding.ship -> static ClientShip
@@ -55,10 +56,12 @@ CargoLedger$Landing.ready -> growing Deque
 CargoLedger.entries -> growing Map
 CargoLedger.landings -> growing Map
 CargoLedger.turnedAway -> growing Map
+EngineWorld$Thrusters.all -> growing List
 HullBlocks.found -> growing IntArrayList
 HullBlocks.known -> growing Map
 HullBlocks.materials -> growing List
 HullBlocks.numbers -> growing Map
+HullBlocks.parts -> growing Map
 ServerShip.holes -> growing Set
 ServerShip.recentPoses -> growing NavigableMap
 ServerShip.unpaired -> growing Map

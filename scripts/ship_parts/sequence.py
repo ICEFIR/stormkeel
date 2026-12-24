@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.clearance import Presence, Track, Tracks
+from ship_parts.clearance import Presence, Track, Tracks, both, while_between
 from ship_parts.motion import Node, Pose, Travel, world_matrices
 
 FORMAT = 1
@@ -100,6 +100,23 @@ def followers_of_part(part: Mapping[str, Any]) -> dict[str, Follower]:
     """The joints that follow another one, from the same file."""
     ways = {p["name"]: Joint(*p[kind], kind == "turn") for p in part["parts"] for kind in ("turn", "slide") if kind in p}
     return {k: Follower(leader, how if isinstance(how, (int, float)) else tuple(map(tuple, how)), ways[k]) for k, (leader, how) in part.get("geared", {}).items()}
+
+
+def shown_of_part(part: Mapping[str, Any], tracks: Tracks) -> Presence:
+    """When each part is there that `shown` in the part file, or in that of a part it rides on, lets come and go. For `check_motion`, together with the
+    times of `Sequence.loads`. `tracks` are those of `Sequence.tracks`."""
+    own = part.get("shown", {})
+    if missing := sorted({joint for joint, *_ in own.values()} - set(tracks)):
+        raise ValueError(f'"{missing[0]}" says when a part is there, but has no track: hold it in the sequence')
+    up, out = {p["name"]: p.get("parent") for p in part["parts"]}, Presence()
+    for name in up:       # a part stands behind the one that carries it
+        times = [out[up[name]]] if up[name] in out else []
+        if name in own:
+            joint, *span = own[name]
+            times.append(while_between(tracks[joint], *(v - SAME for v in span)))
+        if times:
+            out[name] = both(*times) if len(times) == 2 else times[0]
+    return out
 
 
 def joints_of_tree(nodes: Iterable[Node], travel: Travel, followers: Iterable[str] = ()) -> dict[str, Joint]:

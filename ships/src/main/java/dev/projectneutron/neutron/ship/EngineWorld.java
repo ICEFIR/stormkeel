@@ -1086,7 +1086,7 @@ public final class EngineWorld implements AutoCloseable {
         }
 
         /** How many hulls the library holds that neither joined a world nor were given back. For tests. */
-        static int waiting() {
+        public static int waiting() {
             NativeSimLoader.ensureLoaded();
             return nativeHullsWaiting();
         }

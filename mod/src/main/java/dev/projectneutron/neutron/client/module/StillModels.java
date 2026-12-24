@@ -3,9 +3,8 @@ package dev.projectneutron.neutron.client.module;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.logging.LogUtils;
+import dev.projectneutron.neutron.client.ShipLight;
 import dev.projectneutron.neutron.client.module.MachineFaces.Face;
-import dev.projectneutron.neutron.compat.ShaderPacks;
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.StillLimits;
 import dev.projectneutron.neutron.module.StillModelEntity;
 import java.io.IOException;
@@ -17,8 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
@@ -26,14 +23,12 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
-import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
 
@@ -62,14 +57,9 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
         }
 
         /** The brightest of the three. */
-        int light(Around around) {
-            int block = 0, sky = 0;
-            for (BlockPos at : new BlockPos[] {near, middle, far}) {
-                int here = around.light(at.offset(around.home));
-                block = Math.max(block, LightTexture.block(here));
-                sky = Math.max(sky, LightTexture.sky(here));
-            }
-            return around.dim(LightTexture.pack(block, sky), Vec3.atCenterOf(middle.offset(around.home)));
+        int light(ShipLight.Around around) {
+            BlockPos home = around.home();
+            return around.light(List.of(near.offset(home), middle.offset(home), far.offset(home)), Vec3.atCenterOf(middle.offset(home)));
         }
     }
 
@@ -104,7 +94,7 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
         }
 
         private void tick(StillModelEntity keeper) {
-            Around around = Around.of(keeper);
+            ShipLight.Around around = ShipLight.Around.of(keeper.getLevel(), keeper.getBlockPos());
             if (light.tick(keeper.getLevel().getGameTime(), i -> spots.get(i).light(around))) {
                 look = new Object();
             }
@@ -112,7 +102,7 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
         /** Writes some of its faces. Kept or sent anew, they have the same light, until it is found to be another. */
         void write(StillModelEntity keeper, List<Face> faces, PoseStack.Pose pose, VertexConsumer out) {
-            Around around = Around.of(keeper);
+            ShipLight.Around around = ShipLight.Around.of(keeper.getLevel(), keeper.getBlockPos());
             int[] lit = light.get(i -> spots.get(i).light(around));
             for (int i = 0, end; i < faces.size(); i = end) {   // neighbours in one light go together
                 int here = lit[spotOf.get(faces.get(i))];
@@ -120,37 +110,6 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
                 }
                 MachineRenderer.write(faces.subList(i, end), MachineRenderer::shade, here, pose, out, MachineRenderer::sprite);
             }
-        }
-    }
-
-    /**
-     * The world round a ship as her models meet it now. `ship` is null on the ground, where a place knows its own light, and with a shader
-     * pack: that has its own light for the blocks of a ship and does not darken them in a hall, so her models would be darker than she is.
-     * Shaders of our own are no pack, and with them the sky stays limited.
-     */
-    private record Around(Level level, BlockPos home, SubLevelAdapter.@Nullable View ship) {
-        static Around of(StillModelEntity keeper) {
-            Level level = keeper.getLevel();
-            BlockPos home = keeper.getBlockPos();
-            return new Around(level, home, ShaderPacks.inUse() || SubLevelAdapter.shipAt(level, home) == null ? null : SubLevelAdapter.viewOf(level, home));
-        }
-
-        /**
-         * The light of a block. Beside the chunks of a ship the client has none, and the game says that it is dark in some of those places;
-         * but nothing of her is there that could keep the sky away.
-         */
-        int light(BlockPos at) {
-            return level.getChunkAt(at).isEmpty() ? LightTexture.pack(0, 15) : LevelRenderer.getLightColor(level, at);
-        }
-
-        /** The light of a place aboard, its sky no brighter than in the world there. */
-        int dim(int light, Vec3 at) {
-            if (ship == null) {
-                return light;
-            }
-            Vector3d off = ship.turn().transform(new Vector3d(at.x - home.getX(), at.y - home.getY(), at.z - home.getZ()));
-            BlockPos there = BlockPos.containing(ship.corner().x + off.x, ship.corner().y + off.y, ship.corner().z + off.z);
-            return level.isLoaded(there) ? LightTexture.pack(LightTexture.block(light), Math.min(LightTexture.sky(light), level.getBrightness(LightLayer.SKY, there))) : light;
         }
     }
 

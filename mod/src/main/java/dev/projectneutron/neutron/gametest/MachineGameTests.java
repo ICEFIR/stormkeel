@@ -1,32 +1,54 @@
 package dev.projectneutron.neutron.gametest;
 
-import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
-
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFeet;
 import dev.projectneutron.neutron.module.MachineFootEntity;
+import dev.projectneutron.neutron.module.MachineRiders;
 import dev.projectneutron.neutron.module.Machines;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -35,6 +57,8 @@ import org.joml.Matrix4f;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
 
 /** People at a machine on the ground, as the server moves them. */
 @GameTestHolder(Neutron.MOD_ID)
@@ -382,6 +406,279 @@ public final class MachineGameTests {
             send(helper, foot, "sled", 1, 1);
             helper.assertTrue(hammer.send(Machines.get(level, id), "head", -2.9, 2.9), "it must come down");
         }).thenExecuteAfter(2, () -> helper.assertTrue(hammer.waiting() && foot.waiting(), "both must wait for who is taken under the hammer")).thenSucceed();
+    }
+
+    /** What others are told is a place on the part. So it must fit in every tick, also between two messages, and end with the ride. */
+    @GameTest(template = "empty", batch = "machine_told", timeoutTicks = 200)
+    public static void othersAreToldWhereOnThePartSomebodyIs(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        ServerPlayer near = onlooker(helper, foot);
+        ArmorStand one = someone(helper, foot, new Vec3(2.5, 3, 0)), beside = someone(helper, foot, new Vec3(-6, 0, 5));
+        MachineRiders.Place[] told = new MachineRiders.Place[1];
+        int[] messages = new int[1];
+        Runnable read = () -> ridersTold(near).forEach(news -> {
+            helper.assertTrue(news.who() != beside.getId(), "who is beside it rides on nothing");
+            if (news.who() == one.getId()) {
+                told[0] = news.place();
+                messages[0]++;
+            }
+        });
+        helper.startSequence().thenExecuteAfter(20, () -> comeCloser(near)).thenExecuteAfter(10, () -> {
+            read.run();
+            helper.assertTrue(told[0] != null, "whoever sees them must hear of them");
+            messages[0] = 0;
+            send(helper, foot, "bar", 90, 3);
+        }).thenExecuteFor(25, () -> {
+            Vec3 there = told[0] == null ? null : MachineRiders.world(level, told[0]);
+            helper.assertTrue(there != null && there.distanceTo(one.position()) < 0.01, "told to be at " + there + " and not at " + one.position());
+        }).thenExecute(() -> {
+            read.run();
+            helper.assertTrue(messages[0] == 0, "who stands still on a part that moves is told once, not " + messages[0] + " times more");
+            one.setPos(one.position().add(0, 0, -6));
+        }).thenExecuteAfter(3, () -> {
+            read.run();
+            helper.assertTrue(messages[0] == 1 && told[0] == null, "they have left it");
+        }).thenSucceed();
+    }
+
+    /** Nobody hears more in a tick than there is room for, nobody is forgotten, and whoever comes near later hears of all. */
+    @GameTest(template = "empty", batch = "machine_told_many", timeoutTicks = 200)
+    public static void manyRidersAreToldOneAfterTheOther(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        Set<Integer> riders = new HashSet<>();
+        for (int i = 0; i < 40; i++) {
+            riders.add(someone(helper, foot, new Vec3(1.5 + i * 0.04, 3, 0)).getId());
+        }
+        ServerPlayer[] late = new ServerPlayer[1];
+        List<Integer> heard = new ArrayList<>();
+        helper.startSequence().thenExecuteAfter(20, () -> {
+            late[0] = onlooker(helper, foot);
+        }).thenExecuteAfter(20, () -> comeCloser(late[0])).thenExecuteFor(20, () -> {
+            List<MachineRiders.One> news = ridersTold(late[0]);
+            helper.assertTrue(news.stream().mapToInt(MachineRiders.One::bytes).sum() <= MachineRiders.SHARE, news.size() + " at once are too many");
+            news.stream().map(MachineRiders.One::who).filter(riders::contains).forEach(heard::add);
+        }).thenExecute(() -> {
+            long ride = level.getEntitiesOfClass(ArmorStand.class, late[0].getBoundingBox().inflate(40), one -> riders.contains(one.getId()) && MachineRiders.now(one) != null).size();
+            helper.assertTrue(ride == riders.size(), "only " + ride + " ride");
+            helper.assertTrue(new HashSet<>(heard).equals(riders), "chunk still to be sent: " + late[0].connection.chunkSender.isPending(new ChunkPos(foot.getBlockPos()).toLong()) + "; of " + riders.size() + " only " + new HashSet<>(heard).size() + " were told");
+            helper.assertTrue(heard.size() == riders.size(), "each once, not " + heard.size() + " in all");
+        }).thenSucceed();
+    }
+
+    /** Whoever is drawn beside their place is found just as if they were there: the game itself is the measure, with the same people really there. */
+    @GameTest(template = "empty", batch = "machine_aim")
+    public static void theCrosshairFindsPeopleWhereTheyAreDrawn(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 middle = Vec3.atCenterOf(SectionPos.of(helper.absolutePos(BlockPos.ZERO).above(24)).center());   // all in one section, as the game asks one after the other
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        whenOver(helper, () -> level.getServer().getPlayerList().remove(player));
+        player.setPos(middle);
+        ServerPlayer walker = SubLevelGameTests.joinWithRecordedPackets(level);
+        whenOver(helper, () -> level.getServer().getPlayerList().remove(walker));
+        Pig mount = new Pig(EntityType.PIG, level);
+        mount.setPos(middle.add(0, -1, 0));
+        List<LivingEntity> people = new ArrayList<>(List.of(mount));
+        for (int i = 0; i < 5; i++) {
+            people.add(new ArmorStand(EntityType.ARMOR_STAND, level));
+        }
+        people.forEach(one -> {
+            one.setPos(middle);
+            level.addFreshEntity(one);
+            whenOver(helper, one::discard);
+        });
+        RandomSource random = RandomSource.create(7);
+        Supplier<Vec3> near = () -> new Vec3(random.nextDouble() * 4 - 2, random.nextDouble() * 2 - 1, random.nextDouble() * 4 - 2);
+        int hits = 0, inside = 0, own = 0;
+        for (int round = 0; round < 3000; round++) {
+            if (round == 1500) {
+                helper.assertTrue(player.startRiding(mount, true), "the player must sit on it");
+            }
+            Map<Entity, Vec3> shifts = new IdentityHashMap<>();
+            for (LivingEntity one : people) {
+                one.setPos(middle.add(near.get()));
+                if (random.nextInt(3) > 0) {
+                    shifts.put(one, near.get());
+                }
+            }
+            Vec3 from = random.nextInt(3) == 0 ? people.get(random.nextInt(6)).getEyePosition().add(0, -0.2, 0) : middle.add(near.get()), to = from.add(near.get().normalize().scale(4));
+            double most = random.nextInt(4) == 0 ? 0 : 16;
+            if (round >= 1500 && round % 3 == 0) {   // at the mount itself, from outside
+                to = mount.getBoundingBox().getCenter().add(shifts.getOrDefault(mount, Vec3.ZERO));
+                from = to.add(near.get().normalize().scale(3));
+                most = 16;
+            }
+            Vec3 start = from, end = to;
+            double range = most;
+            BiFunction<Entity, Double, EntityHitResult> game = (looks, further) -> ProjectileUtil.getEntityHitResult(looks, start, end, new AABB(start, end).inflate(1 + further), one -> people.contains(one), range);
+            List<AABB> boxes = people.stream().map(Entity::getBoundingBox).toList();
+            EntityHitResult drawn = MachineRiders.aimed(shifts, further -> game.apply(player, further));
+            helper.assertTrue(boxes.equals(people.stream().map(Entity::getBoundingBox).toList()), "their own boxes must be as they were");
+            shifts.forEach((one, shift) -> one.setPos(one.position().add(shift)));
+            EntityHitResult there = game.apply(player, 3.0);
+            helper.assertTrue(drawn == null ? there == null : there != null && drawn.getEntity() == there.getEntity() && drawn.getLocation().closerThan(there.getLocation(), 1e-6), "in round " + round + " it finds " + drawn + " and the game " + there);
+            if (drawn != null) {
+                Vec3 on = MachineRiders.onThem(drawn).getLocation().add(shifts.getOrDefault(drawn.getEntity(), Vec3.ZERO)).subtract(drawn.getLocation());
+                helper.assertTrue(on.length() < 1e-6, "the place on them is off by " + on);
+                hits++;
+                inside += drawn.getLocation().equals(from) ? 1 : 0;
+            }
+            EntityHitResult onFoot = game.apply(walker, 3.0);   // whoever sits on it looks past it, and whoever walks does not
+            own += onFoot != null && onFoot.getEntity() == mount && (drawn == null || drawn.getEntity() != mount) ? 1 : 0;
+        }
+        helper.assertTrue(hits > 500 && inside > 50 && own > 100, "too few tries say something: " + hits + ", from inside " + inside + ", past the own mount " + own);
+        player.stopRiding();
+        helper.succeed();
+    }
+
+    /** A click on the chest of an armour stand takes the breastplate, wherever it is drawn. */
+    @GameTest(template = "empty", batch = "machine_aim")
+    public static void aClickTakesWhatItPointsAt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(BlockPos.ZERO).above(20));
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        whenOver(helper, () -> level.getServer().getPlayerList().remove(player));
+        for (double up : new double[] {0.5, -0.5, 0}) {
+            ArmorStand stand = new ArmorStand(EntityType.ARMOR_STAND, level);
+            stand.setPos(at);
+            stand.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+            stand.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+            level.addFreshEntity(stand);
+            whenOver(helper, stand::discard);
+            Vec3 from = at.add(0, 1.2 + up, 2), to = from.add(0, 0, -4);
+            EntityHitResult hit = MachineRiders.onThem(MachineRiders.aimed(Map.of(stand, new Vec3(0, up, 0)), further -> ProjectileUtil.getEntityHitResult(player, from, to, new AABB(from, to).inflate(1 + further), one -> one == stand, 16)));
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            stand.interactAt(player, hit.getLocation().subtract(stand.position()), InteractionHand.MAIN_HAND);
+            helper.assertTrue(player.getMainHandItem().is(Items.IRON_CHESTPLATE), "drawn " + up + " higher it gave " + player.getMainHandItem());
+        }
+        // Whoever is drawn here and is far from where one looks.
+        ArmorStand far = new ArmorStand(EntityType.ARMOR_STAND, level);
+        far.setPos(at.add(0, 0, 40));
+        level.addFreshEntity(far);
+        whenOver(helper, far::discard);
+        Vec3 from = at.add(0, 1, 2), to = from.add(0, 0, -4);
+        EntityHitResult hit = MachineRiders.aimed(Map.of(far, new Vec3(0, 0, -40)), further -> ProjectileUtil.getEntityHitResult(player, from, to, new AABB(from, to).inflate(1 + further), one -> one == far, 16));
+        helper.assertTrue(hit != null && hit.getEntity() == far, "who is drawn far from their place must be found as well");
+        helper.succeed();
+    }
+
+    /** Somebody who sees the machine from far above, 20 ticks from now on and once they {@link #comeCloser}. */
+    private static ServerPlayer onlooker(GameTestHelper helper, MachineFootEntity foot) {
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(helper.getLevel());
+        whenOver(helper, () -> helper.getLevel().getServer().getPlayerList().remove(player));
+        player.setNoGravity(true);
+        player.setPos(Vec3.atCenterOf(foot.getBlockPos()).add(0, 28, 0));
+        helper.onEachTick(() -> player.connection.chunkSender.onChunkBatchReceivedByClient(64));   // else the game sends them no more than the first few chunks
+        return player;
+    }
+
+    /** The game shows people to a player only when one of them gets into another section after the chunk was sent. */
+    private static void comeCloser(ServerPlayer player) {
+        player.setPos(player.position().add(0, -16, 0));
+    }
+
+    /** All that this player was sent of riders since the last time. */
+    private static List<MachineRiders.One> ridersTold(ServerPlayer player) {
+        EmbeddedChannel channel = (EmbeddedChannel) player.connection.getConnection().channel();
+        channel.flushOutbound();   // Minecraft writes at once, but flushes at the end of the tick
+        List<MachineRiders.One> all = new ArrayList<>();
+        for (Object message = channel.readOutbound(); message != null; message = channel.readOutbound()) {
+            if (message instanceof ClientboundCustomPayloadPacket packet && packet.payload() instanceof MachineRiders.Payload riders) {
+                all.addAll(riders.all());
+            }
+        }
+        return all;
+    }
+
+    /** A raw barrel that is there from heat 1 to 2, and a finished one of the same size from 2 on. */
+    private static final String HEAT = """
+        {"foot": [0, 0, 0], "parts": [
+          {"name": "base", "parent": null, "mesh": "base", "hinge": [0, 0, 0]},
+          {"name": "heat", "parent": "base", "mesh": "base", "hinge": [0, 0, 0], "axis": [0, 1, 0], "slide": [0, 2]},
+          {"name": "raw", "parent": "base", "mesh": "base", "hinge": [4, 0, 0]},
+          {"name": "gun", "parent": "base", "mesh": "base", "hinge": [4, 0, 0]},
+          {"name": "ring", "parent": "gun", "mesh": "base", "hinge": [4, 0, 0]}],
+         "boxes": [{"part": "raw", "from": [3, 0, -1], "to": [6, 3, 1]}, {"part": "gun", "from": [3, 0, -1], "to": [6, 3, 1]}, {"part": "ring", "from": [6, 0, -1], "to": [7, 4, 1]}],
+         "shown": {"raw": ["heat", 1, 2], "gun": ["heat", 2]}}""";
+
+    /** A part that only a joint far away calls up comes when nobody is in its place, carries as any other, and is no more in the way when it is gone. */
+    @GameTest(template = "empty", batch = "machine_shown", timeoutTicks = 300)
+    public static void aPartIsThereOnlyWhileItsJointSaysSo(GameTestHelper helper) {
+        MachineFootEntity ground = machine(helper);
+        ResourceLocation id = ID.withSuffix("_shown");
+        Machines.learn(id, HEAT, "");
+        MachineFootEntity foot = foot(helper.getLevel(), ground.getBlockPos().offset(0, 0, 5), id);
+        Machine of = Machines.get(helper.getLevel(), id);
+        ArmorStand inside = someone(helper, foot, new Vec3(4.5, 0, 0)), ahead = someone(helper, foot, new Vec3(8, 0, 0));
+        ArmorStand[] later = new ArmorStand[1];
+        helper.startSequence().thenExecuteAfter(5, () -> {
+            near(helper, place(foot, inside), new Vec3(4.5, 0, 0), "nothing is there yet");
+            helper.assertTrue(foot.send(of, "heat", 1, 1), "it must know its heat");
+        }).thenExecuteAfter(12, () -> {
+            helper.assertTrue(foot.waiting() && !foot.shows(of, of.part("raw")), "it waits for who is there, though nothing but the heat moves");
+            near(helper, place(foot, inside), new Vec3(4.5, 0, 0), "and pushes nobody");
+        }).thenExecuteAfter(25, () -> {
+            helper.assertTrue(foot.shows(of, of.part("raw")) && !foot.shows(of, of.part("gun")) && !foot.shows(of, of.part("ring")), "after its second it is there, and only that one");
+            Vec3 at = place(foot, inside);
+            helper.assertTrue(at.x < 2.8 || at.x > 6.2 || Math.abs(at.z) > 1.2 || at.y > 2.9, "they are out of it: " + at);
+            inside.discard();
+            later[0] = someone(helper, foot, new Vec3(4.5, 5, 0));
+        }).thenExecuteAfter(30, () -> {
+            near(helper, place(foot, later[0]), new Vec3(4.5, 3, 0), "one stands on it");
+            foot.send(of, "heat", 2, 1);
+        }).thenExecuteAfter(10, () -> {
+            helper.assertTrue(!foot.shows(of, of.part("raw")) && foot.shows(of, of.part("gun")) && foot.shows(of, of.part("ring")), "now the finished one with all that it carries");
+            near(helper, place(foot, later[0]), new Vec3(4.5, 3, 0), "who stood on the raw one stands on it");
+            near(helper, place(foot, ahead), new Vec3(8, 0, 0), "who is beside it stays");
+            write(foot, tag -> { });
+            helper.assertTrue(foot.shows(of, of.part("gun")), "read from the world it is still there");
+            foot.send(of, "heat", 0, 2);
+        }).thenExecuteAfter(30, () -> {
+            helper.assertTrue(!foot.shows(of, of.part("raw")) && !foot.shows(of, of.part("gun")) && !foot.shows(of, of.part("ring")), "all are gone");
+            near(helper, place(foot, later[0]), new Vec3(4.5, 0, 0), "and nothing holds them up any more");
+        }).thenSucceed();
+    }
+
+    /** A table that turns, and before it in the list a block that is there from heat 1 on. The table goes at heat 2. */
+    private static final String TABLE = """
+        {"foot": [0, 0, 0], "parts": [
+          {"name": "base", "parent": null, "mesh": "base", "hinge": [0, 0, 0]},
+          {"name": "heat", "parent": "base", "mesh": "base", "hinge": [0, 0, 0], "axis": [0, 1, 0], "slide": [0, 2]},
+          {"name": "block", "parent": "base", "mesh": "base", "hinge": [8, 0, 0]},
+          {"name": "table", "parent": "base", "mesh": "base", "hinge": [0, 0, 0], "axis": [0, 1, 0], "turn": [-180, 180]}],
+         "boxes": [{"part": "block", "from": [8, 0, -1], "to": [9, 1, 1]}, {"part": "table", "from": [-4, 0, -4], "to": [4, 1, 4]}],
+         "shown": {"block": ["heat", 1], "table": ["heat", 0, 2]}}""";
+
+    /** Others hear of the right part also while one before it in the list is not there, and when that one comes. */
+    @GameTest(template = "empty", batch = "machine_told_shown", timeoutTicks = 200)
+    public static void whoRidesIsToldOnTheirPartWhileAnotherIsHidden(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MachineFootEntity ground = machine(helper);
+        ResourceLocation id = ID.withSuffix("_table");
+        Machines.learn(id, TABLE, "");
+        MachineFootEntity foot = foot(level, ground.getBlockPos().offset(0, 0, 14), id);
+        Machine of = Machines.get(level, id);
+        ArmorStand one = someone(helper, foot, new Vec3(2.5, 2, 0));
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        whenOver(helper, () -> level.getServer().getPlayerList().remove(player));
+        player.setNoGravity(true);
+        Runnable along = () -> {
+            player.setPos(one.position());
+            player.setOnGround(true);
+        };
+        Runnable told = () -> {
+            along.run();
+            for (LivingEntity who : List.of(one, player)) {
+                MachineRiders.Place place = MachineRiders.now(who);
+                Vec3 there = place == null ? null : MachineRiders.world(level, place);
+                helper.assertTrue(there != null && place.part() == 1 && there.distanceTo(who.position()) < 0.2, who + " is told at " + place + ", which is " + there);
+            }
+        };
+        helper.startSequence().thenExecuteAfter(15, () -> foot.send(of, "table", 90, 1)).thenExecuteFor(5, along).thenExecuteFor(20, told).thenExecute(() -> foot.send(of, "heat", 1, 1)).thenExecuteFor(20, told).thenExecute(() -> {
+            helper.assertTrue(foot.shows(of, of.part("block")), "the block must be there by now");
+            foot.send(of, "heat", 2, 1);
+        }).thenExecuteFor(6, along).thenExecute(() -> helper.assertTrue(!foot.shows(of, of.part("table")) && MachineRiders.now(one) == null && MachineRiders.now(player) == null, "with the table their ride is over")).thenSucceed();
     }
 
     /** A machine that is just there in the next tick waits its second like any other before anybody is put aside. */

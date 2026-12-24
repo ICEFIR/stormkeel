@@ -109,7 +109,10 @@ public final class MachineFootEntity extends BlockEntity {
 
     /** The value of every joint that leads, whatever moves it. */
     Map<Integer, Double> values(Machine of, double tick) {
-        Map<Integer, Double> out = run.at(of, moves(), tick);
+        return withCrane(of, run.at(of, moves(), tick), tick);
+    }
+
+    private Map<Integer, Double> withCrane(Machine of, Map<Integer, Double> out, double tick) {
         CraneWork crane = crane();
         if (crane != null) {
             out.putAll(MachineMoves.joints(of, craneFile().values(crane.at(run.time(tick)))));
@@ -127,6 +130,11 @@ public final class MachineFootEntity extends BlockEntity {
         return body.drawn(of, partial);
     }
 
+    /** Whether a part is there to be drawn, see {@link Machine#there}. */
+    public boolean shows(Machine of, int part) {
+        return body.shows(of, part);
+    }
+
     Matrix4f[] places(Machine of, Map<Integer, Double> values) {
         Matrix4f frame = frame(of);
         Matrix4f[] places = MachinePose.of(of, values);
@@ -139,7 +147,12 @@ public final class MachineFootEntity extends BlockEntity {
     /** What it carries at a tick, by the index of the thing: the way from the thing's middle to the corner of this block. `places` are those of the same tick. */
     public Map<Integer, Matrix4f> thingsAt(Matrix4f[] places, double tick) {
         Map<Integer, Matrix4f> out = new HashMap<>();
-        run.carries(moves(), tick).forEach((thing, hold) -> out.put(thing, new Matrix4f(places[hold.by()]).mul(hold.way())));
+        Machine of = Machines.get(level, machine);
+        run.carries(moves(), tick).forEach((thing, hold) -> {
+            if (of != null && shows(of, hold.by())) {
+                out.put(thing, new Matrix4f(places[hold.by()]).mul(hold.way()));
+            }
+        });
         return out;
     }
 
@@ -155,7 +168,10 @@ public final class MachineFootEntity extends BlockEntity {
         MachineCrane file = craneFile();
         Matrix4f frame = frame(of);
         Set<Integer> next = crane.wanted(run.time(tick));
-        return crane.seen(run.time(tick)).stream().map(one -> {
+        return crane.seen(run.time(tick)).stream().filter(one -> {
+            int part = one.grab() >= 0 ? of.part(file.grabs().get(one.grab()).lift().joint()) : one.tray() >= 0 ? file.tray() : 0;
+            return shows(of, part);
+        }).map(one -> {
             Matrix4f place;
             if (one.grab() >= 0) {
                 place = new Matrix4f(places[of.part(file.grabs().get(one.grab()).lift().joint())]).translate(file.hangs().get(one.grab()));
@@ -193,7 +209,7 @@ public final class MachineFootEntity extends BlockEntity {
         return id;
     }
 
-    /** Server only: what the lever of the crane says, see {@link CraneLeverBlock}. */
+    /** Server only: what the lever of the crane says, see {@link MachineLeverBlock}. */
     public boolean order(CraneWork.Order order) {
         CraneWork crane = crane();
         if (crane == null) {
@@ -344,6 +360,19 @@ public final class MachineFootEntity extends BlockEntity {
         return moves != null && tell(run.release(moves, condition, level.getGameTime()));
     }
 
+    /** Server only: lets go of whatever the sequence waits for just now, except for another sequence. False if it does not wait. */
+    boolean goOn() {
+        MachineMoves moves = moves();
+        String condition = moves == null ? null : run.clock().awaits(moves, run.time(level.getGameTime()));
+        return condition != null && release(condition);
+    }
+
+    /** What somebody can start, by name. Loops are the business of the drive. */
+    List<String> sequences() {
+        MachineMoves moves = moves();
+        return moves == null ? List.of() : moves.sequences().values().stream().filter(s -> !s.loop()).map(MachineMoves.Sequence::name).sorted().toList();
+    }
+
     /** Server only: ends a loop where it stands. */
     public boolean leave() {
         MachineMoves moves = moves();
@@ -390,11 +419,12 @@ public final class MachineFootEntity extends BlockEntity {
             if (!loads && !fires) {
                 continue;
             }
-            MachineGuns.Bore bore = gun.bore(places(of, run.at(of, moves(), fired, level.getGameTime())));
+            Map<Integer, Double> then = withCrane(of, run.at(of, moves(), fired, level.getGameTime()), level.getGameTime());
+            MachineGuns.Bore bore = gun.bore(places(of, then));
             if (loads) {
                 tell(true);
                 NeutronSimManager.getInstance().sound((ServerLevel) level, NativeSimBridge.SOUND_BREECH_LOCK, Ships.get().inWorld((ServerLevel) level, inLevel(bore.start())), 1.0f, 0.8f);
-            } else if (aground()) {
+            } else if (aground() && of.there(gun.breech().part(), then)) {
                 fire(gun, bore, fired.who());
             }
         }
