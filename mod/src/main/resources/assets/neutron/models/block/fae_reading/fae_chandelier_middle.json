@@ -1,13 +1,13 @@
 {
   "parent": "minecraft:block/block",
   "textures": {
-    "particle": "neutron:block/fae_reading_ivory",
+    "particle": "neutron:block/fae_reading_gold",
     "crystal": "neutron:block/fae_reading_crystal",
     "gold": "neutron:block/fae_reading_gold",
-    "ivory": "neutron:block/fae_reading_ivory"
+    "pale": "neutron:block/fae_reading_pale"
   },
   "elements": [
-    {"from": [0.0, 15.5, 0.0], "to": [16.0, 16.0, 16.0], "faces": {"north": {"uv": [0.0, 0.0, 16.0, 0.5], "texture": "#ivory", "cullface": "north"}, "south": {"uv": [0.0, 0.0, 16.0, 0.5], "texture": "#ivory", "cullface": "south"}, "east": {"uv": [0.0, 0.0, 16.0, 0.5], "texture": "#ivory", "cullface": "east"}, "west": {"uv": [0.0, 0.0, 16.0, 0.5], "texture": "#ivory", "cullface": "west"}, "up": {"uv": [16.0, 16.0, 0.0, 0.0], "texture": "#ivory", "cullface": "up"}, "down": {"uv": [0.0, 0.0, 16.0, 16.0], "texture": "#ivory"}}},
+    {"from": [0.0, 15.5, 0.0], "to": [16.0, 16.0, 16.0], "shade": false, "faces": {"north": {"uv": [0.0, 0.0, 16.0, 0.5], "texture": "#pale", "cullface": "north"}, "south": {"uv": [0.0, 0.0, 16.0, 0.5], "texture": "#pale", "cullface": "south"}, "east": {"uv": [0.0, 0.0, 16.0, 0.5], "texture": "#pale", "cullface": "east"}, "west": {"uv": [0.0, 0.0, 16.0, 0.5], "texture": "#pale", "cullface": "west"}, "up": {"uv": [16.0, 16.0, 0.0, 0.0], "texture": "#pale", "cullface": "up"}, "down": {"uv": [0.0, 0.0, 16.0, 16.0], "texture": "#pale"}}},
     {"from": [0.0, 15.2, 0.0], "to": [16.0, 15.5, 0.75], "faces": {"north": {"uv": [0.0, 0.5, 16.0, 0.8], "texture": "#gold", "cullface": "north"}, "south": {"uv": [0.0, 0.5, 16.0, 0.8], "texture": "#gold"}, "east": {"uv": [0.0, 0.5, 0.75, 0.8], "texture": "#gold", "cullface": "east"}, "west": {"uv": [0.0, 0.5, 0.75, 0.8], "texture": "#gold", "cullface": "west"}, "down": {"uv": [0.0, 0.0, 16.0, 0.75], "texture": "#gold"}}},
     {"from": [0.0, 15.2, 15.25], "to": [16.0, 15.5, 16.0], "faces": {"north": {"uv": [0.0, 0.5, 16.0, 0.8], "texture": "#gold"}, "south": {"uv": [0.0, 0.5, 16.0, 0.8], "texture": "#gold", "cullface": "south"}, "east": {"uv": [15.25, 0.5, 16.0, 0.8], "texture": "#gold", "cullface": "east"}, "west": {"uv": [15.25, 0.5, 16.0, 0.8], "texture": "#gold", "cullface": "west"}, "down": {"uv": [0.0, 15.25, 16.0, 16.0], "texture": "#gold"}}},
     {"from": [7.7, 2.0, 7.7], "to": [8.3, 15.2, 8.3], "faces": {"north": {"uv": [7.7, 0.8, 8.3, 14.0], "texture": "#gold"}, "south": {"uv": [7.7, 0.8, 8.3, 14.0], "texture": "#gold"}, "east": {"uv": [7.7, 0.8, 8.3, 14.0], "texture": "#gold"}, "west": {"uv": [7.7, 0.8, 8.3, 14.0], "texture": "#gold"}, "up": {"uv": [8.3, 8.3, 7.7, 7.7], "texture": "#gold"}, "down": {"uv": [7.7, 7.7, 8.3, 8.3], "texture": "#gold"}}},

@@ -203,7 +203,7 @@ PAINT = {"clear": "sapphire_hot", "white": "ivory", "pearl": "ivory_hi", "floor"
 def used_ids() -> set[str]:
     """Every block our builds may place, whichever parts of them are loaded."""
     from ship_parts.solaric_kit import THINGS   # adds the kinds of the harbour
-    return {*LINES} | {f"minecraft:{name}" if ":" not in name else name for name in THINGS} | {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
+    return {*LINES, *FURNITURE} | {f"minecraft:{name}" if ":" not in name else name for name in THINGS} | {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
 
 
 class Block(NamedTuple):

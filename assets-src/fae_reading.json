@@ -215,6 +215,7 @@
     "assets/neutron/textures/block/fae_reading_light.png",
     "assets/neutron/textures/block/fae_reading_night.png",
     "assets/neutron/textures/block/fae_reading_page.png",
+    "assets/neutron/textures/block/fae_reading_pale.png",
     "assets/neutron/textures/block/fae_reading_velvet.png",
     "data/neutron/loot_table/blocks/court_ivory_layer.json",
     "data/neutron/loot_table/blocks/crystal_reading_lamp.json",

@@ -88,7 +88,7 @@ def _still_light() -> list[list[Pixel]]:
 
 
 PICTURES: dict[str, Callable[[], list[list[Pixel]]]] = {
-    "ivory": lambda: _plain("F1EDE6", 0.03, 0.012, 1), "gold": lambda: _plain("DDB45C", 0.06, 0.03, 2), "night": lambda: _plain("24305A", 0.08, 0.04, 3), "velvet": lambda: _plain("2A4288", 0.05, 0.05, 4),
+    "ivory": lambda: _plain("F1EDE6", 0.03, 0.012, 1), "pale": lambda: _plain("FFFDF8", 0.015, 0.008, 1), "gold": lambda: _plain("DDB45C", 0.06, 0.03, 2), "night": lambda: _plain("24305A", 0.08, 0.04, 3), "velvet": lambda: _plain("2A4288", 0.05, 0.05, 4),
     "page": lambda: _plain("F1E6CB", 0.03, 0.02, 6), "books": _books, "crystal": _crystal, "light": _still_light}
 
 
@@ -237,7 +237,7 @@ def _drops(middle: float, reach: float, y: float, count: int, clip: tuple[float,
 
 def chandelier(left: bool, right: bool) -> list[Box]:
     """Alone one small ring; as one of two its half of a large one with a second ring above. A plate on the ceiling fills the block, so that it also hides what it is fixed to."""
-    plate = [Box("ivory", (0, WIDE), (31, WIDE), (0, WIDE)), Box("gold", (0, WIDE), (30.4, 31), (0, 1.5), "up"), Box("gold", (0, WIDE), (30.4, 31), (30.5, WIDE), "up")]
+    plate = [Box("pale", (0, WIDE), (31, WIDE), (0, WIDE)), Box("gold", (0, WIDE), (30.4, 31), (0, 1.5), "up"), Box("gold", (0, WIDE), (30.4, 31), (30.5, WIDE), "up")]
     plate += [Box("gold", (x, x + 1.5), (30.4, 31), (1.5, 30.5), "up") for on, x in ((left, 0), (right, 30.5)) if on]
     if left == right:
         rods = [Box("gold", (15.4, 16.6), (4, 30.4), (15.4, 16.6)), Box("gold", (4, 28), (6.4, 7.6), (15.5, 16.5)), Box("gold", (15.5, 16.5), (6.5, 7.5), (4, 28))]
@@ -337,7 +337,7 @@ def model(boxes: Iterable[Box]) -> Json:
     boxes, elements = list(boxes), []
     for b in boxes:
         half = lambda *p: [round(q / 2, 3) for q in p]
-        glow = {"shade": False, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": False}} if b.skin in ("crystal", "light") else {}
+        glow = {"shade": False, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": False}} if b.skin in ("crystal", "light") else {"shade": False} if b.skin == "pale" else {}
         faces = dict(_face(b, side) for side in ("front", "back", "left", "right", "up", "down") if side not in b.bare.split())
         elements.append({"from": half(WIDE - b.x[1], b.y[0], b.z[0]), "to": half(WIDE - b.x[0], b.y[1], b.z[1]), **({"rotation": TILT} if b.tilt else _lean(b) if b.leans else {}), **glow, "faces": faces})
     skins = sorted({b.skin for b in boxes})
