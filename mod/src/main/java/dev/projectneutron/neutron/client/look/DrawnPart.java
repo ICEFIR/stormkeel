@@ -6,7 +6,6 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.LongPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import org.jetbrains.annotations.Nullable;
@@ -41,8 +40,16 @@ final class DrawnPart {
     private static final float INSIDE = 0.12f;
     /** The largest step, in blocks, that cannot jump over a half block. */
     private static final float STEP = 0.35f;
-    /** No face of ours is as long as this, in blocks. */
+    /** No face of ours is as long as this, in blocks, or has a corner so far from its thing. */
     private static final float LONGEST = 256.0f;
+    /** Squared, in blocks: a face as good as without an area is none. */
+    private static final float NO_AREA = 1e-8f;
+    /** What one thing may hold at most, in sections, so that neither its room nor the look at what has changed gets out of hand. */
+    static final int MOST = 512;
+    /** A new section costs as much as so many points. */
+    private static final int NEW_SECTION = 64;
+    /** So long, in nanoseconds, until it is asked again whether it has moved. */
+    static final long LOOKS = 100_000_000L;
 
     private final DrawnThing thing;
     private final Room room;
@@ -53,6 +60,10 @@ final class DrawnPart {
     /** What {@link #halves}, or while it works {@link #growing}, shows. */
     private List<Piece> pieces = List.of();
     private boolean works;
+    private boolean looked;
+    private long nextLook;
+    /** How many more points this step may take. */
+    private int left;
     private int piece;
     private int face;
     private int row;
@@ -84,8 +95,15 @@ final class DrawnPart {
         return works;
     }
 
-    /** Begins to work it out anew if it has changed. Not while it still works. */
-    void look() {
+    /** Whether there is anything to do at this moment. */
+    boolean due(long time) {
+        return works || !looked || time - nextLook >= 0;
+    }
+
+    /** Begins to work it out anew if it has changed. Not while it still works: what it shows then is of one moment. */
+    void look(long time) {
+        looked = true;
+        nextLook = time + LOOKS;
         List<Piece> now = thing.pieces();
         if (changed(pieces, now)) {
             pieces = now;
@@ -121,30 +139,30 @@ final class DrawnPart {
     /**
      * Goes on for about so many points.
      *
-     * @param inside whether a section belongs to the map
      * @return the sections that look different now; empty until it is done
      */
-    LongSet step(int points, LongPredicate inside) {
-        while (points > 0) {
+    LongSet step(int points) {
+        left = points;
+        while (left > 0) {
             if (piece == pieces.size()) {
                 return finish();
             }
+            left--;
             Piece now = pieces.get(piece);
             if (face == now.mesh().faces()) {
                 piece++;
                 face = 0;
                 continue;
             }
-            points--;
             if (row == 0 && !begin(now)) {
                 face++;
                 continue;
             }
-            points -= many;
+            left -= many;
             float v = (float) row / rows;
             for (int i = 0; i <= many; i++) {
                 float u = (float) i / many;
-                if (!mark(half(0, u, v, normal.x), half(1, u, v, normal.y), half(2, u, v, normal.z), inside)) {
+                if (!mark(half(0, u, v, normal.x), half(1, u, v, normal.y), half(2, u, v, normal.z))) {
                     drop(growing);   // rather no shadow than half of one, until it changes again
                     piece = pieces.size();
                     return finish();
@@ -162,20 +180,32 @@ final class DrawnPart {
     private boolean begin(Piece now) {
         now.mesh().face(face, at, normal);
         now.place().normal(new Matrix3f()).transform(normal);
+        if (!normal.isFinite()) {
+            return false;
+        }
         Vector3f point = new Vector3f();
         for (int i = 0; i < 12; i += 3) {
             now.place().transformPosition(point.set(at[i], at[i + 1], at[i + 2])).add(corner);
+            if (!(Math.abs(point.x) <= LONGEST && Math.abs(point.y) <= LONGEST && Math.abs(point.z) <= LONGEST)) {   // also if it is no number at all
+                return false;
+            }
             at[i] = point.x;
             at[i + 1] = point.y;
             at[i + 2] = point.z;
         }
         float along = Math.max(way(0, 3), way(9, 6)), across = Math.max(way(0, 9), way(3, 6));
-        if (!(along <= LONGEST && across <= LONGEST) || !normal.isFinite()) {   // also if it is no number at all
+        if (along > LONGEST || across > LONGEST || !hasArea()) {
             return false;
         }
         many = (int) Math.ceil(along / STEP) + 1;
         rows = (int) Math.ceil(across / STEP) + 1;
         return true;
+    }
+
+    /** From its two diagonals, so that a triangle whose last corner is there twice has one. */
+    private boolean hasArea() {
+        Vector3f one = new Vector3f(at[6] - at[0], at[7] - at[1], at[8] - at[2]);
+        return one.cross(at[9] - at[3], at[10] - at[4], at[11] - at[5]).lengthSquared() > NO_AREA;
     }
 
     private float way(int from, int to) {
@@ -189,18 +219,17 @@ final class DrawnPart {
     }
 
     /** @return false if there is no room for it */
-    private boolean mark(int x, int y, int z, LongPredicate inside) {
+    private boolean mark(int x, int y, int z) {
+        // No corner lies farther off than LONGEST, so this is a section right by its thing and never wraps round.
         long key = section.offset(x >> 5, y >> 5, z >> 5).asLong();
         if (last == null || key != lastKey) {
-            if (!inside.test(key)) {
-                return true;
-            }
             last = growing.get(key);
             if (last == null) {
-                if (room.left == 0) {
+                if (room.left == 0 || growing.size() == MOST) {
                     return false;
                 }
                 room.left--;
+                left -= NEW_SECTION;
                 growing.put(key, last = new byte[SIZE * SIZE * SIZE]);
             }
             lastKey = key;

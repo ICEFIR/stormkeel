@@ -141,7 +141,7 @@ final class ShipMaps {
                 known = new Known(ship.self, new ShipMap(card, partRoom, hull.low, hull.high, scale));
                 maps.put(ship.id, known);
             }
-            known.map.refresh(ship.columns, hull.things);
+            known.map.refresh(ship.columns, hull.things, hull.low, hull.high);
         }
     }
 

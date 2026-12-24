@@ -18,11 +18,13 @@ class DrawnPartTest {
     private final DrawnPart.Room room = new DrawnPart.Room(64);
 
     private static LongSet all(DrawnPart part) {
-        part.look();
         LongSet changed = LongSet.of();
+        if (!part.works()) {
+            part.look(0);
+        }
         for (int i = 0; part.works(); i++) {
             assertTrue(i < 100_000, "never ends");
-            changed = part.step(50, at -> true);
+            changed = part.step(50);
         }
         return changed;
     }
@@ -101,10 +103,10 @@ class DrawnPartTest {
         int times = 0;
         for (int tick = 1; tick <= 100; tick++) {
             thing.with(PLATE, new Matrix4f().translation(0.05f * tick, 0, 0));
-            part.look();
+            part.look(0);
             times += part.works() ? 1 : 0;
             while (part.works()) {
-                part.step(5000, at -> true);
+                part.step(5000);
             }
         }
         assertTrue(times >= 15 && times <= 20, times + " times on a way of 5 blocks");
@@ -117,8 +119,8 @@ class DrawnPartTest {
         all(part);
         byte[] before = part.in(0).clone();
         thing.with(PLATE, new Matrix4f().translation(5, 0, 0));
-        part.look();
-        assertTrue(part.step(20, at -> true).isEmpty() && part.works());
+        part.look(0);
+        assertTrue(part.step(20).isEmpty() && part.works());
         assertArrayEquals(before, part.in(0));
         assertEquals(LongSet.of(0L), all(part));
         thing.with(PLATE, new Matrix4f().translation(5, 32, 0));
@@ -136,7 +138,7 @@ class DrawnPartTest {
         assertEquals(LongSet.of(0L), all(part), "what it showed goes");
         assertTrue(part.sections().isEmpty());
         assertEquals(3, small.left());
-        part.look();
+        part.look(0);
         assertFalse(part.works(), "it does not try again and again");
         thing.with(PLATE, new Matrix4f());
         all(part);
@@ -150,5 +152,38 @@ class DrawnPartTest {
         DrawnPart part = new DrawnPart(new FakeThing(BlockPos.ZERO).with(new FakeThing.Flat(new Object(), List.of(nowhere, endless), new Vector3f(0, 1, 0)), new Matrix4f()), room);
         assertTrue(all(part).isEmpty());
         assertEquals(64, room.left());
+    }
+
+    @Test
+    void whatLiesFarAwayIsRefusedAndNeverWrapsRound() {
+        // 1,048,576 sections up the packed number of a section begins anew; along x and z after 4,194,304
+        for (Matrix4f place : new Matrix4f[] {new Matrix4f().translation(0, 16_777_216, 0), new Matrix4f().translation(67_108_864, 0, 0), new Matrix4f().translation(0, 0, -67_108_864), new Matrix4f().translation(0, 300, 0)}) {
+            DrawnPart part = new DrawnPart(new FakeThing(BlockPos.ZERO).with(PLATE, place), room);
+            assertTrue(all(part).isEmpty());
+            assertEquals(64, room.left());
+        }
+    }
+
+    @Test
+    void aFaceNeedsAnAreaButNotFourCorners() {
+        float[] point = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5}, line = {1, 5, 1, 3, 5, 1, 6, 5, 1, 2, 5, 1}, triangle = {2, 5, 3, 2, 5, 7, 6, 5, 7, 6, 5, 7};
+        assertTrue(all(new DrawnPart(new FakeThing(BlockPos.ZERO).with(new FakeThing.Flat(new Object(), List.of(point, line), new Vector3f(0, 1, 0)), new Matrix4f()), room)).isEmpty());
+        assertEquals(1, all(new DrawnPart(new FakeThing(BlockPos.ZERO).with(new FakeThing.Flat(new Object(), List.of(triangle), new Vector3f(0, 1, 0)), new Matrix4f()), room)).size());
+    }
+
+    @Test
+    void noStepTakesMoreThanItMay() {
+        DrawnPart.Room large = new DrawnPart.Room(4096);
+        DrawnPart part = new DrawnPart(new FakeThing(BlockPos.ZERO).with(FakeThing.plate(-120, -120, 120, 120, 5), new Matrix4f()), large);
+        part.look(0);
+        int steps = 0;
+        for (int before = large.left(); part.works(); before = large.left(), steps++) {
+            part.step(2048);
+            assertTrue(!part.works() || before - large.left() <= 2048 / 64 + 46, "new sections in one step: " + (before - large.left()));
+        }
+        assertTrue(steps > 200);
+        DrawnPart over = new DrawnPart(new FakeThing(BlockPos.ZERO).with(new FakeThing.Flat(new Object(), java.util.stream.IntStream.range(0, 4).mapToObj(i -> new float[] {-120, 40 * i, -120, -120, 40 * i, 120, 120, 40 * i, 120, 120, 40 * i, -120}).toList(), new Vector3f(0, 1, 0)), new Matrix4f()), large);
+        all(over);
+        assertTrue(over.sections().isEmpty(), "one thing alone may not take everything");
     }
 }

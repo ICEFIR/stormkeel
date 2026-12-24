@@ -145,8 +145,10 @@ class ShipMapsTest {
         pace = ShipMaps.READS;
         Ship one = ship(UUID.randomUUID(), new Object(), 0, 2, columns(0, 2));
         look(one);
-        assertTrue(maps.asks(), "the second chunk still waits");
-        maps.look(() -> List.of(one), Vec3.ZERO, new Matrix4f());
+        for (int piece = 0; piece < 3; piece++) {   // two sections, each found and then sent
+            assertTrue(maps.asks(), "something still waits");
+            maps.look(() -> List.of(one), Vec3.ZERO, new Matrix4f());
+        }
         pace = 0;
         int writes = card.writes;
         assertFalse(maps.asks());
@@ -248,7 +250,7 @@ class ShipMapsTest {
         Ship one = ship(UUID.randomUUID(), new Object(), 0, Map.of(), List.of(plate));
         settled(one);
         plate.with(plate.now.getFirst().mesh(), new Matrix4f().translation(6, 0, 0));
-        now += ShipMap.LOOKS;
+        now += DrawnPart.LOOKS;
         boolean moved = false;
         for (int frame = 0; frame < 4; frame++) {
             boolean asks = maps.asks();
@@ -260,23 +262,120 @@ class ShipMapsTest {
         assertTrue(moved);
     }
 
+    /** One small piece of work a frame, and a frame takes a hundredth of a second. */
+    private List<Seen> frame(Ship... all) {
+        pace = ShipMaps.READS;
+        now += 10_000_000L;
+        maps.asks();
+        return maps.look(() -> List.of(all), Vec3.ZERO, new Matrix4f());
+    }
+
+    private boolean solidAt(Seen seen, int x, int y, int z) {
+        return FakeMapCard.solid(card.held.get(seen.cells()), 2 * x, 2 * y + 1, 2 * z);
+    }
+
     @Test
-    void aMachineThatNeverRestsHoldsUpNobody() {
-        pace = ShipMaps.READS;   // one small piece of work a frame
-        UUID busy = UUID.randomUUID(), quiet = UUID.randomUUID();
-        Object one = new Object(), two = new Object();
-        FakeThing wheel = new FakeThing(new BlockPos(0, 64, 0)), plate = new FakeThing(new BlockPos(0, 64, 0)).with(FakeThing.plate(0, 0, 4, 4, 5), new Matrix4f());
-        DrawnThing.Mesh large = FakeThing.plate(0, 0, 40, 40, 3);
-        Map<Long, ShipMap.Column> columns = columns(0, 1), others = columns(320, 1);
-        for (int frame = 0; frame < 120; frame++) {
-            wheel.with(large, new Matrix4f().translation(frame % 9, 0, 0));
-            now += ShipMaps.AGAIN;
-            maps.asks();
-            List<Seen> seen = maps.look(() -> List.of(ship(busy, one, 0, columns, List.of(wheel, plate)), ship(quiet, two, 320, others, List.of())), Vec3.ZERO, new Matrix4f());
-            if (frame == 119) {
-                seen.forEach(ship -> assertTrue(solid(ship) >= 32768));
+    void aLargeMeshHoldsUpNoOtherPartOfItsShip() {
+        FakeThing large = new FakeThing(new BlockPos(0, 64, 0)), small = new FakeThing(new BlockPos(0, 64, 0)).with(FakeThing.plate(2, 2, 6, 6, 12), new Matrix4f());
+        // hundreds of faces, each of 40 blocks, that lie in one another: much work, few sections
+        large.with(new FakeThing.Flat(new Object(), java.util.Collections.nCopies(400, new float[] {0, 3, 0, 0, 3, 40, 40, 3, 40, 40, 3, 0}), new org.joml.Vector3f(0, 1, 0)), new Matrix4f());
+        Ship one = ship(UUID.randomUUID(), new Object(), 0, Map.of(), List.of(large, small));
+        int came = 0, went = 0;
+        Seen seen = null;
+        for (int frame = 1; frame <= 200; frame++) {
+            seen = frame(one).getFirst();
+            if (came == 0 && solidAt(seen, 4, 11, 4)) {
+                came = frame;
+                small.with(small.now.getFirst().mesh(), new Matrix4f().translation(8, 0, 0));
+            } else if (came > 0 && went == 0 && solidAt(seen, 12, 11, 4) && !solidAt(seen, 4, 11, 4)) {
+                went = frame;
             }
         }
+        assertTrue(came > 0 && came < 20, "seen in frame " + came);
+        assertTrue(went > 0 && went < came + 40, "moved in frame " + went);
+        assertFalse(solidAt(seen, 10, 2, 10), "the large one is still at work");
+    }
+
+    @Test
+    void aCrowdedSectionIsLaidTogetherInSteps() {
+        List<DrawnThing> crowd = new ArrayList<>();
+        for (int i = 0; i < 800; i++) {
+            crowd.add(new FakeThing(new BlockPos(0, 64, 0)).with(FakeThing.plate(i % 15, i / 15 % 15, i % 15 + 1, i / 15 % 15 + 1, 5), new Matrix4f()));
+        }
+        ShipMap map = new ShipMap(card, new DrawnPart.Room(4096), new BlockPos(0, 64, 0), new BlockPos(15, 79, 15), 1);
+        map.refresh(Map.of(), crowd, new BlockPos(0, 64, 0), new BlockPos(15, 79, 15));
+        while (map.work(false, 0)) {
+            // works out all parts, sends nothing
+        }
+        assertEquals(0, card.writes);
+        int steps = 0;
+        while (map.hasWork()) {
+            assertEquals(0, card.writes, "only once all is laid together");
+            map.work(true, 0);
+            steps++;
+        }
+        assertTrue(steps >= 800 / ShipMap.LAYERS, steps + " steps");
+        assertEquals(2, card.writes);
+        map.delete();
+    }
+
+    @Test
+    void aCrowdOnOneShipDoesNotHoldUpAnother() {
+        List<DrawnThing> crowd = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            crowd.add(new FakeThing(new BlockPos(0, 64, 0)).with(FakeThing.plate(2, 2, 6, 6, 5), new Matrix4f()));
+        }
+        FakeThing plate = new FakeThing(new BlockPos(320, 64, 0)).with(FakeThing.plate(2, 2, 6, 6, 12), new Matrix4f());
+        Ship full = ship(UUID.randomUUID(), new Object(), 0, Map.of(), crowd), quiet = ship(UUID.randomUUID(), new Object(), 320, Map.of(), List.of(plate));
+        int other = 0;
+        for (int frame = 1; frame <= 60 && other == 0; frame++) {
+            for (Seen seen : frame(full, quiet)) {
+                other = other == 0 && solidAt(seen, 4, 11, 4) ? frame : other;
+            }
+        }
+        assertTrue(other > 0 && other < 30, "seen in frame " + other);
+    }
+
+    @Test
+    void aShipThatShrinksTakesTheReachOfHerThingsAlong() {
+        UUID id = UUID.randomUUID();
+        Object self = new Object();
+        // the keeper stands at the bow, what it shows lies 60 blocks before it
+        FakeThing keeper = new FakeThing(new BlockPos(8, 64, 8)).with(FakeThing.plate(60, 0, 64, 4, 5), new Matrix4f());
+        keeper.box = new AABB(8, 64, 8, 73, 70, 13);
+        for (boolean large : new boolean[] {true, false, true}) {
+            Ship ship = new Ship(id, self, new BlockPos(0, 64, 0), new BlockPos(large ? 47 : 15, 79, 15), Map.of(), () -> List.of(keeper), place -> place);
+            Seen seen = settled(ship);
+            assertEquals(large, solidAt(seen, 70, 4, 10), "blocks up to " + ship.high().getX());
+        }
+    }
+
+    @Test
+    void aThingThatGoesHalfDoneLeavesNothing() {
+        DrawnPart.Room room = new DrawnPart.Room(4096);
+        BlockPos low = new BlockPos(0, 64, 0), high = new BlockPos(63, 79, 63);
+        ShipMap map = new ShipMap(card, room, low, high, 1);
+        FakeThing large = new FakeThing(low).with(FakeThing.plate(0, 0, 60, 60, 5), new Matrix4f());
+        map.refresh(Map.of(), List.of(large), low, high);
+        while (map.work(true, 0)) {
+            // until all is there
+        }
+        int full = FakeMapCard.count(card.held.get(map.cells)), left = room.left();
+        large.with(large.now.getFirst().mesh(), new Matrix4f().translation(0, 6, 0));
+        map.work(true, DrawnPart.LOOKS);
+        map.work(true, DrawnPart.LOOKS);
+        assertTrue(room.left() < left, "at work on the new one");
+        assertEquals(full, FakeMapCard.count(card.held.get(map.cells)), "and the old one still stands");
+        FakeThing other = new FakeThing(low).with(FakeThing.plate(2, 2, 6, 6, 12), new Matrix4f());
+        map.refresh(Map.of(), List.of(other), low, high);
+        while (map.work(true, DrawnPart.LOOKS)) {
+            // until all is there
+        }
+        assertEquals(4095, room.left());
+        assertTrue(FakeMapCard.count(card.held.get(map.cells)) <= 4 * 25);
+        map.delete();
+        assertEquals(4096, room.left());
+        assertEquals(0, card.held.size());
     }
 
     @Test
