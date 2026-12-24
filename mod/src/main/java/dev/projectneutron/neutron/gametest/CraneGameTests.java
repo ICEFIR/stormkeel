@@ -288,7 +288,9 @@ public final class CraneGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos at = place(helper);
         ResourceLocation id = CRANE.withSuffix("_bad");
-        Machines.learn(id, MACHINE, MOVES.replace("gametest_gantry", id.getPath()), FILE.replace("\"yoke 1\"", "\"yoke 7\""), false);
+        String moves = MOVES.replace("gametest_gantry", id.getPath());
+        whenOver(helper, () -> Machines.learn(id, MACHINE, moves, FILE, true));      // as long as one file of the set is bad no other test could bring its own
+        Machines.learn(id, MACHINE, moves, FILE.replace("\"yoke 1\"", "\"yoke 7\""), false);
         level.setBlockAndUpdate(at, NeutronBlocks.MACHINE_FOOT.get().defaultBlockState());
         MachineFootEntity foot = (MachineFootEntity) level.getBlockEntity(at);
         CompoundTag tag = new CompoundTag();
