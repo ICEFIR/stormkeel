@@ -49,6 +49,7 @@ public final class ServerShip {
     ShipRemoval removal;
     /** What has left the ship and is not in the world yet. */
     final CargoLedger cargo;
+    final ShipHelm helm = new ShipHelm(this);
 
     final Set<ServerPlayer> watchers = new LinkedHashSet<>();
     /** Chunks each watcher has not been sent yet. */
