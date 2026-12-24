@@ -65,17 +65,21 @@ void main() {
     }
     vec3 d = normalize(mat3(toCells) * sunWay);
     float turned = dot(out_, d);
-    if (turned <= 0.087) {
-        discard;   // under five degrees the light only brushes it, and there is no shadow to see
+    // Light that only brushes a face makes no shadow to see. Where the face is known exactly, a low sun may still draw long ones.
+    vec2 brushes = straight ? vec2(0.05, 0.13) : vec2(0.087, 0.3);
+    if (turned <= brushes.x) {
+        discard;
     }
     vec3 o = (toCells * vec4(here, 1.0)).xyz;
     if (straight) {
         vec3 plane = floor(o * 4.0 + 0.5) / 4.0;
         o = mix(o, plane, square * step(abs(o - plane), vec3(0.08)));
     }
-    o += out_ * mix(1.0, 0.2, smoothstep(0.1, 0.4, turned));   // the lower the sun, the farther off the face it starts
+    // Blocks end on the borders of half blocks. A drawn part may end anywhere in one that counts as solid as a whole, and must not shade itself.
+    bool drawn = !straight || any(greaterThan(square * abs(fract(o + 0.5) - 0.5), vec3(0.02)));
+    o += out_ * (drawn ? 1.2 : mix(1.0, 0.2, smoothstep(0.1, 0.4, turned)));   // the lower the sun, the farther off the face it starts
     if (reaches(o, d, 1e6)) {
         discard;
     }
-    colour = vec4(vec3(1.0 - smoothstep(0.087, 0.3, turned)), 1.0);
+    colour = vec4(vec3(1.0 - smoothstep(brushes.x, brushes.y, turned)), 1.0);
 }
