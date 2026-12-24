@@ -11,7 +11,6 @@ from dataclasses import replace
 from functools import lru_cache
 import json
 from pathlib import Path
-from math import hypot
 import re
 from typing import TYPE_CHECKING
 
@@ -30,7 +29,6 @@ LONG = 32     # a shape that reaches further is cut into cubes, or all of a pipe
 MODEL = np.array([(0, 1, 0), (0, 0, 1), (1, 0, 0)], float)    # of a mesh file, see `part_model.GAME`
 WORLD = np.array([(1, 0, 0), (0, 0, 1), (0, -1, 0)], float)   # of a structure file, see `build_check.structure`
 FLIP = np.diag([1.0, -1.0, 1.0])
-SLIVER = 1e-7                # square blocks: a face as small as that shows nothing, and the game takes none without an area
 
 
 def _flipped(mesh: BlockMesh) -> BlockMesh:
@@ -91,17 +89,20 @@ def _quaternion(m: np.ndarray) -> tuple[float, float, float, float]:
     return tuple(float(v) for v in q / np.linalg.norm(q))
 
 
-def _area(p: list[list[float]]) -> float:
-    """Of a flat face with any number of corners."""
+def _has_area(p: list[list[np.float32]]) -> bool:
+    """Whether the game takes a face with these corners. It is reckoned as `MachineFaces.face` does it, in the same order and in single
+    precision, where a narrow face can come out without an area though it has one."""
+    n = [np.float32(0)] * 3
     a = [[x - o for x, o in zip(q, p[0])] for q in p[1:]]
-    n = [sum(u[i] * w[j] - u[j] * w[i] for u, w in zip(a, a[1:])) for i, j in ((1, 2), (2, 0), (0, 1))]
-    return hypot(*n) / 2
+    for u, w in zip(a, a[1:]):
+        n = [n[k] + (u[i] * w[j] + -u[j] * w[i]) for k, (i, j) in enumerate(((1, 2), (2, 0), (0, 1)))]
+    return bool(np.sqrt(n[0] * n[0] + (n[1] * n[1] + n[2] * n[2])) > np.float32(1e-9))
 
 
 def _joined(name: str, models: Mapping[str, tuple[dict[str, str], np.ndarray]]) -> dict[str, str]:
     """The files of many models as one: the numbers of corners go on, the names of materials are told apart by what they show. Each model
-    comes with the place in its own file that is its origin from now on. A sliver of a face that has no area left as it is written is
-    left out: the game would refuse the whole file for it."""
+    comes with the place in its own file that is its origin from now on. A sliver of a face that has no area for the game, as it is
+    written, is left out: the game would refuse the whole file for it."""
     lines, looks, v, vt = [f"mtllib {name}.mtl"], {}, 0, 0
     for shape, (files, middle) in models.items():
         obj, mtl = (next(t for f, t in files.items() if f.endswith(end)) for end in (".obj", ".mtl"))
@@ -120,11 +121,11 @@ def _joined(name: str, models: Mapping[str, tuple[dict[str, str], np.ndarray]]) 
                 has[word == "vt"] += 1
                 if word == "v":
                     line = "v " + " ".join(f"{x + 0.0:.5g}" for x in (np.array(rest.split(), float) - middle).round(5))
-                    known.append([float(x) for x in line.split()[1:]])
+                    known.append([np.float32(x) for x in line.split()[1:]])
                 lines.append(line)
             elif word == "usemtl":
                 lines.append(f"usemtl {mine[rest]}")
-            elif word == "f" and _area([known[int(c.split("/")[0]) - 1] for c in rest.split()]) > SLIVER:
+            elif word == "f" and _has_area([known[int(c.split("/")[0]) - 1] for c in rest.split()]):
                 lines.append("f " + " ".join(f"{int(a) + v}/{int(b) + vt}" for a, b in (c.split("/") for c in rest.split())))
         v, vt = v + has[0], vt + has[1]
     return {f"{name}.obj": "\n".join(lines) + "\n", f"{name}.mtl": "".join(f"newmtl {own}\n{rest}" for rest, own in looks.items())}

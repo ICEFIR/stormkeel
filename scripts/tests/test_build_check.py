@@ -18,7 +18,7 @@ import joins_table
 from block_meshes import blade_parts
 from ship_parts.block_grid import BLADES, FITTED, LINES, ROUNDS, STEP, Blocks, Kind, _outline, reaches
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, adrift, boxes, check, hovering, family, links, read, role, structure, surface, unheld
+from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, Still, adrift, boxes, check, hovering, family, links, read, role, structure, surface, unheld
 from ship_parts.clearance import Matter
 from ship_parts.koldrun_escort import escort
 from ship_parts.koldrun_parts import Ship
@@ -575,6 +575,18 @@ class BuildCheck(unittest.TestCase):
             self.assertTrue(check(p).ok, check(p).text())
             with self.assertRaisesRegex(ValueError, "1 parts would stay behind when she flies: 6 blocks of gun"):
                 structure(p)
+
+    def test_what_carries_nothing_stays_behind_as_well(self) -> None:
+        """The block of a still model, alone or in a row that ends in the air, and a lantern."""
+        model = [Still("neutron:made", "bell", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))]
+        for cells in ([(99, 0, 0)], [(8, 0, 0), (9, 0, 0)], [(6, 2, 0)]):   # the last touches the raft at an edge only
+            p = ship(stills=dict.fromkeys(cells, model))
+            self.assertEqual(1, len(adrift(p)), cells)
+            with self.assertRaisesRegex(ValueError, f"{len(cells)} blocks of the still models"):
+                structure(p)
+        self.assertEqual([], adrift(ship(stills=dict.fromkeys([(6, 0, 0), (7, 0, 0)], model))))
+        with self.assertRaisesRegex(ValueError, "1 blocks of more"):
+            structure(ship(((20, 0, 0), "minecraft:lantern")))
 
     def test_the_gunboat_passes(self) -> None:
         r = check(Placed("gunboat", [(tuple(map(int, c)), s, "gunboat") for c, s in escort().states().items()]))

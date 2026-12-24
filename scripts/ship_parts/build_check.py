@@ -736,10 +736,31 @@ STILL = "neutron:still_model"
 
 def adrift(ship: Placed) -> list[str]:
     """What would stay behind when the ship of a structure file flies off. The file has no joints and no free geometry, so all that
-    moves later has to touch the hull at rest with blocks of its own."""
-    owner = {c: part for c, _, part in ship.blocks} | {c: m.name for m in ship.moving for c in m.blocks}
+    moves later has to touch the hull at rest with blocks of its own. What carries nothing, like a lantern, a fluid or the block of a
+    still model, has to touch her too, or others of its kind that do."""
+    owner = {c: part for c, _, part in ship.blocks} | {c: m.name for m in ship.moving for c in m.blocks} | dict.fromkeys(ship.stills, "the still models")
     cells = {c: s for c, s, _ in ship.blocks} | {c: s for m in ship.moving for c, s in m.blocks.items()}
-    return [f"{len(g):,} blocks of {owner[min(g)]} touch nothing else of {ship.name}, {spot(min(g))}" for g in pieces(cells)[1:]]
+    groups = pieces(cells)
+    hull, light = groups[0] if groups else set(), set(owner).difference(*groups)
+
+    def spread(todo: list[Cell]) -> set[Cell]:
+        found = set()
+        while todo:
+            cell = todo.pop()
+            for n in (beside(cell, axis, way) for axis, way in product(range(3), (-1, 1))):
+                if n in light:
+                    light.remove(n)
+                    found.add(n)
+                    todo.append(n)
+        return found
+
+    spread(list(hull))
+    left = groups[1:]
+    while light:
+        first = min(light)
+        light.remove(first)
+        left.append({first} | spread([first]))
+    return [f"{len(g):,} blocks of {owner[min(g)]} touch nothing else of {ship.name}, {spot(min(g))}" for g in left]
 
 
 def structure(ship: Placed) -> bytes:
