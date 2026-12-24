@@ -118,6 +118,9 @@ KINDS: dict[str, Kind] = {
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine
     "ember": Kind("ember", "neutron:ember_line[glow=dull]"),
     "honey": Kind("honey", "neutron:honeyglass"),
+    # Windings of an electric gun at rest. The barrel lies across their facing, so along x until they are turned. They look out to one side, up or, on a plate that fills the rest of the block, down.
+    "coil": Kind("coil", other="neutron:gun_coil_half[facing=?,along=?,glow=0]"), "coil_up": Kind("coil", other="neutron:gun_coil_half[facing=up,along=?,glow=0]"),
+    "coil_down": Kind("coil", other="neutron:gun_coil[facing=down,along=?,glow=0]"),
     "clearglass": Kind("clearglass", "neutron:clearglass"),   # where one has to see what happens outside
     "amberglass": Kind("amberglass", "neutron:amberglass", other="neutron:amberglass_pane"),   # window glass; one frame runs round a whole window
     "cyan": Kind("cyan", "neutron:quenchglass[axis=?]"),
@@ -565,7 +568,8 @@ COMPASS = ("south", "east", "north", "west")  # game names of SOUTH, EAST, NORTH
 
 # A block id may leave a property open, as in `minecraft:barrel[facing=?]`; these fill it from how the block is placed.
 _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facing in (EAST, WEST) else "z", "half": lambda b: "top" if b.top else "bottom",
-         "orientation": lambda b: COMPASS[b.facing] + "_up", "riser": lambda b: COMPASS[(b.facing + 2) % 4], "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing])}
+         "orientation": lambda b: COMPASS[b.facing] + "_up", "riser": lambda b: COMPASS[(b.facing + 2) % 4], "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing]),
+         "along": lambda b: "z" if b.facing in (EAST, WEST) else "x"}
 
 
 _HANDED = re.compile(r"=((?:inner_|outer_)?)(left|right)\b")   # a hinge, a half of a double chest, a corner of stairs
@@ -774,6 +778,12 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts = [((x, mid, (0, 10 * p)), tile) for x in side] + [((mid, y, z), tile) for y in side for z in ((8 * p, 1), (0, 2 * p))] + [((mid, mid, z), tile) for z in ((0, 3 * p), (7 * p, 11 * p), (15 * p, 1))]
     elif (plain := b.kind.partition("[")[0]) in FURNITURE:
         parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, *(b.kind.partition(f"{word}=")[2].partition(",")[0].rstrip("]") for word in ("facing", "axis")))]
+    elif b.kind == "coil":
+        parts = [((full, (4 * p, 8 * p), full), "iron_black"), (((3 * p, 13 * p), (p / 2, 4 * p), full), tile)]
+    elif b.kind == "coil_up":
+        parts = [((full, full, (8 * p, 12 * p)), "iron_black"), (((3 * p, 13 * p), full, (12 * p, 15.5 * p)), tile)]
+    elif b.kind == "coil_down":
+        parts = [((full, full, (4 * p, 1)), "iron_black"), (((3 * p, 13 * p), full, (p / 2, 4 * p)), tile)]
     elif b.kind == "machine_foot":
         parts = [((full, full, (0, 4 * p)), tile)]
     elif b.kind == "pearl_ladder":   # rungs alone, each let into the wall at both ends
