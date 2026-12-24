@@ -10,6 +10,7 @@ import math
 from typing import Any, NamedTuple
 
 import block_meshes
+import chains
 import gun_shell
 import store_signs
 
@@ -115,6 +116,8 @@ BLOCKS: tuple[Material, ...] = (
     Material("gallery_window", "Gallery Window", ("block", "steep_slope"), _r(6, "PPP", "GLG", "PPP", P=f"{NS}:dusk_plate", G="glass", L="glowstone_dust"), "lights", "dusk_plate", stone_tool=True),
     Material("crystal_panel", "Crystal Panel", ("block", "slab", "upright_slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),
     Material("petal_glass", "Petal Glass", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
+    Material("pearl_chain", "Pearl Chain", ("block",), _r(4, "N", "P", "N", N="gold_nugget", P=f"{NS}:pearl"), "chain", stone_tool=True),
+    Material("crystal_chain", "Crystal Chain", ("block",), _r(4, "N", "C", "N", N="gold_nugget", C=CRYSTAL), "chain", stone_tool=True),
     Material("faeglass", "Fae Glass", ("block", "pane", "steep_slope", "shallow_slope", "diagonal"), _r(8, "QGQ", "GRG", "QGQ", G="glass", Q="quartz", R=CRYSTAL), pane_edge="faeglass_edge", clear=True),
     Material("petal_glass_vein", "Petal Glass Vein", ("block",), _r(8, "PPP", "PLP", "PPP", P=f"{NS}:petal_glass", L="lapis_lazuli"), "vein", clear=True),
     Material("crystal_window", "Crystal Window", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:crystal_panel", G="gold_ingot"), "framed", "coarse_ceramic", light=7),
@@ -155,6 +158,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("teal_canvas", "Teal Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WDW", "WWW", W="cyan_wool", D="black_dye"), tool="axe"),
     Material("ochre_canvas", "Ochre Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WDW", "WWW", W="yellow_wool", D="brown_dye"), tool="axe"),
     Material("red_canvas_seam", "Red Canvas Seam", ("block", "slab", "upright_slab"), _r(8, "CCC", "CSC", "CCC", C=f"{NS}:red_canvas", S="string"), "seam", tool="axe"),
+    Material("studded_steel_chain", "Studded Steel Chain", ("block",), _r(4, "N", "I", "N", N="iron_nugget", I=f"{NS}:bolted_steel"), "chain", stone_tool=True),
     Material("cream_plaster", "Cream Plaster", ("block", "upright_slab"), _r(8, "CSC", "SCS", "CSC", C="calcite", S="smooth_sandstone")),
     Material("oxblood_panel", "Oxblood Panel", ("block",), _r(8, "PPP", "PDP", "PPP", P="dark_oak_planks", D="red_dye"), tool="axe"),
     Material("deepslate_tile", "Deepslate Tile", ("upright_slab",), base="minecraft:deepslate_tiles", cut_skin="minecraft:block/deepslate_tiles"),
@@ -857,24 +861,9 @@ def _ladder(m: Material) -> tuple[Json, dict[str, Json]]:
 
 
 def _chain(m: Material) -> Json:
-    """Two links to a block, crossed and hooked into each other, each 9 wide and 10 high of bars 3 thick. The end of the second one that would reach
-    into the block above lies at the foot of this one instead: so a run of chain has no seam, and nothing stands out at its upper end."""
-    near, bar, mid, far = (3.5, 6.5), 3, (6.5, 9.5), (9.5, 12.5)
-    light, dark = [8, 0, 11, 3], [12, 0, 15, 3]
-    def box(x: tuple[float, float], y: tuple[float, float], z: tuple[float, float], hidden: str = "") -> Json:
-        upright = {f: [0, 16 - y[1], bar, 16 - y[0]] for f in _SIDES}
-        return {"from": [x[0], y[0], z[0]], "to": [x[1], y[1], z[1]], "faces": {f: {"texture": "#side", "uv": uv} for f, uv in (upright | {"up": light, "down": dark}).items() if f not in hidden.split()}}
-    def end(low: float, high: float, hidden: str, first: float) -> Json:
-        """The middle piece of a link's end, from the row `first` of the picture of a bar that lies level."""
-        piece = box(mid, (low, high), mid, hidden)
-        for f in _SIDES:
-            if f in piece["faces"]:
-                piece["faces"][f]["uv"] = [4, first, 7, first + high - low]
-        return piece
-    parts = [box(x, (0, 10), mid) for x in (near, far)] + [box(mid, (8, 16), z) for z in (near, far)]       # the sides of both links
-    parts += [box(mid, (0, 2), near, "south"), box(mid, (0, 2), far, "north")]                               # the head of the second link of the block below
-    parts += [end(0, 3, "east west", 0), end(7, 8, "east west up", 2), end(10, 11, "north south down", 0), end(15, 16, "north south", 2)]   # between 8 and 10 both links fill it, and nobody sees it
-    return {"parent": "minecraft:block/block", "textures": {"side": _tex(m.id), "particle": _tex(m.id)}, "elements": parts}
+    """Its shape is in `chains`."""
+    inks = {"side": m.id} if m.id == "dark_iron_chain" else {ink: m.id + chains.TEXTURE[ink] for ink in dict.fromkeys(b.ink for b in chains.boxes(m.id))}
+    return {"parent": "minecraft:block/block", "textures": {k: _tex(v) for k, v in (inks | {"particle": m.id}).items()}, "elements": chains.elements(m.id)}
 
 
 def _hung(m: Material, parts: list[Json], dust: str) -> tuple[Json, dict[str, Json]]:

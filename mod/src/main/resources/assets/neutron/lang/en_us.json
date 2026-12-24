@@ -361,5 +361,8 @@
   "block.neutron.dark_iron_upright_slab": "Dark Iron Upright Slab",
   "block.neutron.worn_iron_slab": "Worn Iron Slab",
   "block.neutron.drive_control": "Drive Control",
-  "block.neutron.dark_iron_chain": "Dark Iron Chain"
+  "block.neutron.dark_iron_chain": "Dark Iron Chain",
+  "block.neutron.pearl_chain": "Pearl Chain",
+  "block.neutron.crystal_chain": "Crystal Chain",
+  "block.neutron.studded_steel_chain": "Studded Steel Chain"
 }

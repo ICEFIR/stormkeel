@@ -17,6 +17,7 @@ import struct
 
 import numpy as np
 
+import chains
 from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
@@ -218,7 +219,7 @@ def boxes(state: str) -> list[np.ndarray]:
     elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
         out = [((turns + 2) % 4, flat, (13, 16), flat)]
     elif kin == "chain":
-        thin = (4, 12) if state.startswith("neutron:dark_iron_chain") else (7, 9)
+        thin = {9: (4, 12), 5: (6, 10), 4: (6, 10)}.get(chains.WIDTH.get(state.partition("[")[0].removeprefix("neutron:")), (7, 9))
         out = [(0, *((flat if a == s["axis"] else thin) for a in "xzy"))]
     else:
         out = []

@@ -79,6 +79,9 @@
     "neutron:dark_iron_slab",
     "neutron:dark_iron_upright_slab",
     "neutron:worn_iron_slab",
-    "neutron:dark_iron_chain"
+    "neutron:dark_iron_chain",
+    "neutron:pearl_chain",
+    "neutron:crystal_chain",
+    "neutron:studded_steel_chain"
   ]
 }

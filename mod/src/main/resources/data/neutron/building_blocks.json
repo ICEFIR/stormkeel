@@ -1093,6 +1093,26 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:pearl_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:crystal_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:faeglass": {
       "default": {},
       "light": {
@@ -1893,6 +1913,16 @@
       },
       "tool": "axe",
       "stone_tool": false
+    },
+    "neutron:studded_steel_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
     },
     "neutron:cream_plaster": {
       "default": {},
@@ -3813,6 +3843,26 @@
       "result": "neutron:petal_glass_panel",
       "count": 16
     },
+    "neutron:pearl_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:gold_nugget",
+        "neutron:pearl",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:pearl_chain",
+      "count": 4
+    },
+    "neutron:crystal_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:gold_nugget",
+        "neutron:resonant_crystal",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:crystal_chain",
+      "count": 4
+    },
     "neutron:faeglass": {
       "width": 3,
       "grid": [
@@ -4918,6 +4968,16 @@
       ],
       "result": "neutron:red_canvas_seam_upright_slab",
       "count": 2
+    },
+    "neutron:studded_steel_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:iron_nugget",
+        "neutron:bolted_steel",
+        "minecraft:iron_nugget"
+      ],
+      "result": "neutron:studded_steel_chain",
+      "count": 4
     },
     "neutron:cream_plaster": {
       "width": 3,

@@ -944,22 +944,24 @@ public final class BuildingBlockGameTests {
 
     /** State by state the game's chain, along every axis and under water, but as wide as its links. */
     @GameTest(template = "empty")
-    public static void theDarkIronChainIsAChain(GameTestHelper helper) {
-        Block chain = BuildingBlocks.DARK_IRON_CHAIN.get();
-        helper.assertTrue(chain.getStateDefinition().getProperties().equals(Blocks.CHAIN.getStateDefinition().getProperties()), "its states differ from a chain's");
+    public static void theChainsOfThePeoplesAreChains(GameTestHelper helper) {
+        Map<Block, Integer> chains = Map.of(BuildingBlocks.DARK_IRON_CHAIN.get(), 9, BuildingBlocks.STUDDED_STEEL_CHAIN.get(), 9, BuildingBlocks.PEARL_CHAIN.get(), 5, BuildingBlocks.CRYSTAL_CHAIN.get(), 4);
         BlockPos middle = new BlockPos(2, 2, 2), at = helper.absolutePos(middle);
-        for (Direction.Axis axis : Direction.Axis.values()) {
-            for (boolean wet : new boolean[] {false, true}) {
-                BlockState state = chain.defaultBlockState().setValue(BlockStateProperties.AXIS, axis).setValue(BlockStateProperties.WATERLOGGED, wet), thin = Blocks.CHAIN.withPropertiesOf(state);
-                helper.getLevel().setBlock(at, state, Block.UPDATE_CLIENTS);
-                helper.assertTrue(helper.getBlockState(middle) == state && state.getFluidState().equals(thin.getFluidState()) && state.getSoundType() == thin.getSoundType() && state.isSolid() == thin.isSolid(), state + " is not as " + thin);
-                AABB box = state.getShape(helper.getLevel(), at).bounds();
-                for (Direction.Axis way : Direction.Axis.values()) {
-                    helper.assertTrue(box.min(way) == (way == axis ? 0 : 3.5 / 16) && box.max(way) == (way == axis ? 1 : 12.5 / 16), state + " fills " + box);
+        chains.forEach((chain, width) -> {
+            helper.assertTrue(chain.getStateDefinition().getProperties().equals(Blocks.CHAIN.getStateDefinition().getProperties()), "its states differ from a chain's");
+            for (Direction.Axis axis : Direction.Axis.values()) {
+                for (boolean wet : new boolean[] {false, true}) {
+                    BlockState state = chain.defaultBlockState().setValue(BlockStateProperties.AXIS, axis).setValue(BlockStateProperties.WATERLOGGED, wet), thin = Blocks.CHAIN.withPropertiesOf(state);
+                    helper.getLevel().setBlock(at, state, Block.UPDATE_CLIENTS);
+                    helper.assertTrue(helper.getBlockState(middle) == state && state.getFluidState().equals(thin.getFluidState()) && state.getSoundType() == thin.getSoundType() && state.isSolid() == thin.isSolid(), state + " is not as " + thin);
+                    AABB box = state.getShape(helper.getLevel(), at).bounds();
+                    for (Direction.Axis way : Direction.Axis.values()) {
+                        helper.assertTrue(box.min(way) == (way == axis ? 0 : (8 - width / 2.0) / 16) && box.max(way) == (way == axis ? 1 : (8 + width / 2.0) / 16), state + " fills " + box);
+                    }
+                    helper.getLevel().setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                 }
-                helper.getLevel().setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             }
-        }
+        });
         helper.succeed();
     }
 

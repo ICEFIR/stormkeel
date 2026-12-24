@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "neutron:block/studded_steel_chain",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y": {
+      "model": "neutron:block/studded_steel_chain"
+    },
+    "axis=z": {
+      "model": "neutron:block/studded_steel_chain",
+      "x": 90
+    }
+  }
+}

@@ -123,7 +123,10 @@ public final class BuildingBlocks {
     public static final DeferredBlock<WallSignBlock> CHALK_MARKS = add("chalk_marks", p -> new WallSignBlock(0.5, p), () -> small(SoundType.CALCITE));
     public static final DeferredBlock<WallSignBlock> TOOL_BOARD = add("tool_board", p -> new WallSignBlock(4, p), () -> small(SoundType.WOOD).ignitedByLava());
     /** The game's chain with links half a block wide, two to a block. */
-    public static final DeferredBlock<HeavyChainBlock> DARK_IRON_CHAIN = add("dark_iron_chain", HeavyChainBlock::new, () -> metal(MapColor.COLOR_BLACK, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    public static final DeferredBlock<HeavyChainBlock> DARK_IRON_CHAIN = add("dark_iron_chain", p -> new HeavyChainBlock(9, p), () -> metal(MapColor.COLOR_BLACK, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    public static final DeferredBlock<HeavyChainBlock> STUDDED_STEEL_CHAIN = add("studded_steel_chain", p -> new HeavyChainBlock(9, p), () -> metal(MapColor.COLOR_GRAY, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    public static final DeferredBlock<HeavyChainBlock> PEARL_CHAIN = add("pearl_chain", p -> new HeavyChainBlock(5, p), () -> metal(MapColor.QUARTZ, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    public static final DeferredBlock<HeavyChainBlock> CRYSTAL_CHAIN = add("crystal_chain", p -> new HeavyChainBlock(4, p), () -> metal(MapColor.COLOR_LIGHT_BLUE, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
     /** Ladders are the game's own of another make: its shape, its hold on the wall and its water are the same, and they break by hand as it does. */
     public static final DeferredBlock<LadderBlock> DARK_IRON_LADDER =
         add("dark_iron_ladder", LadderBlock::new, () -> ladder(MapColor.METAL, SoundType.NETHERITE_BLOCK));
