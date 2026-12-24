@@ -99,6 +99,8 @@ public final class ShipRamGameTests {
                         helper.assertTrue(target(rammer).push(middle, new Vec3(impulse / parts, 0, 0)), "push");
                     }
                 })
+                .thenIdle(1)
+                .thenWaitUntil(() -> helper.assertTrue(!ServerShips.get().fleet(rammer.world).hasPushes(rammer), "the push waits for the ground"))
                 .thenIdle((int) (20 * gap / speed) + 40);
         }
 
