@@ -30,6 +30,8 @@
   "item.neutron.emp_launcher": "EMP Pulse Launcher",
   "item.neutron.neutron_blueprint": "Neutron Airship Blueprint",
   "subtitles.neutron.weapon.leviathan_cannon": "Leviathan cannon fires",
+  "subtitles.neutron.weapon.great_gun_near": "Great gun fires",
+  "subtitles.neutron.weapon.great_gun_far": "Great gun rolls in the distance",
   "subtitles.neutron.weapon.leviathan_distant": "Distant Leviathan thunder rolls",
   "subtitles.neutron.weapon.railgun_fire": "Railgun cracks",
   "subtitles.neutron.weapon.swarm_missile_launch": "Missile salvo launches",

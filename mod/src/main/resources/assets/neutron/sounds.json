@@ -227,5 +227,27 @@
       "neutron:weapon/aa_flak_airburst_1",
       "neutron:weapon/aa_flak_airburst_2"
     ]
+  },
+  "weapon.great_gun_near": {
+    "subtitle": "subtitles.neutron.weapon.great_gun_near",
+    "sounds": [
+      {
+        "name": "neutron:weapon/great_gun_near_1",
+        "volume": 1.0
+      }
+    ]
+  },
+  "weapon.great_gun_far": {
+    "subtitle": "subtitles.neutron.weapon.great_gun_far",
+    "sounds": [
+      {
+        "name": "neutron:weapon/great_gun_far_1",
+        "volume": 0.49
+      },
+      {
+        "name": "neutron:weapon/great_gun_far_2",
+        "volume": 0.452
+      }
+    ]
   }
 }

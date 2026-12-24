@@ -14,6 +14,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -25,14 +26,12 @@ final class MuzzleBlast {
     private static final float WRITTEN_FOR = 0.8f;
     /** It is heard this many blocks away for each block of its bore. */
     private static final float HEARD = 640.0f;
-    /** From the first of these to the second its crack goes over into the roll that is all one hears from afar. */
-    static final double ROLLS_FROM = 80.0, ONLY_ROLLS = 140.0;
-    /** Of the loudest there is: three guns together must not be cut off. */
-    private static final float LOUD = 0.7f;
+    /** From the first of these to the second the near sound of a great gun goes over into the one from afar. */
+    static final double ONLY_NEAR = 64.0, ONLY_FAR = 120.0;
     /** More shots than this in one tick share the smoke and thunder of so many. */
     private static final int WHOLE = 12;
-    /** Blocks in a tick. */
-    private static final double SPEED_OF_SOUND = 17.0;
+    /** Blocks in a tick, which are 343 in a second. */
+    private static final double SPEED_OF_SOUND = 17.15;
 
     private MuzzleBlast() {}
 
@@ -44,7 +43,7 @@ final class MuzzleBlast {
     static void show(ClientLevel level, Vec3 muzzle, Vec3 way, GunTuning.Bore bore, float part) {
         float caliber = bore.caliber();
         if (level.random.nextFloat() < part) {
-            thunder(level.random, muzzle, caliber);
+            thunder(muzzle, caliber);
         }
         level.addAlwaysVisibleParticle(ParticleTypes.FLASH, true, muzzle.x, muzzle.y, muzzle.z, 0.0, 0.0, 0.0);
         if (caliber >= GREAT) {
@@ -114,18 +113,24 @@ final class MuzzleBlast {
 
     // --- Thunder ---
 
-    /** Minecraft lets a sound fade out over a few blocks, so how loud it is here is worked out by ourselves. */
-    private static void thunder(RandomSource random, Vec3 muzzle, float caliber) {
+    /**
+     * Minecraft lets a sound fade out over a few blocks, so how loud it is here is worked out by ourselves. Several guns of one battery are not made
+     * one: their own sounds add up to the salvo.
+     */
+    private static void thunder(Vec3 muzzle, float caliber) {
         double distance = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceTo(muzzle);
-        double loud = LOUD * (1.0 - distance / (HEARD * caliber)), far = caliber >= GREAT ? far(distance) : 0.0;
-        // Several guns of one battery are not one sound played over itself.
-        float pitch = (caliber >= GREAT ? 1.0f : 1.45f) * (0.96f + 0.08f * random.nextFloat());
-        sound(NativeSimBridge.SOUND_LEVIATHAN_CANNON, muzzle, loud * (1.0 - far), pitch, late(distance));
-        sound(NativeSimBridge.SOUND_LEVIATHAN_DISTANT, muzzle, loud * far, pitch, late(distance));
+        double loud = 1.0 - distance / (HEARD * caliber);
+        int late = late(distance);
+        if (caliber < GREAT) {
+            sound(NeutronSounds.bySoundId(NativeSimBridge.SOUND_LEVIATHAN_CANNON), muzzle, 0.7 * loud, 1.45f, late);
+            return;
+        }
+        double turn = Math.PI / 2.0 * far(distance);
+        sound(NeutronSounds.GREAT_GUN_NEAR.get(), muzzle, loud * Math.cos(turn), 1.0f, late);
+        sound(NeutronSounds.GREAT_GUN_FAR.get(), muzzle, loud * Math.sin(turn), 1.0f, late);
     }
 
-    private static void sound(int id, Vec3 at, double loud, float pitch, int late) {
-        SoundEvent sound = NeutronSounds.bySoundId(id);
+    private static void sound(@Nullable SoundEvent sound, Vec3 at, double loud, float pitch, int late) {
         if (sound != null && loud > 0.01) {
             Minecraft.getInstance().getSoundManager().playDelayed(new SimpleSoundInstance(
                 sound.getLocation(), SoundSource.BLOCKS, (float) loud, pitch, SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.NONE, at.x, at.y, at.z, false
@@ -133,12 +138,12 @@ final class MuzzleBlast {
         }
     }
 
-    /** How much of the sound is the roll from afar. */
+    /** How far the near sound has gone over into the far one: 0 not yet, 1 altogether. It begins and ends softly. */
     static double far(double distance) {
-        return Mth.clamp((distance - ROLLS_FROM) / (ONLY_ROLLS - ROLLS_FROM), 0.0, 1.0);
+        return (1.0 - Math.cos(Math.PI * Mth.clamp((distance - ONLY_NEAR) / (ONLY_FAR - ONLY_NEAR), 0.0, 1.0))) / 2.0;
     }
 
     static int late(double distance) {
-        return (int) (distance / SPEED_OF_SOUND);
+        return (int) Math.round(distance / SPEED_OF_SOUND);
     }
 }

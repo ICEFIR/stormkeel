@@ -17,11 +17,11 @@ final class MuzzleBlastTest {
 
     @Test
     void aGreatGunRollsFromAfarAndComesLate() {
-        assertEquals(0.0, MuzzleBlast.far(MuzzleBlast.ROLLS_FROM));
-        assertEquals(0.5, MuzzleBlast.far((MuzzleBlast.ROLLS_FROM + MuzzleBlast.ONLY_ROLLS) / 2.0), 1e-9);
-        assertEquals(1.0, MuzzleBlast.far(MuzzleBlast.ONLY_ROLLS));
-        assertEquals(0, MuzzleBlast.late(10.0));
-        assertEquals(20, MuzzleBlast.late(340.0));
+        assertEquals(0.0, MuzzleBlast.far(MuzzleBlast.ONLY_NEAR));
+        assertEquals(0.5, MuzzleBlast.far((MuzzleBlast.ONLY_NEAR + MuzzleBlast.ONLY_FAR) / 2.0), 1e-9);
+        assertEquals(1.0, MuzzleBlast.far(MuzzleBlast.ONLY_FAR));
+        assertEquals(0, MuzzleBlast.late(8.0));
+        assertEquals(20, MuzzleBlast.late(343.0));
     }
 
     @Test
