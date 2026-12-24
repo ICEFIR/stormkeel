@@ -4,7 +4,7 @@
   "loader": "neoforge:obj",
   "model": "neutron:models/block/clock_face_hour_4.obj",
   "textures": {
-    "rim": "neutron:block/riveted_bronze",
+    "rim": "neutron:block/clock_rim",
     "dial": "neutron:block/clock_dial",
     "hand": "neutron:block/clock_hand",
     "particle": "neutron:block/riveted_bronze"
