@@ -56,12 +56,14 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
     vec3 away = mix(vec3(0.77, 0.84, 0.96), vec3(0.92, 0.94, 0.97), smoothstep(0.62, 0.82, most));
     vec3 day = face(lit, reached, away, vec3(0.58, 0.65, 0.78), vec3(1.16, 1.09, 0.99));
     vec3 evening = face(lit, reached, vec3(1.09, 1.03, 1.06), vec3(0.72, 0.75, 0.83), mix(vec3(1.25, 1.10, 1.00), vec3(1.95, 1.28, 0.64), lit * lit));
-    // White takes on more of the evening than anything else: what looks up lies under the rose sky, what faces the sun turns to gold.
+    // White takes on more of the evening than anything else: what looks up lies under the rose sky, what faces the sun turns a pale peach.
+    // Any stronger, and the edges of the plates would read as gold trim.
     float bright = smoothstep(0.38, 0.65, most);
-    vec3 gilded = mix(vec3(2.50, 1.75, 0.66), vec3(1.95, 1.50, 0.72), bright);
-    vec3 pearl = face(lit, reached, vec3(1.09, 1.03, 1.06), vec3(0.72, 0.75, 0.83), mix(vec3(1.25, 1.10, 1.00), gilded, lit * lit));
+    vec3 peach = mix(vec3(2.60, 1.92, 1.42), vec3(1.95, 1.55, 1.24), bright);
+    vec3 pearl = face(lit, reached, vec3(1.09, 1.03, 1.06), vec3(0.72, 0.75, 0.83), mix(vec3(1.25, 1.10, 1.00), peach, lit * lit));
     pearl = mix(pearl, mix(vec3(0.86, 0.88, 0.97), vec3(1.65, 1.22, 1.19), reached), top * (1.0 - lit * lit));
-    evening = mix(evening, pearl, pale * mix(0.3, 1.0, smoothstep(0.2, 0.42, most)));
+    float takes = max(smoothstep(0.2, 0.42, most), smoothstep(0.12, 0.30, most) * lit * lit * reached * (1.0 - top));
+    evening = mix(evening, pearl, pale * mix(0.3, 1.0, takes));
     vec3 moon = face(lit, reached, vec3(1.35, 1.50, 1.38), vec3(1.30, 1.46, 1.36), vec3(2.25, 2.50, 2.05));
     // That much green is there to calm the violet the game paints at night; on grey and brass it would show as green.
     float blue = (c.b - c.r) / max(most, 0.001);
