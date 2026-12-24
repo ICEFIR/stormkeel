@@ -18,8 +18,13 @@ vec3 place(vec2 there) {
     return vec3((there * 2.0 - 1.0) * lens.xy, -1.0) * far;
 }
 
+// Half the size of the picture: a point lies on the corner between four of its pixels, and rounding must not choose anew for each row.
+vec2 mid() {
+    return (floor(at / pixel + 0.25) + 0.5) * pixel;
+}
+
 vec3 along(vec3 here, vec2 by) {
-    vec3 on = place(at + by) - here, back = here - place(at - by);
+    vec3 on = place(mid() + by) - here, back = here - place(mid() - by);
     return dot(on, on) < dot(back, back) ? on : back;
 }
 
@@ -51,10 +56,10 @@ bool reaches(vec3 o, vec3 d, float reach) {
 }
 
 void main() {
-    if (textureLod(depths, at, 0.0).r == 1.0) {
+    if (textureLod(depths, mid(), 0.0).r == 1.0) {
         discard;
     }
-    vec3 here = place(at), d = normalize(mat3(toCells) * sunWay), o = (toCells * vec4(here, 1.0)).xyz;
+    vec3 here = place(mid()), d = normalize(mat3(toCells) * sunWay), o = (toCells * vec4(here, 1.0)).xyz;
     // Most of the picture has nothing to do with this ship: whoever does not even see her box towards the light is done.
     vec3 slow = 1.0 / mix(d, vec3(1e-4), lessThan(abs(d), vec3(1e-4))), a = (-2.0 - o) * slow, b = (size + 2.0 - o) * slow, near = min(a, b), far = max(a, b);
     if (min(far.x, min(far.y, far.z)) < max(max(near.x, max(near.y, near.z)), 0.0)) {

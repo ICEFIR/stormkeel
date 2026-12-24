@@ -105,25 +105,36 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
         return around.light(around(turn, from, reach), new Vec3(from.x + middle.x, from.y + middle.y, from.z + middle.z));
     }
 
-    /** One stiff piece of a wing: how it is turned, where it turns from the foot's corner, and the light on it. */
+    /** One stiff piece of a wing: how it is turned, where it turns from the foot's corner, how many rows it reaches out, and how far along it its middle is. */
+    record Stiff(WingMesh mesh, Quaternionf turn, Vector3d at, int rows, float half) {}
+
+    /** The same with the light on it. */
     private record Piece(WingMesh mesh, Quaternionf turn, Vector3f at, int light) {}
 
     /** All that the finished faces of a wing at rest depend on. */
     private record Look(int heard, Direction out, Pose pose, double opened, List<Integer> light) {}
 
-    private static List<Piece> pieces(ModuleFootEntity foot, double opened) {
-        Vector3d corner = new Vector3d(foot.getBlockPos().getX(), foot.getBlockPos().getY(), foot.getBlockPos().getZ());
-        Quaternionf still = new Quaternionf(WingShape.frame(foot.wing().out(), foot.wing().pose().roll()));
-        ShipLight.Around around = ShipLight.Around.of(foot.getLevel(), foot.getBlockPos());
-        List<Piece> pieces = new ArrayList<>(3);
-        pieces.add(new Piece(DRUM, still, new Vector3f(0.5f, 0.5f, 0.5f), light(around, new Quaternionf(still).rotateX((float) Math.PI / 2), new Vector3d(corner).add(0.5, 0.5, 0.5), 4, 1.5f)));
+    /** The drum, then the blades there are. */
+    static List<Stiff> stiff(ModuleFootEntity foot, double opened) {
+        List<Stiff> pieces = new ArrayList<>(3);
+        pieces.add(new Stiff(DRUM, new Quaternionf(WingShape.frame(foot.wing().out(), foot.wing().pose().roll())), new Vector3d(0.5, 0.5, 0.5), 4, 1.5f));
         for (boolean lower : new boolean[] {false, true}) {
             int rows = foot.wing().rows(lower);
             if (rows > 0) {
-                Quaternionf turn = new Quaternionf(WingShape.turn(foot.wing().out(), foot.wing().pose(), lower, opened));
                 Vector3d hinge = WingShape.hinge(foot.wing().out(), foot.wing().pose(), lower).add(0.5, 0.5, 0.5);
-                pieces.add(new Piece(blade(rows, foot.wing().tip(lower)), turn, new Vector3f((float) hinge.x, (float) hinge.y, (float) hinge.z), light(around, turn, hinge.add(corner), rows, (rows + (foot.wing().tip(lower) ? 2 : 1)) / 2f)));
+                pieces.add(new Stiff(blade(rows, foot.wing().tip(lower)), new Quaternionf(WingShape.turn(foot.wing().out(), foot.wing().pose(), lower, opened)), hinge, rows, (rows + (foot.wing().tip(lower) ? 2 : 1)) / 2f));
             }
+        }
+        return pieces;
+    }
+
+    private static List<Piece> pieces(ModuleFootEntity foot, double opened) {
+        Vector3d corner = new Vector3d(foot.getBlockPos().getX(), foot.getBlockPos().getY(), foot.getBlockPos().getZ());
+        ShipLight.Around around = ShipLight.Around.of(foot.getLevel(), foot.getBlockPos());
+        List<Piece> pieces = new ArrayList<>(3);
+        for (Stiff piece : stiff(foot, opened)) {
+            Quaternionf along = piece.mesh == DRUM ? new Quaternionf(piece.turn).rotateX((float) Math.PI / 2) : piece.turn;
+            pieces.add(new Piece(piece.mesh, piece.turn, new Vector3f((float) piece.at.x, (float) piece.at.y, (float) piece.at.z), light(around, along, new Vector3d(corner).add(piece.at), piece.rows, piece.half)));
         }
         return pieces;
     }

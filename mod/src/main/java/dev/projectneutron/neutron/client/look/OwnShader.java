@@ -5,6 +5,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -37,6 +38,11 @@ public final class OwnShader {
     }
 
     public static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        SWITCH.rest();
+    }
+
+    /** Machines and still models have been read anew: no shadow may show the old ones. On the thread that draws. */
+    public static void onReload(ResourceManager files) {
         SWITCH.rest();
     }
 

@@ -4,6 +4,8 @@ package dev.projectneutron.neutron.client.look;
 final class MapRoom {
     /** Bytes on the graphics card for all maps, and as many beside them in the game's own memory. Eight flagships in half blocks take about 25 million. */
     static final long ALL = 32L << 20;
+    /** Sections that drawn parts of all ships may hold beside that, 4 KiB each. */
+    static final int PARTS = 4096;
     /** Two cells of a map are so many blocks: at best its cells are half blocks. */
     private static final int[] SCALES = {1, 2, 4, 8};
 

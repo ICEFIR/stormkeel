@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.client.look;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import net.minecraft.core.BlockPos;
@@ -40,10 +41,10 @@ class ShipMapTest {
         };
         for (int scale : new int[] {1, 2, 4, 8}) {
             FakeMapCard card = new FakeMapCard();
-            ShipMap map = new ShipMap(card, new BlockPos(-33, -40, 18), new BlockPos(-1, 3, 40), scale);
-            map.refresh(Map.of(ChunkPos.asLong(-2, 1), column));
+            ShipMap map = new ShipMap(card, new DrawnPart.Room(0), new BlockPos(-33, -40, 18), new BlockPos(-1, 3, 40), scale);
+            map.refresh(Map.of(ChunkPos.asLong(-2, 1), column), List.of(), BlockPos.ZERO, BlockPos.ZERO);
             while (map.hasWork()) {
-                map.readOne();
+                map.work(true, 0);
             }
             FakeMapCard.Texture cells = card.held.get(map.cells), coarse = card.held.get(map.coarse);
             for (int x = 0; x < 48 * 2 / scale; x++) {
