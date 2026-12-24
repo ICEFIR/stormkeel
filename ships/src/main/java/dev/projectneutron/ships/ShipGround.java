@@ -9,6 +9,7 @@ import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -38,6 +39,10 @@ final class ShipGround {
      */
     private static final double REACH = 12;
     private static final double REACH_PER_SPEED = 0.3;
+    /** The engine holds a ship at rest that has unknown ground nearer than this, in blocks. A little more than its own rule asks. */
+    private static final double HELD = 6.5;
+    /** Metres per second at which a ship may always move away. */
+    private static final double CREEP = 2;
     /** Farther than that from every ship, it is forgotten. */
     private static final double SPARE = 32;
     /** No ship needs more than this at once. A faster one waits now and then. */
@@ -134,25 +139,46 @@ final class ShipGround {
         return missing != null && missing.test(ChunkPos.asLong(x, z)) ? null : level.getChunkSource().getChunkNow(x, z);
     }
 
-    /**
-     * How far a ship can go this way until it needs land that is not loaded, at most the given distance. All the land on that
-     * way is asked for. Height does not matter: whoever is aboard needs the land below too, however high they fly.
-     *
-     * @param along the velocity, in metres per second
-     * @param soon  how fast it is meant to get. The faster, the more land beside its way it needs, so that is asked for now
-     */
-    double freeWay(AABB box, Vec3 along, double soon, double far) {
-        return freeWay(box, along, soon, far, true);
+    /** How far a ship can go to each side until it needs land that is not loaded, and how fast it may be so close to such land. */
+    static final class Room {
+        /** Blocks towards +x, -x, +z and -z. Without an end if nothing is missing on its way. */
+        final double[] ways = new double[4];
+        /** Metres per second, whichever way. The engine wants to know more ground around a faster ship. */
+        double speed;
+
+        void clear() {
+            Arrays.fill(ways, Double.POSITIVE_INFINITY);
+            speed = Double.POSITIVE_INFINITY;
+        }
+
+        private void end(boolean alongX, boolean up, double blocks) {
+            int way = (alongX ? 0 : 2) + (up ? 0 : 1);
+            ways[way] = Math.min(ways[way], blocks);
+        }
     }
 
-    private double freeWay(AABB box, Vec3 along, double soon, double far, boolean ask) {
+    /**
+     * Adds what ends the way of a ship in this direction, and asks for all the land on it. Land is missing for a side only if
+     * the ship would come nearer to it: whatever leads away or along it stays free. The ship counts as large as it is when it
+     * turns, so turning never brings it nearer. Height does not matter: whoever is aboard needs the land below too, however
+     * high they fly.
+     *
+     * @param radius from the middle of the hull to its furthest corner
+     * @param along  the direction, as long as the ship is fast, in metres per second
+     * @param soon   how fast it is meant to get. The faster, the more land beside its way it needs, so that is asked for now
+     */
+    void look(AABB hull, double radius, Vec3 along, double soon, double far, Room room) {
+        look(hull, radius, along, soon, far, room, true);
+    }
+
+    private void look(AABB hull, double radius, Vec3 along, double soon, double far, Room room, boolean ask) {
         double speed = along.horizontalDistance();
         double x = speed < 0.01 ? 0 : along.x / speed;
         double z = speed < 0.01 ? 0 : along.z / speed;
-        AABB near = new Need(box, along.length()).near();
-        AABB wide = new Need(box, Math.max(soon, along.length())).near();
+        Vec3 middle = hull.getCenter();
+        AABB rest = new AABB(middle, middle).inflate(radius + REACH);
+        AABB wide = new Need(hull, Math.max(soon, along.length())).near().minmax(rest);
         AABB way = wide.expandTowards(x * far, 0, z * far);
-        double free = far;
         for (int cz = Mth.floor(way.minZ) >> 4; cz <= Mth.floor(way.maxZ) >> 4; cz++) {
             for (int cx = Mth.floor(way.minX) >> 4; cx <= Mth.floor(way.maxX) >> 4; cx++) {
                 if (reaches(wide, cx, cz, x, z, far) < 0) {
@@ -165,13 +191,43 @@ final class ShipGround {
                         missing.test(at.toLong()); // The slow disk begins with it now.
                     }
                 }
-                double first = reaches(near, cx, cz, x, z, far);
-                if (first >= 0 && first < free && chunkNow(cx, cz) == null) {
-                    free = first;
+                if (chunkNow(cx, cz) == null) {
+                    end(hull, rest, cx * 16, cz * 16, x, z, reaches(rest, cx, cz, x, z, far) >= 0, room);
                 }
             }
         }
-        return free;
+    }
+
+    /**
+     * One missing chunk.
+     *
+     * @param rest where no missing land may be when the ship is at rest
+     * @param met  whether that comes to the chunk on the way of the ship, in the direction x, z
+     */
+    private static void end(AABB hull, AABB rest, double chunkX, double chunkZ, double x, double z, boolean met, Room room) {
+        Vec3 middle = hull.getCenter();
+        boolean east = chunkX + 8 > middle.x;
+        boolean south = chunkZ + 8 > middle.z;
+        double hullX = apart(hull.minX, hull.maxX, chunkX);
+        double hullZ = apart(hull.minZ, hull.maxZ, chunkZ);
+        room.speed = Math.min(room.speed, Math.max(CREEP, (Math.max(hullX, hullZ) - HELD) / REACH_PER_SPEED));
+        double restX = apart(rest.minX, rest.maxX, chunkX);
+        double restZ = apart(rest.minZ, rest.maxZ, chunkZ);
+        if (restX == 0 && restZ == 0) {
+            // Nearer than it should ever be. If it lies under the hull, the side counts to which its middle lies.
+            boolean alongX = hullX != hullZ ? hullX > hullZ
+                : Math.abs(chunkX + 8 - middle.x) / hull.getXsize() > Math.abs(chunkZ + 8 - middle.z) / hull.getZsize();
+            room.end(alongX, alongX ? east : south, 0);
+        } else if (met) {
+            // The side counts that is closed last. Along the other one the ship is beside the chunk by then.
+            boolean alongX = restZ == 0 || restX > 0 && restX / Math.abs(x) > restZ / Math.abs(z);
+            room.end(alongX, alongX ? east : south, alongX ? restX : restZ);
+        }
+    }
+
+    /** Between a side of a box and a chunk, along one axis. */
+    private static double apart(double min, double max, double chunk) {
+        return Math.max(0, Math.max(chunk - max, min - chunk - 16));
     }
 
     /** After how far a box that moves this way touches a chunk, or below 0 if it never does. */
@@ -192,7 +248,10 @@ final class ShipGround {
             int z = Mth.floor(at.z) >> 4;
             line.append(chunkNow(x, z) != null ? '+' : level.getChunkSource().getChunkNow(x, z) != null ? '*' : '-');
         }
-        return "free way " + freeWay(box, along, 0, 400, false) + " of 400, " + line + ", tickets " + tickets.size() + ", asked " + asked.size() + ", sections sent " + sent.size() + ", all sent " + (complete != null);
+        Room room = new Room();
+        room.clear();
+        look(box, Math.hypot(box.getXsize(), box.getZsize()) / 2, along, 0, 400, room, false);
+        return "free to +x -x +z -z " + Arrays.toString(room.ways) + " at " + room.speed + " m/s, " + line + ", tickets " + tickets.size() + ", asked " + asked.size() + ", sections sent " + sent.size() + ", all sent " + (complete != null);
     }
 
     /** From which distance to which a side of a moving box touches a chunk, along one axis. */

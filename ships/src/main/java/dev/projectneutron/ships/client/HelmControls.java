@@ -67,6 +67,9 @@ public final class HelmControls {
             byHand = false;
             sent = -1; // Tell it all at once.
             ticksAtWheel = 0;
+            while (BY_HAND.consumeClick()) {
+                // Pressed before there was a wheel to switch.
+            }
         }
         state = now;
     }

@@ -116,6 +116,9 @@ final class ShipHelm implements Course {
     /** The reason if the player cannot have the wheel. A ship that lies still is launched. */
     @Nullable
     Component take(ServerPlayer player, BlockPos pos) {
+        if (helmsman != null && !holds()) {
+            release();
+        }
         if (helmsman == player) {
             return null;
         }
@@ -160,8 +163,20 @@ final class ShipHelm implements Course {
         work();
     }
 
+    /** The ship could not be launched after all. */
+    void refused(String why) {
+        if (helmsman != null) {
+            helmsman.displayClientMessage(Component.translatable("message.neutron_ships.helm_refused", why), true);
+            release();
+        }
+    }
+
     void keys(ServerPlayer from, int down) {
         if (from != helmsman) {
+            return;
+        }
+        if (!holds()) {
+            release();
             return;
         }
         this.down = down;
@@ -171,7 +186,15 @@ final class ShipHelm implements Course {
         }
     }
 
-    private boolean mayStay() {
+    /**
+     * The one place that decides whether the player still has the helm: they stand at the wheel, and this helm is what the ship
+     * follows. So another course, a launch that fails, and the end of the ship or of its engine all end it.
+     */
+    private boolean holds() {
+        ShipFleet fleet = ServerShips.get().fleet(ship.world);
+        if (fleet == null || !fleet.follows(ship, this)) {
+            return false;
+        }
         ShipPlayer state = ShipPlayer.of(helmsman);
         return state.ridden() == ship && state.mayTouch(ship, wheel) && state.feet().distanceTo(stand) < SWAY
             && ship.host.getBlockState(wheel).getBlock() instanceof HelmBlock;
@@ -182,7 +205,7 @@ final class ShipHelm implements Course {
         if (helmsman == null) {
             return;
         }
-        if (!mayStay()) {
+        if (!holds()) {
             release();
             return;
         }
@@ -213,12 +236,14 @@ final class ShipHelm implements Course {
                 levers[i].set(ways[i]);
             }
         }
-        if (drive() != null) {
+        ShipDrive drive = drive();
+        if (drive != null) {
             followShip();
         }
+        Direction to = drive == null ? bow : drive.ahead; // The thrusters know only one bow, also if there is a wheel that looks aft.
         heading = Math.IEEEremainder(heading - turn.at * TURN * TICK_SECONDS, 2 * Math.PI);
         Quaterniond facing = new Quaterniond().rotateY(heading);
-        Vector3d on = facing.transform(new Vector3d(bow.getStepX(), 0, bow.getStepZ())).mul(ahead.at * AHEAD);
+        Vector3d on = facing.transform(new Vector3d(to.getStepX(), 0, to.getStepZ())).mul(ahead.at * AHEAD);
         wish = new Wish(new Vec3(on.x, climb.at * CLIMB, on.z), facing);
     }
 

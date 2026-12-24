@@ -13,6 +13,8 @@ final class ShipDrive {
     final EngineWorld.Thrusters thrusters = new EngineWorld.Thrusters();
     /** Which of the ship's axes the bow lies along, as {@link EngineWorld#setThrusters} counts them. */
     final int bow;
+    /** The same as a direction aboard. */
+    final Direction ahead;
 
     /** Shares from 0 to 1 of what the thrusters can do. */
     double lift;
@@ -30,24 +32,33 @@ final class ShipDrive {
     int generation;
     final EngineWorld.Order levers = new EngineWorld.Order();
 
-    private ShipDrive(int bow) {
-        this.bow = bow;
-    }
-
-    /** Null without a thruster. */
-    @Nullable
-    static ShipDrive of(Map<BlockPos, BlockState> parts) {
-        // The first wheel tells where ahead is. A ship without one is moved by nobody.
-        Direction ahead = parts.values().stream().filter(state -> state.getBlock() instanceof HelmBlock).findFirst()
-            .map(state -> state.getValue(HelmBlock.FACING)).orElse(Direction.NORTH);
-        ShipDrive drive = new ShipDrive(switch (ahead) {
+    private ShipDrive(Direction ahead) {
+        this.ahead = ahead;
+        bow = switch (ahead) {
             case EAST -> 0;
             case WEST -> 2;
             case SOUTH -> 3;
             default -> 1;
-        });
+        };
+    }
+
+    /**
+     * Null without a thruster. One that does not hang on the hull is none.
+     *
+     * @throws IllegalArgumentException if there are more than the engine takes
+     */
+    @Nullable
+    static ShipDrive of(HullBlocks hull) {
+        Map<BlockPos, BlockState> parts = hull.parts();
+        // The first wheel tells where ahead is. A ship without one is moved by nobody.
+        Direction ahead = parts.values().stream().filter(state -> state.getBlock() instanceof HelmBlock).findFirst()
+            .map(state -> state.getValue(HelmBlock.FACING)).orElse(Direction.NORTH);
+        ShipDrive drive = new ShipDrive(ahead);
         parts.forEach((at, state) -> {
-            if (state.getBlock() instanceof ShipPartBlock part && drive.thrusters.count() < EngineWorld.MAX_THRUSTERS) {
+            if (state.getBlock() instanceof ShipPartBlock part && hull.has(at)) {
+                if (drive.thrusters.count() == EngineWorld.MAX_THRUSTERS) {
+                    throw new IllegalArgumentException("it has more than " + EngineWorld.MAX_THRUSTERS + " thrusters, lift cores and fins");
+                }
                 Direction way = part.way(state);
                 drive.thrusters.add(at.getX(), at.getY(), at.getZ(), part.make, way.getStepX(), way.getStepY(), way.getStepZ(), 1);
             }
