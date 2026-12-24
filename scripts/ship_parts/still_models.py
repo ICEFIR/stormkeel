@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection, Mapping
+import json
 import re
 from typing import TYPE_CHECKING
 
@@ -66,9 +67,11 @@ def _joined(name: str, models: list[tuple[str, dict[str, str]]]) -> dict[str, st
     for shape, files in models:
         key = shape.replace(" ", "_")
         obj, mtl = (next(t for f, t in files.items() if f.endswith(end)) for end in (".obj", ".mtl"))
+        clear = set(json.loads(next(t for f, t in files.items() if f.endswith(".json")))["clear"])
         mine = {}
         for block in mtl.split("newmtl ")[1:]:
             own, _, rest = block.partition("\n")
+            rest = ("d 0\n" if own in clear else "") + rest     # what one sees through; a still model has no list of its own for that
             looks.setdefault(rest, f"look_{len(looks)}")
             mine[own] = looks[rest]
         lines.append(f"o {key}")

@@ -73,13 +73,16 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
         Map<String, Skin> skins = new HashMap<>();
         String name = "";
         int light = 0;
+        boolean seeThrough = false;
         for (String line : mtl.split("\n")) {
             String[] w = GAP.split(line.strip());
             switch (w[0]) {
                 case "newmtl" -> {
                     name = w[1];
                     light = 0;
+                    seeThrough = clear.contains(name);
                 }
+                case "d" -> seeThrough |= number(w[1]) < 1;
                 case "Ka" -> {
                     float shine = number(w[1]);
                     light = Math.round(shine * 15);
@@ -88,7 +91,7 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
                 case "map_Kd" -> {
                     ResourceLocation texture = ResourceLocation.tryParse(w[1]);
                     check(texture != null, name + " has a texture that cannot be named so: " + w[1]);
-                    skins.put(name, new Skin(texture, light, clear.contains(name)));
+                    skins.put(name, new Skin(texture, light, seeThrough));
                 }
                 default -> { }
             }
