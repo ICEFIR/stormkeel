@@ -50,6 +50,7 @@ STEEP = np.cos(np.radians(60.01))   # a face can be stood on if this much of its
 NEAR = 1e-3           # so far in front of a face lies what hides it
 THING = "carried"     # marks the meshes of things that are carried, whose names may be those of parts
 THIN = 1e-7           # a face of less area is nothing
+JOINED = {"neutron:clearglass", "neutron:amberglass"}   # one frame round the whole window, from a sheet of 16 by 16 tiles, one for every set of the eight neighbours
 
 Span = tuple[Sequence[float], Sequence[float]]
 
@@ -284,10 +285,27 @@ def _on_sheet(poly: np.ndarray, sheet: Sheet, name: str) -> Face:
     return Face(sheet.texture, sheet.light, poly, np.clip(uv, 0, 1))
 
 
-def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Textures, way: np.ndarray = np.eye(3), upright: np.ndarray = np.eye(3)) -> list[Face]:
+def _pane(face: Face, sides: dict[str, Side], block: str, states: Mapping[tuple[int, int, int], str]) -> Face:
+    """A side of placed glass with the tile that the game shows there: its frame is left out towards the same glass, unless more of it stands before
+    that. The order of the tiles is that of `JoinedBlocks`. The few glints inside large panes, which the game picks by their place, are left out."""
+    n = _normal(face.corners)
+    n = np.round(n / np.linalg.norm(n))
+    side, right, down = _laid(face.corners, sides)
+    cell = np.floor(face.corners.mean(0) - n * 0.5)
+    same = lambda at: states.get(tuple(int(v) for v in at[np.argsort(GAME)])) == block
+    runs = lambda step: same(cell + step) and not same(cell + step + n)
+    up, on, below, left = (runs(step) for step in (-down, right, down, -right))
+    corners = (up and on and runs(right - down), below and on and runs(right + down), below and left and runs(down - right), up and left and runs(-down - right))
+    tile = sum(int(yes) << k for k, yes in enumerate((up, on, below, left, *corners)))
+    return face._replace(texture=side.texture + "_joined", uv=(face.uv + (tile % 16, tile // 16)) / 16)
+
+
+def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Textures, way: np.ndarray = np.eye(3), upright: np.ndarray = np.eye(3),
+           states: Mapping[tuple[int, int, int], str] | None = None) -> list[Face]:
     """All faces of a mesh in whole tiles, in the game's axes. A material that names a block needs no entry in `looks`. `way` is how the
     mesh will be turned or mirrored in the model, in the ship's axes: a drawing on a whole face stands upright there. The tiles lie square
-    to the mesh as the turn `upright` sets it, so that on a leaning part they lean along."""
+    to the mesh as the turn `upright` sets it, so that on a leaning part they lean along. `states` are the placed blocks, if the mesh was made of some:
+    glass that joins in the game then joins here too."""
     way, back = (np.asarray(m, float)[np.ix_(GAME, GAME)] for m in (way, upright))
     if lost := [m for m in mesh.materials() if m not in looks and ":" not in m]:
         raise KeyError(f"no block of the game is named for {', '.join(map(repr, lost))}")
@@ -304,7 +322,10 @@ def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Texture
                     if look.spot or look.over:
                         out += _spread(flat, sides, look, way) if look.spot else _covered(flat, sides, look)
                     else:
-                        out += [f._replace(corners=f.corners @ back * look.span) for f in _cut(flat @ back.T / look.span, sides, look.light)]
+                        pieces = _cut(flat @ back.T / look.span, sides, look.light)
+                        if states and look == Look(look.block, look.light) and look.block in JOINED:
+                            pieces = [_pane(f, sides, look.block, states) for f in pieces]
+                        out += [f._replace(corners=f.corners @ back * look.span) for f in pieces]
     return out
 
 
@@ -530,7 +551,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
     if absent := [k for k in shown or {} if k not in here or k == root]:
         raise KeyError(f"{root} carries all and is always there" if absent[0] == root else f"{absent[0]!r} is not on {root}")
     moves = {n.name for n in mine if n.name == root or n.travel or n.aim or n.name in (shown or {})}
-    drawn, hiding, known_clear = {}, {}, {}
+    drawn, hiding, placed, known_clear = {}, {}, {}, {}
 
     def clear(block: str) -> bool:
         if block not in known_clear:
@@ -542,7 +563,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         if isinstance(m, Blocks):
             states = m.states()
             glass = {s for s in states.values() if clear(s)}
-            drawn[k] = m.mesh(exact=True, clear=glass)
+            drawn[k], placed[k] = m.mesh(exact=True, clear=glass), states
             hiding[k] = [s for s in drawn[k].solids if states[tuple(np.floor(s.reshape(-1, 3).mean(0)).astype(int).tolist())] not in glass]
         else:
             if inner := sorted({s for s in m.made if clear(s)}):
@@ -567,7 +588,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
 
     stands = [on(n, np.asarray(s, float).reshape(-1, 3)) for n in mine if carrier(n) == root and n.mesh for s in drawn[n.mesh].solids]
     out, known = PartModel(name, _numbers((0, min(s[:, 2].min() for s in stands) if stands else 0, 0))), {}
-    out.clear = {s.texture for b, yes in known_clear.items() if yes for s in textures.sides(b).values()} | {s.texture for s in looks.values() if isinstance(s, Sheet) and s.clear}
+    out.clear = {s.texture for b, yes in known_clear.items() if yes for s in textures.sides(b).values()} | {s.texture + "_joined" for b, yes in known_clear.items() if yes and b in JOINED for s in textures.sides(b).values()} | {s.texture for s in looks.values() if isinstance(s, Sheet) and s.clear}
     strange = [k for k in {**(boxes or {}), **{node: 0 for node, _ in (points or {}).values()}} if k not in here]
     if strange:
         raise KeyError(f"{', '.join(map(repr, strange))} is not on {root}")
@@ -592,7 +613,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         opaque: list[np.ndarray] = []
         for m in (m for m in mine if carrier(m) == n.name and m.mesh):
             flip = np.linalg.det(here[m.name][:3, :3]) < 0
-            for f in _tiled(drawn[m.mesh], looks, textures, here[m.name][:3, :3], (upright or {}).get(m.mesh, np.eye(3))):
+            for f in _tiled(drawn[m.mesh], looks, textures, here[m.name][:3, :3], (upright or {}).get(m.mesh, np.eye(3)), placed.get(m.mesh)):
                 c = on(m, f.corners[:, np.argsort(GAME)])[:, GAME]
                 faces.append(f._replace(corners=c[::-1] if flip else c, uv=f.uv[::-1] if flip else f.uv))
             solids += [on(m, s)[..., GAME] for s in drawn[m.mesh].solids]
@@ -630,7 +651,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         here_too = lambda p, middle=middle: ((np.asarray(p, float) - middle) @ turn.T)[..., GAME]
         flip = np.linalg.det(turn) < 0
         faces = []
-        for f in _tiled(drawn[THING, k], looks, textures, turn):
+        for f in _tiled(drawn[THING, k], looks, textures, turn, states=placed.get((THING, k))):
             c = here_too(f.corners[:, np.argsort(GAME)])
             faces.append(f._replace(corners=c[::-1] if flip else c, uv=f.uv[::-1] if flip else f.uv))
         faces = _whole([f for f, gone in zip(faces, _unseen(faces, [here_too(s) for s in hiding[THING, k]])) if not gone])
