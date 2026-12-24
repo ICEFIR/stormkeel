@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from building_blocks import BLOCKS
 from ship_parts.build_check import WAYS
-from ship_parts.room_light import CLEAR, _family, floors, measure, shines, spread
+from ship_parts.room_light import CANVAS, CLEAR, _family, floors, measure, shines, spread
 
 STONE, LAMP = "minecraft:stone_bricks", "minecraft:lantern[hanging=false]"
 
@@ -100,6 +100,16 @@ class RoomLight(unittest.TestCase):
         light = measure({c: "neutron:pearl" if s == STONE else s for c, s in corridor().items()}.items(), self.ROOM)
         self.assertEqual((19, []), (len(light.level), light.unknown))
 
+    def test_light_passes_canvas_and_one_can_stand_on_it(self) -> None:
+        beside = lambda s: spread(corridor(high=1) | {(3, 0, 0): s}, self.ROOM).get((4, 0, 0), 0)
+        for name in ("red_canvas", "red_canvas_seam", "crimson_canvas", "teal_canvas", "ochre_canvas"):
+            for state in (name, f"{name}_slab[type=double]", f"{name}_slab[type=top]", f"{name}_upright_slab[side=east]"):
+                self.assertEqual(11, beside(f"neutron:{state}"), state)
+            over = corridor() | {(5, 0, -1): f"neutron:{name}"}
+            self.assertIn((5, 0, 0), floors(over, self.ROOM))
+            self.assertEqual([], measure(over.items(), self.ROOM).unknown)
+        self.assertEqual(0, beside("minecraft:red_wool"))
+
     def test_every_full_block_of_ours_is_known(self) -> None:
         """A new full block must stand in the table or among the names. A new kind of block counts as full only if it is entered here."""
         full = {
@@ -130,7 +140,7 @@ class RoomLight(unittest.TestCase):
         }
         for m in BLOCKS:
             if "block" in m.shapes:
-                self.assertEqual("cube" if m.cube in full and not m.clear else "", _family(f"neutron:{m.id}").replace("line", ""), m.id)
+                self.assertEqual("cube" if m.cube in full and not m.clear and not CANVAS.fullmatch(f"neutron:{m.id}") else "", _family(f"neutron:{m.id}").replace("line", ""), m.id)
                 self.assertEqual(m.cube in full and m.clear, f"neutron:{m.id}" in CLEAR, m.id)
 
     def test_light_passes_a_window_of_create(self) -> None:
