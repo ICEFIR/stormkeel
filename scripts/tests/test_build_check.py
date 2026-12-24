@@ -16,7 +16,7 @@ import numpy as np
 
 import joins_table
 from block_meshes import blade_parts
-from ship_parts.block_grid import BLADES, FITTED, LINES, STEP, Blocks, Kind, _outline, reaches
+from ship_parts.block_grid import BLADES, FITTED, LINES, ROUNDS, STEP, Blocks, Kind, _outline, reaches
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface, unheld
 from ship_parts.clearance import Matter
@@ -548,10 +548,10 @@ class BuildCheck(unittest.TestCase):
             seen[role(state)] += 1
             if b.shape == "cube" or role(state) not in (SOLID, PARTIAL):
                 continue
-            if b.kind in FITTED or b.kind in BLADES:
+            if b.kind in FITTED or b.kind in BLADES or b.kind in ROUNDS:
                 own = Blocks()
                 own.cells[0, 0, 0] = b
-                drawn = np.array([np.stack([f.min((0, 1)), f.max((0, 1))], 1) for f in own.mesh().solids]) * 16
+                drawn = np.array([np.stack([f.min((0, 1)), f.max((0, 1))], 1) for f in own.mesh().solids]).clip(0, 1) * 16      # what dips into the water below carries nothing there
             else:
                 drawn = np.array([box for box, _ in _outline(b, g.links(cell))]) * 16
             filled = np.array(boxes(state))

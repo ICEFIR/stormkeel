@@ -9,6 +9,7 @@ import static dev.projectneutron.neutron.gametest.ModuleGameTests.side;
 import static dev.projectneutron.neutron.gametest.ModuleGameTests.wing;
 
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.sim.ShieldBody;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -113,7 +114,7 @@ public final class WardGameTests {
             helper.assertTrue(foot[0].isActive() && foot[0].chargeNow().share() < 0.5f, "a new shield must charge first, it has " + foot[0].chargeNow().share());
             charge(foot[0], 0.5f);
             helper.assertTrue(NeutronSimManager.getInstance().shieldDomes(level.dimension(), ship -> true).stream()
-                .anyMatch(dome -> dome.block().equals(at) && dome.people() == ShieldPeople.FAE && dome.radius() == RADIUS), "players must be told of a shield of the fae as wide as a wing's");
+                .anyMatch(dome -> dome.block().equals(at) && dome.people() == ShieldPeople.FAE && dome.body().equals(ShieldBody.ball(RADIUS))), "players must be told of a shield of the fae as wide as a wing's");
         });
         shot(helper, steps, foot, Rotation.NONE, 5, true, "shut");
         shot(helper, steps, foot, Rotation.NONE, 8, true, "where only the wider shield of a wing reaches");

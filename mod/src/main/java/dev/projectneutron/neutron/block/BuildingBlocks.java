@@ -183,6 +183,9 @@ public final class BuildingBlocks {
         add("cut_crystal", Fitting.CutCrystal::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> 6));
     public static final DeferredBlock<Fitting.Blade> CRYSTAL_BLADE =
         add("crystal_blade", Fitting.Blade::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> s.getValue(Fitting.Blade.PART).light));
+    public static final DeferredBlock<Fitting.RoundRim> ROUND_RIM = add("round_rim", Fitting.RoundRim::new, () -> ceramic().noOcclusion());
+    public static final DeferredBlock<Fitting.RoundSteps> ROUND_STEPS = add("round_steps", Fitting.RoundSteps::new, () -> ceramic().noOcclusion());
+    public static final DeferredBlock<Fitting.RoundFoot> ROUND_FOOT = add("round_foot", Fitting.RoundFoot::new, () -> ceramic().noOcclusion());
     public static final DeferredBlock<Fitting.Barrel> CERAMIC_BARREL = add("ceramic_barrel", Fitting.Barrel::new, () -> ceramic().noOcclusion());
     public static final DeferredBlock<Fitting.Hinge> PETAL_HINGE = add("petal_hinge", Fitting.Hinge::new, () -> gold().noOcclusion());
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
