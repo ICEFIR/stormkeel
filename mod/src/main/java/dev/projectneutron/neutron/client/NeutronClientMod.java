@@ -78,6 +78,7 @@ public final class NeutronClientMod {
         NeoForge.EVENT_BUS.addListener(NeutronLabHudOverlay::onRenderGuiPost);
         NeoForge.EVENT_BUS.addListener(PlateLook::section);
         NeoForge.EVENT_BUS.addListener(StillModels::section);
+        NeoForge.EVENT_BUS.addListener(StillModels::onClientTick);
         NeoForge.EVENT_BUS.addListener(PlateClicks::click);
         NeoForge.EVENT_BUS.addListener(PlateClicks::wheel);
         NeoForge.EVENT_BUS.addListener(PlateClicks::tick);
