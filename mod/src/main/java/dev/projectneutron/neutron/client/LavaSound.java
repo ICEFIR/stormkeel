@@ -24,8 +24,8 @@ import org.joml.Vector3d;
 
 /** What one hears of lava: one quiet loop for each of the {@link LavaFields} near by, however many blocks it has, and a last gulp when one runs dry. */
 final class LavaSound {
-    /** Ticks from the end of one look at the blocks to the next. */
-    private static final int LOOK = 10;
+    /** Ticks from the end of one look at the blocks to the next, and near a lake, which costs more and hardly changes. */
+    private static final int LOOK = 10, LAKE_LOOK = 40;
     /** So many loops sound at once, those that fade out counted. */
     private static final int VOICES = 3;
     /** How fast a loop swells and fades, for a tick, and how fast it goes over to another place. */
@@ -126,8 +126,8 @@ final class LavaSound {
         ticks++;
         rest = FIELDS.isLooking() ? 0 : rest - 1;
         if (rest <= 0) {
-            rest = LOOK;
             LavaFields.Tone dry = FIELDS.look(game.level, ear);
+            rest = FIELDS.fields().stream().anyMatch(LavaFields.Field::isLake) ? LAKE_LOOK : LOOK;
             if (dry != null) {
                 game.getSoundManager().play(new Voice(game.level, NeutronSounds.LAVA_DRAIN.get(), false, dry, 1));
             }
@@ -169,5 +169,6 @@ final class LavaSound {
         LOOPS.values().forEach(Voice::end);
         LOOPS.clear();
         FIELDS.forget();
+        rest = 0;
     }
 }

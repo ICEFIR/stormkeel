@@ -69,10 +69,15 @@ public final class LavaFields {
             return size;
         }
 
+        /** So much of it lies open around the ear that it is heard from farther away; to look at it costs more, too. */
+        public boolean isLake() {
+            return audible.size() / 4 >= LAKE;
+        }
+
         /** The nearest of it says how loud it is. It comes from where most of what one hears lies: from beside a pool that is the pool, from between two streams the middle. */
         public Tone at(Level level, Vec3 ear) {
             Vec3 corner = Vec3.atLowerCornerOf(first), here = SubLevelAdapter.asSeenFrom(level, first, ear).subtract(corner);
-            double most = 0, sum = 0, x = 0, y = 0, z = 0, reach = audible.size() / 4 < LAKE ? HEARD : LAKE_HEARD;
+            double most = 0, sum = 0, x = 0, y = 0, z = 0, reach = isLake() ? LAKE_HEARD : HEARD;
             for (int i = 0; i < audible.size(); i += 4) {
                 double cx = audible.getFloat(i), cy = audible.getFloat(i + 1), cz = audible.getFloat(i + 2);
                 double loud = audible.getFloat(i + 3) * Math.max(0, 1 - Math.sqrt(here.distanceToSqr(cx, cy, cz)) / reach), weight = loud * loud * loud;

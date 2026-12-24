@@ -921,7 +921,7 @@ public final class DeepLavaGameTests {
         Map<Integer, LavaFields.Field> bySize = bySize(fields);
         helper.assertTrue(bySize.keySet().equals(Set.of(10, 3, 1)) && fields.fields().size() == 3, "a pool with its corner, a pipe and one block should be three fields, not of " + bySize.keySet());
         LavaFields.Field open = bySize.get(10);
-        helper.assertTrue(Math.abs(loud(helper, open, ear) - (1 - 2.0 / LavaFields.HEARD)) < 0.01, "two blocks above the pool it is " + loud(helper, open, ear));
+        helper.assertTrue(!open.isLake() && Math.abs(loud(helper, open, ear) - (1 - 2.0 / LavaFields.HEARD)) < 0.01, "two blocks above the pool it is " + loud(helper, open, ear));
         helper.assertTrue(open.at(helper.getLevel(), helper.absoluteVec(ear)).from().distanceTo(helper.absoluteVec(pool.offset(1, 0, 1).getCenter())) < 0.6, "over the middle of a pool it should come from below");
         Vec3 beside = pipe.offset(0, 1, 2).getCenter();
         fields.look(helper.getLevel(), helper.absoluteVec(beside));
@@ -955,6 +955,7 @@ public final class DeepLavaGameTests {
             fields.look(helper.getLevel(), helper.absoluteVec(over));
         } while (fields.isLooking());
         LavaFields.Field field = fields.fields().getFirst();
+        helper.assertTrue(field.isLake(), "so much lava is a lake");
         helper.assertTrue(fields.fields().size() == 1 && field.size() == 256, "of three layers the uppermost 256 should count, not " + field.size() + ", and a set crust not at all");
         double far = loud(helper, field, over.add(0, 20, 0));
         helper.assertTrue(Math.abs(far - (1 - 22.0 / LavaFields.LAKE_HEARD)) < 0.02, "22 blocks above the lake it is " + far);
