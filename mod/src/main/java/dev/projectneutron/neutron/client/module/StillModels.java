@@ -101,7 +101,8 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
     /**
      * The world round a ship as her models meet it now. `ship` is null on the ground, where a place knows its own light, and with a shader
-     * pack, which does not darken the blocks of a ship either.
+     * pack: that has its own light for the blocks of a ship and does not darken them in a hall, so her models would be darker than she is.
+     * Shaders of our own are no pack, and with them the sky stays limited.
      */
     private record Around(Level level, BlockPos home, SubLevelAdapter.@Nullable View ship) {
         static Around of(StillModelEntity keeper) {
