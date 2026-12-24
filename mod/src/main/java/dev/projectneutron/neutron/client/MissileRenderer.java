@@ -240,43 +240,26 @@ public final class MissileRenderer {
         }
         pts[idx] = currentTail;
 
+        // What a point looks like depends on that point alone, so that no edge shows where two pieces meet.
+        float[][] sides = new float[n][], colours = new float[n][];
+        for (int i = 0; i < n; i++) {
+            Vec3 way = pts[Math.min(i + 1, n - 1)].subtract(pts[Math.max(i - 1, 0)]), side = way.cross(eye.subtract(pts[i]));
+            if (side.lengthSqr() < 1e-8) {
+                side = Math.abs(way.y) > 0.9 * way.length() ? new Vec3(1.0, 0.0, 0.0) : way.cross(new Vec3(0.0, 1.0, 0.0));
+            }
+            float t = (float) i / (n - 1);
+            side = side.normalize().scale((0.06f + 0.24f * t) * (glow.solid() ? Math.max(0.1f, t) : 1.0f));
+            Vec3 at = pts[i].subtract(eye);
+            sides[i] = new float[] {(float) (at.x - side.x), (float) (at.y - side.y), (float) (at.z - side.z), (float) (at.x + side.x), (float) (at.y + side.y), (float) (at.z + side.z)};
+            colours[i] = new float[] {lerp(0.55f, 1.00f, t), lerp(0.82f, 0.94f, t), lerp(1.0f, 0.78f, t), 0.72f * t * t};
+        }
         for (int i = 0; i < n - 1; i++) {
-            Vec3 p0 = pts[i];
-            Vec3 p1 = pts[i + 1];
-            Vec3 seg = p1.subtract(p0);
-            if (seg.lengthSqr() < 1e-6) {
+            if (pts[i + 1].distanceToSqr(pts[i]) < 1e-6) {
                 continue;
             }
-            float t0 = (float) i / (n - 1);
-            float t1 = (float) (i + 1) / (n - 1);
-            float w0 = (0.06f + 0.24f * t0) * (glow.solid() ? Math.max(0.1f, t0) : 1.0f);
-            float w1 = (0.06f + 0.24f * t1) * (glow.solid() ? Math.max(0.1f, t1) : 1.0f);
-            float a0 = 0.72f * t0 * t0;
-            float a1 = 0.72f * t1 * t1;
-
-            Vec3 toEye = eye.subtract(p0.lerp(p1, 0.5));
-            Vec3 side = seg.cross(toEye);
-            if (side.lengthSqr() < 1e-8) {
-                side = seg.cross(new Vec3(0.0, 1.0, 0.0));
-                if (side.lengthSqr() < 1e-8) {
-                    side = new Vec3(1.0, 0.0, 0.0);
-                }
-            }
-            side = side.normalize();
-
-            Vec3 r0 = p0.subtract(eye);
-            Vec3 r1 = p1.subtract(eye);
-            Vec3 s0 = side.scale(w0);
-            Vec3 s1 = side.scale(w1);
-
-            float cr0 = lerp(0.55f, 0.85f, t0), cg0 = lerp(0.82f, 0.96f, t0), cb0 = 1.0f;
-            float cr1 = lerp(0.55f, 1.00f, t1), cg1 = lerp(0.82f, 0.94f, t1), cb1 = lerp(1.0f, 0.78f, t1);
-
-            Vec3 facing = toEye.normalize();
-            glow.side(pose, new float[] {
-                (float) (r0.x - s0.x), (float) (r0.y - s0.y), (float) (r0.z - s0.z), (float) (r0.x + s0.x), (float) (r0.y + s0.y), (float) (r0.z + s0.z),
-                (float) (r1.x + s1.x), (float) (r1.y + s1.y), (float) (r1.z + s1.z), (float) (r1.x - s1.x), (float) (r1.y - s1.y), (float) (r1.z - s1.z)
-            }, new float[] {cr0, cg0, cb0, a0}, new float[] {cr1, cg1, cb1, a1}, (float) facing.x, (float) facing.y, (float) facing.z);
+            float[] a = sides[i], b = sides[i + 1];
+            Vec3 facing = eye.subtract(pts[i]).normalize();
+            glow.side(pose, new float[] {a[0], a[1], a[2], a[3], a[4], a[5], b[3], b[4], b[5], b[0], b[1], b[2]}, colours[i], colours[i + 1], (float) facing.x, (float) facing.y, (float) facing.z);
         }
     }
 }
