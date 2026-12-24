@@ -281,6 +281,21 @@ class PartModelTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "'spoke' cannot be left untouched"):
             make(untouched=["spoke"])
 
+    def test_what_is_shown_only_at_times_is_a_part_of_its_own(self) -> None:
+        nodes = [Node("bed", None, "box"), Node("heat", "bed", None, slide=(0, 0, 2.0), travel="slip"), Node("raw", "bed", "box", at=(0, 0, 3.0)), Node("rib", "raw", "box", at=(0, 0, 1.0)),
+                 Node("gun", "bed", "box", at=(0, 0, 3.0)), Node("still", "bed", "box", at=(5.0, 0, 0))]
+        make = lambda shown: part_model("works", nodes, "bed", {"box": box((0, 1), (0, 1), (0, 1))}, {}, Plain(), {"slip": (0, 2)}, shown=shown)
+        model = make({"raw": ("heat", 0.5, 1), "gun": ("heat", 1)})
+        said = json.loads(model.files()["works.json"])
+        self.assertEqual(said["shown"], {"raw": ["heat", 1, 2], "gun": ["heat", 2]})   # slides in blocks
+        self.assertEqual([p["name"] for p in said["parts"]], ["base", "heat", "raw", "gun"])   # the rib goes with the raw one
+        self.assertEqual({b["part"] for b in said["boxes"]}, {"base", "raw", "gun"})
+        self.assertNotIn("shown", json.loads(make(None).files()["works.json"]))
+        for wrong, word in (({"nobody": ("heat", 0, 1)}, "'nobody' is not on bed"), ({"raw": ("still", 0, 1)}, "'still' is no joint"), ({"raw": ("heat", 1, 1)}, "a value to a higher one"), ({"raw": ("heat", 1, 3)}, "goes from 0 to 2"),
+                            ({"raw": ("heat", 3)}, "goes from 0 to 2"), ({"raw": ("heat", float("nan"))}, "a value to a higher one"), ({"bed": ("heat", 1)}, "carries all")):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex((ValueError, KeyError), word):
+                make(wrong)
+
     def test_what_follows_what_stands_in_the_file(self) -> None:
         nodes = [Node("bed", None, "box"), Node("wheel", "bed", "box", at=(0, 0, 3.0), axis="y", travel="spin"), Node("pinion", "bed", "box", at=(3.0, 0, 3.0), axis="y", travel="spin"),
                  Node("rack", "bed", "box", at=(6.0, 0, 3.0), slide=(2.0, 0, 0), travel="slip"), Node("head", "bed", "box", at=(9.0, 0, 3.0), slide=(0, 0, 0.5), travel="slip")]

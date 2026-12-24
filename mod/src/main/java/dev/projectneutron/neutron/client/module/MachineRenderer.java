@@ -89,6 +89,9 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         LightBrake brake = DRAWN.compute(foot, (f, was) -> LightBrake.of(was, faces, all, i -> shapes.apply(i).faces()));
         ShipLight.Around around = ShipLight.Around.of(foot.getLevel(), foot.getBlockPos());
         Matrix4f[] at = Arrays.copyOf(places, brake.parts());
+        for (int i = 0; i < places.length; i++) {
+            at[i] = foot.shows(faces.machine(), i) ? places[i] : null;     // what is not there has no place in the picture, and no share in the brake
+        }
         foot.thingsAt(places, tick).forEach((thing, place) -> at[places.length + thing] = place);   // numbered behind the parts
         shells.forEach(one -> at[things + slots.of(one.id())] = one.place());                         // and the shells behind these
         int[] lit = new int[at.length];

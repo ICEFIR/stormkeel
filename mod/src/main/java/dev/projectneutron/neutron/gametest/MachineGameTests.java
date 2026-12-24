@@ -385,6 +385,55 @@ public final class MachineGameTests {
     }
 
     /** A machine that is just there in the next tick waits its second like any other before anybody is put aside. */
+    /** A raw barrel that is there from heat 1 to 2, and a finished one of the same size from 2 on. */
+    private static final String HEAT = """
+        {"foot": [0, 0, 0], "parts": [
+          {"name": "base", "parent": null, "mesh": "base", "hinge": [0, 0, 0]},
+          {"name": "heat", "parent": "base", "mesh": "base", "hinge": [0, 0, 0], "axis": [0, 1, 0], "slide": [0, 2]},
+          {"name": "raw", "parent": "base", "mesh": "base", "hinge": [4, 0, 0]},
+          {"name": "gun", "parent": "base", "mesh": "base", "hinge": [4, 0, 0]},
+          {"name": "ring", "parent": "gun", "mesh": "base", "hinge": [4, 0, 0]}],
+         "boxes": [{"part": "raw", "from": [3, 0, -1], "to": [6, 3, 1]}, {"part": "gun", "from": [3, 0, -1], "to": [6, 3, 1]}, {"part": "ring", "from": [6, 0, -1], "to": [7, 4, 1]}],
+         "shown": {"raw": ["heat", 1, 2], "gun": ["heat", 2]}}""";
+
+    /** A part that only a joint far away calls up comes when nobody is in its place, carries as any other, and is no more in the way when it is gone. */
+    @GameTest(template = "empty", batch = "machine_shown", timeoutTicks = 300)
+    public static void aPartIsThereOnlyWhileItsJointSaysSo(GameTestHelper helper) {
+        MachineFootEntity ground = machine(helper);
+        ResourceLocation id = ID.withSuffix("_shown");
+        Machines.learn(id, HEAT, "");
+        MachineFootEntity foot = foot(helper.getLevel(), ground.getBlockPos().offset(0, 0, 5), id);
+        Machine of = Machines.get(helper.getLevel(), id);
+        ArmorStand inside = someone(helper, foot, new Vec3(4.5, 0, 0)), ahead = someone(helper, foot, new Vec3(8, 0, 0));
+        ArmorStand[] later = new ArmorStand[1];
+        helper.startSequence().thenExecuteAfter(5, () -> {
+            near(helper, place(foot, inside), new Vec3(4.5, 0, 0), "nothing is there yet");
+            helper.assertTrue(foot.send(of, "heat", 1, 1), "it must know its heat");
+        }).thenExecuteAfter(12, () -> {
+            helper.assertTrue(foot.waiting() && !foot.shows(of, of.part("raw")), "it waits for who is there, though nothing but the heat moves");
+            near(helper, place(foot, inside), new Vec3(4.5, 0, 0), "and pushes nobody");
+        }).thenExecuteAfter(25, () -> {
+            helper.assertTrue(foot.shows(of, of.part("raw")) && !foot.shows(of, of.part("gun")) && !foot.shows(of, of.part("ring")), "after its second it is there, and only that one");
+            Vec3 at = place(foot, inside);
+            helper.assertTrue(at.x < 2.8 || at.x > 6.2 || Math.abs(at.z) > 1.2 || at.y > 2.9, "they are out of it: " + at);
+            inside.discard();
+            later[0] = someone(helper, foot, new Vec3(4.5, 5, 0));
+        }).thenExecuteAfter(30, () -> {
+            near(helper, place(foot, later[0]), new Vec3(4.5, 3, 0), "one stands on it");
+            foot.send(of, "heat", 2, 1);
+        }).thenExecuteAfter(10, () -> {
+            helper.assertTrue(!foot.shows(of, of.part("raw")) && foot.shows(of, of.part("gun")) && foot.shows(of, of.part("ring")), "now the finished one with all that it carries");
+            near(helper, place(foot, later[0]), new Vec3(4.5, 3, 0), "who stood on the raw one stands on it");
+            near(helper, place(foot, ahead), new Vec3(8, 0, 0), "who is beside it stays");
+            write(foot, tag -> { });
+            helper.assertTrue(foot.shows(of, of.part("gun")), "read from the world it is still there");
+            foot.send(of, "heat", 0, 2);
+        }).thenExecuteAfter(30, () -> {
+            helper.assertTrue(!foot.shows(of, of.part("raw")) && !foot.shows(of, of.part("gun")) && !foot.shows(of, of.part("ring")), "all are gone");
+            near(helper, place(foot, later[0]), new Vec3(4.5, 0, 0), "and nothing holds them up any more");
+        }).thenSucceed();
+    }
+
     @GameTest(template = "empty", batch = "machine_leap", timeoutTicks = 100)
     public static void aLeapWaitsItsSecondToo(GameTestHelper helper) {
         MachineFootEntity foot = machine(helper);
