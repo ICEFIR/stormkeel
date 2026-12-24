@@ -122,6 +122,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<HeatGlassBlock> HEAT_GLASS = add("heat_glass", HeatGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9));
     public static final DeferredBlock<HeatGlassBlock> KINDLED_HEAT_GLASS = add("kindled_heat_glass", HeatGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).lightLevel(s -> 10));
     public static final DeferredBlock<ForgeFrameBlock> FORGE_FRAME = add("forge_frame", ForgeFrameBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<GunCoilBlock> GUN_COIL = add("gun_coil", p -> new GunCoilBlock(false, p), () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion().lightLevel(GunCoilBlock::light));
+    public static final DeferredBlock<GunCoilBlock> GUN_COIL_HALF = add("gun_coil_half", p -> new GunCoilBlock(true, p), () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion().lightLevel(GunCoilBlock::light));
     public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
     public static final DeferredBlock<WallSignBlock> CHALK_MARKS = add("chalk_marks", p -> new WallSignBlock(0.5, p), () -> small(SoundType.CALCITE));
     public static final DeferredBlock<WallSignBlock> TOOL_BOARD = add("tool_board", p -> new WallSignBlock(4, p), () -> small(SoundType.WOOD).ignitedByLava());

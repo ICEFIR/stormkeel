@@ -1,7 +1,6 @@
 package dev.projectneutron.neutron.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
@@ -27,7 +26,6 @@ import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix4f;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -48,6 +46,7 @@ final class ShellRenderer {
     private static final int MOST_WAIT = 40;
     private static final int MOST_TICKS = 1200;
     private static final float TRAIL = 5.0f;
+    private static final float[] HOT = {1.0f, 0.72f, 0.3f, 0.75f}, COOLED = {1.0f, 0.3f, 0.05f, 0.0f};
 
     private static final class Shell {
         Vec3 before;
@@ -295,7 +294,8 @@ final class ShellRenderer {
             pose.mulPose(Axis.YP.rotationDegrees(yaw));
             pose.mulPose(Axis.XP.rotationDegrees(-up));
             if (shell.waits == 0) {
-                trail(buffers.getBuffer(RenderType.lightning()), pose.last().pose(), (float) Math.min(TRAIL, flown - BARREL));
+                // A glow behind it that gets thinner and fades: four sides, square like everything here.
+                Glow.in(buffers).jet(pose.last(), 0.14f, -0.3f, (float) Math.min(TRAIL, flown - BARREL), 0.2f, HOT, COOLED);
             }
             pose.translate(-0.5f, -0.5f, -0.5f);
             mc.getBlockRenderer().getModelRenderer().renderModel(
@@ -306,19 +306,5 @@ final class ShellRenderer {
         }
         buffers.endBatch(RenderType.solid());
         buffers.endBatch(RenderType.lightning());
-    }
-
-    /** A glow behind it that gets thinner and fades: four sides, square like everything here. */
-    private static void trail(VertexConsumer out, Matrix4f pose, float length) {
-        float wide = 0.14f;
-        float[][] corners = {{-wide, -wide}, {wide, -wide}, {wide, wide}, {-wide, wide}};
-        for (int i = 0; i < 4; i++) {
-            float[] a = corners[i];
-            float[] b = corners[(i + 1) % 4];
-            out.addVertex(pose, a[0], a[1], -0.3f).setColor(1.0f, 0.72f, 0.3f, 0.75f);
-            out.addVertex(pose, b[0], b[1], -0.3f).setColor(1.0f, 0.72f, 0.3f, 0.75f);
-            out.addVertex(pose, b[0] * 0.2f, b[1] * 0.2f, -0.3f - length).setColor(1.0f, 0.3f, 0.05f, 0.0f);
-            out.addVertex(pose, a[0] * 0.2f, a[1] * 0.2f, -0.3f - length).setColor(1.0f, 0.3f, 0.05f, 0.0f);
-        }
     }
 }

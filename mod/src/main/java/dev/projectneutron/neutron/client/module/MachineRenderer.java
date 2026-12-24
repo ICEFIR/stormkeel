@@ -102,7 +102,7 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         }
     }
 
-    private static TextureAtlasSprite sprite(ResourceLocation texture) {
+    static TextureAtlasSprite sprite(ResourceLocation texture) {
         return Minecraft.getInstance().getTextureAtlas(TextureAtlas.LOCATION_BLOCKS).apply(texture);
     }
 

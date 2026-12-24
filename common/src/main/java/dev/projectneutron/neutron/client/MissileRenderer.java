@@ -22,10 +22,12 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
-import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Deque;
+import java.util.List;
 
 /**
  * Draws a 6.3-block placeholder Starling missile from its reported position, velocity, and motor state, with
@@ -161,16 +163,17 @@ public final class MissileRenderer {
 
         // Rocket motor flame plume while burning
         if (burns) {
-            VertexConsumer glow = buffers.getBuffer(RenderType.lightning());
-            plume(glow, current.pose(), 0.24f, 3.6f, 0.72f, 0.96f, 1.00f, 0.92f, 1.00f, 0.78f, 0.28f);
-            plume(glow, current.pose(), 0.40f, 2.4f, 1.00f, 0.84f, 0.36f, 0.55f, 0.95f, 0.42f, 0.12f);
+            // Two four-sided jets behind the nozzle.
+            Glow glow = Glow.in(buffers);
+            glow.jet(current, 0.24f, Z_SHIFT - 0.05f, 3.6f, 0.12f, new float[] {0.72f, 0.96f, 1.00f, 0.92f}, new float[] {1.00f, 0.78f, 0.28f, 0.0f});
+            glow.jet(current, 0.40f, Z_SHIFT - 0.05f, 2.4f, 0.12f, new float[] {1.00f, 0.84f, 0.36f, 0.55f}, new float[] {0.95f, 0.42f, 0.12f, 0.0f});
         }
         pose.popPose();
 
         // World-space curved ribbon trail showing the exact launch + ignition + turn arc
         if (!trail.isEmpty()) {
             Vec3 currentTail = worldPos.add(heading.scale(Z_SHIFT));
-            ribbon(buffers.getBuffer(RenderType.lightning()), pose.last().pose(), eye, trail, currentTail);
+            ribbon(Glow.in(buffers), pose.last(), eye, trailTo(trail, currentTail, burns));
         }
     }
 
@@ -227,73 +230,48 @@ public final class MissileRenderer {
         out.addVertex(pose, dx, dy, dz).setColor(cr, cg, cb, 1.0f).setUv(u0, v0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
     }
 
-    /** Tapered 4-sided glowing jet behind the motor nozzle (z = Z_SHIFT backwards). */
-    private static void plume(
-        VertexConsumer out, Matrix4f pose, float wide, float length,
-        float r0, float g0, float b0, float a0, float r1, float g1, float b1
-    ) {
-        float[][] corners = {{-wide, -wide}, {wide, -wide}, {wide, wide}, {-wide, wide}};
-        float zBase = Z_SHIFT - 0.05f;
-        float zTip = zBase - length;
-        for (int i = 0; i < 4; i++) {
-            float[] a = corners[i];
-            float[] b = corners[(i + 1) % 4];
-            out.addVertex(pose, a[0], a[1], zBase).setColor(r0, g0, b0, a0);
-            out.addVertex(pose, b[0], b[1], zBase).setColor(r0, g0, b0, a0);
-            out.addVertex(pose, b[0] * 0.12f, b[1] * 0.12f, zTip).setColor(r1, g1, b1, 0.0f);
-            out.addVertex(pose, a[0] * 0.12f, a[1] * 0.12f, zTip).setColor(r1, g1, b1, 0.0f);
+    /**
+     * The places of a trail in this frame, the oldest first. While the motor burns, the newest one kept is where the missile will be at
+     * the end of the tick, so in between it lies ahead of the missile: the trail ends at the missile instead, and never turns back.
+     */
+    static List<Vec3> trailTo(Collection<Vec3> kept, Vec3 tail, boolean burns) {
+        List<Vec3> points = new ArrayList<>(kept);
+        if (burns && !points.isEmpty()) {
+            points.removeLast();
         }
+        points.add(tail);
+        for (int i = points.size() - 1; i > 0; i--) {
+            if (points.get(i).distanceToSqr(points.get(i - 1)) < 1e-6) {
+                points.remove(i - 1); // two in one place have no direction
+            }
+        }
+        return points;
     }
 
     /** Camera-facing curved ribbon along the missile's burning trajectory. */
-    private static void ribbon(VertexConsumer out, Matrix4f pose, Vec3 eye, Deque<Vec3> history, Vec3 currentTail) {
-        int n = history.size() + 1;
+    private static void ribbon(Glow glow, PoseStack.Pose pose, Vec3 eye, List<Vec3> pts) {
+        int n = pts.size();
         if (n < 2) {
             return;
         }
-        Vec3[] pts = new Vec3[n];
-        int idx = 0;
-        for (Vec3 p : history) {
-            pts[idx++] = p;
-        }
-        pts[idx] = currentTail;
 
-        for (int i = 0; i < n - 1; i++) {
-            Vec3 p0 = pts[i];
-            Vec3 p1 = pts[i + 1];
-            Vec3 seg = p1.subtract(p0);
-            if (seg.lengthSqr() < 1e-6) {
-                continue;
-            }
-            float t0 = (float) i / (n - 1);
-            float t1 = (float) (i + 1) / (n - 1);
-            float w0 = 0.06f + 0.24f * t0;
-            float w1 = 0.06f + 0.24f * t1;
-            float a0 = 0.72f * t0 * t0;
-            float a1 = 0.72f * t1 * t1;
-
-            Vec3 toEye = eye.subtract(p0.lerp(p1, 0.5));
-            Vec3 side = seg.cross(toEye);
+        // What a point looks like depends on that point alone, so that no edge shows where two pieces meet.
+        float[][] sides = new float[n][], colours = new float[n][];
+        for (int i = 0; i < n; i++) {
+            Vec3 way = pts.get(Math.min(i + 1, n - 1)).subtract(pts.get(Math.max(i - 1, 0))), side = way.cross(eye.subtract(pts.get(i)));
             if (side.lengthSqr() < 1e-8) {
-                side = seg.cross(new Vec3(0.0, 1.0, 0.0));
-                if (side.lengthSqr() < 1e-8) {
-                    side = new Vec3(1.0, 0.0, 0.0);
-                }
+                side = Math.abs(way.y) > 0.9 * way.length() ? new Vec3(1.0, 0.0, 0.0) : way.cross(new Vec3(0.0, 1.0, 0.0));
             }
-            side = side.normalize();
-
-            Vec3 r0 = p0.subtract(eye);
-            Vec3 r1 = p1.subtract(eye);
-            Vec3 s0 = side.scale(w0);
-            Vec3 s1 = side.scale(w1);
-
-            float cr0 = lerp(0.55f, 0.85f, t0), cg0 = lerp(0.82f, 0.96f, t0), cb0 = 1.0f;
-            float cr1 = lerp(0.55f, 1.00f, t1), cg1 = lerp(0.82f, 0.94f, t1), cb1 = lerp(1.0f, 0.78f, t1);
-
-            out.addVertex(pose, (float) (r0.x - s0.x), (float) (r0.y - s0.y), (float) (r0.z - s0.z)).setColor(cr0, cg0, cb0, a0);
-            out.addVertex(pose, (float) (r0.x + s0.x), (float) (r0.y + s0.y), (float) (r0.z + s0.z)).setColor(cr0, cg0, cb0, a0);
-            out.addVertex(pose, (float) (r1.x + s1.x), (float) (r1.y + s1.y), (float) (r1.z + s1.z)).setColor(cr1, cg1, cb1, a1);
-            out.addVertex(pose, (float) (r1.x - s1.x), (float) (r1.y - s1.y), (float) (r1.z - s1.z)).setColor(cr1, cg1, cb1, a1);
+            float t = (float) i / (n - 1);
+            side = side.normalize().scale((0.06f + 0.24f * t) * (glow.solid() ? Math.max(0.1f, t) : 1.0f));
+            Vec3 at = pts.get(i).subtract(eye);
+            sides[i] = new float[] {(float) (at.x - side.x), (float) (at.y - side.y), (float) (at.z - side.z), (float) (at.x + side.x), (float) (at.y + side.y), (float) (at.z + side.z)};
+            colours[i] = new float[] {lerp(0.55f, 1.00f, t), lerp(0.82f, 0.94f, t), lerp(1.0f, 0.78f, t), 0.72f * t * t};
+        }
+        for (int i = 0; i < n - 1; i++) {
+            float[] a = sides[i], b = sides[i + 1];
+            Vec3 facing = eye.subtract(pts.get(i)).normalize();
+            glow.side(pose, new float[] {a[0], a[1], a[2], a[3], a[4], a[5], b[3], b[4], b[5], b[0], b[1], b[2]}, colours[i], colours[i + 1], (float) facing.x, (float) facing.y, (float) facing.z);
         }
     }
 }

@@ -347,12 +347,43 @@ def amberglass(joined: int, framed: bool = True, inks: dict[str, tuple[RGB, floa
     return Tile(g.rows(), {"c": rgba(BASE["umber_bronze"])} | {k: rgba(color, alpha) for k, (color, alpha) in inks.items()})
 
 
-# Hardly any colour of its own: a touch of warmth, and just inside the frame the pale line of a thick edge.
-CLEAR_PANE = {"p": ((1.0, 0.90, 0.72), 0.07), "r": ((1.0, 0.95, 0.85), 0.13), "q": ((1.0, 0.97, 0.90), 0.20), "o": ((1.0, 0.93, 0.80), 0.36)}
-
-
 def clearglass(joined: int) -> Tile:
-    return amberglass(joined, inks=CLEAR_PANE)
+    """Glass one looks through as through nothing: no colour, only the thin rim of the whole window in two tones of bronze, and in its upper left corner a faint stroke of light."""
+    g = Grid("-", 32)
+    for y in range(32):
+        for x in range(32):
+            depth = _edge(255 if joined == 16 else joined, x, y, 32)[0]   # tile 16 lies here and there inside a large window, see `JoinedBlocks.Glass`
+            stroke = joined != 16 and not joined & 0b1001 and abs(x - y) <= 13 and x + y in (30, 31, 32, 36)
+            g.dots("c" if depth == 0 else "b" if depth == 1 else "r" if stroke else "-", (x, y))
+    return Tile(g.rows(), {"b": rgba(BASE["bronze"]), "c": rgba(BASE["bronze_dark"]), "r": rgba((1.0, 0.97, 0.92), 0.12), "-": (255, 255, 255, 0)})
+
+
+# A winding by its five steps, off, rising and at the shot: the blue at both edges, and the middle.
+WINDING = (((0.082, 0.188, 0.29), (0.184, 0.345, 0.486)), ((0.071, 0.255, 0.447), (0.184, 0.498, 0.741)), ((0.059, 0.345, 0.667), (0.243, 0.69, 0.949)),
+           ((0.059, 0.439, 0.91), (0.541, 0.886, 0.988)), ((0.173, 0.62, 1.0), (0.965, 0.992, 1.0)))
+WIRE = 4   # pixels from one wire to the next
+
+
+def gun_coil_winding(glow: int) -> Tile:
+    """One step of an electric winding: wires side by side, hottest in the middle of the bar and blue at both its edges, which lie at 3 and 13 sixteenths of the
+    block. The width of the bar runs from left to right."""
+    edge, middle = WINDING[glow]
+    g, inks = Grid("a", 32), {}
+    for x in range(16):
+        heat = min(1.0, max(0.0, (x - 5.5) / 6.5))
+        heat = heat * heat * (3 - 2 * heat)
+        for row, (cooler, shade) in enumerate(((0.0, 1.0), (0.0, 1.0), (0.12, 0.94), (0.45, 0.70 + 0.04 * glow))):   # a round wire, and the gap to the next, which light fills
+            ink = chr(0x100 + 4 * x + row)
+            h = heat * (1 - cooler)
+            inks[ink] = rgba(tuple(shade * (a + (b - a) * h) for a, b in zip(edge, middle)))
+            for y in range(row, 32, WIRE):
+                g.dots(ink, (x, y), (31 - x, y))
+    return Tile(g.rows(), inks)
+
+
+def gun_coil_plate() -> Tile:
+    """The iron behind it, nearly black and without a rivet."""
+    return Tile(Grid("a", 32).box((0, 32), (0, 1), "b").box((0, 1), (0, 32), "b").rows(), {"a": rgba(tuple(0.72 * v for v in BASE["black_iron"])), "b": rgba(tuple(0.92 * v for v in BASE["black_iron"]))})
 
 
 LANTERN_PANE = {"p": ((1.0, 0.72, 0.36), 0.09), "r": ((1.0, 0.82, 0.52), 0.15), "q": ((1.0, 0.90, 0.68), 0.22), "o": ((1.0, 0.66, 0.28), 0.38)}
@@ -1371,6 +1402,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "amberglass_pane": lambda: amberglass(0, False),
         "blackened_iron": lambda: riveted_iron("black_iron"),
         "blackened_iron_slab": blackened_iron_slab,
+        "gun_coil_plate": gun_coil_plate,
+        **{f"gun_coil_winding_{glow}": (lambda glow=glow: gun_coil_winding(glow)) for glow in range(5)},
         "bronze_trim": bronze_trim,
         "clearglass": lambda: clearglass(0),
         "crew_cloth": crew_cloth,
