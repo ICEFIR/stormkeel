@@ -27,17 +27,21 @@ pub fn entry(half: Vec3, from: DVec3, to: DVec3) -> Option<(f64, Vec3)> {
 pub fn away(half: Vec3, from: DVec3) -> Option<(f64, Vec3)> {
     let half = half.as_dvec3();
     let squares = half * half;
-    let seen = |t: f64| from * half / (squares + t);
-    if seen(0.0).length_squared() <= 1.0 {
+    if (from / half).length_squared() <= 1.0 {
         return None;
     }
-    // The nearest place is h²·p/(h² + t) for the one t that puts it on the surface; it lies between these two.
-    let (mut low, mut high) = (0.0, (from * half).length());
-    for _ in 0..60 {
-        let t = 0.5 * (low + high);
-        *(if seen(t).length_squared() > 1.0 { &mut low } else { &mut high }) = t;
+    // The nearest place is h²·p/(h² + t) for the one t that puts it on the surface. Along no axis alone may it be farther out than
+    // that, which is where the search begins; from below, Newton's steps never go past it. For a ball it takes a few, for an oval hardly more.
+    let mut t = (half * from.abs() - squares).max_element().max(0.0);
+    for _ in 0..50 {
+        let place = from * half / (squares + t);
+        let out = place.length_squared() - 1.0;
+        if out <= 1e-13 {
+            break;
+        }
+        t += 0.5 * out / (place * place / (squares + t)).element_sum();
     }
-    let nearest = squares * from / (squares + high);
+    let nearest = squares * from / (squares + t);
     Some((from.distance(nearest), nearest.as_vec3()))
 }
 

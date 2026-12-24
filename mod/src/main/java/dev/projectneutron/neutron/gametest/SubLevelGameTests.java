@@ -645,9 +645,9 @@ public final class SubLevelGameTests {
         List<NeutronShieldsPayload.Dome> domes = domesOn(level, shield.subLevelId());
         helper.assertTrue(domes.size() == 1, "one ship shield must be tracked, got " + domes);
         NeutronShieldsPayload.Dome dome = domes.getFirst();
-        assertNear(
-            helper, "shield dome", dome.middle(), Vec3.atCenterOf(shield.localPos()), 1.0e-6
-        );
+        helper.assertTrue(dome.block().equals(shield.localPos()), "it must know its projector, not " + dome.block());
+        // It goes round the whole row, whose last block the projector is.
+        assertNear(helper, "shield dome", dome.middle(), new Vec3((SHIELD + 1) / 2.0, 0.5, 0.5), 1.0e-6);
 
         level.setBlock(plotPos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         helper.assertTrue(domesOn(level, shield.subLevelId()).isEmpty(), "breaking the projector must evict its shield");

@@ -545,13 +545,14 @@ final class ShieldSystem {
     }
 
     /**
-     * Before anybody asks about shields between two ticks: who waited gets the place that became free, and a ship that has just come has
+     * Before anybody asks about shields between two ticks, or is told of them: who waited gets the place that became free, and a ship that has just come has
      * her body. So what is asked, and what Rust is told before it, fit together.
      */
-    private void makeReady(ServerLevel level) {
+    private void makeReady(ResourceKey<Level> dimension) {
         freed = readmit(waiting, changed, freed);
         for (Space space : spaces.values()) {
-            if (space.level == level && space.isShip() && space.body == null && space.shields.stream().anyMatch(ShieldSystem::isRoundShip) && Ships.get().byId(level, space.shipId) instanceof Ships.Ship ship) {
+            if (space.level.dimension() == dimension && space.isShip() && space.body == null && space.shields.stream().anyMatch(ShieldSystem::isRoundShip)
+                && Ships.get().byId(space.level, space.shipId) instanceof Ships.Ship ship) {
                 shape(space, ship);
             }
         }
@@ -678,6 +679,7 @@ final class ShieldSystem {
 
     /** @param eye leaves out what is on the ground too far from here; null: takes all. Ships come and go for a player as they track them. */
     List<Dome> domes(ResourceKey<Level> dimension, LongPredicate visibleShips, @Nullable Vec3 eye) {
+        makeReady(dimension);
         List<Dome> domes = new ArrayList<>();
         for (Shield s : shields.values()) {
             boolean near = eye == null || s.space.isShip() || s.center.closerThan(eye, PlayerSyncState.SHIELDS_TOLD + s.body.reach());
@@ -695,8 +697,7 @@ final class ShieldSystem {
 
     private @Nullable Dome dome(Shield s) {
         ShieldSource p = s.source;
-        boolean hasNoBodyYet = s.space.body == null && isRoundShip(s);
-        return !p.isActive() || waiting.contains(s) || hasNoBodyYet ? null : new Dome(
+        return !p.isActive() || waiting.contains(s) ? null : new Dome(
             s.id, s.space.shipId, s.space.aboard(s.block), s.body, p.shieldType(), p.people(), s.placed ? s.step : p.charge().step()
         );
     }
@@ -940,7 +941,7 @@ final class ShieldSystem {
             return false;
         }
         ServerLevel level = (ServerLevel) entity.level();
-        makeReady(level);
+        makeReady(level.dimension());
         for (Space space : spaces.values()) {
             if (space.level == level && !space.shields.isEmpty()) {
                 space.motion = ShipMotion.of(level, space.shipId);
@@ -1155,7 +1156,7 @@ final class ShieldSystem {
         Vec3 middle = Ships.get().inWorld(level, explosion.center());
         ShieldCommands out = bridge.shieldsNow();
         held.clear();
-        makeReady(level);
+        makeReady(level.dimension());
         boolean open = false;
         for (Space space : spaces.values()) {
             ShipMotion motion = space.level != level || space.shields.isEmpty() ? null : ShipMotion.of(level, space.shipId);
