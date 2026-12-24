@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.client.look;
 
+import dev.projectneutron.neutron.client.module.MovingSolids;
 import dev.projectneutron.neutron.client.module.StillModels;
 import dev.projectneutron.neutron.compat.BlocksMark;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -10,6 +11,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -28,6 +30,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -43,6 +46,10 @@ final class ShipMaps implements AutoCloseable {
     /** So long, in nanoseconds, blocks may be read in one frame. */
     private static final long READS = 400_000L;
     private static final int SECTION = 16;
+    /** So long, in nanoseconds, until a ship is searched for new machines again. */
+    private static final long PARTS_AGAIN = 1_000_000_000L;
+    /** So far beyond her blocks, in blocks, a ship's map may reach for the sake of her wings and barrels. */
+    private static final int BEYOND = 48;
 
     /** One ship as the shadow step needs her in this frame. */
     record Seen(int cells, int coarse, Vector3f size, Matrix4f toCells) {}
@@ -85,6 +92,8 @@ final class ShipMaps implements AutoCloseable {
         final int coarse = GL33C.glGenTextures();
         private final Long2ObjectOpenHashMap<Known> known = new Long2ObjectOpenHashMap<>();
         private int stills = StillModels.changes();
+        private final Map<BlockEntity, DrawnPart> parts = new IdentityHashMap<>();
+        private long partsAgain = System.nanoTime();
         private final ObjectLinkedOpenHashSet<SectionPos> unread = new ObjectLinkedOpenHashSet<>();
 
         ShipMap(BlockPos low, BlockPos high) {
@@ -133,6 +142,31 @@ final class ShipMaps implements AutoCloseable {
             }
         }
 
+        /** Turrets, wings and other machines: which there are is looked up now and then, where they stand more often. */
+        void lookAtParts(long until) {
+            long now = System.nanoTime();
+            if (now - partsAgain >= 0) {
+                partsAgain = now + PARTS_AGAIN;
+                Map<BlockEntity, DrawnPart> had = new IdentityHashMap<>(parts);
+                parts.clear();
+                for (Known one : known.values()) {
+                    for (BlockEntity block : one.chunk.getBlockEntities().values()) {
+                        if (MovingSolids.moves(block) && !block.isRemoved()) {
+                            DrawnPart part = had.remove(block);
+                            parts.put(block, part == null ? new DrawnPart(block) : part);
+                        }
+                    }
+                }
+                had.values().forEach(gone -> gone.sections().forEach(section -> unread.add(SectionPos.of(section))));
+            }
+            for (DrawnPart part : parts.values()) {
+                if (System.nanoTime() >= until) {
+                    return;
+                }
+                part.look().forEach(section -> unread.add(SectionPos.of(section)));
+            }
+        }
+
         void read(Level level, long until, IntBuffer numbers, ByteBuffer bytes) {
             if (stills != StillModels.changes()) {
                 stills = StillModels.changes();
@@ -150,6 +184,12 @@ final class ShipMaps implements AutoCloseable {
                 boolean air = section == null || section.hasOnlyAir(), changed = false;
                 Arrays.fill(DRAWN, (byte) 0);
                 StillModels.solids(level, at, (face, normal) -> HalfFaces.mark(face, normal.x, normal.y, normal.z, DRAWN));
+                for (DrawnPart part : parts.values()) {
+                    byte[] more = part.in(at.asLong());
+                    for (int i = 0; more != null && i < more.length; i++) {
+                        DRAWN[i] |= more[i];
+                    }
+                }
                 for (int y = 0; y < SECTION; y++) {
                     for (int z = 0; z < SECTION; z++) {
                         for (int x = 0; x < SECTION; x++) {
@@ -189,7 +229,11 @@ final class ShipMaps implements AutoCloseable {
         }
     }
 
+    /** What {@link #reach} found for a ship of these corners, and when. */
+    private record Reach(BlockPos low, BlockPos high, BlockPos[] box, long asked) {}
+
     private final Map<UUID, ShipMap> maps = new HashMap<>();
+    private final Map<UUID, Reach> reaches = new HashMap<>();
     private final IntBuffer numbers = MemoryUtil.memAllocInt(SECTION * SECTION / 2 * SECTION / 2);
     private final ByteBuffer bytes = MemoryUtil.memAlloc(64);
     private final int widest = GL33C.glGetInteger(GL33C.GL_MAX_3D_TEXTURE_SIZE);
@@ -219,12 +263,17 @@ final class ShipMaps implements AutoCloseable {
             entry.getValue().delete();
             return true;
         });
+        reaches.keySet().retainAll(wanted);
         Matrix4f back = new Matrix4f(view).invert();
         long until = System.nanoTime() + READS;
         List<Seen> seen = new ArrayList<>();
         for (SubLevelAdapter.DrawnShip ship : near) {
             ShipMap map = maps.get(ship.id());
-            BlockPos[] box = StillModels.reach(now, ship.low(), ship.high());
+            Reach reach = reaches.get(ship.id());
+            if (reach == null || !reach.low.equals(ship.low()) || !reach.high.equals(ship.high()) || System.nanoTime() - reach.asked > PARTS_AGAIN) {
+                reaches.put(ship.id(), reach = new Reach(ship.low(), ship.high(), reach(now, ship), System.nanoTime()));
+            }
+            BlockPos[] box = reach.box;
             if (map == null || !map.holds(box[0], box[1])) {
                 if (map != null) {
                     map.delete();
@@ -233,10 +282,27 @@ final class ShipMaps implements AutoCloseable {
                 maps.put(ship.id(), map);
             }
             ship.chunks().forEach(map::look);
+            map.lookAtParts(until);
             map.read(now, until, numbers, bytes);
             seen.add(new Seen(map.cells, map.coarse, new Vector3f(map.bits.wide, map.bits.high, map.bits.deep).mul(2.0f), toCells(ship, map.zero, eye, back)));
         }
         return seen;
+    }
+
+    /** The box of her blocks and of all that is drawn beyond them. */
+    private static BlockPos[] reach(Level level, SubLevelAdapter.DrawnShip ship) {
+        BlockPos[] box = StillModels.reach(level, ship.low(), ship.high());
+        for (LevelChunk chunk : ship.chunks()) {
+            for (BlockEntity block : chunk.getBlockEntities().values()) {
+                if (MovingSolids.moves(block)) {
+                    AABB all = MovingSolids.box(block);
+                    box[0] = BlockPos.min(box[0], BlockPos.containing(all.minX, all.minY, all.minZ));
+                    box[1] = BlockPos.max(box[1], BlockPos.containing(all.maxX, all.maxY, all.maxZ));
+                }
+            }
+        }
+        BlockPos far = new BlockPos(BEYOND, BEYOND, BEYOND);
+        return new BlockPos[] {BlockPos.max(box[0], ship.low().subtract(far)), BlockPos.min(box[1], ship.high().offset(far))};
     }
 
     private static double away(SubLevelAdapter.DrawnShip ship, Vec3 eye) {
@@ -264,6 +330,7 @@ final class ShipMaps implements AutoCloseable {
     void release() {
         maps.values().forEach(ShipMap::delete);
         maps.clear();
+        reaches.clear();
         level = null;
     }
 
