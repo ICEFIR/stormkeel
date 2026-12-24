@@ -7,12 +7,14 @@ import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.mesh.SolidMesh;
 import dev.projectneutron.neutron.client.module.MachineModels;
 import dev.projectneutron.neutron.client.module.MachineRenderer;
+import dev.projectneutron.neutron.client.module.StillModels;
 import dev.projectneutron.neutron.client.module.WingGhost;
 import dev.projectneutron.neutron.client.module.WingRenderer;
 import dev.projectneutron.neutron.client.plate.PlateClicks;
 import dev.projectneutron.neutron.client.plate.PlateLook;
 import dev.projectneutron.neutron.module.MachinePeople;
 import dev.projectneutron.neutron.module.Machines;
+import dev.projectneutron.neutron.module.StillModelEntity;
 import dev.projectneutron.neutron.net.NeutronNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
@@ -55,6 +57,8 @@ public final class NeutronClientMod {
         modEventBus.addListener(CrownModel::wrap);
         modEventBus.addListener(PetalParticle::register);
         modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new MachineModels()));
+        modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new StillModels()));
+        StillModelEntity.changed = StillModels::changed;
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MACHINE_FOOT_ENTITY.get(), context -> new MachineRenderer()));
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MODULE_FOOT_ENTITY.get(), context -> new WingRenderer()));
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
@@ -77,11 +81,14 @@ public final class NeutronClientMod {
         });
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
             Machines.forget();
+            StillModels.forget();
             MachineModels.join();
         });
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronLabHudOverlay::onRenderGuiPost);
         NeoForge.EVENT_BUS.addListener(PlateLook::section);
+        NeoForge.EVENT_BUS.addListener(StillModels::section);
+        NeoForge.EVENT_BUS.addListener(StillModels::onClientTick);
         NeoForge.EVENT_BUS.addListener(PlateClicks::click);
         NeoForge.EVENT_BUS.addListener(PlateClicks::wheel);
         NeoForge.EVENT_BUS.addListener(PlateClicks::tick);

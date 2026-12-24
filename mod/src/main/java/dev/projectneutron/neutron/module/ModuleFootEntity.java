@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.module;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.compat.MovesOnItsOwn;
 import dev.projectneutron.neutron.module.Wing.Refusal;
 import dev.projectneutron.neutron.module.WingShape.Pose;
 import dev.projectneutron.neutron.block.ShieldPeople;
@@ -24,13 +25,16 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+
+import java.util.function.Consumer;
 
 /**
  * The foot of a {@link Wing} in the world: hands on what happens to it, and saves and sends it. While the wing wards, a shield stands
  * around the foot. As it opens the shield goes, and comes back just as strong.
  */
-public final class ModuleFootEntity extends BlockEntity implements BodyOwner, Wing.Keeper, ShieldSource {
+public final class ModuleFootEntity extends BlockEntity implements BodyOwner, Wing.Keeper, ShieldSource, MovesOnItsOwn {
     private static final int SHIELD_TYPE = 0;   // balanced
 
     private final Wing wing;
@@ -84,6 +88,11 @@ public final class ModuleFootEntity extends BlockEntity implements BodyOwner, Wi
         } else {
             NeutronSimManager.getInstance().removeShield(this);
         }
+    }
+
+    @Override
+    public void atRest(Consumer<AABB> visit) {
+        wing.shut(visit);
     }
 
     @Override
