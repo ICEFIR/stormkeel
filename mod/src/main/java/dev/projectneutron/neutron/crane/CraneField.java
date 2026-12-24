@@ -4,7 +4,7 @@ package dev.projectneutron.neutron.crane;
  * How high things stand in the field of a crane, for each column of one block. Deck is 0, an open hatch is as low as the floor below it, and
  * {@link Double#POSITIVE_INFINITY} closes a column. What lies under something else counts as covered. Outside of it nothing is known, so all is closed.
  */
-public final class CraneField implements CraneGround {
+public final class CraneField {
     private final int fromX, fromY, sizeX, sizeY;
     private final double[] tops;
 
@@ -30,8 +30,8 @@ public final class CraneField implements CraneGround {
         }
     }
 
-    @Override
-    public double top(double x0, double x1, double y0, double y1) {
+    /** The highest thing in this rectangle. What only touches its edge does not count. Ask {@link CraneDeck}, which knows the shells as well. */
+    double top(double x0, double x1, double y0, double y1) {
         int left = first(x0) - fromX, right = last(x1) - fromX, low = first(y0) - fromY, up = last(y1) - fromY;
         if (!(left >= 0 && low >= 0 && right < sizeX && up < sizeY)) {
             return Double.POSITIVE_INFINITY;

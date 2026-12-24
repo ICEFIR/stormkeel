@@ -63,18 +63,16 @@ public final class CraneShells {
         return Math.abs(a.x - b.x) < 2 * longHalf - CraneShape.TOUCH && Math.abs(a.y - b.y) < 2 * roundHalf - CraneShape.TOUCH && Math.abs(a.z - b.z) < 2 * roundHalf - CraneShape.TOUCH;
     }
 
-    /** The same ground with all shells lying on it but these. */
-    public CraneGround on(CraneGround ground, Collection<Integer> without) {
-        return (x0, x1, y0, y1) -> {
-            double most = ground.top(x0, x1, y0, y1);
-            for (Shell shell : all.values()) {
-                if (shell.z + roundHalf > most && shell.x + longHalf > x0 + CraneShape.TOUCH && shell.x - longHalf < x1 - CraneShape.TOUCH && shell.y + roundHalf > y0 + CraneShape.TOUCH
-                    && shell.y - roundHalf < y1 - CraneShape.TOUCH && !without.contains(shell.id)) {
-                    most = shell.z + roundHalf;
-                }
+    /** The highest of all shells in this rectangle but these. */
+    double top(double x0, double x1, double y0, double y1, Collection<Integer> without) {
+        double most = Double.NEGATIVE_INFINITY;
+        for (Shell shell : all.values()) {
+            if (shell.z + roundHalf > most && shell.x + longHalf > x0 + CraneShape.TOUCH && shell.x - longHalf < x1 - CraneShape.TOUCH && shell.y + roundHalf > y0 + CraneShape.TOUCH
+                && shell.y - roundHalf < y1 - CraneShape.TOUCH && !without.contains(shell.id)) {
+                most = shell.z + roundHalf;
             }
-            return most;
-        };
+        }
+        return most;
     }
 
     public CompoundTag save() {
