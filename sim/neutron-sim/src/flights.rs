@@ -200,10 +200,10 @@ impl FlightBatch {
         }
     }
 
-    /// How fast a point of a space moves, the turn of a ship included.
-    fn speed_at(&self, space: u32, at: DVec3) -> Vec3 {
+    /// How fast a point of a space moves after this share of the tick, the turn of a ship included. What she turns around has moved on by then.
+    fn speed_at(&self, space: u32, at: DVec3, share: f32) -> Vec3 {
         let ship = self.moving.iter().find(|m| m.space == space);
-        ship.map_or(Vec3::ZERO, |m| m.vel + m.spin.cross((at - m.middle).as_vec3()))
+        ship.map_or(Vec3::ZERO, |m| m.vel + m.spin.cross((at - m.middle - (m.vel * TICK_SECONDS * share).as_dvec3()).as_vec3()))
     }
 
     /// Where a point of a space and a direction in it are at the end of the tick, and how the ship moves then.
@@ -523,7 +523,7 @@ impl FlightBank {
                     homing.follow(batch.target(homing.target));
                     moved.vel
                 } else {
-                    batch.speed_at(homing.space, homing.origin())
+                    batch.speed_at(homing.space, homing.origin(), 0.0)
                 };
                 if flight.waited == 0 {
                     homing.update_clear(pos);
@@ -596,7 +596,7 @@ fn meet(
             What::Block { own: true, .. } if !flight.left_gun => touches_gun = true,
             What::Block { space, block, .. } if batch.broken.contains(&(space, block)) => {}
             What::Block { space, block, material, plate, normal, .. } => {
-                let ground = batch.speed_at(space, along(share));
+                let ground = batch.speed_at(space, along(share), share);
                 let against = vel - ground;
                 if against.dot(normal) >= 0.0 {
                     continue; // the block moves away from it
@@ -696,7 +696,7 @@ fn meet_as_missile(
             }
             What::Block { space, block, .. } if batch.broken.contains(&(space, block)) => continue,
             What::Block { space, block, material, plate, normal, .. } => {
-                let against = flight.vel_after(share) - batch.speed_at(space, flight.pos() + (way * share).as_dvec3());
+                let against = flight.vel_after(share) - batch.speed_at(space, flight.pos() + (way * share).as_dvec3(), share);
                 if against.dot(normal) >= 0.0 {
                     continue; // the block moves away from it
                 }
