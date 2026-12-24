@@ -260,6 +260,8 @@
   "neutron:gold_trim_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},
   "neutron:gold_trim_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:great_clock_face": {"facing": ["down", "east", "north", "south", "up", "west"], "hour": ["0", "1", "10", "11", "2", "3", "4", "5", "6", "7", "8", "9"], "part": ["0", "1", "2", "3", "4", "5", "6", "7", "8"], "quarter": ["0", "1", "2", "3"]},
+  "neutron:gun_coil": {"along": ["x", "y", "z"], "facing": ["down", "east", "north", "south", "up", "west"], "glow": ["0", "1", "2", "3", "4"]},
+  "neutron:gun_coil_half": {"along": ["x", "y", "z"], "facing": ["down", "east", "north", "south", "up", "west"], "glow": ["0", "1", "2", "3", "4"]},
   "neutron:hearth_window": {},
   "neutron:heat_glass": {"axis": ["x", "z"], "down": ["false", "true"], "gleam": ["0", "1", "2", "3"], "left": ["false", "true"], "right": ["false", "true"], "turned": ["false", "true"], "up": ["false", "true"]},
   "neutron:heat_glass_floor": {"axis": ["x", "z"], "east": ["false", "true"], "north": ["false", "true"], "south": ["false", "true"], "west": ["false", "true"]},

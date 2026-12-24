@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.ShellFlight;
 import net.minecraft.client.Minecraft;
@@ -100,6 +101,7 @@ final class ShellRenderer {
     static void forget() {
         SHELLS.clear();
         Impacts.clear();
+        MissileHitEffects.clear();
         GunSmoke.forget();
         CameraShake.forget();
     }
@@ -166,9 +168,15 @@ final class ShellRenderer {
     static void onTick(ClientTickEvent.Post event) {
         forgetOtherWorlds();
         if (level != null && !Minecraft.getInstance().isPaused() && level.tickRateManager().runsNormally()) {
-            SHELLS.values().removeIf(shell -> !fly(shell));
+            stepActiveTick(() -> SHELLS.values().removeIf(shell -> !fly(shell)));
             Impacts.show(level);
         }
+    }
+
+    /** Ages existing hit effects before advancing active flights so new bursts and trails start at age 0. */
+    static void stepActiveTick(Runnable advanceFlights) {
+        MissileHitEffects.tick();
+        advanceFlights.run();
     }
 
     /** One tick. False if it is gone. */
@@ -218,10 +226,24 @@ final class ShellRenderer {
             shell.quietTicks = 0;
             if (shell.over) {
                 shell.at = base;
+                MissileHitEffects.keepTrail(shell.trail, base);
                 if (shell.endWhy == NeutronFlightsPayload.BURST) {
-                    MissileRenderer.burst(level, base);
+                    Vec3 heading = shell.speed.lengthSqr() > 1e-6 ? shell.speed.normalize() : new Vec3(1.0, 0.0, 0.0);
+                    Ships.WorldHit hit = Ships.get().clipWorld(
+                        level, shell.before.subtract(heading.scale(1.0)), base.add(heading.scale(2.5))
+                    );
+                    Vec3 faceNormal;
+                    Vec3 burstAt = base;
+                    if (hit != null && hit.point().distanceToSqr(base) <= 9.0) {
+                        faceNormal = hit.normal();
+                        burstAt = hit.point();
+                    } else {
+                        faceNormal = MissileHitEffects.dominantFaceNormal(heading);
+                    }
+                    MissileRenderer.burst(level, burstAt, faceNormal);
                 }
-                return true;
+                // Hand off immediately so the finished missile does not render its old body/ribbon over the burst & lingering trail.
+                return false;
             }
             if (!shell.burns && shell.toldBurns) {
                 MissileRenderer.ignite(level, base, shell.toldSpeed);
@@ -231,7 +253,11 @@ final class ShellRenderer {
             if (shell.speed.horizontalDistanceSqr() > 1e-6) {
                 shell.lastYaw = (float) Math.toDegrees(Math.atan2(shell.speed.x, shell.speed.z));
             }
-            shell.at = base.add(shell.burns ? shell.speed.scale(0.05) : ShellFlight.way(shell.speed));
+            Vec3 to = base.add(shell.burns ? shell.speed.scale(0.05) : ShellFlight.way(shell.speed));
+            Vec3 heading = shell.speed.lengthSqr() > 1e-6 ? shell.speed.normalize() : new Vec3(0.0, 1.0, 0.0);
+            Ships.WorldHit hit = shell.ticks == 0 ? null
+                : Ships.get().clipWorld(level, base, to.add(heading.scale(MissileRenderer.LENGTH * 0.45)));
+            shell.at = clippedMissilePos(to, heading, hit);
             if (!shell.burns) {
                 shell.speed = ShellFlight.after(shell.speed);
             }
@@ -249,10 +275,11 @@ final class ShellRenderer {
         if (ClientMissileTracker.isMissileOutOfRange(to, viewer)) {
             return false;
         }
-        BlockHitResult hit = shell.ticks == 0 ? null
-            : level.clip(new ClipContext(shell.at, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
-        if (hit != null && hit.getType() != HitResult.Type.MISS) {
-            shell.at = hit.getLocation();
+        Vec3 heading = shell.speed.lengthSqr() > 1e-6 ? shell.speed.normalize() : new Vec3(0.0, 1.0, 0.0);
+        Ships.WorldHit hit = shell.ticks == 0 ? null
+            : Ships.get().clipWorld(level, shell.at, to.add(heading.scale(MissileRenderer.LENGTH * 0.45)));
+        if (hit != null) {
+            shell.at = clippedMissilePos(to, heading, hit);
             return ++shell.waits <= MOST_WAIT;
         }
         shell.at = to;
@@ -266,10 +293,15 @@ final class ShellRenderer {
         return ++shell.ticks <= MOST_TICKS;
     }
 
+    /** Pulls the missile render center back from a world-space surface hit so the nose stops at the wall. */
+    static Vec3 clippedMissilePos(Vec3 predicted, Vec3 heading, @Nullable Ships.WorldHit hit) {
+        return hit == null ? predicted : hit.point().subtract(heading.scale(MissileRenderer.LENGTH * 0.45));
+    }
+
     // --- What it looks like ---
 
     static void onRenderLevelStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || SHELLS.isEmpty() || level == null) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || (SHELLS.isEmpty() && !MissileHitEffects.hasActive()) || level == null) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -306,6 +338,7 @@ final class ShellRenderer {
             );
             pose.popPose();
         }
+        MissileHitEffects.render(pose, buffers, eye, partial);
         buffers.endBatch(RenderType.solid());
         buffers.endBatch(RenderType.lightning());
     }

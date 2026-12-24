@@ -136,6 +136,11 @@ public final class SableShips extends Ships {
     }
 
     @Override
+    public @Nullable WorldHit clipWorld(Level level, Vec3 from, Vec3 to) {
+        return SubLevelAdapter.clipWorld(level, from, to);
+    }
+
+    @Override
     public void forgetAll() {
         SubLevelAdapter.clearClientShipIds();
     }
