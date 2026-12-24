@@ -20,6 +20,7 @@ import dev.projectneutron.neutron.block.FishingNetBlock;
 import dev.projectneutron.neutron.block.Fitting;
 import dev.projectneutron.neutron.block.ForgeLavaBlock;
 import dev.projectneutron.neutron.block.ForgeStreamBlock;
+import dev.projectneutron.neutron.block.GunCoilBlock;
 import dev.projectneutron.neutron.block.GalleryWindow;
 import dev.projectneutron.neutron.block.GreatClockBlock;
 import dev.projectneutron.neutron.block.MugsBlock;
@@ -393,6 +394,33 @@ public final class BuildingBlockGameTests {
         return state.getValues().entrySet().stream().collect(Collectors.toMap(e -> e.getKey().getName(), e -> e.getValue().toString().toLowerCase(Locale.ROOT)));
     }
 
+    /** Placed by hand a gun coil looks at the player and its barrel never runs the way it looks; it turns with its ship and comes back. */
+    @GameTest(template = "empty")
+    public static void aGunCoilLiesAcrossItsBarrel(GameTestHelper helper) {
+        for (Block block : List.of(BuildingBlocks.GUN_COIL.get(), BuildingBlocks.GUN_COIL_HALF.get())) {
+            BlockPos floor = new BlockPos(2, 1, 2);
+            helper.setBlock(floor, Blocks.STONE);
+            for (float yaw : new float[] {0, 90, 180, 270}) {
+                helper.setBlock(floor.above(), Blocks.AIR);
+                BlockState laid = click(helper, block, floor, Direction.UP, new Vec3(0.5, 1, 0.5), yaw);
+                helper.assertTrue(laid.is(block) && laid.getValue(GunCoilBlock.FACING).getAxis() != laid.getValue(GunCoilBlock.ALONG), "by hand it is " + laid);
+            }
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                boolean across = state.getValue(GunCoilBlock.FACING).getAxis() != state.getValue(GunCoilBlock.ALONG);
+                BlockState turned = state;
+                for (int i = 0; i < 4; i++) {
+                    turned = turned.rotate(helper.getLevel(), helper.absolutePos(BlockPos.ZERO), Rotation.CLOCKWISE_90);
+                    helper.assertTrue(turned.getValue(GunCoilBlock.FACING).getAxis() != turned.getValue(GunCoilBlock.ALONG) == across, state + " turned is " + turned);
+                }
+                helper.assertTrue(turned == state, state + " does not come back from four turns");
+                for (Mirror mirror : Mirror.values()) {
+                    helper.assertTrue(state.mirror(mirror).mirror(mirror) == state, state + " does not come back from " + mirror);
+                }
+            }
+        }
+        helper.succeed();
+    }
+
     /** The server sets heat, wing tone and crystal light through plain block states; everything else has one fixed level. */
     @GameTest(template = "empty")
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
@@ -406,6 +434,7 @@ public final class BuildingBlockGameTests {
                     : state.hasProperty(Fitting.Spire.PART) ? (state.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0)
                     : state.hasProperty(Fitting.Blade.PART) ? Map.of(Fitting.Blade.Part.BUD, 13, Fitting.Blade.Part.FOOT, 14, Fitting.Blade.Part.SHAFT, 12, Fitting.Blade.Part.SHOULDER, 11, Fitting.Blade.Part.TIP, 9).get(state.getValue(Fitting.Blade.PART))
                     : state.hasProperty(LightBandBlock.GLOW) ? 2 * state.getValue(LightBandBlock.GLOW)
+                    : state.hasProperty(GunCoilBlock.GLOW) ? List.of(0, 3, 6, 10, 13).get(state.getValue(GunCoilBlock.GLOW))
                     : state.hasProperty(ConduitBlock.GLOW) ? List.of(0, 3, 6, 10).get(state.getValue(ConduitBlock.GLOW))
                     : state.hasProperty(RuneInlayBlock.GLOW) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
                     : state.hasProperty(BuildingBlocks.HEAT) ? List.of(0, 4, 8, 12).get(state.getValue(BuildingBlocks.HEAT))
