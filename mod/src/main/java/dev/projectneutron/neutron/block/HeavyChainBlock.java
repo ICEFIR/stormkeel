@@ -10,17 +10,19 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/** A chain that carries great shells: the game's own in everything but its width. */
+/** A chain of one of the peoples: the game's own in everything but its width. Their shapes are in `scripts/chains.py`. */
 public class HeavyChainBlock extends ChainBlock {
-    private static final double LOW = 3.5, HIGH = 12.5;
-    private static final Map<Direction.Axis, VoxelShape> SHAPES = Map.of(Direction.Axis.X, Block.box(0, LOW, LOW, 16, HIGH, HIGH), Direction.Axis.Y, Block.box(LOW, 0, LOW, HIGH, 16, HIGH), Direction.Axis.Z, Block.box(LOW, LOW, 0, HIGH, HIGH, 16));
+    private final Map<Direction.Axis, VoxelShape> shapes;
 
-    public HeavyChainBlock(Properties properties) {
+    /** `width` is that of its links, in sixteenths. */
+    public HeavyChainBlock(double width, Properties properties) {
         super(properties);
+        double low = 8 - width / 2, high = 8 + width / 2;
+        shapes = Map.of(Direction.Axis.X, Block.box(0, low, low, 16, high, high), Direction.Axis.Y, Block.box(low, 0, low, high, 16, high), Direction.Axis.Z, Block.box(low, low, 0, high, high, 16));
     }
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return SHAPES.get(state.getValue(AXIS));
+        return shapes.get(state.getValue(AXIS));
     }
 }

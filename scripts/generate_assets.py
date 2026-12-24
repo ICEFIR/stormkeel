@@ -27,7 +27,7 @@ import fae_cherry
 import fae_decor
 import fae_flora
 import faction_blocks
-from ship_parts import solaric_cogs
+from ship_parts import fae_queen_wing_skin, solaric_cogs
 
 ROOT = Path(__file__).resolve().parent.parent
 MOD_ASSETS = ROOT / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
@@ -293,6 +293,16 @@ def make_item_still_water() -> Any:
     return img
 
 
+def make_item_deep_lava() -> Any:
+    """The lava in a bucket, laid over the game's own bucket: a bright vein beside a piece of crust."""
+    from ship_parts import forge_lava
+    img = _pil()[0].new("RGBA", (16, 16), (0, 0, 0, 0))
+    for y, (x0, shades) in {2: (5, "555443"), 3: (3, "5568975112"), 4: (4, "56786511"), 5: (6, "5665")}.items():
+        for x, shade in enumerate(shades, x0):
+            img.putpixel((x, y), (*(int(v) for v in forge_lava.SHADES[int(shade)]), 255))
+    return img
+
+
 def build_textures() -> dict[str, Any]:
     return {
         "block/andesite_hull": make_casing_texture("andesite_mid", "andesite_dark", "andesite_light", None, 11),
@@ -311,6 +321,7 @@ def build_textures() -> dict[str, Any]:
         "item/neutron_blueprint": make_item_blueprint(),
         "item/armour_piercing_shell": make_item_shell(),
         "item/still_water_bucket": make_item_still_water(),
+        "item/deep_lava_bucket": make_item_deep_lava(),
     }
 
 
@@ -368,7 +379,9 @@ def write_tiling_sheet(out_path: Path) -> None:
 
 # Pictures of forge lava, and how many the game keeps of one loop; in the slow ones it blends from each to the next.
 LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_lava_set": ("set", 1), "forge_lava_furnace": ("furnace", 40), "forge_lava_blaze": ("furnace", 40),
-        **{f"forge_lava_stream_{k}": (k, 40) for k in ("run", "fall", "thread", "flakes")}}
+        **{f"forge_lava_stream_{k}": (k, 40) for k in ("run", "fall", "thread", "flakes")},
+        **{f"deep_lava_pool_{x}_{z}": (f"liquid/pool_{x}_{z}", 40) for x in range(4) for z in range(4)},   # the liquid
+        **{f"deep_lava_{way}_{k}": (f"liquid/{way}_{k}", frames) for way, frames in (("run", 128), ("fall", 64), ("brink", 64)) for k in range(8)}}
 HOTTER = {"forge_lava_furnace": 1, "forge_lava_blaze": 2}   # shades above the picture as drawn
 LAVA_FILES = [f"{name}.png" for name in LAVA] + [f"{name}.png.mcmeta" for name, (_, frames) in LAVA.items() if frames > 1]
 WATER = {"quench_water": ("cooling_water", "rest"), "quench_water_boiling": ("cooling_water", "boiling"), **{f"still_water_{look}": ("still_water", look) for look in ("plain", "faint", "glimmer", "bright", "gold")}}   # moving pictures by texture name: who draws them, and which
@@ -402,8 +415,9 @@ def lava_files() -> dict[str, bytes]:
         img.save(file, "PNG", optimize=True)
         out[f"{name}.png"] = file.getvalue()
         if frames > 1:
-            ticks = round(20 * forge_lava.SHEETS[sheet][1] / frames)
-            out[f"{name}.png.mcmeta"] = (json.dumps({"animation": {"frametime": ticks, "interpolate": ticks > 1, "width": img.width, "height": img.height // frames}}, indent=2) + "\n").encode()
+            ticks = round(20 * forge_lava.sheet_of(sheet)[1] / frames)
+            blends = ticks > 1 and not sheet.startswith(("liquid/run", "liquid/fall"))   # these go on by whole pixels
+            out[f"{name}.png.mcmeta"] = (json.dumps({"animation": {"frametime": ticks, "interpolate": blends, "width": img.width, "height": img.height // frames}}, indent=2) + "\n").encode()
     return out
 
 
@@ -440,7 +454,7 @@ def texts() -> dict[str, str]:
 WIDE = {m.id: m.wide for m in building_blocks.BLOCKS if m.wide}
 RIMS = tuple(f"{m.id}_rim" for m in building_blocks.BLOCKS if m.rim)
 SINGLE = ("dark_iron_tile", "dark_bronze_tile")   # one small plate, for parts that turn: these know no place
-FORGE_WINDOWS = {"heat_glass": 8, "heat_glass_frame": 2} | {f"forge_frame_{part}": 1 for part in ("corner", "side", *(f"{way}_{plate}" for way in ("up", "down", "left", "right") for plate in ("first", "second")))}   # of `heat_glass.py`, and the blocks each shows across
+FORGE_WINDOWS = {"heat_glass": 8, "heat_glass_frame": 2, "heat_glass_floor": 1, "heat_glass_lid": 1, "heat_glass_pipe": 1, "heat_glass_ring": 1, "kindled_heat_glass": 1} | {f"forge_frame_{part}": 1 for part in ("corner", "side", *(f"{way}_{plate}" for way in ("up", "down", "left", "right") for plate in ("first", "second")))}   # of `heat_glass.py`, and the blocks each shows across
 
 
 def metal_pictures() -> dict[str, Any]:
@@ -463,6 +477,8 @@ def blocks_across(name: str) -> tuple[int, int]:
         return 16, 16
     if name in FORGE_WINDOWS:
         return FORGE_WINDOWS[name], FORGE_WINDOWS[name]
+    if name in fae_queen_wing_skin.across():
+        return fae_queen_wing_skin.across()[name]
     wide = (WIDE | solaric_cogs.across()).get(name, 1)
     return wide, wide
 
@@ -576,7 +592,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *RIMS, *SINGLE, *FORGE_WINDOWS, *solaric_cogs.across()))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *RIMS, *SINGLE, *FORGE_WINDOWS, *solaric_cogs.across(), *fae_queen_wing_skin.pictures()))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -618,7 +634,7 @@ def write_building_blocks(root: Path) -> None:
         tile_image(tile).save(path)
     for name, data in (lava_files() | water_files()).items():
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
-    for name, picture in (wide_pictures() | metal_pictures() | solaric_cogs.pictures()).items():
+    for name, picture in (wide_pictures() | metal_pictures() | solaric_cogs.pictures() | fae_queen_wing_skin.pictures()).items():
         _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
     import plate_rims
     (base / "assets" / "neutron" / "rim_stamps.json").write_text(json.dumps({"stamps": plate_rims.STAMPS}) + "\n", encoding="utf-8")
@@ -1110,6 +1126,15 @@ def write_still_water(mod_assets: Path) -> None:
         path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
+def write_deep_lava(mod_assets: Path) -> None:
+    """The game draws the liquid itself; its model only says of what it splashes."""
+    files = {"blockstates/deep_lava": {"multipart": [{"when": {"level": "|".join(map(str, range(16))), "run": "|".join(map(str, range(33)))}, "apply": {"model": "neutron:block/deep_lava"}}]},   # one look, but the tools read here which states there are
+             "models/block/deep_lava": {"textures": {"particle": "neutron:block/deep_lava_pool_0_0"}},
+             "models/item/deep_lava_bucket": {"parent": "minecraft:item/generated", "textures": {"layer0": "minecraft:item/bucket", "layer1": "neutron:item/deep_lava_bucket"}}}
+    for rel, data in files.items():
+        (mod_assets / f"{rel}.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
 def generate_all(root: Path) -> None:
     mod_assets = root / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
     bb_dir = root / "assets-src" / "blockbench"
@@ -1158,6 +1183,7 @@ def generate_all(root: Path) -> None:
         )
 
     write_still_water(mod_assets)
+    write_deep_lava(mod_assets)
 
     # English language file. Names of sounds and anything else already in it stay.
     lpath = mod_assets / "lang" / "en_us.json"
@@ -1177,6 +1203,8 @@ def generate_all(root: Path) -> None:
         "item.neutron.neutron_blueprint": "Neutron Airship Blueprint",
         "block.neutron.still_water": "Still Water",
         "item.neutron.still_water_bucket": "Still Water Bucket",
+        "block.neutron.deep_lava": "Deep Lava",
+        "item.neutron.deep_lava_bucket": "Deep Lava Bucket",
     }
     if named != lang:
         lpath.parent.mkdir(parents=True, exist_ok=True)

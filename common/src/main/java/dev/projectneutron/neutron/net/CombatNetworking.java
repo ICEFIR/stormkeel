@@ -9,7 +9,7 @@ import java.util.function.Consumer;
 
 /** The messages of gun and shield, and of the sounds and sparks of the simulation. A client sets what it does with them when it starts. */
 public final class CombatNetworking {
-    public static final String PROTOCOL_VERSION = "12";
+    public static final String PROTOCOL_VERSION = "14";
 
     private static volatile Consumer<NeutronSimEventsPayload> clientHandler = payload -> {};
     private static volatile Consumer<NeutronShieldsPayload> shieldsHandler = payload -> {};

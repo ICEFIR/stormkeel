@@ -52,6 +52,7 @@ public final class NeutronClientMod {
         CombatClient.register(modEventBus);
         JoinedBlocks.register();
         modEventBus.addListener((RegisterClientExtensionsEvent event) -> event.registerFluidType(StillWaterModel.LIQUID, NeutronBlocks.STILL_WATER_TYPE.get()));
+        modEventBus.addListener((RegisterClientExtensionsEvent event) -> event.registerFluidType(new DeepLavaLook(), NeutronBlocks.DEEP_LAVA_TYPE.get()));
         modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> {
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "line"), LineModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
@@ -104,5 +105,7 @@ public final class NeutronClientMod {
         NeoForge.EVENT_BUS.addListener(PlateClicks::click);
         NeoForge.EVENT_BUS.addListener(PlateClicks::wheel);
         NeoForge.EVENT_BUS.addListener(PlateClicks::tick);
+        NeoForge.EVENT_BUS.addListener(LavaSound::onClientTick);
+        NeoForge.EVENT_BUS.addListener(LavaSound::onLoggingOut);
     }
 }

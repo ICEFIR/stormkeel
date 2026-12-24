@@ -83,7 +83,7 @@ impl Plan {
     }
 }
 
-type Command = (u64, u32, [f64; 10]);
+type Command = (u64, u32, [f64; 16]);
 
 fn tick_bytes(commands: &[Command]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -101,11 +101,13 @@ fn tick_bytes(commands: &[Command]) -> Vec<u8> {
 
 fn helm(ship: u64, velocity: [f64; 3]) -> Command {
     let [x, y, z] = velocity;
-    (ship, HELM, [x, y, z, 0.0, 0.0, 0.0, 1.0, 6.0, 0.5, 1.0])
+    let mut numbers = [0.0; 16];
+    numbers[..10].copy_from_slice(&[x, y, z, 0.0, 0.0, 0.0, 1.0, 6.0, 0.5, 1.0]);
+    (ship, HELM, numbers)
 }
 
 fn push(ship: u64, point: [f64; 3], impulse: [f64; 3]) -> Command {
-    let mut numbers = [0.0; 10];
+    let mut numbers = [0.0; 16];
     numbers[..3].copy_from_slice(&point);
     numbers[3..6].copy_from_slice(&impulse);
     (ship, PUSH, numbers)
@@ -261,8 +263,10 @@ fn a_refused_tick_changes_nothing() {
     let mut bad: Vec<(Vec<u8>, Status, u32)> = [
         (vec![good, helm(4, [0.0; 3])], Status::UnknownShip, 1),
         (vec![good, good], Status::Command, 1),
-        (vec![good, (5, 0, [0.0; 10])], Status::Command, 1),
-        (vec![good, (5, 3, [0.0; 10])], Status::Command, 1),
+        (vec![good, (5, 0, [0.0; 16])], Status::Command, 1),
+        (vec![good, (5, 4, [0.0; 16])], Status::Command, 1),
+        // It has no thrusters.
+        (vec![good, (5, DRIVE, [0.0; 16])], Status::Command, 1),
         (vec![good, short], Status::Number, 1),
         (vec![with(0, 1001.0)], Status::Number, 0),
         (vec![with(6, 0.9)], Status::Number, 0),
@@ -995,6 +999,9 @@ fn the_layout_adds_up() {
         ("command", COMMAND_BYTES),
         ("helm", numbers),
         ("push", numbers),
+        ("drive", numbers),
+        ("fit", FIT_HEADER),
+        ("thruster", THRUSTER_BYTES),
         ("ground", GROUND_BYTES),
         ("rough", ROUGH_BYTES),
         ("batch", BATCH_BYTES),
@@ -1004,6 +1011,8 @@ fn the_layout_adds_up() {
         ("refused", REFUSED_BYTES),
         ("split", SPLIT_BYTES),
         ("ended", ENDED_BYTES),
+        ("flown", FLOWN_BYTES),
+        ("group", GROUP_BYTES),
         ("cells", CELLS_HEADER),
         ("section", SECTION_BYTES),
         ("lost", LOST_BYTES),

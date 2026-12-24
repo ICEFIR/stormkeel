@@ -1,0 +1,52 @@
+{
+  "variants": {
+    "down=false,filled=false,ring=false,up=false": {
+      "model": "neutron:block/heat_glass_pipe"
+    },
+    "down=false,filled=true,ring=false,up=false": {
+      "model": "neutron:block/heat_glass_pipe"
+    },
+    "down=false,filled=false,ring=true,up=false": {
+      "model": "neutron:block/heat_glass_pipe"
+    },
+    "down=false,filled=true,ring=true,up=false": {
+      "model": "neutron:block/heat_glass_pipe"
+    },
+    "down=true,filled=false,ring=false,up=false": {
+      "model": "neutron:block/heat_glass_pipe_down"
+    },
+    "down=true,filled=true,ring=false,up=false": {
+      "model": "neutron:block/heat_glass_pipe_down"
+    },
+    "down=true,filled=false,ring=true,up=false": {
+      "model": "neutron:block/heat_glass_pipe_down_ring"
+    },
+    "down=true,filled=true,ring=true,up=false": {
+      "model": "neutron:block/heat_glass_pipe_down_ring"
+    },
+    "down=false,filled=false,ring=false,up=true": {
+      "model": "neutron:block/heat_glass_pipe_up"
+    },
+    "down=false,filled=true,ring=false,up=true": {
+      "model": "neutron:block/heat_glass_pipe_up"
+    },
+    "down=false,filled=false,ring=true,up=true": {
+      "model": "neutron:block/heat_glass_pipe_up"
+    },
+    "down=false,filled=true,ring=true,up=true": {
+      "model": "neutron:block/heat_glass_pipe_up"
+    },
+    "down=true,filled=false,ring=false,up=true": {
+      "model": "neutron:block/heat_glass_pipe_up_down"
+    },
+    "down=true,filled=true,ring=false,up=true": {
+      "model": "neutron:block/heat_glass_pipe_up_down"
+    },
+    "down=true,filled=false,ring=true,up=true": {
+      "model": "neutron:block/heat_glass_pipe_up_down_ring"
+    },
+    "down=true,filled=true,ring=true,up=true": {
+      "model": "neutron:block/heat_glass_pipe_up_down_ring"
+    }
+  }
+}

@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClientMissileTrackerTest {
     private static NeutronFlightsPayload missilePayload(int id, Vec3 at, Vec3 speed, boolean burning) {
         int why = NeutronFlightsPayload.FLIES_ON | NeutronFlightsPayload.MISSILE | (burning ? NeutronFlightsPayload.BURNS : 0);
-        return new NeutronFlightsPayload(List.of(new NeutronFlightsPayload.Round(id, why, at, speed)), List.of(), List.of());
+        return new NeutronFlightsPayload(List.of(new NeutronFlightsPayload.Round(id, why, at, speed, 0)), List.of(), List.of());
     }
 
     @Test
@@ -117,7 +117,7 @@ class ClientMissileTrackerTest {
             double x = 50.0 + (i % 300);
             batch.add(new NeutronFlightsPayload.Round(
                 id, NeutronFlightsPayload.FLIES_ON | NeutronFlightsPayload.MISSILE | NeutronFlightsPayload.BURNS,
-                new Vec3(x, 70.0, 0.0), new Vec3(1.0, 0.0, 0.0)
+                new Vec3(x, 70.0, 0.0), new Vec3(1.0, 0.0, 0.0), 0
             ));
         }
         tracker.accept(overworld, new NeutronFlightsPayload(batch, List.of(), List.of()), viewer);

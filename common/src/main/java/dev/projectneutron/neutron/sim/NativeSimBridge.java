@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.sim;
 
+import net.minecraft.world.phys.Vec2;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -9,7 +10,7 @@ import java.nio.ByteOrder;
  * All byte offsets mirror `sim/neutron-sim/src/abi.rs`.
  */
 public final class NativeSimBridge implements AutoCloseable {
-    public static final int ABI_VERSION = 16;
+    public static final int ABI_VERSION = 17;
     /** Largest world that can be stored, as in `abi.rs`. */
     public static final int MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
     public static final int INPUT_HEADER_SIZE = 32;
@@ -70,6 +71,7 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int EVT_SHIELD_HIT = 17;
     public static final int EVT_SHIELD_STATE = 18;
     public static final int EVT_SHIELD_REFUSED = 19;
+    public static final int EVT_SHIELD_SHEET = 20;
     public static final int EVT_FLIGHT = 40;
     public static final int EVT_FLIGHT_WAY = 41;
     public static final int EVT_LAUNCHED = 42;
@@ -80,6 +82,17 @@ public final class NativeSimBridge implements AutoCloseable {
 
     public static final int SHIELD_BOUNCED = 1;
     public static final int SHIELD_BROKE = 4;
+
+    /** Which sheet of light was hit, from the flags of a hit. */
+    static int sheetOf(int flags) {
+        return flags >>> 8 & 0xFF;
+    }
+
+    /** How heavy the blow was, from 0 to 1. */
+    static float blowOf(int flags) {
+        return (flags >>> 16 & 0xFF) / 255.0f;
+    }
+
     /** One of our own rounds hit it, so there is no arrow to stop. */
     public static final int SHIELD_BY_ROUND = 8;
     public static final int MAX_SHIELDS = 4096;
@@ -394,6 +407,11 @@ public final class NativeSimBridge implements AutoCloseable {
             return (int) (primaryU64 >>> 32);
         }
 
+        /** Which sheet of light was hit, if the shield has any. */
+        public int shieldSheet() {
+            return sheetOf(shieldFlags());
+        }
+
         public boolean shieldBounced() {
             return (shieldFlags() & SHIELD_BOUNCED) != 0;
         }
@@ -406,6 +424,16 @@ public final class NativeSimBridge implements AutoCloseable {
         /** {@code EVT_SHIELD_STATE}, with the shield in {@code tagOrBloc}. */
         public int shieldStep() {
             return (int) primaryU64;
+        }
+
+        /** {@code EVT_SHIELD_SHEET}, with the shield in {@code tagOrBloc}: which of its sheets. */
+        public int shieldSheetMoved() {
+            return (int) primaryU64 & 0xFF;
+        }
+
+        /** And how that moves from now on. */
+        public SheetWay shieldSheetWay() {
+            return new SheetWay(new Vec2(Float.intBitsToFloat(c), Float.intBitsToFloat(d)), new Vec2(Float.intBitsToFloat(a), Float.intBitsToFloat(b)), (primaryU64 & 0x100) != 0);
         }
 
         public boolean shieldRefusedIsHelper() {

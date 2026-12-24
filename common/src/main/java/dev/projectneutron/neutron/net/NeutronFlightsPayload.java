@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.net;
 
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.sim.GunTuning;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -27,7 +28,7 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     /** Periodic server refresh interval (in ticks) for flying missiles so late joiners and re-entries catch up quickly. */
     public static final int MISSILE_REFRESH_TICKS = 10;
     public static final int HEADER_BYTES = 16;
-    public static final int ROUND_BYTES = 41;
+    public static final int ROUND_BYTES = 42;
     public static final int END_BYTES = 29;
     public static final int HIT_BYTES = 42;
 
@@ -47,8 +48,11 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     public static final int OLD = 4;
     public static final int BURST = 5;
 
-    /** @param at where it is when the next tick begins, with its speed then */
-    public record Round(int id, int why, Vec3 at, Vec3 speed) {
+    /**
+     * @param at  where it is when the next tick begins, with its speed then
+     * @param gun which make of gun it came from, by its number in {@code munitions.toml}; 0 for a missile
+     */
+    public record Round(int id, int why, Vec3 at, Vec3 speed, int gun) {
         public int reason() {
             return why & WHY_MASK;
         }
@@ -59,6 +63,11 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
 
         public boolean isBurning() {
             return (why & BURNS) != 0;
+        }
+
+        /** Whether somebody at this place is told of it: of a shot also farther away than of all else, if the gun is heard there. */
+        public boolean concerns(Vec3 eye) {
+            return at.closerThan(eye, reason() == LAUNCHED && !isMissile() ? Math.max(SEEN_FROM, GunTuning.bore(gun).heard()) : SEEN_FROM);
         }
     }
 
@@ -125,6 +134,7 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
             buf.writeByte(round.why);
             writePlace(buf, round.at);
             writeVector(buf, round.speed);
+            buf.writeByte(round.gun);
         }
         buf.writeVarInt(payload.ends.size());
         for (End end : payload.ends) {
@@ -155,7 +165,7 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
         int count = count(buf);
         List<Round> rounds = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            rounds.add(new Round(buf.readInt(), buf.readUnsignedByte(), readPlace(buf), readVector(buf)));
+            rounds.add(new Round(buf.readInt(), buf.readUnsignedByte(), readPlace(buf), readVector(buf), buf.readUnsignedByte()));
         }
         count = count(buf);
         List<End> ends = new ArrayList<>(count);

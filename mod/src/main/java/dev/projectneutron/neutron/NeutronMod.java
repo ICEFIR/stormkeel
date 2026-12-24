@@ -2,6 +2,7 @@ package dev.projectneutron.neutron;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.OrnamentBlock;
+import dev.projectneutron.neutron.block.DeepLava;
 import dev.projectneutron.neutron.block.StillWater;
 import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.block.line.LineMovement;
@@ -29,6 +30,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -52,6 +54,7 @@ public final class NeutronMod {
         FaeCherry.register(modEventBus);
         LineMovement.register();
         OrnamentBlock.registerMovement();
+        modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(DeepLava::meetWater));
         modEventBus.addListener(NeutronNetworking::registerPayloads);
         modEventBus.addListener(NeutronGameTests::registerGameTests);
 

@@ -7,9 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env};
 use hearthcrag::character::Character;
+use hearthcrag::drive::{Ask, Drive};
 use hearthcrag::hull::Hull;
 use hearthcrag::pilot::{Auto, Manner, Pilot, Wish};
-use hearthcrag::scenery::{self, flat_ground, palette, solid_box, test_hull};
+use hearthcrag::scenery::{self, empty_sky, flat_ground, palette, solid_box, test_hull};
 use hearthcrag::thrusters::{Aim, Levers, Make, Thruster, Thrusters};
 
 struct Counting;
@@ -117,6 +118,7 @@ fn a_helm_takes_no_memory() {
         top: 30.0,
         cruise: 1.0,
         cost: 1.0,
+        draws: 0.0,
     };
     let makes = [make(Aim::Nozzle), make(Aim::Lift)];
     let one = |i: i32| Thruster {
@@ -147,6 +149,24 @@ fn a_helm_takes_no_memory() {
         let order = pilot.steer(&ship, &env, &can, &manner, &Auto::human(3), hands);
         let given = thrusters.share_out(&ship, &order);
         pilot.told(&ship, &env, given);
+    };
+    (0..10).for_each(&mut tick);
+    let before = COUNT.load(Ordering::Relaxed);
+    (10..200).for_each(&mut tick);
+    assert_eq!(COUNT.load(Ordering::Relaxed), before);
+
+    let mut world = scenery::world(empty_sky(), env, 1);
+    let ship = world.insert(1, Box::new(ship)).unwrap();
+    let mut drive = Drive::new(Thrusters::new(&makes, &all).unwrap());
+    let mut ship = world.get_mut(ship).unwrap();
+    let mut tick = |i: usize| {
+        let ask = Ask {
+            generation: (i / 40 % 4) as u8,
+            bound: Some((DVec3::X, 1.0)),
+            ..Ask::default()
+        };
+        drive.set_power([(i % 60, 0.5)].into_iter());
+        drive.steer(&mut ship, &env, (i % 7 > 0).then_some(&ask));
     };
     (0..10).for_each(&mut tick);
     let before = COUNT.load(Ordering::Relaxed);

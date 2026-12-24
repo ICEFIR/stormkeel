@@ -1,31 +1,45 @@
 package dev.projectneutron.neutron.sim;
 
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * The shape of a shield: a plain oval. A ball is one with three equal lengths. The same numbers as in {@code shield_oval.rs}, which
+ * The shape of a shield: a plain oval, or sheets of light round a dwarven ship. A ball is one with three equal lengths. The same numbers as in {@code shield_oval.rs}, which
  * decides who is hit; here they say what is near, what is sheltered, and what is drawn. Places are along the axes of the ship or the world.
  *
  * @param middle from the middle of the block that makes the shield
  * @param half   half its length along each axis
  * @param isBall a ball round its block, which does not turn with a ship. The oval round a whole ship is none, even if all its lengths are equal.
+ * @param sheets stand there instead of the oval, which then only says what is aimed at the ship; null for all but dwarven ships
  */
-public record ShieldBody(Vec3 middle, Vec3 half, boolean isBall) {
+public record ShieldBody(Vec3 middle, Vec3 half, boolean isBall, @Nullable ShieldSheets sheets) {
     /** What rounds to the surface is outside, as in Rust. */
     private static final double ROUNDED = 1.0e-6;
 
     /** The oval round a whole ship. */
     public ShieldBody(Vec3 middle, Vec3 half) {
-        this(middle, half, false);
+        this(middle, half, false, null);
+    }
+
+    /** Sheets of light on the faces of a body of this size. */
+    public static ShieldBody ofSheets(Vec3 middle, Vec3 half) {
+        return new ShieldBody(middle, half, false, new ShieldSheets(half));
+    }
+
+    /** The same with another middle. */
+    public ShieldBody at(Vec3 newMiddle) {
+        return new ShieldBody(newMiddle, half, isBall, sheets);
     }
 
     public static ShieldBody ball(double radius) {
-        return new ShieldBody(Vec3.ZERO, new Vec3(radius, radius, radius), true);
+        return new ShieldBody(Vec3.ZERO, new Vec3(radius, radius, radius), true, null);
     }
 
     /** No part of it is farther from its middle. */
     public double reach() {
-        return Math.max(half.x, Math.max(half.y, half.z));
+        double oval = Math.max(half.x, Math.max(half.y, half.z));
+        return sheets == null ? oval : Math.max(oval, sheets.reach());
     }
 
     private Vec3 inHalves(Vec3 way) {
@@ -43,12 +57,27 @@ public record ShieldBody(Vec3 middle, Vec3 half, boolean isBall) {
         return size < 1.0e-9 ? -Math.min(half.x, Math.min(half.y, half.z)) : from.length() * (1.0 - 1.0 / size);
     }
 
+    /** Whether a place is sheltered by it. */
     public boolean holds(Vec3 place) {
-        return inHalves(place.subtract(middle)).lengthSqr() <= 1.0;
+        return sheets != null ? sheets.holds(place.subtract(middle)) : inHalves(place.subtract(middle)).lengthSqr() <= 1.0;
     }
 
-    /** Straight out from it at a place on it. */
-    Vec3 outward(Vec3 place) {
+    /**
+     * Whether it keeps a blow away from a place. Sheets do if one of them lies between the two, as for a shot; so a blow reaches
+     * through a gap. An oval shelters all that is in it, unless the blow had come through it already.
+     *
+     * @param pushes   how far each sheet is from its place now
+     * @param cameThrough whether it stood round the blow when that came
+     */
+    boolean covers(Vec3 blow, Vec3 place, Vec2[] pushes, boolean cameThrough) {
+        return sheets != null ? sheets.entry(blow.subtract(middle), place.subtract(middle), pushes) <= 1.0 : !cameThrough && holds(place);
+    }
+
+    /** Straight out from it at a place on it, or from the sheet with this number if it has any. */
+    Vec3 outward(Vec3 place, int sheet) {
+        if (sheets != null) {
+            return sheets.all().get(sheet).out();
+        }
         return inHalves(inHalves(place.subtract(middle))).normalize();
     }
 
@@ -57,9 +86,13 @@ public record ShieldBody(Vec3 middle, Vec3 half, boolean isBall) {
         return way.scale(1.0 / inHalves(way).length());
     }
 
-    /** This much longer to every side. */
+    /** This much longer to every side. For sheets it is a ball round all of them. */
     ShieldBody grown(double by) {
-        return new ShieldBody(middle, half.add(by, by, by), isBall);
+        if (sheets != null) {
+            double all = reach() + by;
+            return new ShieldBody(middle, new Vec3(all, all, all));
+        }
+        return new ShieldBody(middle, half.add(by, by, by), isBall, null);
     }
 
     /** After which share of a straight way something comes in, or infinity; also if it starts inside. Seen in half lengths it is a ball of size 1. */
