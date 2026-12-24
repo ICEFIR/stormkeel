@@ -634,7 +634,7 @@ public final class MachineGameTests {
         return new Vec3(at.x - 0.5, at.y, at.z - 0.5);
     }
 
-    private static Vec3 world(MachineFootEntity foot, Vec3 at) {
+    static Vec3 world(MachineFootEntity foot, Vec3 at) {
         SubLevelAdapter.Frame ship = SubLevelAdapter.frameOf(foot.getLevel(), foot.getBlockPos(), false);
         Vector3d v = ship.turn().transform(new Vector3d(at.x + 0.5, at.y, at.z + 0.5));
         return ship.corner().add(v.x, v.y, v.z);
