@@ -50,7 +50,7 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     /** All that read files of machines, in the order in which they must be added: the others ask this one. */
     public static List<PreparableReloadListener> listeners() {
-        return List.of(new Machines(), MachineGuns.FILES, MachineDrive.FILES);
+        return List.of(new Machines(), MachineGuns.FILES, MachineDrive.FILES, MachineRacks.FILES, MachineOrders.FILES);
     }
 
     /** Asked anew each time, never kept: after a reload it is another one. */
