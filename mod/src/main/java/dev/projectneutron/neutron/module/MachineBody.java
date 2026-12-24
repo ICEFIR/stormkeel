@@ -288,10 +288,17 @@ final class MachineBody {
         past.add(foot.getLevel().getGameTime(), ship(false), now);
     }
 
-    /** Its solid parts as they were for somebody whose word of it took so many ticks, there and back. */
+    /** Its solid parts as they were for somebody whose word of it took so many ticks, there and back. Nothing moves in it. */
     List<Moving> ago(int ticks) {
         Past.At at = past.ago(ticks);
-        return at.places().size() < groups.size() ? List.of() : moving(at.ship(), at.places(), at.ship(), at.places());
+        List<Moving> out = new ArrayList<>();
+        for (int i = 0; i < Math.min(groups.size(), at.places().size()); i++) {
+            if (at.places().get(i) instanceof Pose place) {
+                Pose there = on(at.ship(), place);
+                out.add(new Moving(groups.get(i).boxes, there, there));
+            }
+        }
+        return out;
     }
 
     /** The same number for the same solid parts, on every computer. */
