@@ -752,11 +752,42 @@ FOOT = "neutron:machine_foot"
 STILL = "neutron:still_model"
 
 
+def adrift(ship: Placed) -> list[str]:
+    """What would stay behind when the ship of a structure file flies off. The file has no joints and no free geometry, so all that
+    moves later has to touch the hull at rest with blocks of its own. What carries nothing, like a lantern, a fluid or the block of a
+    still model, has to touch her too, or others of its kind that do."""
+    owner = {c: part for c, _, part in ship.blocks} | {c: m.name for m in ship.moving for c in m.blocks} | dict.fromkeys(ship.stills, "the still models")
+    cells = {c: s for c, s, _ in ship.blocks} | {c: s for m in ship.moving for c, s in m.blocks.items()}
+    groups = pieces(cells)
+    hull, light = groups[0] if groups else set(), set(owner).difference(*groups)
+
+    def spread(todo: list[Cell]) -> set[Cell]:
+        found = set()
+        while todo:
+            cell = todo.pop()
+            for n in (beside(cell, axis, way) for axis, way in product(range(3), (-1, 1))):
+                if n in light:
+                    light.remove(n)
+                    found.add(n)
+                    todo.append(n)
+        return found
+
+    spread(list(hull))
+    left = groups[1:]
+    while light:
+        first = min(light)
+        light.remove(first)
+        left.append({first} | spread([first]))
+    return [f"{len(g):,} blocks of {owner[min(g)]} touch nothing else of {ship.name}, {spot(min(g))}" for g in left]
+
+
 def structure(ship: Placed) -> bytes:
     """The ship at rest as a Minecraft structure file, every state written in full. The game's south is -y here. What stands turned is
-    not in it: the game has no place for that but a contraption."""
+    not in it: the game has no place for that but a contraption. Refused if a part of her would stay behind."""
     if not ship.blocks:
         raise ValueError(f"{ship.name} has no block to stand on")
+    if left := adrift(ship):
+        raise ValueError(f"{len(left)} parts would stay behind when she flies: {'; '.join(left[:4])}")
     at = {(x, z, -y - 1): read(s) for (x, y, z), s in [(c, s) for c, s, _ in ship.blocks] + [b for m in ship.moving for b in m.blocks.items()]}
     stills = {(x, z, -y - 1): models for (x, y, z), models in ship.stills.items()}
     if taken := [c for c in stills if c in at]:
