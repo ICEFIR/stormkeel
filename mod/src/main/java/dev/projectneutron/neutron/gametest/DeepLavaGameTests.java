@@ -52,6 +52,7 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -381,6 +382,7 @@ public final class DeepLavaGameTests {
     private static ServerSubLevel ship(GameTestHelper helper, BlockPos dock, BlockPos low, BlockPos high) {
         ServerLevel level = helper.getLevel();
         List<BlockPos> floor = BlockPos.betweenClosedStream(low.offset(-8, -2, -8), new BlockPos(high.getX() + 8, low.getY() - 2, high.getZ() + 8)).map(BlockPos::immutable).toList();
+        ChunkPos.rangeClosed(new ChunkPos(floor.getFirst()), new ChunkPos(floor.getLast())).forEach(at -> level.setChunkForced(at.x, at.z, true));   // nobody moves in a chunk beside the test's own, and nobody burns there
         floor.forEach(at -> level.setBlock(at, Blocks.IRON_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS));
         whenOver(helper, () -> floor.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
         List<BlockPos> all = BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).filter(at -> !level.getBlockState(at).isAir()).toList();
