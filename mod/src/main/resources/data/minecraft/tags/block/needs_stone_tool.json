@@ -63,9 +63,6 @@
     "neutron:brass_strake",
     "neutron:steel_strake",
     "neutron:cog_crest",
-    "neutron:forged_dark_brass",
-    "neutron:bolted_steel",
-    "neutron:dark_brass_strake",
     "neutron:dark_iron",
     "neutron:dark_iron_slope",
     "neutron:dark_bronze",
@@ -75,9 +72,18 @@
     "neutron:old_bronze",
     "neutron:old_bronze_slope",
     "neutron:midnight_plate",
-    "neutron:blackened_iron_upright_slab",
+    "neutron:dark_iron_stairs",
     "neutron:dark_iron_slab",
     "neutron:dark_iron_upright_slab",
-    "neutron:worn_iron_slab"
+    "neutron:dark_bronze_stairs",
+    "neutron:dark_bronze_slab",
+    "neutron:dark_bronze_upright_slab",
+    "neutron:worn_iron_slab",
+    "neutron:forged_dark_brass",
+    "neutron:bolted_steel",
+    "neutron:dark_brass_strake",
+    "neutron:blackened_iron_upright_slab",
+    "neutron:forge_frame",
+    "neutron:dark_iron_chain"
   ]
 }

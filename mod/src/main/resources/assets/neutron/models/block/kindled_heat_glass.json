@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:heat_glass",
+  "kindled": true,
+  "textures": {
+    "glass": "neutron:block/heat_glass",
+    "frame": "neutron:block/heat_glass_frame",
+    "particle": "neutron:block/forge_frame_side"
+  }
+}

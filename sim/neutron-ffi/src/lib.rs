@@ -18,7 +18,7 @@ use jni::sys::{jbyteArray, jint, jlong, jlongArray};
 use jni::JNIEnv;
 
 use neutron_sim::abi::{
-    CMD_SHIELD_PLACE, CMD_FLIGHT_FIRST, CMD_FLIGHT_LAST, CMD_SHOT_HOLD, MIRROR_ENTRY, MIRROR_HEADER,
+    CMD_SHIELD_PLACE, CMD_FLIGHT_FIRST, CMD_FLIGHT_LAST, CMD_SHIELD_OVAL, MIRROR_ENTRY, MIRROR_HEADER,
     RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, MAX_COMMANDS_PER_TICK, MAX_SNAPSHOT_BYTES,
     STATUS_ABI_MISMATCH, STATUS_BUFFER_TOO_SMALL, STATUS_EVENT_OVERFLOW,
     STATUS_INVALID_WORLD, STATUS_PANIC_RECOVERED,
@@ -69,7 +69,7 @@ fn write_events(events: &[RawEvent], out: &mut [u8]) {
 /// Shields come out of a batch as at most one fact for each command. With less room than that nothing is done at all,
 /// so what was decided always arrives.
 fn facts_fit(cmds: impl Iterator<Item = RawCommand>, room: usize) -> bool {
-    let tells = |c: &RawCommand| (CMD_SHIELD_PLACE..=CMD_SHOT_HOLD).contains(&c.opcode) || (CMD_FLIGHT_FIRST..=CMD_FLIGHT_LAST).contains(&c.opcode);
+    let tells = |c: &RawCommand| (CMD_SHIELD_PLACE..=CMD_SHIELD_OVAL).contains(&c.opcode) || (CMD_FLIGHT_FIRST..=CMD_FLIGHT_LAST).contains(&c.opcode);
     cmds.filter(tells).count() <= room
 }
 
@@ -594,6 +594,14 @@ mod tests {
         assert_eq!(shield_batch_buffers(handle, &blast, &mut out, &mut mirror[..100]), -(STATUS_BUFFER_TOO_SMALL as i32));
         assert_eq!(shield_batch_buffers(-1, &blast, &mut out, &mut mirror), -(STATUS_INVALID_WORLD as i32));
 
+        // A shot that was held lands with the next command, whichever that is.
+        let one = |cmd: RawCommand| slab(&[cmd]);
+        let held = slab(&[RawCommand::shot(7, 0, 1.0, 0, 1.0), RawCommand::shot_path(1, neutron_sim_vec(20.0), neutron_sim_vec(0.5)), RawCommand::shot_hold()]);
+        assert_eq!(shield_batch_buffers(handle, &held, &mut out, &mut mirror), 0);
+        let oval = one(RawCommand::shield_oval(1, neutron_sim_vec(0.0), glam::Vec3::splat(7.5)));
+        assert_eq!(shield_batch_buffers(handle, &oval, &mut [], &mut mirror), -(STATUS_BUFFER_TOO_SMALL as i32));
+        assert_eq!(shield_batch_buffers(handle, &oval, &mut out, &mut mirror), 1);
+
         // In a tick the facts come first, and news take what room is left.
         let cmds = 1000;
         let mut input = StepInputHeader { abi_version: ABI_VERSION, _pad0: 0, tick: 1, dt_seconds: 0.05, command_count: cmds, flags: 0, _reserved: 0 }.to_le_bytes().to_vec();
@@ -610,5 +618,117 @@ mod tests {
 
     fn neutron_sim_vec(x: f32) -> glam::Vec3 {
         glam::Vec3::new(x + 0.5, 0.5, 0.5)
+    }
+
+    /// Birds launch, steer, burst, and survive snapshot roundtrips over the FFI boundary; bad inputs never panic.
+    #[test]
+    fn ffi_birds_roundtrip_and_bad_inputs_never_panic() {
+        use neutron_sim::abi::{EVT_FLIGHT, EVT_FLIGHT_OVER, OVER_BURST, STATUS_OK};
+        use neutron_sim::handles::SlotHandle;
+
+        let handle = create_world_inner();
+        let mut out_buf = vec![0u8; StepOutputHeader::SIZE + 256 * RawEvent::SIZE];
+        let mut mirror = vec![0u8; MIRROR_ROOM];
+        let mut tick = 0u64;
+
+        let run_batch = |world: i64, cmds: &[RawCommand], out: &mut [u8], mir: &mut [u8], tick: &mut u64| -> (u32, StepOutputHeader, Vec<RawEvent>) {
+            *tick += 1;
+            let mut in_buf = vec![0u8; StepInputHeader::SIZE + cmds.len() * RawCommand::SIZE];
+            let hdr = StepInputHeader {
+                abi_version: ABI_VERSION,
+                _pad0: 0,
+                tick: *tick,
+                dt_seconds: 0.05,
+                command_count: cmds.len() as u32,
+                flags: 0,
+                _reserved: 0,
+            };
+            in_buf[..StepInputHeader::SIZE].copy_from_slice(&hdr.to_le_bytes());
+            for (i, c) in cmds.iter().enumerate() {
+                let off = StepInputHeader::SIZE + i * RawCommand::SIZE;
+                in_buf[off..off + RawCommand::SIZE].copy_from_slice(&c.to_le_bytes());
+            }
+            let status = step_world_buffers(world, &in_buf, out, Some(mir));
+            let out_hdr = StepOutputHeader::from_le_bytes(out).unwrap();
+            let mut events = Vec::new();
+            for i in 0..(out_hdr.event_count as usize) {
+                let off = StepOutputHeader::SIZE + i * RawEvent::SIZE;
+                events.push(RawEvent::from_le_bytes(&out[off..off + RawEvent::SIZE]).unwrap());
+            }
+            (status, out_hdr, events)
+        };
+
+        // Launch a Starling at a stationary target 90 blocks away.
+        let launch_cmds = [
+            RawCommand::target(1, [90, 20, 0], glam::Vec3::ZERO),
+            RawCommand::target_motion(1, glam::Vec3::ZERO),
+            RawCommand::launch_missile(7, 0, [0, 20, 0], 2, 10, 1),
+            RawCommand::launch_at(1, glam::Vec3::splat(0.5), glam::Vec3::Y),
+        ];
+        let (status, hdr, mut events) = run_batch(handle, &launch_cmds, &mut out_buf, &mut mirror, &mut tick);
+        assert_eq!((status, hdr.active_missiles), (STATUS_OK, 1));
+
+        // Feed garbage/NaN/Inf missile commands on a live world alongside the live bird's look: must never panic or poison the bird.
+        let mut bad_cmds = vec![
+            RawCommand::target(1, [90, 20, 0], glam::Vec3::ZERO),
+            RawCommand::target_motion(1, glam::Vec3::ZERO),
+            RawCommand::target(99, [i32::MAX, 0, 0], glam::Vec3::splat(f32::NAN)),
+            RawCommand::target_motion(99, glam::Vec3::splat(f32::INFINITY)),
+            RawCommand::launch_missile(8, 0, [0, 0, 0], 255, u32::MAX, 0),
+            RawCommand::launch_at(99, glam::Vec3::splat(f32::NAN), glam::Vec3::ZERO),
+            RawCommand::look(SlotHandle { index: 9999, generation: 9999 }, f32::NAN, false),
+        ];
+        for ev in &events {
+            if ev.opcode == EVT_FLIGHT {
+                bad_cmds.push(RawCommand::look(SlotHandle::unpack(ev.primary_u64), 1.0, false));
+            }
+        }
+        let (status, bad_hdr, next_events) = run_batch(handle, &bad_cmds, &mut out_buf, &mut mirror, &mut tick);
+        events = next_events;
+        assert_eq!(status, STATUS_OK);
+        assert!(bad_hdr.nan_sanitized_count >= 3);
+        assert_eq!(bad_hdr.active_missiles, 1);
+
+        // Save and restore mid-flight into a second FFI world and fly it to burst.
+        let snap = export_snapshot_inner(handle).expect("export bird snapshot");
+        let twin = create_world_inner();
+        assert_eq!(import_snapshot_inner(twin, &snap), Ok(()));
+
+        let mut bursted = false;
+        let mut twin_tick = tick;
+        for _ in 0..160 {
+            let mut cmds = vec![
+                RawCommand::target(1, [90, 20, 0], glam::Vec3::ZERO),
+                RawCommand::target_motion(1, glam::Vec3::ZERO),
+            ];
+            for ev in &events {
+                if ev.opcode == EVT_FLIGHT {
+                    cmds.push(RawCommand::look(SlotHandle::unpack(ev.primary_u64), 1.0, false));
+                }
+            }
+            let (st_a, hdr_a, ev_a) = run_batch(handle, &cmds, &mut out_buf, &mut mirror, &mut tick);
+            let (st_b, hdr_b, ev_b) = run_batch(twin, &cmds, &mut out_buf, &mut mirror, &mut twin_tick);
+            assert_eq!((st_a, st_b, hdr_a.state_hash), (STATUS_OK, STATUS_OK, hdr_b.state_hash));
+            assert_eq!(ev_a, ev_b);
+            if ev_a.iter().any(|e| e.opcode == EVT_FLIGHT_OVER && e.primary_u64 as u32 == OVER_BURST) {
+                bursted = true;
+                break;
+            }
+            events = ev_a;
+        }
+        assert!(bursted, "bird over FFI should reach target and burst");
+
+        // Tiny output buffer for flight commands is rejected cleanly without panicking.
+        let mut tiny = [0u8; StepOutputHeader::SIZE];
+        let in_hdr = StepInputHeader {
+            abi_version: ABI_VERSION, _pad0: 0, tick: tick + 1, dt_seconds: 0.05, command_count: 1, flags: 0, _reserved: 0,
+        };
+        let mut one_cmd = Vec::with_capacity(StepInputHeader::SIZE + RawCommand::SIZE);
+        one_cmd.extend_from_slice(&in_hdr.to_le_bytes());
+        one_cmd.extend_from_slice(&RawCommand::target(1, [0; 3], glam::Vec3::ZERO).to_le_bytes());
+        assert_eq!(step_world_buffers(handle, &one_cmd, &mut tiny, Some(&mut mirror)), STATUS_BUFFER_TOO_SMALL);
+
+        destroy_world_inner(handle);
+        destroy_world_inner(twin);
     }
 }

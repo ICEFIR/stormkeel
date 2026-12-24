@@ -20,7 +20,7 @@ Range = tuple[int, int]
 HALVES = {"-x": (0, 0), "+x": (0, 1), "-y": (1, 0), "+y": (1, 1), "-z": (2, 0), "+z": (2, 1)}  # axis, and which end of the cell is filled
 OPEN = {"-x": EAST, "+x": WEST, "-y": NORTH, "+y": SOUTH}  # the side on which an upright half leaves its cell open
 STAIRS = {"stair -x": False, "stair -x hung": True}  # lower towards -x, standing or hung upside down: the rounded nose of a shell
-SLOPES = {"slope +y": (NORTH, False), "slope -y": (SOUTH, False), "slope +y hung": (NORTH, True), "slope -y hung": (SOUTH, True)}  # low towards +y or -y, standing or hung: the slanting edges of a barrel
+SLOPES = {f"slope {way}{hung}": (facing, bool(hung)) for way, facing in (("+y", NORTH), ("-y", SOUTH), ("+x", EAST), ("-x", WEST)) for hung in ("", " hung")}  # the side on which it is low, standing or hung: slanting edges and braces
 CHAIN, LANTERN = "chain", "lantern"  # the two blocks here that are slimmer than their cell: a chain hanging straight down, and what hangs on it
 SLIM = {CHAIN: (0.40625, 0.59375), LANTERN: (0.3125, 0.6875)}  # their width, across x and y
 PITCH = 2.5   # one tooth and one gap, along the pitch circle
@@ -44,23 +44,15 @@ class Part:
                     else:
                         self.cells.pop((i, j, k), None)
 
-    def tube(self, x: Range, size: int, bore: int, kind: str, cut: bool = False, low: str = "") -> None:
-        """Square tube along x, `size` and `bore` wide; `cut` leaves out the four corners, `low` is the stone of its lower half."""
+    def tube(self, x: Range, size: int, bore: int, kind: str, cut: bool = False) -> None:
+        """Square tube along x, `size` and `bore` wide; `cut` leaves out the four corners."""
         a, b = size // 2, bore // 2
         for y in range(-a, a):
             for z in range(-a, a):
                 inside = -b <= y < b and -b <= z < b
                 corner = cut and y in (-a, a - 1) and z in (-a, a - 1)
                 if not inside and not corner:
-                    self.fill(x, (y, y + 1), (z, z + 1), low if low and z < -a + 2 else kind)
-
-    def band(self, x: Range, size: int, kind: str) -> None:
-        """Half blocks laid flat round a square tube, half a block proud."""
-        a = size // 2
-        self.fill(x, (-a, a), (a, a + 1), kind, "-z")
-        self.fill(x, (-a, a), (-a - 1, -a), kind, "+z")
-        self.fill(x, (a, a + 1), (-a, a), kind, "-y")
-        self.fill(x, (-a - 1, -a), (-a, a), kind, "+y")
+                    self.fill(x, (y, y + 1), (z, z + 1), kind)
 
     def eye(self, x: Range, y: Range, z: Range, at: tuple[float, float], kind: str) -> None:
         """Bearing plate across y with a hole 3 wide about `at` (x, z), in which a square pin 2 wide can turn."""
@@ -83,7 +75,7 @@ class Part:
         It is refused where it would take a filled cell, unless it is laid `over` what is there."""
         for (x, y, z), (kind, half) in other.cells.items():
             if mirror:
-                y, half = -y - 1, half.translate(str.maketrans("+-", "-+")) if half[-1:] == "y" or half in SLOPES else half
+                y, half = -y - 1, half.translate(str.maketrans("+-", "-+")) if "y" in half else half
             cell = x + at[0], y + at[1], z + at[2]
             if cell in self.cells and not over:
                 raise Overlap(f"a {kind} block would take the cell {cell} of a {self.cells[cell][0]} block")
@@ -149,14 +141,18 @@ class Part:
                 low, high = SLIM[what[1]]
                 m.box((x + low, x + high), (y + low, y + high), (z, z + 1), KINDS[what[0]].tile)
                 continue
-            while what[1] not in ("-x", "+x") and left.get((x + n, y, z)) == what:
+            while what[1] not in ("-x", "+x") and not (what[1] in SLOPES and "x" in what[1]) and left.get((x + n, y, z)) == what:
                 left.pop((x + n, y, z))
                 n += 1
             if what[1] in SLOPES:
                 facing, hung = SLOPES[what[1]]
-                back = y if facing == NORTH else y + 1
                 foot, tip = (z + 1, z) if hung else (z, z + 1)
-                m.loft(np.array([[(end, back, foot), (end, 2 * y + 1 - back, foot), (end, back, tip)] for end in (x, x + n)], float), (1, 2), KINDS[what[0]].tile)
+                if facing in (NORTH, SOUTH):
+                    back = y if facing == NORTH else y + 1
+                    m.loft(np.array([[(end, back, foot), (end, 2 * y + 1 - back, foot), (end, back, tip)] for end in (x, x + n)], float), (1, 2), KINDS[what[0]].tile)
+                else:
+                    back = x + 1 if facing == WEST else x
+                    m.loft(np.array([[(back, end, foot), (2 * x + 1 - back, end, foot), (back, end, tip)] for end in (y, y + 1)], float), (0, 2), KINDS[what[0]].tile)
                 continue
             box = np.array([(x, y, z), (x + n, y + 1, z + 1)], float)
             if what[1]:

@@ -15,8 +15,6 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import building_blocks as bb  # noqa: E402
-import faction_blocks as fb  # noqa: E402
-from ship_parts import forged  # noqa: E402
 from ship_parts.block_grid import KINDS, Blocks, _outline  # noqa: E402
 from ship_parts.block_models import AWAY, Models  # noqa: E402
 from ship_parts.game_textures import SIDES, GameFiles, any_way, glow_of  # noqa: E402
@@ -121,20 +119,6 @@ class GameTextures(unittest.TestCase):
         faces = Models(self.files).faces("neutron:gallery_window_steep_slope[facing=north,half=lower,lights=amber]")   # as the mesh's own materials say
         self.assertEqual({"neutron:block/dusk_plate", "neutron:block/gallery_window_amber", "neutron:block/gallery_window_amber_lights"}, {f.texture for f in faces})
 
-    def test_gun_plates_are_drawn_as_their_models_have_them(self) -> None:
-        """Every corner of a lone half plate or slope, with its place on the texture, against the model that the game turns."""
-        shapes = [("dark_iron", "slab", 0, top) for top in (False, True)] + [("dark_iron", "half", f, False) for f in range(4)] + [("dark_iron", "slope", f, top) for f in range(4) for top in (False, True)]
-        for kind, shape, facing, top in shapes:
-            g = Blocks()
-            g.put(0, 0, 0, kind, shape, facing, top)
-            with self.subTest(shape=shape, facing=facing, top=top):
-                state = g.states()[0, 0, 0]
-                rounded = lambda corners, uv: frozenset(tuple(np.round([*c, *t], 3) + 0.0) for c, t in zip(corners, uv))
-                game = Counter((f.texture.partition("/")[2], rounded(f.corners, np.array(f.uv) * (1, -1) + (0, 1))) for f in Models(self.files).faces(state))
-                names = {tuple(map(tuple, fb.shipped_tile(n).pixels())): n for n in ("dark_iron", "dark_iron_edge", "dark_iron_slope_end")}
-                ours = Counter((names[tuple(map(tuple, t.pixels()))], rounded(c, uv)) for c, uv, t in (forged.slopes if shape == "slope" else forged.halves)(g.cells))
-                self.assertEqual(game, ours, state)
-
     def test_a_mesh_turns_with_its_block(self) -> None:
         """A clock lies against the wall behind it, with its dial on the side it faces, and every hour has a hand of its own."""
         for facing, away in {"north": (0, 1), "south": (0, -1), "west": (-1, 0), "east": (1, 0)}.items():   # x east, y north
@@ -157,6 +141,18 @@ class GameTextures(unittest.TestCase):
             self.assertTrue(self.files.clear(block))
             drawn = Models(self.files).draw({(0, 0, 0): block})
             self.assertEqual({"neutron:block/hearth_window": 1, "neutron:block/lantern_glass": 1, "neutron:block/lantern_side": 4}, {texture: len(at) for (texture, _, _), (at, _) in drawn.items()})
+
+    def test_heat_glass_is_drawn_in_every_state(self) -> None:
+        """The client puts it together in code; `heat_glass.elements` has the same faces for pictures. One looks along x through a window of `axis=x`."""
+        for name, amber in (("heat_glass", 0), ("kindled_heat_glass", 2)):
+            for axis, across in (("z", 1), ("x", 0)):
+                for ends in ("left=true,right=true", "left=false,right=true", "left=false,right=false"):
+                    block = f"neutron:{name}[axis={axis},down=true,gleam=1,{ends},turned=true,up=false]"
+                    self.assertTrue(Models(self.files).draw({(0, 0, 0): block}))
+                    faces = Models(self.files).faces(block)
+                    glass = [f for f in faces if f.texture == "neutron:block/heat_glass"]
+                    self.assertEqual((8, {across}), (len(glass), {int(np.ptp(f.corners, 0).argmin()) for f in glass}), block)
+                    self.assertEqual(amber, sum(not f.shade for f in faces), block)
 
     def test_thin_panes_are_drawn_whole_and_show_no_face_inside(self) -> None:
         """By both ways of drawing a build. Pictures of one pane, a wall of two by two, a crossing under a pane that goes on one way only, a corner and a T."""

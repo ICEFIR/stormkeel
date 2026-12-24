@@ -119,9 +119,14 @@ public final class BuildingBlocks {
         add("quenchglass", QuenchglassBlock::new, () -> glass(MapColor.COLOR_BLACK));
     public static final DeferredBlock<TransparentBlock> AMBERGLASS = add("amberglass", TransparentBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
     public static final DeferredBlock<TransparentBlock> CLEARGLASS = add("clearglass", TransparentBlock::new, () -> glass(MapColor.NONE));
+    public static final DeferredBlock<HeatGlassBlock> HEAT_GLASS = add("heat_glass", HeatGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9));
+    public static final DeferredBlock<HeatGlassBlock> KINDLED_HEAT_GLASS = add("kindled_heat_glass", HeatGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).lightLevel(s -> 10));
+    public static final DeferredBlock<ForgeFrameBlock> FORGE_FRAME = add("forge_frame", ForgeFrameBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
     public static final DeferredBlock<WallSignBlock> CHALK_MARKS = add("chalk_marks", p -> new WallSignBlock(0.5, p), () -> small(SoundType.CALCITE));
     public static final DeferredBlock<WallSignBlock> TOOL_BOARD = add("tool_board", p -> new WallSignBlock(4, p), () -> small(SoundType.WOOD).ignitedByLava());
+    /** The game's chain with links half a block wide, two to a block. */
+    public static final DeferredBlock<HeavyChainBlock> DARK_IRON_CHAIN = add("dark_iron_chain", HeavyChainBlock::new, () -> metal(MapColor.COLOR_BLACK, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
     /** Ladders are the game's own of another make: its shape, its hold on the wall and its water are the same, and they break by hand as it does. */
     public static final DeferredBlock<LadderBlock> DARK_IRON_LADDER =
         add("dark_iron_ladder", LadderBlock::new, () -> ladder(MapColor.METAL, SoundType.NETHERITE_BLOCK));
@@ -175,6 +180,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<SurfaceLine> LIGHT_BAND = add("light_band", p -> new SurfaceLine("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
     public static final DeferredBlock<SurfaceLine.Half> LIGHT_BAND_HALF = add("light_band_half", p -> new SurfaceLine.Half("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
     public static final DeferredBlock<LightBandBlock> BLUE_LIGHT_BAND = add("blue_light_band", p -> new LightBandBlock("blue_light_band", 6, 2, p), BuildingBlocks::line);
+    public static final DeferredBlock<LightBandBlock> BARE_BLUE_LIGHT_BAND = add("bare_blue_light_band", p -> new LightBandBlock("bare_blue_light_band", 6, 1, p), BuildingBlocks::line);
     public static final DeferredBlock<LightBandBlock> WIDE_BLUE_LIGHT_BAND = add("wide_blue_light_band", p -> new LightBandBlock("wide_blue_light_band", 8, 1, p), BuildingBlocks::line);
     public static final DeferredBlock<LightBandBlock.Half> BLUE_LIGHT_BAND_HALF = add("blue_light_band_half", LightBandBlock.Half::new, BuildingBlocks::line);
     public static final DeferredBlock<Fitting.Spire> CRYSTAL_SPIRE = add("crystal_spire", Fitting.Spire::new, () -> ceramic().noOcclusion().lightLevel(s -> s.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0));
@@ -182,12 +188,15 @@ public final class BuildingBlocks {
         add("cut_crystal", Fitting.CutCrystal::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> 6));
     public static final DeferredBlock<Fitting.Blade> CRYSTAL_BLADE =
         add("crystal_blade", Fitting.Blade::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> s.getValue(Fitting.Blade.PART).light));
+    public static final DeferredBlock<Fitting.RoundRim> ROUND_RIM = add("round_rim", Fitting.RoundRim::new, () -> ceramic().noOcclusion());
+    public static final DeferredBlock<Fitting.RoundSteps> ROUND_STEPS = add("round_steps", Fitting.RoundSteps::new, () -> ceramic().noOcclusion());
+    public static final DeferredBlock<Fitting.RoundFoot> ROUND_FOOT = add("round_foot", Fitting.RoundFoot::new, () -> ceramic().noOcclusion());
     public static final DeferredBlock<Fitting.Barrel> CERAMIC_BARREL = add("ceramic_barrel", Fitting.Barrel::new, () -> ceramic().noOcclusion());
     public static final DeferredBlock<Fitting.Hinge> PETAL_HINGE = add("petal_hinge", Fitting.Hinge::new, () -> gold().noOcclusion());
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
 
-    /** Heavy plates of the old dwarven guns: each comes as a block and as a slope, the irons also as slabs. */
+    /** Forged plates of the dwarves, four blocks long and two high: each comes as a block and as a slope, some in more shapes. */
     public static final List<String> GUN_METALS = List.of("dark_iron", "dark_bronze", "worn_iron", "old_bronze");
 
     public static final DeferredBlock<Block> BRASS_PLATE = block("brass_plate", BuildingBlocks::brass);
@@ -223,11 +232,15 @@ public final class BuildingBlocks {
     static {
         for (String metal : GUN_METALS) {
             Supplier<Properties> properties = metal.endsWith("iron") ? BuildingBlocks::iron : BuildingBlocks::bronze;
-            block(metal, properties);
+            DeferredBlock<Block> plate = block(metal, properties);
             add(metal + "_slope", EvenSlopeBlock::new, properties);
+            if (metal.startsWith("dark")) {
+                stairsAndSlab(plate, properties);
+                add(metal + "_upright_slab", UprightSlabBlock::new, properties);
+            } else if (metal.equals("worn_iron")) {
+                add(metal + "_slab", SlabBlock::new, properties);
+            }
         }
-        slabs("dark_iron", BuildingBlocks::iron);
-        add("worn_iron_slab", SlabBlock::new, BuildingBlocks::iron);
         stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
         add("riveted_iron_upright_slab", UprightSlabBlock::new, BuildingBlocks::iron);
         add("riveted_iron_wall", WallBlock::new, () -> iron().forceSolidOn());

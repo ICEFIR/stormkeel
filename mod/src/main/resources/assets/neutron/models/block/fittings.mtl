@@ -2,6 +2,14 @@ newmtl white
 Ka 0 0 0
 Kd 1 1 1
 map_Kd #white
+newmtl pearl
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #pearl
+newmtl floor
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #floor
 newmtl gold
 Ka 0 0 0
 Kd 1 1 1

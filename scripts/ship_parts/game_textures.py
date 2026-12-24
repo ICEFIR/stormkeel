@@ -27,6 +27,8 @@ from ship_parts.pictures import refuse_pointer
 COMPOSITE = "neoforge:composite"
 LINE = "neutron:line"  # thin lines join their neighbours; `lines` draws them
 THIN = "neutron:thin_window"  # thin panes that join; `panes` draws them
+PICTURE, RIMMED = "neutron:picture", "neutron:rimmed"
+HEAT_GLASS = "neutron:heat_glass"  # panes with their bars; `heat_glass.elements` has their faces
 POND = "neutron:still_water"  # `block_models` draws its surface
 RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "resources"
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
@@ -35,6 +37,7 @@ TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "pa
 GLOW = {
     "amberglass": (0.3, "opq"),
     "blossom_lamp": (0.9, "lmns"),
+    "bare_blue_light_band": (0.6, ""),
     "blue_light_band": (0.6, ""),
     "blue_light_band_half": (0.6, ""),
     "brass_window": (0.75, "opq"),
@@ -251,7 +254,7 @@ class GameFiles:
                 raise KeyError(f"models {' -> '.join([*seen[seen.index(name):], name])} are each other's parents")
             seen.append(name)
             space, path = _split(name)
-            data = self._json(space, "models", path)
+            data = below(self._json(space, "models", path))
             skin = data.get("textures", {}) | skin
             if not elements and data.get("loader") == COMPOSITE:
                 extra, elements = self._pieces(name, data)
@@ -277,15 +280,23 @@ class GameFiles:
                 elements.append(e | {"faces": sides})
         return skin, elements
 
+    def plate(self, name: str) -> tuple[int, str]:
+        """Over how many blocks the picture of a model runs, and the sheet of its rim; 1 and nothing for most models."""
+        space, path = _split(name)
+        data = self._json(space, "models", path)
+        rim = data["textures"]["rim"] if data.get("loader") == RIMMED else ""
+        data = data["base"] if rim else data
+        return data["blocks"] if data.get("loader") == PICTURE else 1, rim
+
     def mesh(self, name: str) -> list[MeshFace]:
         """Faces of a model that is a mesh, in game axes; empty for a model of boxes. A model takes the mesh of its parent."""
         space, path = _split(name)
-        data = self._json(space, "models", path)
+        data = below(self._json(space, "models", path))
         kind = data.get("loader", "")
         if not kind and "elements" not in data and "parent" in data and not _split(data["parent"])[1].startswith("builtin/"):
             return self.mesh(data["parent"])
         pieces = data.get("children", {}).values() if kind == COMPOSITE else ()
-        if kind in ("", LINE, THIN, POND) or pieces and not any("loader" in piece for piece in pieces):
+        if kind in ("", LINE, THIN, POND, HEAT_GLASS) or pieces and not any("loader" in piece for piece in pieces):
             return []
         if kind != "neoforge:obj" or (more := {"transform", "visibility"} & data.keys()):
             raise ValueError(f"model {name}: {kind if kind != 'neoforge:obj' else ' and '.join(more)} is not drawn here")
@@ -337,6 +348,12 @@ class GameFiles:
             else:
                 out[world] = shown._replace(right=_turned(shown.right, x, y), down=_turned(shown.down, x, y))
         return out
+
+
+def below(data: dict[str, Any]) -> dict[str, Any]:
+    """The plain model under a rim and under a picture that lies on it by place."""
+    data = data["base"] if data.get("loader") == RIMMED else data
+    return data.get("shape", {"parent": "minecraft:block/cube_all", "textures": data["textures"]}) if data.get("loader") == PICTURE else data
 
 
 def _texture(skin: dict[str, str], ref: str) -> str:
@@ -462,6 +479,14 @@ def real_material(files: GameFiles, block: str) -> Any:
     for key, value in (("Metallic", 0.0), ("Roughness", 0.86), ("Specular IOR Level", 0.14)):
         bsdf.inputs[key].default_value = value
     uv, facing = _uv(nt, sides)
+    entry = files._entry(*files.resolve(block))
+    blocks, _ = files.plate((entry[0] if isinstance(entry, list) else entry)["model"])
+    if blocks > 1:   # its picture runs over so many blocks each way
+        node = nt.nodes.new("ShaderNodeVectorMath")
+        node.operation = "SCALE"
+        link(uv, node.inputs[0])
+        node.inputs["Scale"].default_value = 1 / blocks
+        uv = node.outputs["Vector"]
 
     def sample(images: dict[str, Any]) -> list[Any]:
         """Color and alpha of the texture on the side being drawn."""

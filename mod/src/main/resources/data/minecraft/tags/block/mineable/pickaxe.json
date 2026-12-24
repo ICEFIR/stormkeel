@@ -181,6 +181,19 @@
     "neutron:dark_iron_slab",
     "neutron:dark_iron_upright_slab",
     "neutron:worn_iron_slab",
-    "neutron:drive_control"
+    "neutron:drive_control",
+    "neutron:dark_iron_stairs",
+    "neutron:dark_bronze_stairs",
+    "neutron:dark_bronze_slab",
+    "neutron:dark_bronze_upright_slab",
+    "neutron:missile_nest",
+    "neutron:heat_glass",
+    "neutron:kindled_heat_glass",
+    "neutron:forge_frame",
+    "neutron:bare_blue_light_band",
+    "neutron:round_rim",
+    "neutron:round_steps",
+    "neutron:round_foot",
+    "neutron:dark_iron_chain"
   ]
 }
