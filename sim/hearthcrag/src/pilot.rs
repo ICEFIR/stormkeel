@@ -105,8 +105,8 @@ const LEARNS: f64 = 0.4;
 const LIST: f64 = 0.05;
 /// Share of the lift she can use level that is asked for at most.
 const LIFTS: f64 = 0.9;
-/// How much longer a turn takes to run out by hand than a control needs to stop it.
-const LAZY: f64 = 4.0;
+/// How much faster a hand can turn her than a control does.
+const HARD: f64 = 1.3;
 /// How quickly thrusters follow while a control lets go of them, and for how long at most.
 const EASE: f64 = 0.15;
 /// Share of what the ship can do with which it plans to stop. The rest is for what comes in between.
@@ -266,7 +266,8 @@ impl Pilot {
             turn.y = ((wanted - turning) / time).clamp(-most, most) - self.twist.y;
         } else {
             self.course = None;
-            turn.y = -over * most - turning / (LAZY * time);
+            // A wheel that is left over leads to a steady turn, somewhat faster than any control takes.
+            turn.y = -most * (over + turning / (HARD * manner.turn));
         }
 
         // Height. Without a control the lever says how much she lifts, amidships just what she weighed when she was whole.

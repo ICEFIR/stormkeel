@@ -57,6 +57,7 @@ fn kit(mass: f64, each: i32) -> (Vec<Make>, Vec<Thruster>) {
             cost: 5.0,
             ..make(Aim::Nozzle, 2.0, 0.1)
         },
+        make(Aim::Fin, 0.05, 1.0),
     ];
     let mut all = Vec::new();
     let mut place = |make, way, x, z| {
@@ -75,6 +76,7 @@ fn kit(mass: f64, each: i32) -> (Vec<Make>, Vec<Thruster>) {
         place(2, DVec3::Z, 1, z);
         place(2, DVec3::Z, 12, z);
     }
+    place(3, DVec3::Z, 0, 3);
     (makes, all)
 }
 
@@ -106,7 +108,7 @@ impl Ship {
             wish,
         };
         new.fly(20.0);
-        assert_eq!(new.thrusters.groups(), 14, "each stands on a block");
+        assert_eq!(new.thrusters.groups(), 15, "each stands on a block");
         new.auto = auto;
         new.pilot = Pilot::default();
         new
@@ -117,6 +119,11 @@ impl Ship {
     }
 
     fn tick(&mut self) {
+        self.decide();
+        self.go();
+    }
+
+    fn decide(&mut self) {
         let (env, body) = (self.world.env, self.world.get(self.ship).unwrap());
         if self.thrusters.check(body.hull()) {
             self.can = self.thrusters.envelope(body);
@@ -131,6 +138,9 @@ impl Ship {
             self.given = self.thrusters.share_out(body, &order);
         }
         self.pilot.told(body, &env, self.given);
+    }
+
+    fn go(&mut self) {
         carry_out(&mut self.world.get_mut(self.ship).unwrap(), self.given);
         self.world.step().unwrap();
     }
@@ -206,8 +216,9 @@ fn letting_go_ends_in_calm_flight() {
         let (at, bow) = (s.body().pos, s.body().rot * DVec3::X);
         assert!(
             s.body().vel.length() < 0.05 && s.lean() < 1e-3,
-            "{auto:?} {}",
-            s.body().vel
+            "{auto:?} {} leans {}",
+            s.body().vel,
+            s.lean()
         );
         s.fly(20.0);
         assert!(
@@ -232,6 +243,37 @@ fn a_turn_at_speed_is_a_curve() {
     );
 }
 
+/// The wheel left over by hand: with fins the ship goes round in a steady curve and slides a little. She does not spin on
+/// while she goes straight.
+#[test]
+fn a_wheel_left_over_is_a_curve() {
+    let mut s = Ship::new(Auto::NONE, false);
+    s.levers.engines = [1.0; 2];
+    s.fly(4.0);
+    s.levers.wheel = 0.5;
+    s.fly(4.0);
+    let (mut slides, mut round) = (0.0f64, 0.0);
+    for _ in 0..200 {
+        let before = s.body().vel;
+        s.tick();
+        let (vel, bow) = (s.body().vel, s.body().rot * DVec3::X);
+        slides = slides.max(vel.angle_between(bow).to_degrees());
+        round += before.angle_between(vel).to_degrees();
+        assert!(before.cross(vel).y < 0.0, "always to starboard");
+    }
+    assert!(
+        slides < 60.0 && round > 90.0,
+        "slides {slides}, goes round by {round} degrees"
+    );
+    s.levers.wheel = 0.0;
+    s.fly(5.0);
+    let (vel, bow) = (s.body().vel, s.body().rot * DVec3::X);
+    assert!(
+        s.body().spin.length() < 0.02 && vel.angle_between(bow) < 0.1,
+        "amidships she runs straight"
+    );
+}
+
 /// She never tips over, by hand as little as with a control. What a control of the second generation makes up for, the
 /// first only holds up, and without one she sinks slowly until somebody moves the lever.
 #[test]
@@ -250,7 +292,7 @@ fn lost_thrusters_are_felt_by_generation() {
             s.tick();
             lean = lean.max(s.lean());
         }
-        assert_eq!(s.thrusters.groups(), 13);
+        assert_eq!(s.thrusters.groups(), 14);
         assert!(lean < 0.1, "generation {generation} leans {lean}");
         assert!(
             sinks.contains(&(height - s.body().pos.y)),
@@ -318,7 +360,7 @@ fn a_cluster_is_one_thruster() {
     let mut cluster = Thrusters::new(&makes, &many);
     many.reverse();
     let mut turned = Thrusters::new(&makes, &many);
-    assert_eq!((cluster.groups(), many.len()), (14, 42));
+    assert_eq!((cluster.groups(), many.len()), (15, 45));
     let (mut pilot, env, can) = (Pilot::default(), Env::default(), cluster.envelope(&ship));
     assert_eq!(turned.envelope(&ship), can);
     for i in 0..50 {
@@ -356,31 +398,18 @@ fn every_force_has_a_place() {
             climb: on(2),
             turn: on(0) * on(1),
         };
-        let centre = s.body().centre();
-        s.tick();
+        s.decide();
+        let before = s.body();
         let (mut push, mut turn) = (DVec3::ZERO, DVec3::ZERO);
-        for (at, p, share) in s.thrusters.pushes(s.body()) {
-            assert!(
-                share.abs() <= 3.0
-                    && s.body()
-                        .hull()
-                        .has_block(at.floor().to_array().map(|v| v as i32))
-            );
+        for (at, p, share) in s.thrusters.pushes(before) {
+            let block = at.floor().to_array().map(|v| v as i32);
+            assert!(share.abs() <= 3.0 && before.hull().has_block(block));
             push += p;
-            turn += (at - centre).cross(p);
+            turn += (at - before.centre()).cross(p);
         }
-        // The ship has turned a little since.
-        let near = |a: DVec3, b: DVec3, most: f64| (a - b).length() < most;
-        let weight = s.body().mass() * G;
-        assert!(
-            near(push, s.given.push, 0.05 * weight),
-            "{push} {}",
-            s.given.push
-        );
-        assert!(
-            near(turn, s.given.turn, 0.05 * weight * 8.0),
-            "{turn} {}",
-            s.given.turn
-        );
+        let weight = before.mass() * G;
+        assert!((push - s.given.push).length() < 1e-9 * weight);
+        assert!((turn - s.given.turn).length() < 1e-9 * weight);
+        s.go();
     }
 }

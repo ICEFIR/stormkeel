@@ -42,6 +42,7 @@ struct Plan {
     jet: (f64, f64),
     swing: (f64, f64),
     vane: f64,
+    fin: f64,
     manner: Manner,
     slow: f64,
     /// Speed at which the main thrusters and all others can push no more.
@@ -85,6 +86,7 @@ fn kit(plan: Plan, blocks: &[Block], hull: Hull) -> Kit {
             swing_time: 2.0 * plan.jet.1,
             ..make(Aim::Vane, plan.vane, 1.0, 1.0, 0.5)
         },
+        make(Aim::Fin, plan.fin, 1.0, 1.0, 1.0),
     ];
     // The blocks nearest to a place carry its nozzles.
     let place = |make: usize, way: DVec3, at: [f64; 3]| -> Vec<Thruster> {
@@ -126,6 +128,7 @@ fn kit(plan: Plan, blocks: &[Block], hull: Hull) -> Kit {
         }
     }
     thrusters.extend(place(3, DVec3::Z, [-1.0, 0.2, 0.0]));
+    thrusters.extend(place(4, DVec3::Z, [-0.25, -0.3, 0.0]));
     // A block carries one thruster.
     let mut seen = std::collections::HashSet::new();
     thrusters.retain(|t| seen.insert(t.at));
@@ -152,6 +155,7 @@ fn skiff() -> Kit {
         jet: (8.0, 0.1),
         swing: (0.36, 0.2),
         vane: 0.01,
+        fin: 0.06,
         manner: Manner {
             ahead: 20.0,
             side: 6.0,
@@ -214,7 +218,8 @@ fn dreadnought(file: Option<&str>) -> Kit {
         lift: (1.5 * G, 2.0),
         jet: (0.55, 1.0),
         swing: (0.36, 2.0),
-        vane: 0.0004,
+        vane: 0.001,
+        fin: 0.008,
         manner: Manner {
             ahead: 16.0,
             side: 3.0,
@@ -440,6 +445,15 @@ fn lean(t: &Track) -> f64 {
     t.most(|r| r[5].abs().max(r[6].abs()))
 }
 
+/// Most degrees between the bow and the way she goes.
+fn skid(t: &Track) -> f64 {
+    let each = |w: &[[f64; 9]]| {
+        let way = (-(w[1][3] - w[0][3])).atan2(w[1][1] - w[0][1]).to_degrees();
+        ((w[0][4] - way + 540.0).rem_euclid(360.0) - 180.0).abs()
+    };
+    t.0.windows(2).map(each).fold(0.0, f64::max)
+}
+
 fn off(r: &[f64; 9]) -> f64 {
     r[1].hypot(r[3])
 }
@@ -563,9 +577,10 @@ fn jobs(kit: &Kit) -> Vec<Job> {
             Box::new(move |t| {
                 let back = t.first(|r| r[4] > 0.0 && r[0] > 1.0);
                 format!(
-                    "{:.0} m across, half round after {:.1} s, lean {:.2}, height off {:.2}",
+                    "{:.0} m across, half round after {:.1} s, bow {:.0} deg off her way at most, lean {:.2}, height off {:.2}",
                     t.most(|r| r[3]),
-                    if back.is_nan() { f64::NAN } else { back },
+                    back,
+                    skid(t),
                     lean(t),
                     t.most(|r| r[2].abs())
                 )

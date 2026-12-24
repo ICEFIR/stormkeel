@@ -37,15 +37,18 @@ pub enum Aim {
     Nozzle,
     /// Straight up in the world, however the ship lies.
     Lift,
-    /// A fin that turns: pushes along its way or against it, with the square of the speed of the air along it.
+    /// A rudder: a fin that also turns, and then pushes along its way or against it with the square of the speed.
     Vane,
+    /// A fin holds against air that comes from the side, the harder the faster the ship goes. So the ship follows her
+    /// bow, and does not spin.
+    Fin,
 }
 
 /// What one thruster of a make can do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Make {
     pub aim: Aim,
-    /// Newtons at full power. For a vane those at 1 m/s.
+    /// Newtons at full power. For a vane or fin those at 1 m/s, straight against it.
     pub strongest: f64,
     /// Share of that with which it can push the other way.
     pub back: f64,
@@ -284,14 +287,16 @@ impl Thrusters {
             .iter()
             .filter(|g| g.real.count > 0.0)
             .map(move |g| {
-                let full = self.full(g, g.real, vel + spin.cross(g.real.at - centre));
+                let at = self.place(g, g.real, centre);
+                let wind = vel + spin.cross(at - centre);
+                let full = self.full(g, g.real, wind);
                 let way = if self.makes[g.make].aim == Aim::Lift {
                     up
                 } else {
                     g.way
                 };
                 let push = way * g.now[0] + g.sides[0] * g.now[1] + g.sides[1] * g.now[2];
-                (g.real.at, push * full, g.now[0])
+                (at, push * full + self.hold(g, wind, ship.mass()), g.now[0])
             })
     }
 
@@ -300,9 +305,45 @@ impl Thrusters {
         let make = &self.makes[g.make];
         let speed = match make.aim {
             Aim::Vane => wind.reject_from_normalized(g.way).length_squared(),
+            // Its push is not up to anybody.
+            Aim::Fin => 0.0,
             _ => 1.0,
         };
         make.strongest * sum.count * speed
+    }
+
+    /// Where the push of a group counts. Fins and rudders steer her but never lean her over, wherever they are built:
+    /// they push at the height of the centre of mass.
+    fn place(&self, g: &Group, sum: Sum, centre: DVec3) -> DVec3 {
+        match self.makes[g.make].aim {
+            Aim::Vane | Aim::Fin => sum.at.with_y(centre.y),
+            _ => sum.at,
+        }
+    }
+
+    /// What a fin or rudder does by itself: it holds against air from the side.
+    fn hold(&self, g: &Group, wind: DVec3, mass: f64) -> DVec3 {
+        let make = &self.makes[g.make];
+        if !matches!(make.aim, Aim::Vane | Aim::Fin) {
+            return DVec3::ZERO;
+        }
+        // Never so hard that it would turn the wind about within a tick.
+        let hard = (make.strongest * g.real.count * wind.length()).min(0.5 * mass / TICK);
+        -g.way * (hard * wind.dot(g.way))
+    }
+
+    /// The same of all of them.
+    fn fins(&self, ship: &Body) -> Wrench {
+        let (_, vel, spin) = local(ship);
+        let centre = ship.centre();
+        let mut all = Wrench::default();
+        for g in &self.groups {
+            let arm = self.place(g, g.real, centre) - centre;
+            let push = self.hold(g, vel + spin.cross(arm), ship.mass());
+            all.push += push;
+            all.turn += arm.cross(push);
+        }
+        all
     }
 
     /// Fills the rows: with what they can do in one tick with that much ease, or otherwise with all they can do in time.
@@ -317,7 +358,7 @@ impl Thrusters {
         for g in &self.groups {
             let make = &self.makes[g.make];
             let sum = g.real;
-            let arm = sum.at - centre;
+            let arm = self.place(g, sum, centre) - centre;
             let full = self.full(g, sum, vel + spin.cross(arm));
             let flow = vel + spin.cross(arm);
             // What is left of the push along a way and against it.
@@ -369,6 +410,7 @@ impl Thrusters {
                     let most = left(up).0;
                     row(up, g.now[0], 0.0, most, make.spool, lift * most);
                 }
+                Aim::Fin => row(g.way, 0.0, 0.0, 0.0, 1.0, 0.0),
                 Aim::Vane => row(g.way, g.now[0], -1.0, 1.0, make.swing_time, wheel(g.way)),
                 Aim::Nozzle => {
                     let set = match hand {
@@ -439,7 +481,8 @@ impl Thrusters {
     pub fn share_out(&mut self, ship: &Body, order: &Order) -> Wrench {
         self.look(ship, Some(order.ease), order.levers);
         let unit = units(ship);
-        let want = std::array::from_fn(|k| order.want.row()[k] / unit[k]);
+        let fins = self.fins(ship);
+        let want = std::array::from_fn(|k| (order.want.row()[k] - fins.row()[k]) / unit[k]);
         self.steps = find(&mut self.rows, want, &order.weights, &mut self.last);
         let (centre, mut given, mut i) = (ship.centre(), Wrench::default(), 0);
         for g in &mut self.groups {
