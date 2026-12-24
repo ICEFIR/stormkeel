@@ -521,27 +521,28 @@ public final class SubLevelAdapter {
         return SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel subLevel ? subLevel.logicalPose().transformNormalInverse(down) : down;
     }
 
-    /** Whether redstone reaches a block from its own ship or terrain, never from the ship in the next plot; `levelPos` is a block of the same one. */
     public static boolean hasSignal(Level level, BlockPos levelPos, BlockPos at) {
+        return signalAt(level, levelPos, at) > 0;
+    }
+
+    /** How strong the redstone is that reaches a block from its own ship or terrain, 0 to 15, never from the ship in the next plot; `levelPos` is a block of the same one. */
+    public static int signalAt(Level level, BlockPos levelPos, BlockPos at) {
+        int most = 0;
         for (Direction side : Direction.values()) {
             BlockPos beside = at.relative(side);
             BlockState state = getNeighborState(level, levelPos, beside);
             if (state.is(Blocks.VOID_AIR)) {
                 continue;
             }
-            if (state.getSignal(level, beside, side) > 0) {
-                return true;
-            }
+            most = Math.max(most, state.getSignal(level, beside, side));
             if (state.shouldCheckWeakPower(level, beside, side)) {
                 for (Direction way : Direction.values()) {
                     BlockPos behind = beside.relative(way);
-                    if (getNeighborState(level, levelPos, behind).getDirectSignal(level, behind, way) > 0) {
-                        return true;
-                    }
+                    most = Math.max(most, getNeighborState(level, levelPos, behind).getDirectSignal(level, behind, way));
                 }
             }
         }
-        return false;
+        return most;
     }
 
     private static AABB around(AABB box, UnaryOperator<Vec3> moved) {

@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "neutron:block/pearl_ladder"
+    },
+    "facing=east": {
+      "model": "neutron:block/pearl_ladder",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "neutron:block/pearl_ladder",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "neutron:block/pearl_ladder",
+      "y": 270
+    }
+  }
+}
