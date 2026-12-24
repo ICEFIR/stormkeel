@@ -15,8 +15,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
@@ -250,6 +255,35 @@ public final class ShipHitGameTests {
         }).thenExecuteAfter(5, () -> {
             Set<BlockPos> gone = target[0].gone();
             helper.assertTrue(gone.isEmpty() && target[0].now() != null, "nothing else may go later: " + gone);
+            // A chest aboard: it drops nothing of its own, and what was in it falls out where the ship is.
+            BlockPos chest = target[0].home.offset(3, 0, 0);
+            target[0].level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+            ((ChestBlockEntity) target[0].level.getBlockEntity(chest)).setItem(5, new ItemStack(Items.DIAMOND, 7));
+            Vec3 place = target[0].now().now().toWorld(Vec3.atCenterOf(chest));
+            target[0].now().shootAway(List.of(chest));
+            List<ItemEntity> fallen = target[0].level.getEntitiesOfClass(ItemEntity.class, new AABB(place, place).inflate(6.0));
+            int diamonds = fallen.stream().filter(item -> item.getItem().is(Items.DIAMOND)).mapToInt(item -> item.getItem().getCount()).sum();
+            boolean other = fallen.stream().anyMatch(item -> !item.getItem().is(Items.DIAMOND));
+            fallen.forEach(ItemEntity::discard);
+            helper.assertTrue(target[0].level.getBlockState(chest).isAir() && diamonds == 7 && !other, "seven diamonds must lie at " + place + ", but there is " + fallen);
+        }).thenSucceed();
+    }
+
+    /** A ship of one block, and three shells at it: the first takes all of her, and the others find nothing. */
+    @GameTest(template = "empty", batch = "ship_hit_last", timeoutTicks = 400)
+    public static void aShellTakesTheLastBlockOfAShip(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 160, 0));
+        Target[] target = new Target[1];
+        ShieldGameTests.ticking(helper, dock, 32).thenExecute(() -> target[0] = new Target(helper, dock, 0, 0, 0)).thenExecuteAfter(3, () -> {
+            Vec3 aim = target[0].now().now().toWorld(Vec3.atCenterOf(target[0].home)).add(target[0].way());
+            for (int i = 0; i < 3; i++) {
+                manager.launch(new Launch(level, aim.add(0.0, 0.0, 4.0 + i), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
+            }
+        }).thenExecuteAfter(10, () -> {
+            helper.assertTrue(level.getBlockState(target[0].home).isAir(), "her last block must be gone");
+            helper.assertTrue(target[0].now() == null && !manager.isBreakingBlocks(), "and she with it");
         }).thenSucceed();
     }
 

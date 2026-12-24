@@ -4,9 +4,14 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
+import net.minecraft.world.Containers;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -123,8 +128,28 @@ public abstract class Ships {
          */
         void eachColumn(Columns visit);
 
-        /** Takes blocks away at once. They drop nothing. What the engine cannot take in this tick waits; none is lost. */
-        void shootAway(Collection<BlockPos> hostBlocks);
+        /**
+         * Takes blocks away at once. They drop nothing, but what was in them falls out where the ship is. What the engine cannot take in
+         * this tick waits; none is lost. A ship may end with her last block, so nobody uses her after this. Give all that goes in a
+         * tick in one call.
+         */
+        default void shootAway(Collection<BlockPos> hostBlocks) {
+            ServerLevel host = host();
+            ShipPose pose = now();
+            for (BlockPos pos : hostBlocks) {
+                BlockState state = contains(pos) ? host.getBlockState(pos) : null;
+                if (state == null || state.isAir() || state.getDestroySpeed(host, pos) < 0.0f) {
+                    continue;
+                }
+                if (host.getBlockEntity(pos) instanceof Container box) {
+                    Vec3 place = pose.toWorld(Vec3.atCenterOf(pos));
+                    for (int slot = 0; slot < box.getContainerSize(); slot++) {
+                        Containers.dropItemStack(world(), place.x, place.y, place.z, box.removeItemNoUpdate(slot));
+                    }
+                }
+                host.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
+            }
+        }
 
         /**
          * @param hostPoint    where, in the ship's level
