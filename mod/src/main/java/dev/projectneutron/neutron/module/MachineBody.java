@@ -42,6 +42,7 @@ final class MachineBody {
     private @Nullable Machine machine;
     private List<Group> groups = List.of();
     private int kind;
+    private final Past past = new Past();
     private Map<Integer, Double> lastJoints = Map.of(), joints = Map.of();
     private List<Pose> last = List.of(), now = List.of();
     private List<Turned> solid = List.of();
@@ -102,6 +103,7 @@ final class MachineBody {
             now = List.of();
             solid = List.of();
             stepped = false;
+            past.clear();
         }
         return is != null;
     }
@@ -258,9 +260,15 @@ final class MachineBody {
         return here() && stepped;
     }
 
-    /** Where its solid parts are, counted from the corner of the foot; none before the first {@link #step}. */
-    List<Pose> places() {
-        return now;
+    /** Once a tick, as long as a player is near: where it is now, for {@link #ago}. */
+    void remember() {
+        past.add(foot.getLevel().getGameTime(), ship(false), now);
+    }
+
+    /** Its solid parts as they were for somebody whose word of it took so many ticks, there and back. */
+    List<Moving> ago(int ticks) {
+        Past.At at = past.ago(ticks);
+        return at.places().size() < groups.size() ? List.of() : moving(at.ship(), at.places(), at.ship(), at.places());
     }
 
     /** The same number for the same solid parts, on every computer. */

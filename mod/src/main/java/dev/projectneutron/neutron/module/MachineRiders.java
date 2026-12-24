@@ -5,12 +5,11 @@ import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
 import dev.projectneutron.neutron.net.PlayerSyncState;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntFunction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -21,6 +20,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
@@ -42,6 +42,12 @@ public final class MachineRiders {
     private static final int STEPS = 3;
     /** From here on somebody was put elsewhere and does not glide there. */
     private static final double FAR = 8;
+    /** Blocks in a tick by which the picture of somebody goes over to a part or back from it, beside its own way; a tenth of the way at least. */
+    private static final double GLIDE = 0.3;
+    private static final int LONGEST = 10;
+    /** How far a ship and its people may have gone since a player's computer said where they are, and milliseconds. */
+    private static final double CLOSE = 8;
+    private static final int A_TICK = 50;
 
     /** `part` counts the solid parts of the machine at `foot`, and `kind` says which machine that must be; `at` is seen from that part. */
     public record Place(BlockPos foot, int kind, int part, Vec3 at) {
@@ -84,30 +90,18 @@ public final class MachineRiders {
         }
     }
 
-    /**
-     * Where on a part somebody stands whom the server hears of late. What a player's computer says of their place in the world belongs to where
-     * their ship was a tick ago and the part is now, and to so much earlier as the way to them takes; compared with any other moment they would
-     * slide about on it.
-     */
+    /** Where somebody stands on a part whom the server hears of late. */
     static final class Heard {
-        private static final int MOST = 12, RESTS = 5;
+        private static final int RESTS = 5;
         private static final double SAME = 0.02;
-        private final Deque<Pose> ships = new ArrayDeque<>(), parts = new ArrayDeque<>();
         private @Nullable Vec3 at;
         private int rests;
 
-        /** Once a tick. `late` counts the ticks of the way to them and back. */
-        Vec3 next(Pose ship, Pose part, Vec3 world, int late) {
-            ships.addFirst(ship);
-            parts.addFirst(part);
-            if (ships.size() > MOST) {
-                ships.removeLast();
-                parts.removeLast();
-            }
-            List<Pose> of = List.copyOf(ships), on = List.copyOf(parts);
-            Vec3 now = seen(of, on, world, late);
+        /** Once a tick. `seen` says where on the part they are if their word took so many ticks, there and back. */
+        Vec3 next(IntFunction<Vec3> seen, int late) {
+            Vec3 now = seen.apply(late);
             // One word that comes a tick early or late does not move somebody who stands still.
-            if (at != null && (now.closerThan(at, SAME) || rests >= RESTS && (seen(of, on, world, late + 1).closerThan(at, SAME) || late > 0 && seen(of, on, world, late - 1).closerThan(at, SAME)))) {
+            if (at != null && (now.closerThan(at, SAME) || rests >= RESTS && (seen.apply(late + 1).closerThan(at, SAME) || late > 0 && seen.apply(late - 1).closerThan(at, SAME)))) {
                 rests++;
                 return at;
             }
@@ -115,15 +109,27 @@ public final class MachineRiders {
             at = now;
             return now;
         }
-
-        private static Vec3 seen(List<Pose> ships, List<Pose> parts, Vec3 world, int late) {
-            Pose ship = ships.get(Math.min(late + 1, ships.size() - 1)), part = parts.get(Math.min(late, parts.size() - 1));
-            return ship.with(part.at(), part.turn()).in(world);
-        }
     }
 
     /** A player on a part, as the server knows them. */
-    private record Known(BlockPos foot, int kind, int part, Heard heard) {}
+    private static final class Known {
+        /** So many ticks in a row may a word that comes late have them beside the part. */
+        private static final int MISSES = 2;
+        private final MachineBody body;
+        private final int kind, part;
+        private final Heard heard = new Heard();
+        private int missed;
+
+        private Known(MachineBody body, int part) {
+            this.body = body;
+            this.kind = body.kind();
+            this.part = part;
+        }
+
+        private boolean on(MachineBody other, int part) {
+            return body == other && kind == other.kind() && this.part == part;
+        }
+    }
 
     /** What a player was last told of somebody they see, and in which of their own ticks. */
     private static final class Told {
@@ -138,6 +144,8 @@ public final class MachineRiders {
         private Vec3 at;
         private int steps;
         private double share;   // 0: where the game has them, 1: on the part
+        private double pace;
+        private boolean rode;
         private Vec3 off = Vec3.ZERO, set = Vec3.ZERO;
     }
 
@@ -263,23 +271,44 @@ public final class MachineRiders {
     }
 
     private static @Nullable Place place(LivingEntity one) {
+        if (one instanceof ServerPlayer player) {
+            return placeOf(player);
+        }
         MachinePeople.On on = MachinePeople.on(one);
-        MachineBody body = on == null ? null : on.body();
-        List<Pose> places = body == null ? List.of() : body.places();
-        if (on == null || on.part() >= places.size()) {
-            KNOWN.remove(one);
+        List<Moving> parts = on == null ? List.of() : on.body().still(on.body().ship(false));
+        return on == null || on.part() >= parts.size() ? null : new Place(on.body().foot().getBlockPos(), on.body().kind(), on.part(), parts.get(on.part()).to().in(one.position()));
+    }
+
+    /**
+     * What a player's computer says of their place in the world belongs to where their ship and the part were some ticks ago. So that moment is
+     * asked for both, whether they stand on a part and where on it; with any other they would slide about on it, or fall off a narrow one.
+     */
+    private static @Nullable Place placeOf(ServerPlayer player) {
+        AABB person = player.getBoundingBox();
+        List<MachineBody> about = MachinePeople.counts(player) ? MachineNear.about(player.level(), person.inflate(CLOSE)) : List.of();
+        about.forEach(MachineBody::remember);
+        int late = Math.round(player.connection.latency() / (float) A_TICK);
+        Known was = KNOWN.get(player), known = null;
+        for (MachineBody body : about) {
+            List<Moving> parts = body.ago(late);
+            for (int i = 0; i < parts.size(); i++) {
+                Pose at = parts.get(i).to();
+                if (Moved.stands(at.of(parts.get(i).boxes()), person, MachinePeople.TREAD)) {
+                    known = was != null && was.on(body, i) ? was : new Known(body, i);
+                    known.missed = 0;
+                } else if (known == null && was != null && was.on(body, i) && (!player.onGround() && MachinePeople.above(parts.get(i).boxes(), at.in(player.position())) || was.missed++ < Known.MISSES)) {
+                    known = was;
+                }
+            }
+        }
+        if (known == null) {
+            KNOWN.remove(player);
             return null;
         }
-        BlockPos foot = body.foot().getBlockPos();
-        Pose ship = body.ship(false), part = places.get(on.part());
-        if (!(one instanceof ServerPlayer player)) {
-            return new Place(foot, body.kind(), on.part(), ship.with(part.at(), part.turn()).in(one.position()));
-        }
-        Known known = KNOWN.get(one);
-        if (known == null || !known.foot.equals(foot) || known.kind != body.kind() || known.part != on.part()) {
-            KNOWN.put(one, known = new Known(foot, body.kind(), on.part(), new Heard()));
-        }
-        return new Place(foot, known.kind, known.part, known.heard.next(ship, part, one.position(), Math.round(player.connection.latency() / 50f)));
+        KNOWN.put(player, known);
+        MachineBody body = known.body;
+        int part = known.part;
+        return new Place(body.foot().getBlockPos(), known.kind, part, known.heard.next(ticks -> body.ago(ticks).get(part).to().in(player.position()), late));
     }
 
     /** This part from the last tick to this one, with its ship; null if it is not there, or another machine is. */
@@ -301,10 +330,16 @@ public final class MachineRiders {
             there = part.to().out(shown.at);
         }
         boolean rides = shown.goal != null && there != null && there.closerThan(one.position(), FAR);
-        shown.share = Math.clamp(shown.share + (rides ? 1.0 : -1.0) / STEPS, 0, 1);
+        if (rides != shown.rode) {
+            shown.rode = rides;
+            double way = rides ? there.distanceTo(one.position()) * (1 - shown.share) : shown.off.length();
+            shown.pace = 1 / Math.clamp(Math.ceil(way / GLIDE), STEPS, LONGEST);
+        }
+        double was = shown.share;
+        shown.share = Math.clamp(was + (rides ? shown.pace : -shown.pace), 0, 1);
         Vec3 before = shown.off;
         // Who has left the part goes back to the game's own way from where they are, and does not follow the part.
-        shown.off = rides ? there.subtract(one.position()).scale(shown.share) : shown.share > 0 ? shown.off.scale(shown.share / (shown.share + 1.0 / STEPS)) : Vec3.ZERO;
+        shown.off = rides ? there.subtract(one.position()).scale(shown.share) : was > 0 ? shown.off.scale(shown.share / was) : Vec3.ZERO;
         if (shown.goal == null && shown.share == 0) {
             SHOWN.remove(one);
         }

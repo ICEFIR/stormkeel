@@ -265,7 +265,12 @@ public final class MachinePeople {
             return null;
         }
         Vec3 there = part.from().in(one.position());
-        return part.boxes().stream().anyMatch(b -> b.inflate(0.3, 0, 0.3).expandTowards(0, JUMP, 0).contains(there)) ? part : null;
+        return above(part.boxes(), there) ? part : null;
+    }
+
+    /** Whether somebody whose feet are there, as seen from these boxes, may have jumped from them. */
+    static boolean above(List<AABB> boxes, Vec3 there) {
+        return boxes.stream().anyMatch(b -> b.inflate(0.3, 0, 0.3).expandTowards(0, JUMP, 0).contains(there));
     }
 
     /** By how much whoever rides on it turns, in the game's degrees. */
