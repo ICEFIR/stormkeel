@@ -217,6 +217,16 @@ public final class NeutronSimManager {
         flights.cancel(launch);
     }
 
+    /** Launches one self-steering missile with the next tick. False if too many wait already. */
+    public boolean launchMissile(MissileLaunch launch) {
+        return isRunning() && flights.launchMissile(launch);
+    }
+
+    /** Takes back a pending missile launch that has not fired yet. */
+    public void cancelMissile(MissileLaunch launch) {
+        flights.cancelMissile(launch);
+    }
+
     /** What happened to rounds in the air in this tick that somebody at this place can see. */
     public NeutronFlightsPayload flightNews(ResourceKey<Level> dimension, Vec3 eye) {
         return flights.newsFor(dimension, eye);
@@ -296,6 +306,7 @@ public final class NeutronSimManager {
         bridge.begin();
         try {
             long start = System.nanoTime();
+            shields.shapeShips(serverTickCounter);
             shields.queueChanges(bridge);
             shields.queueShots(bridge, serverTickCounter);
             shields.addWork(System.nanoTime() - start);
