@@ -38,6 +38,8 @@ FILES = {
     "models/block/fence_post": {"textures": {"texture": "block/planks"}},
     "models/block/cold": {"parent": "block/cube", "textures": {"all": "block/cold"}},
     "models/block/hot": {"parent": "block/cube", "textures": {"all": "block/hot"}},
+    **{f"models/block/{name}": {"elements": [{"from": [0, low, 0], "to": [16, low + 8, 16], "faces": {"up": {"texture": "#top"}, "down": {"texture": "#bottom"}} | {   # the sides show the part of the picture at their height
+        side: {"texture": "#side", "uv": [0, 8 - low, 16, 16 - low]} for side in ("north", "south", "west", "east")}}]} for name, low in (("slab", 0), ("slab_top", 8))},
 }
 
 
@@ -139,6 +141,18 @@ class GameTextures(unittest.TestCase):
             self.assertTrue(self.files.clear(block))
             drawn = Models(self.files).draw({(0, 0, 0): block})
             self.assertEqual({"neutron:block/hearth_window": 1, "neutron:block/lantern_glass": 1, "neutron:block/lantern_side": 4}, {texture: len(at) for (texture, _, _), (at, _) in drawn.items()})
+
+    def test_heat_glass_is_drawn_in_every_state(self) -> None:
+        """The client puts it together in code; `heat_glass.elements` has the same faces for pictures. One looks along x through a window of `axis=x`."""
+        for name, amber in (("heat_glass", 0), ("kindled_heat_glass", 2)):
+            for axis, across in (("z", 1), ("x", 0)):
+                for ends in ("left=true,right=true", "left=false,right=true", "left=false,right=false"):
+                    block = f"neutron:{name}[axis={axis},down=true,gleam=1,{ends},turned=true,up=false]"
+                    self.assertTrue(Models(self.files).draw({(0, 0, 0): block}))
+                    faces = Models(self.files).faces(block)
+                    glass = [f for f in faces if f.texture == "neutron:block/heat_glass"]
+                    self.assertEqual((8, {across}), (len(glass), {int(np.ptp(f.corners, 0).argmin()) for f in glass}), block)
+                    self.assertEqual(amber, sum(not f.shade for f in faces), block)
 
     def test_thin_panes_are_drawn_whole_and_show_no_face_inside(self) -> None:
         """By both ways of drawing a build. Pictures of one pane, a wall of two by two, a crossing under a pane that goes on one way only, a corner and a T."""

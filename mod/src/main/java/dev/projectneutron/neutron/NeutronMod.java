@@ -2,6 +2,7 @@ package dev.projectneutron.neutron;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.OrnamentBlock;
+import dev.projectneutron.neutron.block.DeepLava;
 import dev.projectneutron.neutron.block.StillWater;
 import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.block.line.LineMovement;
@@ -15,8 +16,10 @@ import dev.projectneutron.neutron.flora.FaeFlora;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.module.BodyWork;
+import dev.projectneutron.neutron.module.Drives;
 import dev.projectneutron.neutron.module.MachineFeet;
-import dev.projectneutron.neutron.module.MachineGuns;
+import dev.projectneutron.neutron.module.MachineManners;
+import dev.projectneutron.neutron.module.MachinePeople;
 import dev.projectneutron.neutron.module.Machines;
 import dev.projectneutron.neutron.module.Plates;
 import dev.projectneutron.neutron.net.NeutronNetworking;
@@ -26,6 +29,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -49,6 +53,7 @@ public final class NeutronMod {
         FaeCherry.register(modEventBus);
         LineMovement.register();
         OrnamentBlock.registerMovement();
+        modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(DeepLava::meetWater));
         modEventBus.addListener(NeutronNetworking::registerPayloads);
         modEventBus.addListener(NeutronGameTests::registerGameTests);
 
@@ -63,15 +68,19 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Turbines.clear());
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(BodyWork::onLevelTick);
+        NeoForge.EVENT_BUS.addListener(MachineManners::onLevelTick);
+        NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTick);
+        NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTicked);
         NeoForge.EVENT_BUS.addListener(StillWater::onFall);
         NeoForge.EVENT_BUS.addListener((AddReloadListenerEvent event) -> {
-            event.addListener(new Machines());
-            event.addListener(new MachineGuns.Reader());
+            Machines.listeners().forEach(event::addListener);
         });
         NeoForge.EVENT_BUS.addListener(Machines::onDatapackSync);
         NeoForge.EVENT_BUS.addListener(MachineFeet::onChunkUnload);
         NeoForge.EVENT_BUS.addListener(MachineFeet::onServerStopping);
         NeoForge.EVENT_BUS.addListener(MachineFeet::onLevelUnload);
+        NeoForge.EVENT_BUS.addListener(MachinePeople::onLevelUnload);
+        NeoForge.EVENT_BUS.addListener(Drives::onLevelUnload);
         NeoForge.EVENT_BUS.addListener((BlockEvent.NeighborNotifyEvent event) -> {
             if (event.getLevel() instanceof ServerLevel level) {
                 Plates.changed(level, event.getPos(), event.getState());

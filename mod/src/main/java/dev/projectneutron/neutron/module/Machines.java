@@ -12,10 +12,12 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.PreparableReloadListener;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
@@ -45,6 +47,11 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     private static volatile Map<ResourceLocation, Files> files = Map.of();
     private static volatile Known server = Known.NOTHING, client = Known.NOTHING;
+
+    /** All that read files of machines, in the order in which they must be added: the others ask this one. */
+    public static List<PreparableReloadListener> listeners() {
+        return List.of(new Machines(), MachineGuns.FILES, MachineDrive.FILES, MachineRacks.FILES, MachineOrders.FILES);
+    }
 
     /** Asked anew each time, never kept: after a reload it is another one. */
     public static @Nullable Machine get(Level level, @Nullable ResourceLocation id) {
@@ -134,6 +141,9 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     public static void onDatapackSync(OnDatapackSyncEvent event) {
         var all = NeutronMachinesPayload.all(files);
         event.getRelevantPlayers().forEach(player -> all.forEach(one -> PacketDistributor.sendToPlayer(player, one)));
+        if (event.getPlayer() == null) {     // a reload: those who are here already have seen the feet, and hear of them anew behind the files
+            event.getPlayerList().getServer().getAllLevels().forEach(level -> MachineFeet.of(level).forEach(MachineFootEntity::tellAgain));
+        }
     }
 
     /** On a client. Returns whether the machines are others now. */

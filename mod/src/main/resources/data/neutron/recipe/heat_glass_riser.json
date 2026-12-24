@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BGB"
+  ],
+  "key": {
+    "G": {
+      "item": "neutron:heat_glass"
+    },
+    "B": {
+      "item": "neutron:blackened_iron"
+    }
+  },
+  "result": {
+    "id": "neutron:heat_glass_riser",
+    "count": 4
+  }
+}

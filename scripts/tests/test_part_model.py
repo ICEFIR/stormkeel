@@ -306,6 +306,38 @@ class PartModelTest(unittest.TestCase):
             self.assertLessEqual(np.linalg.norm(f.corners[:, None] - f.corners[None], axis=2).max(), 2**0.5 + 1e-6)
             self.assertAlmostEqual(np.linalg.norm(area(f.corners)), np.linalg.norm(area(np.column_stack([f.uv, np.zeros(len(f.uv))]))), 5)
 
+    def test_a_spot_shows_one_drawing_whole_and_upright_on_every_face(self) -> None:
+        """Also where the model keeps the mirror image of its root, and on a part that is mirrored on another."""
+        spot = (0.25, 0.5, 0.75, 1.0)
+        looks, stone = {"stone": Look("made:white", 3, "made:block/stone", spot)}, box((0, 1.3), (0, 0.7), (0, 2.6), "stone")
+        for mirror in ("", "y", "z", "yz"):
+            root = [Node("thing", None, "stone", mirror=mirror)]
+            for nodes, mirrored in ((root, False), (root, True), ([Node("thing", None), Node("child", "thing", "stone", mirror=mirror)], False)):
+                with self.subTest(mirror=mirror, mirrored=mirrored, parts=len(nodes)):
+                    (faces,) = filter(None, part_model("thing", nodes, "thing", {"stone": stone}, looks, Plain(), {}, mirrored=mirrored).meshes.values())
+                    self.assertEqual((len(faces), {(f.texture, f.light) for f in faces}), (6, {("made:block/stone", 3)}))
+                    for f in faces:
+                        self.assertEqual((*f.uv.min(0), *f.uv.max(0)), spot)
+                        out = area(f.corners) / np.linalg.norm(area(f.corners))
+                        across, down = (f.corners[f.uv[:, k] == spot[k + 2]].mean(0) - f.corners[f.uv[:, k] == spot[k]].mean(0) for k in (0, 1))
+                        np.testing.assert_allclose(np.cross(down, across) / np.linalg.norm(np.cross(down, across)), out, atol=1e-9)   # seen from outside it is not mirrored
+                        if abs(out[1]) < 0.5:
+                            self.assertLess(down[1], -2.5)   # and it stands
+
+    def test_a_joined_picture_goes_on_over_several_blocks(self) -> None:
+        faces = part_model("thing", [Node("thing", None, "thing")], "thing", {"thing": box((0, 6), (0, 1), (0, 1), "plate")}, {"plate": Look("made:white", span=4)}, Plain(), {}).meshes["thing"]
+        top = [f for f in faces if area(f.corners)[1] > 1e-6]
+        self.assertEqual(len(top), 2)   # six blocks long: one picture and a half
+        for f in top:
+            self.assertAlmostEqual(np.linalg.norm(area(f.corners)), 16 * np.linalg.norm(area([(*p, 0) for p in f.uv])), 6)
+
+    def test_a_picture_over_a_place_refuses_a_face_beside_it(self) -> None:
+        look = Look("made:white", over=((0, 0, 1), (2, 0, 0), (0, 0, -1)))
+        faces = lambda wide: part_model("thing", [Node("thing", None, "thing")], "thing", {"thing": box((0, wide), (0, 1), (0, 1), "sheet")}, {"sheet": look}, Plain(), {}).meshes["thing"]
+        self.assertEqual({(round(float(u), 3), round(float(v), 3)) for f in faces(1) for u, v in f.uv}, {(0, 0), (0.5, 0), (0, 1), (0.5, 1)})
+        with self.assertRaisesRegex(ValueError, "lies beside the picture"):
+            faces(3)
+
     def test_what_cannot_be_is_refused(self) -> None:
         nodes, meshes = gun()
         with self.assertRaisesRegex(ValueError, "gun needs 96 faces, and a part may have 20"):

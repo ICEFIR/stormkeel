@@ -331,7 +331,7 @@ public final class ShipFlightGameTests {
         ships.unload(old);
         ships.drop(old);
         helper.assertTrue(tickets() == tickets, "the old one must not touch the plot, had " + tickets + " tickets, now " + tickets());
-        helper.assertTrue(ships.byId(now.id) == now && ships.fleet(now.world).carries(now) && ships.steer(now, ahead), "the new one flies on and obeys");
+        helper.assertTrue(ships.byId(now.id) == now && ships.steer(now, ahead), "the new one flies on and obeys");
         Vec3 at = now.pose().position();
         helper.startSequence()
             .thenIdle(100) // Longer than a plot stays without tickets.

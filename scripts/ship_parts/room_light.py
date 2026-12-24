@@ -15,6 +15,7 @@ import re
 
 import numpy as np
 
+from building_blocks import DEEP_LAVA_LIGHT
 from ship_parts.block_grid import SLOPES
 from ship_parts.build_check import WAYS, patch, read
 
@@ -38,14 +39,16 @@ LAMPS: dict[str, Shine] = {f"minecraft:{name}": shine for name, shine in {
     **dict.fromkeys(("cave_vines", "cave_vines_plant"), ("berries=false", (("berries=true", 14),))),
     "respawn_anchor": ("charges=0", (("charges=1", 3), ("charges=2", 7), ("charges=3", 11), ("charges=4", 15))),
     "sea_pickle": ("pickles=1,waterlogged=true", (("waterlogged=false", 0), ("pickles=1", 6), ("pickles=2", 9), ("pickles=3", 12), ("pickles=4", 15)))}.items()}
+LAMPS["neutron:deep_lava"] = _always(DEEP_LAVA_LIGHT)
 UNSURE = {"minecraft:trial_spawner", "minecraft:vault"}   # shine by what they are doing
-CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:lantern_glass", "neutron:faeglass", "neutron:petal_glass", "neutron:petal_glass_vein",
+CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:heat_glass", "neutron:heat_glass_floor", "neutron:kindled_heat_glass", "neutron:lantern_glass", "neutron:faeglass", "neutron:petal_glass", "neutron:petal_glass_vein",
          *(f"minecraft:{dye}_stained_glass" for dye in "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()),
+         *(f"create:{frame}_window" for frame in "oak spruce birch jungle acacia dark_oak mangrove cherry bamboo crimson warped ornate_iron industrial_iron weathered_iron".split()),
          *(f"minecraft:{wax}{age}copper_grate" for wax in ("", "waxed_") for age in ("", "exposed_", "weathered_", "oxidized_"))}   # full blocks that light passes
 SHAPED = {"slab", "stairs", "upright", "steep", "shallow", "slope"}   # families whose filled sides stop light
 # What the material table does not have is told by its name, if it stands here; all else is named in the report.
-OUR_FULL = {f"neutron:{name}" for name in ("aged_bronze", "riveted_umber_bronze", "umber_bronze", "ember_plate", "rune_plate", "rune_inlay", "ember_line", "pearl", "gilded_ceramic", "vermilion_lacquer",
-                                           "night_blue", "midnight_plate", "dusk_window", "crystal_window", "teal_canvas", "ochre_canvas")}
+OUR_FULL = {f"neutron:{name}" for name in ("aged_bronze", "riveted_umber_bronze", "umber_bronze", "ember_plate", "rune_plate", "rune_inlay", "ember_line", "pearl", "pearl_tiles", "gilded_ceramic", "vermilion_lacquer",
+                                           "night_blue", "firelit_holdstone", "firelit_holdstone_bricks", "emberlit_holdstone", "emberlit_holdstone_bricks", "midnight_plate", "dusk_window", "crystal_window", "teal_canvas", "ochre_canvas")}
 SHAPE = re.compile(r"(?<=_)(stairs|upright_slab|slab|steep_slope|shallow_slope)$")
 FULL = re.compile(r"""minecraft:(
     .*_(planks|log|wood|hyphae|wool|concrete|concrete_powder|terracotta|ore|bricks|tiles|nylium|froglight|sandstone|copper|copper_bulb|(?<!enchanting_)table|pillar|deepslate|(?<!honey_)(?<!slime_)block)
@@ -57,7 +60,7 @@ FULL = re.compile(r"""minecraft:(
 PASSES = re.compile(r"""minecraft:(
     .*_(leaves|stained_glass_pane|carpet|bed|banner|sign|button|pressure_plate|torch|door|candle|sapling|tulip|skull|(?<!piston_)head)
     | glass_pane | (soul_)?torch | soul_lantern | (trapped_|ender_)?chest | ladder | lever | (chipped_|damaged_)?anvil | grindstone | bell | cauldron | flower_pot | potted_.* | decorated_pot | brewing_stand | hopper | iron_bars | rail | tripwire_hook
-)|neutron:(sash_window|brass_sash_window|clock_face|great_clock_face|ceramic_barrel|fishing_net|vermilion_border|gold_border|petal_glass_panel|\w+_pane)""", re.VERBOSE)   # no floor to stand on, and light passes
+)|neutron:(dark_iron_ladder|pearl_ladder|sash_window|brass_sash_window|clock_face|great_clock_face|ceramic_barrel|fishing_net|dark_iron_chain|studded_steel_chain|pearl_chain|crystal_chain|vermilion_border|gold_border|petal_glass_panel|\w+_pane)""", re.VERBOSE)   # no floor to stand on, and light passes
 HIDDEN = "minecraft:light"   # shines without a lamp that one could see
 REACH = 15   # no lamp shines farther
 LOW, GOOD, HIGH = 5, 7, 10   # no floor below the first; most of it between the other two

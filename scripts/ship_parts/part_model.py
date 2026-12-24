@@ -52,10 +52,28 @@ Span = tuple[Sequence[float], Sequence[float]]
 
 
 class Look(NamedTuple):
-    """A material of the game: a block by its name and state, and the light it gives by itself, 0 to 15."""
+    """A material of the game: a block by its name and state, and the light it gives by itself, 0 to 15. With `tile` all its sides show
+    that texture instead, for metal without the frame that a single block has. With a `spot`, a part of its picture (left, top, right,
+    bottom, each 0 to 1), every face shows just that part, whole and upright: one drawing for one face. `span` is how many
+    blocks one picture covers each way, for joined surfaces. With `over`, a corner and the whole width and height as vectors in the mesh's own
+    axes, one picture lies over a flat place, whatever pieces it is made of."""
 
     block: str
     light: int = 0
+    tile: str = ""
+    spot: tuple[float, float, float, float] | None = None
+    span: int = 1
+    over: tuple[Sequence[float], Sequence[float], Sequence[float]] | None = None
+
+
+class Sheet(NamedTuple):
+    """One drawing over a whole flat front, instead of a block's tile on every block. The front looks along y, and the drawing's own up is z."""
+
+    texture: str                 # by its name in the game
+    low: tuple[float, float]     # x and z of the corner of the mesh where it begins, at the lower left seen from -y
+    size: float                  # blocks it is wide and high
+    light: int = 0
+    clear: bool = False
 
 
 class Textures(Protocol):
@@ -108,20 +126,45 @@ def _flat(quad: np.ndarray) -> list[np.ndarray]:
     return [quad]
 
 
-def _cut(poly: np.ndarray, sides: dict[str, Side], light: int) -> list[Face]:
-    """A face in pieces that each lie on one tile of its texture: in the game's atlas a texture cannot go on beyond its edge. On a
-    slanting face the tiles run down the slope."""
+def _laid(poly: np.ndarray, sides: dict[str, Side]) -> tuple[Side, np.ndarray, np.ndarray]:
+    """The side of a block that a face shows, and the ways to the right and down on it. On a slanting face they run down the slope."""
     n = _normal(poly)
-    size = np.linalg.norm(n)
-    if size < THIN:
-        return []
-    n = n / size
+    n = n / np.linalg.norm(n)
     side = sides[max(SIDES, key=lambda s: float(np.dot(SIDES[s][0], n)))]
     right, down = np.array(side.right, float), np.array(side.down, float)
     down -= n * (n @ down)
     down /= np.linalg.norm(down)
     right -= n * (n @ right) + down * (down @ right)
-    right /= np.linalg.norm(right)
+    return side, right / np.linalg.norm(right), down
+
+
+def _spread(poly: np.ndarray, sides: dict[str, Side], look: Look, way: np.ndarray) -> list[Face]:
+    """A face with the look's spot of the picture spread over all of it, upright and never mirrored once `way` has turned the mesh into the model."""
+    if np.linalg.norm(_normal(poly)) < THIN:
+        return []
+    there = poly @ way.T
+    side, right, down = _laid(there if np.linalg.det(way) > 0 else there[::-1], sides)
+    at, low, high = np.column_stack([there @ right, there @ down]), np.array(look.spot[:2]), np.array(look.spot[2:])
+    uv = low + (at - at.min(0)) / np.ptp(at, 0) * (high - low)
+    return [Face(side.texture, look.light, poly[at], uv[at]) for at in ([0, *range(i, min(i + 3, len(poly)))] for i in range(1, len(poly) - 1, 2))]
+
+
+def _covered(poly: np.ndarray, sides: dict[str, Side], look: Look) -> list[Face]:
+    """A face with its part of a picture that lies over a whole place; what stands on its edge shows the colour there."""
+    if np.linalg.norm(_normal(poly)) < THIN:
+        return []
+    corner, wide, high = (np.asarray(v, float)[list(GAME)] for v in look.over)
+    texture, uv = _laid(poly, sides)[0].texture, np.column_stack([(poly - corner) @ v / (v @ v) for v in (wide, high)])
+    if uv.min() < -0.01 or uv.max() > 1.01:
+        raise ValueError(f"a face lies beside the picture {texture} that shall cover it: {uv.min(0)} to {uv.max(0)}")
+    return [Face(texture, look.light, poly[at], np.clip(uv[at], 0, 1)) for at in ([0, *range(i, min(i + 3, len(poly)))] for i in range(1, len(poly) - 1, 2))]
+
+
+def _cut(poly: np.ndarray, sides: dict[str, Side], light: int) -> list[Face]:
+    """A face in pieces that each lie on one tile of its texture: in the game's atlas a texture cannot go on beyond its edge."""
+    if np.linalg.norm(_normal(poly)) < THIN:
+        return []
+    side, right, down = _laid(poly, sides)
     out = []
     for strip in _strips(poly, poly @ right + side.offset[0]):
         for piece in _strips(strip, strip @ down + side.offset[1]):
@@ -228,18 +271,37 @@ def _unseen(faces: list[Face], solids: list[np.ndarray]) -> np.ndarray:
     return out
 
 
-def _tiled(mesh: BlockMesh, looks: Mapping[str, Look], textures: Textures) -> list[Face]:
-    """All faces of a mesh in whole tiles, in the game's axes. A material that names a block needs no entry in `looks`."""
+def _on_sheet(poly: np.ndarray, sheet: Sheet, name: str) -> Face:
+    """A face with its part of a drawing, in the game's axes."""
+    n = _normal(poly)
+    x, z = poly[:, GAME.index(0)], poly[:, GAME.index(2)]
+    uv = np.column_stack([x - sheet.low[0], sheet.low[1] + sheet.size - z]) / sheet.size
+    if abs(n[GAME.index(1)]) < (1 - 1e-6) * np.linalg.norm(n) or uv.min() < -1e-6 or uv.max() > 1 + 1e-6:
+        raise ValueError(f"the drawing of {name} is for a front that looks along y and lies inside it")
+    return Face(sheet.texture, sheet.light, poly, np.clip(uv, 0, 1))
+
+
+def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Textures, way: np.ndarray = np.eye(3), upright: np.ndarray = np.eye(3)) -> list[Face]:
+    """All faces of a mesh in whole tiles, in the game's axes. A material that names a block needs no entry in `looks`. `way` is how the
+    mesh will be turned or mirrored in the model, in the ship's axes: a drawing on a whole face stands upright there. The tiles lie square
+    to the mesh as the turn `upright` sets it, so that on a leaning part they lean along."""
+    way, back = (np.asarray(m, float)[np.ix_(GAME, GAME)] for m in (way, upright))
     if lost := [m for m in mesh.materials() if m not in looks and ":" not in m]:
         raise KeyError(f"no block of the game is named for {', '.join(map(repr, lost))}")
     out = []
     for m in mesh.materials():
         look = looks.get(m) or Look(m)
-        sides = textures.sides(look.block)
+        if isinstance(look, Sheet):
+            out += [_on_sheet(poly[np.r_[True, np.abs(np.diff(poly, axis=0)).max(1) > 1e-9]], look, m) for group in mesh.faces(m) for poly in group[..., GAME]]
+            continue
+        sides = {s: Side(look.tile, right, down) for s, (_, right, down) in SIDES.items()} if look.tile else textures.sides(look.block)
         for group in mesh.faces(m):
             for poly in group[..., GAME]:
                 for flat in _flat(poly):
-                    out += _cut(flat, sides, look.light)
+                    if look.spot or look.over:
+                        out += _spread(flat, sides, look, way) if look.spot else _covered(flat, sides, look)
+                    else:
+                        out += [f._replace(corners=f.corners @ back * look.span) for f in _cut(flat @ back.T / look.span, sides, look.light)]
     return out
 
 
@@ -414,10 +476,10 @@ def _short(name: str, root: str) -> str:
     return re.sub("[^a-z0-9]+", "_", name.removeprefix(root).strip().lower()) or "base"
 
 
-def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str, BlockMesh | Blocks], looks: Mapping[str, Look], textures: Textures, travel: Travel,
+def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str, BlockMesh | Blocks], looks: Mapping[str, Look | Sheet], textures: Textures, travel: Travel,
                boxes: Mapping[str, Sequence[Span]] | None = None, points: Mapping[str, tuple[str, Sequence[float]]] | None = None, mirrored: bool = False, most: int = MOST_FACES,
                untouched: Collection[str] = (), geared: Mapping[str, tuple[str, float | Sequence[tuple[float, float]]]] | None = None,
-               things: Mapping[str, BlockMesh | Blocks] | None = None) -> PartModel:
+               things: Mapping[str, BlockMesh | Blocks] | None = None, upright: Mapping[str, np.ndarray] | None = None) -> PartModel:
     """The node `root` with everything on it as one model, its origin where that node stands.
 
     A mesh may also be a grid of placed blocks, which then looks as those blocks do in the game. Nodes that do not move are drawn as
@@ -428,7 +490,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
     one it follows, in the values of the nodes: times a number, or by corners (value there, value here). `points` give a node and a
     place on its mesh. `things` are what the parts carry for a time, each as a mesh that lies in the ship where the thing first appears,
     as `Sequence.loads` takes it. A model comes out as if its root were not mirrored, because a model that is its own mirror image serves both
-    sides; `mirrored` keeps the mirror image."""
+    sides; `mirrored` keeps the mirror image. `upright` gives for a mesh that leans the turn that sets it square to its tiles."""
     if not re.fullmatch("[a-z0-9_]+", name):
         raise ValueError(f"the game takes no file called {name!r}: only small letters, digits and _")
     by = _checked(nodes, root, travel)
@@ -460,7 +522,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         else:
             if inner := sorted({s for s in m.made if clear(s)}):
                 raise ValueError(f"{k} was made of blocks, {inner[0]} among them, and has no faces behind it: hand over the grid of blocks itself")
-            drawn[k], hiding[k] = m, _opaque(m, {s for s in m.materials() if (s in looks or ":" in s) and clear((looks.get(s) or Look(s)).block)})
+            drawn[k], hiding[k] = m, _opaque(m, {s for s in m.materials() if (s in looks or ":" in s) and (look.clear if isinstance(look := looks.get(s) or Look(s), Sheet) else clear(look.block))})
 
     def carrier(n: Node | None) -> str | None:
         while n is not None and n.name not in moves:
@@ -480,7 +542,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
 
     stands = [on(n, np.asarray(s, float).reshape(-1, 3)) for n in mine if carrier(n) == root and n.mesh for s in drawn[n.mesh].solids]
     out, known = PartModel(name, _numbers((0, min(s[:, 2].min() for s in stands) if stands else 0, 0))), {}
-    out.clear = {s.texture for b, yes in known_clear.items() if yes for s in textures.sides(b).values()}
+    out.clear = {s.texture for b, yes in known_clear.items() if yes for s in textures.sides(b).values()} | {s.texture for s in looks.values() if isinstance(s, Sheet) and s.clear}
     strange = [k for k in {**(boxes or {}), **{node: 0 for node, _ in (points or {}).values()}} if k not in here]
     if strange:
         raise KeyError(f"{', '.join(map(repr, strange))} is not on {root}")
@@ -505,7 +567,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         opaque: list[np.ndarray] = []
         for m in (m for m in mine if carrier(m) == n.name and m.mesh):
             flip = np.linalg.det(here[m.name][:3, :3]) < 0
-            for f in _tiled(drawn[m.mesh], looks, textures):
+            for f in _tiled(drawn[m.mesh], looks, textures, here[m.name][:3, :3], (upright or {}).get(m.mesh, np.eye(3))):
                 c = on(m, f.corners[:, np.argsort(GAME)])[:, GAME]
                 faces.append(f._replace(corners=c[::-1] if flip else c, uv=f.uv[::-1] if flip else f.uv))
             solids += [on(m, s)[..., GAME] for s in drawn[m.mesh].solids]
@@ -543,7 +605,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         here_too = lambda p, middle=middle: ((np.asarray(p, float) - middle) @ turn.T)[..., GAME]
         flip = np.linalg.det(turn) < 0
         faces = []
-        for f in _tiled(drawn[THING, k], looks, textures):
+        for f in _tiled(drawn[THING, k], looks, textures, turn):
             c = here_too(f.corners[:, np.argsort(GAME)])
             faces.append(f._replace(corners=c[::-1] if flip else c, uv=f.uv[::-1] if flip else f.uv))
         faces = _whole([f for f, gone in zip(faces, _unseen(faces, [here_too(s) for s in hiding[THING, k]])) if not gone])

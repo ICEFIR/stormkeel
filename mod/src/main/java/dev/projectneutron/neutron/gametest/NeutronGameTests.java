@@ -49,12 +49,23 @@ public final class NeutronGameTests {
     public static void registerGameTests(RegisterGameTestsEvent event) {
         event.register(NeutronGameTests.class);
         event.register(SubLevelGameTests.class);
+        event.register(DriveGameTests.class);
         event.register(BuildingBlockGameTests.class);
         event.register(StillWaterGameTests.class);
+        event.register(DeepLavaGameTests.class);
         event.register(ModuleGameTests.class);
         event.register(MachineMovesGameTests.class);
         event.register(PlateGameTests.class);
+        event.register(MachineGameTests.class);
         event.register(ShipSaveGameTests.class);
+    }
+
+    /** The game would put all tests anywhere within 15 million blocks. Far out, ships may fall through the ground, by chance from run to run. */
+    @GameTest(template = "empty")
+    public static void testsStandNearTheMiddleOfTheWorld(GameTestHelper helper) {
+        BlockPos at = helper.absolutePos(BlockPos.ZERO);
+        helper.assertTrue(Math.max(Math.abs(at.getX()), Math.abs(at.getZ())) < 10_000, "tests must stand near the middle of the world, not at " + at);
+        helper.succeed();
     }
 
     @GameTest(template = "empty")

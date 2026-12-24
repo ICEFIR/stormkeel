@@ -9,6 +9,7 @@ import com.simibubi.create.content.contraptions.piston.PistonExtensionPoleBlock;
 import com.simibubi.create.content.contraptions.pulley.PulleyBlock;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlock;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
+import dev.projectneutron.neutron.gametest.Awake;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -76,6 +77,7 @@ public final class ShipLiftGameTests {
     private static ServerShip deck(GameTestHelper helper, int lane) {
         Vec3 at = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 100, -1600 - 100 * lane);
         ServerShip ship = ServerShips.get().create(helper.getLevel().dimension(), at, SIZE);
+        Awake.until(helper, ship.host, ship.chunks()); // A motor that does not run yet would look like one that turns the wrong way.
         for (int x = 0; x < SIZE.getX(); x++) {
             for (int z = 0; z < SIZE.getZ(); z++) {
                 ship.host.setBlockAndUpdate(ship.at(x, 0, z), Blocks.STONE.defaultBlockState());
@@ -111,18 +113,24 @@ public final class ShipLiftGameTests {
             });
     }
 
-    /** The motor's sign that lets the lift go out is Create's business; the first turn finds it. */
+    /**
+     * The motor's sign that lets the lift go out is Create's business. It is found by the first movement: a lift at home can only go
+     * out, so the wrong way moves nothing. How soon it moves is not known, as the land aboard may still be asleep, so both ways
+     * take turns until it does.
+     */
     private static GameTestSequence findWay(GameTestHelper helper, Lift lift) {
+        int[] tried = {-1};
         return helper.startSequence()
             .thenIdle(5)
-            .thenExecute(() -> lift.turn(4))
-            .thenIdle(10)
-            .thenExecute(() -> {
-                if (lift.entity().offset <= 0) {
-                    lift.out = -1;
+            .thenWaitUntil(() -> {
+                boolean moves = lift.entity().offset > 0;
+                if (!moves && ++tried[0] % 20 == 0) {
+                    lift.out = tried[0] % 40 == 0 ? 1 : -1;
+                    lift.turn(4);
                 }
-                lift.turn(-32); // Home, from wherever that was.
+                helper.assertTrue(moves, "the lift moves neither way");
             })
+            .thenExecute(() -> lift.turn(-32)) // Home, from wherever that was.
             .thenIdle(60);
     }
 

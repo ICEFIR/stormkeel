@@ -7,6 +7,7 @@ import dev.projectneutron.neutron.module.ModulePartBlock;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -43,6 +44,8 @@ public final class NeutronItems {
     // Modules
     public static final DeferredItem<BlockItem> MACHINE_FOOT =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.MACHINE_FOOT);
+    public static final DeferredItem<BlockItem> DRIVE_CONTROL =
+        ITEMS.registerSimpleBlockItem(NeutronBlocks.DRIVE_CONTROL);
     public static final DeferredItem<BlockItem> FAE_FOOT =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.FAE_FOOT);
     public static final DeferredItem<Item> ARMOR_PLATE = ITEMS.registerSimpleItem("armor_plate");
@@ -72,6 +75,11 @@ public final class NeutronItems {
         () -> new StillWaterBucketItem(new Item.Properties().stacksTo(1).craftRemainder(Items.BUCKET))
     );
 
+    public static final DeferredItem<BucketItem> DEEP_LAVA_BUCKET = ITEMS.register(
+        "deep_lava_bucket",
+        () -> new BucketItem(NeutronBlocks.DEEP_LAVA_FLUID.get(), new Item.Properties().stacksTo(1).craftRemainder(Items.BUCKET))
+    );
+
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> NEUTRON_TAB = CREATIVE_TABS.register(
         "neutron",
         () -> CreativeModeTab.builder()
@@ -83,11 +91,13 @@ public final class NeutronItems {
                 output.accept(VISCOUS_TURBINE.get());
                 output.accept(EMP_TURRET_BASE.get());
                 output.accept(CombatItems.DECK_GUN.get());
+                output.accept(CombatItems.MISSILE_NEST.get());
                 output.accept(CombatItems.ARMOUR_PIERCING_SHELL.get());
                 output.accept(ACCELERATOR_BREECH.get());
                 output.accept(ACCELERATOR_COIL.get());
                 output.accept(NEUTRON_CRYSTAL_BLOCK.get());
                 output.accept(MACHINE_FOOT.get());
+                output.accept(DRIVE_CONTROL.get());
                 output.accept(ARMOR_PLATE.get());
                 output.accept(FAE_FOOT.get());
                 output.accept(FIORWING_ROW.get());
@@ -108,6 +118,7 @@ public final class NeutronItems {
             .displayItems((params, output) -> {
                 BuildingBlocks.all().forEach(block -> output.accept(block.get()));
                 output.accept(STILL_WATER_BUCKET.get());
+                output.accept(DEEP_LAVA_BUCKET.get());
             })
             .build()
     );

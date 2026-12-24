@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.block;
 
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.module.DriveControlBlock;
+import dev.projectneutron.neutron.module.DriveControlEntity;
 import dev.projectneutron.neutron.module.MachineFootBlock;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
@@ -8,6 +10,8 @@ import dev.projectneutron.neutron.module.ModuleBodyEntity;
 import dev.projectneutron.neutron.module.ModuleFootBlock;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.ModulePartBlock;
+import dev.projectneutron.neutron.module.StillModelBlock;
+import dev.projectneutron.neutron.module.StillModelEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -77,6 +81,11 @@ public final class NeutronBlocks {
         () -> new MachineFootBlock(CombatBlocks.metalProps(MapColor.GOLD, 4.0f, 10.0f).pushReaction(PushReaction.BLOCK))
     );
 
+    public static final DeferredBlock<DriveControlBlock> DRIVE_CONTROL = BLOCKS.register(
+        "drive_control",
+        () -> new DriveControlBlock(CombatBlocks.metalProps(MapColor.GOLD, 4.0f, 10.0f))
+    );
+
     public static final DeferredBlock<ModulePartBlock> FIORWING_ROW = BLOCKS.register(
         "fiorwing_row",
         () -> new ModulePartBlock(ceramicProps())
@@ -92,6 +101,11 @@ public final class NeutronBlocks {
         () -> new ModuleBodyBlock(ceramicProps().dynamicShape().noLootTable().pushReaction(PushReaction.BLOCK))
     );
 
+    public static final DeferredBlock<StillModelBlock> STILL_MODEL = BLOCKS.register(
+        "still_model",
+        () -> new StillModelBlock(BlockBehaviour.Properties.of().noCollission().noOcclusion().noLootTable().strength(-1, 3600000).pushReaction(PushReaction.BLOCK))
+    );
+
     private static final DeferredRegister<FluidType> FLUID_TYPES = DeferredRegister.create(NeoForgeRegistries.Keys.FLUID_TYPES, Neutron.MOD_ID);
     private static final DeferredRegister<Fluid> FLUIDS = DeferredRegister.create(Registries.FLUID, Neutron.MOD_ID);
 
@@ -101,6 +115,15 @@ public final class NeutronBlocks {
     public static final DeferredBlock<StillWaterBlock> STILL_WATER = BLOCKS.register(
         "still_water",
         () -> new StillWaterBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WATER).replaceable().noCollission().strength(100).pushReaction(PushReaction.DESTROY).noLootTable().liquid().sound(SoundType.EMPTY))
+    );
+
+    // Lava for gutters and pipes, which flows. It is tagged as lava, so what takes lava by its tag takes it too.
+    public static final Supplier<FluidType> DEEP_LAVA_TYPE = FLUID_TYPES.register("deep_lava", DeepLava::type);
+    public static final Supplier<DeepLava.Source> DEEP_LAVA_FLUID = FLUIDS.register("deep_lava", DeepLava.Source::new);
+    public static final Supplier<DeepLava.Running> RUNNING_DEEP_LAVA_FLUID = FLUIDS.register("running_deep_lava", DeepLava.Running::new);
+    public static final DeferredBlock<DeepLavaBlock> DEEP_LAVA = BLOCKS.register(
+        "deep_lava",
+        () -> new DeepLavaBlock(BlockBehaviour.Properties.of().mapColor(MapColor.FIRE).replaceable().noCollission().strength(100).lightLevel(state -> DeepLava.LIGHT).pushReaction(PushReaction.DESTROY).noLootTable().liquid().sound(SoundType.EMPTY))
     );
 
     private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
@@ -124,10 +147,22 @@ public final class NeutronBlocks {
             () -> BlockEntityType.Builder.of(MachineFootEntity::new, MACHINE_FOOT.get()).build(null)
         );
 
+    public static final Supplier<BlockEntityType<DriveControlEntity>> DRIVE_CONTROL_ENTITY =
+        BLOCK_ENTITIES.register(
+            "drive_control",
+            () -> BlockEntityType.Builder.of(DriveControlEntity::new, DRIVE_CONTROL.get()).build(null)
+        );
+
     public static final Supplier<BlockEntityType<ModuleBodyEntity>> MODULE_BODY_ENTITY =
         BLOCK_ENTITIES.register(
             "module_body",
             () -> BlockEntityType.Builder.of(ModuleBodyEntity::new, MODULE_BODY.get()).build(null)
+        );
+
+    public static final Supplier<BlockEntityType<StillModelEntity>> STILL_MODEL_ENTITY =
+        BLOCK_ENTITIES.register(
+            "still_model",
+            () -> BlockEntityType.Builder.of(StillModelEntity::new, STILL_MODEL.get()).build(null)
         );
 
     private NeutronBlocks() {}

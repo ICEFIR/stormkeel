@@ -1,0 +1,116 @@
+{
+  "variants": {
+    "axis=z,opening=up,plate=first": {
+      "model": "neutron:block/forge_frame_up_first"
+    },
+    "axis=z,opening=up,plate=second": {
+      "model": "neutron:block/forge_frame_up_second"
+    },
+    "axis=z,opening=down,plate=first": {
+      "model": "neutron:block/forge_frame_down_first"
+    },
+    "axis=z,opening=down,plate=second": {
+      "model": "neutron:block/forge_frame_down_second"
+    },
+    "axis=z,opening=left,plate=first": {
+      "model": "neutron:block/forge_frame_left_first"
+    },
+    "axis=z,opening=left,plate=second": {
+      "model": "neutron:block/forge_frame_left_second"
+    },
+    "axis=z,opening=right,plate=first": {
+      "model": "neutron:block/forge_frame_right_first"
+    },
+    "axis=z,opening=right,plate=second": {
+      "model": "neutron:block/forge_frame_right_second"
+    },
+    "axis=z,opening=up_left,plate=first": {
+      "model": "neutron:block/forge_frame_corner"
+    },
+    "axis=z,opening=up_left,plate=second": {
+      "model": "neutron:block/forge_frame_corner"
+    },
+    "axis=z,opening=up_right,plate=first": {
+      "model": "neutron:block/forge_frame_corner"
+    },
+    "axis=z,opening=up_right,plate=second": {
+      "model": "neutron:block/forge_frame_corner"
+    },
+    "axis=z,opening=down_left,plate=first": {
+      "model": "neutron:block/forge_frame_corner"
+    },
+    "axis=z,opening=down_left,plate=second": {
+      "model": "neutron:block/forge_frame_corner"
+    },
+    "axis=z,opening=down_right,plate=first": {
+      "model": "neutron:block/forge_frame_corner"
+    },
+    "axis=z,opening=down_right,plate=second": {
+      "model": "neutron:block/forge_frame_corner"
+    },
+    "axis=x,opening=up,plate=first": {
+      "model": "neutron:block/forge_frame_up_first",
+      "y": 90
+    },
+    "axis=x,opening=up,plate=second": {
+      "model": "neutron:block/forge_frame_up_second",
+      "y": 90
+    },
+    "axis=x,opening=down,plate=first": {
+      "model": "neutron:block/forge_frame_down_first",
+      "y": 90
+    },
+    "axis=x,opening=down,plate=second": {
+      "model": "neutron:block/forge_frame_down_second",
+      "y": 90
+    },
+    "axis=x,opening=left,plate=first": {
+      "model": "neutron:block/forge_frame_left_first",
+      "y": 90
+    },
+    "axis=x,opening=left,plate=second": {
+      "model": "neutron:block/forge_frame_left_second",
+      "y": 90
+    },
+    "axis=x,opening=right,plate=first": {
+      "model": "neutron:block/forge_frame_right_first",
+      "y": 90
+    },
+    "axis=x,opening=right,plate=second": {
+      "model": "neutron:block/forge_frame_right_second",
+      "y": 90
+    },
+    "axis=x,opening=up_left,plate=first": {
+      "model": "neutron:block/forge_frame_corner",
+      "y": 90
+    },
+    "axis=x,opening=up_left,plate=second": {
+      "model": "neutron:block/forge_frame_corner",
+      "y": 90
+    },
+    "axis=x,opening=up_right,plate=first": {
+      "model": "neutron:block/forge_frame_corner",
+      "y": 90
+    },
+    "axis=x,opening=up_right,plate=second": {
+      "model": "neutron:block/forge_frame_corner",
+      "y": 90
+    },
+    "axis=x,opening=down_left,plate=first": {
+      "model": "neutron:block/forge_frame_corner",
+      "y": 90
+    },
+    "axis=x,opening=down_left,plate=second": {
+      "model": "neutron:block/forge_frame_corner",
+      "y": 90
+    },
+    "axis=x,opening=down_right,plate=first": {
+      "model": "neutron:block/forge_frame_corner",
+      "y": 90
+    },
+    "axis=x,opening=down_right,plate=second": {
+      "model": "neutron:block/forge_frame_corner",
+      "y": 90
+    }
+  }
+}

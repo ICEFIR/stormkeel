@@ -16,10 +16,11 @@ import numpy as np
 
 import joins_table
 from block_meshes import blade_parts
-from ship_parts.block_grid import BLADES, FITTED, LINES, STEP, Blocks, Kind, _outline, reaches
+import chains
+from ship_parts.block_grid import BLADES, FITTED, LINES, ROUNDS, STEP, Blocks, Kind, _outline, reaches
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface, unheld
-from ship_parts.clearance import Matter
+from ship_parts.build_check import CORNERS, FACES, EFFECTS, Body, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, Still, adrift, boxes, check, hovering, family, links, read, role, structure, surface, unheld
+from ship_parts.clearance import Matter, meets
 from ship_parts.koldrun_escort import escort
 from ship_parts.koldrun_parts import Ship
 from ship_parts.motion import Node
@@ -83,6 +84,21 @@ class BuildCheck(unittest.TestCase):
         self.assertIn("1 blocks", check(ship(*gap, ((0, 0, 2), LAVA))).faults[WHOLE][0])
         self.assertTrue(check(Placed("nothing")).faults[WHOLE])
 
+    def test_a_part_may_not_even_graze_a_chain(self) -> None:
+        """Half a pixel of a chain with an odd width lies in the outermost strip, on each side and whichever way it runs; a part beside it is free."""
+        for name, wide in chains.WIDTH.items():
+            edge = wide / 2
+            for along, axis in enumerate("xzy"):   # the game's names of a ship's axes
+                body = Body({(0, 0, 0): f"neutron:{name}[axis={axis}]"}, [])
+                for across in {0, 1, 2} - {along}:
+                    for side in (-1, 1):
+                        for over, hits in ((-0.25, True), (0.25, False)):
+                            low, high = np.full(3, 7.5), np.full(3, 8.5)
+                            low[along], high[along] = 4, 5
+                            low[across], high[across] = sorted((8 + side * (edge + over), 8 + side * (edge + 1)))
+                            probe = Matter({(6, 4): (low + CORNERS * (high - low))[None, FACES] / 16})
+                            self.assertEqual(hits, meets(probe, body.blocks(low / 16, high / 16)), (name, axis, across, side, over))
+
     def test_a_chain_ties_its_two_ends_whatever_their_size_and_order(self) -> None:
         for x in range(6):
             for load in (1, 2, 40):
@@ -116,6 +132,12 @@ class BuildCheck(unittest.TestCase):
         for other in (("south", False), ("north", True)):
             self.assertEqual(faults(*stack(blade_parts(2)), *stack(blade_parts(3), *other, low=2)), "")
             self.assertIn("part=tip", faults(*stack(["foot", "shaft"]), *stack(["shaft", "shoulder", "tip"], *other, low=2)))
+
+    def test_a_property_left_out_of_the_answers_may_not_matter(self) -> None:
+        band = "neutron:blue_light_band_half[color=%s,corner=false,face=down,glow=0,side=north,waterlogged=false]"
+        self.assertEqual({"half_line[corner=false,face=down,glow=0,side=north]": "1"}, joins_table.packed({band % "blue": "1", band % "gold": "1"}))
+        with self.assertRaisesRegex(ValueError, "two answers"):
+            joins_table.packed({band % "blue": "1", band % "gold": "0"})
 
     def test_every_state_joins_as_the_game_says(self) -> None:
         """`joins_by_the_game.json` holds the game's own answers for a block beside and above; `just joins-table` asks again."""
@@ -413,10 +435,11 @@ class BuildCheck(unittest.TestCase):
         self.one(ship(machines=[replace(part("disc", (4, 1, 1), (5, 2, 1.9)), states=["minecraft:sand"])]), KNOWN, "disc")
 
     def test_a_ladder_hangs_on_the_whole_face_behind_it(self) -> None:
-        wall, ladder = ((4, 1, 1), IRON), ((5, 1, 1), "minecraft:ladder[facing=east]")
-        self.assertTrue(check(ship(wall, ladder)).ok)
-        for bad in ((ladder,), (wall, ((5, 1, 1), "minecraft:ladder[facing=north]")), (((4, 1, 1), "minecraft:spruce_slab[type=bottom]"), ladder)):
-            self.one(ship(*bad), HELD, "ladder")
+        for name in ("minecraft:ladder", "neutron:dark_iron_ladder", "neutron:pearl_ladder"):
+            wall, ladder = ((4, 1, 1), IRON), ((5, 1, 1), f"{name}[facing=east]")
+            self.assertTrue(check(ship(wall, ladder)).ok, name)
+            for bad in ((ladder,), (wall, ((5, 1, 1), f"{name}[facing=north]")), (((4, 1, 1), "minecraft:spruce_slab[type=bottom]"), ladder)):
+                self.one(ship(*bad), HELD, "ladder")
 
     def test_what_hangs_is_held(self) -> None:
         up, door = "minecraft:lantern[hanging=true]", "minecraft:spruce_door"
@@ -451,6 +474,13 @@ class BuildCheck(unittest.TestCase):
         for half, holds in (("top", True), ("bottom", False)):
             for side in SIDES:   # from any side the upper half has it
                 self.assertEqual(surface(f"minecraft:spruce_slab[type={half}]", side), holds, (half, side))
+
+    def test_a_high_wall_is_joined_without_asking_twice(self) -> None:
+        g = Blocks()
+        g.fill((0, 3), (0, 1), (0, 60), "iron", "wall")
+        with mock.patch.object(Blocks, "links", autospec=True, side_effect=Blocks.links) as asked:
+            said = g.links((1, 0, 0))
+        self.assertEqual((said["east"], said["west"], asked.call_count), ("tall", "tall", 60))
 
     def test_no_line_lies_on_top_of_a_fence_or_a_wall(self) -> None:
         for post in ("minecraft:dark_oak_fence", "minecraft:cobbled_deepslate_wall"):
@@ -514,12 +544,21 @@ class BuildCheck(unittest.TestCase):
         self.assertTrue(check(ship(*pool, moving=[])).ok, check(ship(*pool, moving=[])).text())
         self.one(ship(*[b for b in pool if b[0] != (-2, 1, 1)], moving=[]), FLUID)
 
+    def test_only_deep_lava_may_stand_on_a_pipe(self) -> None:
+        ring, pipe = [(0, -1), (0, 1), (-1, 0), (1, 0)], "neutron:heat_glass_pipe[down=false,filled=true,ring=false,up=false]"
+        well = lambda lava: [((x + 1, y, z), IRON) for x, y in ring for z in (1, 2)] + [((1, 0, 1), pipe), ((1, 0, 2), lava)]
+        good = ship(*well("neutron:deep_lava[level=0]"), moving=[])
+        self.assertTrue(check(good).ok, check(good).text())
+        self.one(ship(*well(LAVA), moving=[]), FLUID)
+        self.one(ship(*[b for b in well("neutron:deep_lava[level=0]") if b[0] != (0, 0, 2)], moving=[]), FLUID)
+
     def test_what_no_block_accounts_for_and_the_limit(self) -> None:
         m = BlockMesh()
         m.box((3, 4), (0, 1), (1, 2), "x")
         self.one(ship(loose=[("crate", m)]), DRAWN, "crate")
         self.one(ship(wrong=["fin: askew"]), DRAWN, "askew")
         self.one(ship(planned=10, cap=39), "Within the block limit", "40 of 39")
+        self.one(ship(glow={(0, 0, 40 + i): 12 for i in range(10)}, cap=39), "Within the block limit", "40 of 39")   # a light is a block in the game too
 
     def test_every_block_of_the_table_has_a_kind_and_fills_what_is_drawn(self) -> None:
         """A block carries only where the drawing shows it: its boxes and the drawn ones reach the same sides."""
@@ -541,10 +580,10 @@ class BuildCheck(unittest.TestCase):
             seen[role(state)] += 1
             if b.shape == "cube" or role(state) not in (SOLID, PARTIAL):
                 continue
-            if b.kind in FITTED or b.kind in BLADES:
+            if b.kind in FITTED or b.kind in BLADES or b.kind in ROUNDS:
                 own = Blocks()
                 own.cells[0, 0, 0] = b
-                drawn = np.array([np.stack([f.min((0, 1)), f.max((0, 1))], 1) for f in own.mesh().solids]) * 16
+                drawn = np.array([np.stack([f.min((0, 1)), f.max((0, 1))], 1) for f in own.mesh().solids]).clip(0, 1) * 16      # what dips into the water below carries nothing there
             else:
                 drawn = np.array([box for box, _ in _outline(b, g.links(cell))]) * 16
             filled = np.array(boxes(state))
@@ -558,6 +597,28 @@ class BuildCheck(unittest.TestCase):
         raw = gzip.decompress(structure(ship(((0, 0, 1), "minecraft:spruce_slab"))))
         self.assertEqual(31, raw.count(b"\x03\x00\x05state"))
         self.assertEqual((1, 1, 1), (raw.count(IRON.encode()), raw.count(b"waterlogged"), raw.count(b"bottom")))
+
+    def test_no_part_stays_behind_when_the_ship_of_a_file_flies(self) -> None:
+        self.assertEqual(adrift(ship()), [])
+        for z in (2, 3):   # a joint of free geometry holds it in the plan, but no joint is in the file
+            p = ship()
+            p.moving[0].blocks = {(x, y, z): s for (x, y, _), s in p.moving[0].blocks.items()}
+            p.machines = [part("ring", (1, -1, 1), (4, 1, z))]
+            self.assertTrue(check(p).ok, check(p).text())
+            with self.assertRaisesRegex(ValueError, "1 parts would stay behind when she flies: 6 blocks of gun"):
+                structure(p)
+
+    def test_what_carries_nothing_stays_behind_as_well(self) -> None:
+        """The block of a still model, alone or in a row that ends in the air, and a lantern."""
+        model = [Still("neutron:made", "bell", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))]
+        for cells in ([(99, 0, 0)], [(8, 0, 0), (9, 0, 0)], [(6, 2, 0)]):   # the last touches the raft at an edge only
+            p = ship(stills=dict.fromkeys(cells, model))
+            self.assertEqual(1, len(adrift(p)), cells)
+            with self.assertRaisesRegex(ValueError, f"{len(cells)} blocks of the still models"):
+                structure(p)
+        self.assertEqual([], adrift(ship(stills=dict.fromkeys([(6, 0, 0), (7, 0, 0)], model))))
+        with self.assertRaisesRegex(ValueError, "1 blocks of more"):
+            structure(ship(((20, 0, 0), "minecraft:lantern")))
 
     def test_the_gunboat_passes(self) -> None:
         r = check(Placed("gunboat", [(tuple(map(int, c)), s, "gunboat") for c, s in escort().states().items()]))

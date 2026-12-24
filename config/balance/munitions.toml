@@ -1,12 +1,16 @@
 # Stormkeel v0.6.5 Modular Cannon Shells, Fuses, Missile Warheads & Armored Sky-Torpedoes
 # Forged live on shipboard Create Munitions Workshops and fed via Brass Ammo Rails.
 
-# What holds for every round in the air.
+# What holds for every gun and every round in the air.
 [flight]
 bounce_keeps = 0.6 # share of speed, damage and penetration after a bounce
 spent_damage = 1.0 # with less than this it has stopped
+# How many times harder a shot pushes its gun than the formula in `cannon.rs` says. The blow of a gun must be felt: without it
+# the three shots of a great ship of 148,000 t change her speed by 2 mm/s, with it by 0.15 m/s.
+recoil = 60.0
 
-# One shot of each gun. The recoil follows from caliber and barrel (`cannon.rs`). Rough values, not balanced yet.
+# One shot of each gun. `bore_blocks` is how wide the hole is that a round drills, `blast_blocks` how wide the ball that it tears
+# where it gets stuck, 0 for none; both in light hull, less in what resists blasts better (`explosive_resist`). The recoil follows from caliber and barrel (`cannon.rs`). Rough values, not balanced yet.
 [[gun]]
 id = 1
 key = "deck_gun_100"
@@ -22,6 +26,8 @@ traverse_deg = 150.0 # to each side; behind it is the rest of the ship
 lowest_deg = -12.0
 highest_deg = 65.0
 reload_seconds = 2.0
+bore_blocks = 1.0
+blast_blocks = 0.0
 
 # One of the Leviathan's three forge guns. She aims to the side with the whole ship.
 [[gun]]
@@ -29,7 +35,7 @@ id = 2
 key = "great_gun_800_old"
 name = "Great Gun 800 mm, old pattern"
 caliber_mm = 800.0
-barrel_length = 83
+barrel_length = 73
 muzzle_speed = 180.0 # slow enough for point defence
 penetration = 130.0
 damage = 1600.0
@@ -39,6 +45,8 @@ traverse_deg = 0.0
 lowest_deg = 0.0
 highest_deg = 20.0
 reload_seconds = 36.0
+bore_blocks = 3.0
+blast_blocks = 7.0
 
 [[shell]]
 id = 1
@@ -234,6 +242,45 @@ shield_mult = 0.40
 top_attack_slope_reduction_deg = 0.0
 is_tandem = false
 interceptable = 0.10
+
+# Missiles that steer themselves. Blocks and seconds. Rough values, not balanced yet.
+[[missile]]
+id = 1
+key = "rack_missile"
+name = "Rack Missile"
+warhead = "he_frag"
+caliber_mm = 300.0
+penetration = 45.0
+damage = 80.0
+hull = 6.0
+launch_speed = 22.0
+eject_seconds = 0.4
+burn_seconds = 8.0
+thrust = 60.0
+top_speed = 80.0
+turn = 90.0
+arm_seconds = 0.6
+fuse_radius = 2.5
+ripple_seconds = 0.5
+
+[[missile]]
+id = 2
+key = "starling"
+name = "Starling"
+warhead = "arcane_weaver"
+caliber_mm = 300.0
+penetration = 35.0
+damage = 60.0
+hull = 5.0
+launch_speed = 24.0
+eject_seconds = 0.4
+burn_seconds = 8.0
+thrust = 70.0
+top_speed = 100.0
+turn = 130.0
+arm_seconds = 0.6
+fuse_radius = 2.5
+ripple_seconds = 0.4
 
 # --- Armored Sky-Torpedoes (the Solaric Empire builds the best) ---
 

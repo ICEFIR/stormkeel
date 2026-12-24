@@ -9,7 +9,7 @@ import functools
 
 import numpy as np
 
-SIZE, FRAMES, TICKS = 128, 32, 2     # pixels each way (8 blocks), pictures in a loop, and game ticks for each
+BLOCKS, SIZE, FRAMES, TICKS = 8, 128, 32, 2     # blocks and pixels each way, pictures in a loop, and game ticks for each
 DRIFT = 0.2                          # of the picture's height that the water runs on in one loop: half a block a second
 SHADES = np.array([(7, 12, 18), (10, 17, 25), (14, 23, 33), (18, 31, 43), (24, 41, 54), (34, 57, 70), (54, 84, 97), (100, 134, 146), (164, 188, 196), (218, 230, 233)], np.uint8)   # steel, with a hint of green in the light; the last three are foam
 KINDS = ("rest", "boiling")

@@ -28,6 +28,7 @@ class Ship:
     loads: dict[str, str] = field(default_factory=dict)        # nodes that nothing holds, and the node each lies on: a shell on its lift
     pins: list[tuple[str, str, str]] = field(default_factory=list)  # a pin or slider with play: its node, the node whose eye it goes through, and which of its own axes it runs along
     lines: dict[Cell, str] = field(default_factory=dict)       # thin lines on her surface, each as written in a command
+    glow: dict[Cell, int] = field(default_factory=dict)        # light without a lamp, by level: what a fire throws into a room. Nobody sees or touches it
     travel: Travel = field(default_factory=dict)  # least and most of a joint, by its `travel`
     apart: list[tuple[str, str]] = field(default_factory=list)  # two joints of which one has to be at rest while the other is not
     over: dict[str, set[str]] = field(default_factory=dict)  # part: the parts it is let into
@@ -90,6 +91,22 @@ def dark_bronze(g: Blocks) -> Blocks:
             except KeyError:
                 raise ValueError(f"the {b.kind} at {tuple(map(int, c))} cannot become dark bronze, which has no {b.shape}: give that part another stone") from None
             g.cells[c] = dark
+    return g
+
+
+FORGED = {"iron": "dark_iron", "iron_worn": "dark_iron", "umber": "dark_bronze", "umber_riv": "dark_bronze"}   # single riveted blocks, and the great plates that run on over them
+
+
+def forged(g: Blocks) -> Blocks:
+    """Lays the forged plates over all iron and dark bronze of a finished piece, in place. A shape that has no plates, a low wall, stays as it is."""
+    for c, b in g.cells.items():
+        if b.kind in FORGED:
+            plate = b._replace(kind=FORGED[b.kind])
+            try:
+                plate.id
+            except KeyError:
+                continue
+            g.cells[c] = plate
     return g
 
 

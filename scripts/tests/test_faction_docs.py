@@ -123,7 +123,7 @@ class FactionDocsTest(unittest.TestCase):
         data = faction_docs.tomllib.loads(SOURCE)
         names = [f["name"] for f in data["faction"]] + [f["town"] for f in data["faction"] if "town" in f]
         fixed = " ".join([f["id"] for f in data["faction"]] + [t["reason"] for t in data["tie"]])
-        code = [p.read_text() for folder in ("sim", "mod/src") for ext in ("rs", "java")
+        code = [p.read_text() for folder in ("sim", "mod/src", "common/src") for ext in ("rs", "java")
                 for p in (ROOT / folder).rglob(f"*.{ext}") if "target" not in p.parts]
         for name in names:
             for text in [fixed, *code]:

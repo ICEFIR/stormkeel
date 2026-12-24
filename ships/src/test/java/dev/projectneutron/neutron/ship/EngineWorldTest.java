@@ -12,6 +12,7 @@ import dev.projectneutron.neutron.sim.NativeSimLoader;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import org.joml.Vector3f;
 import org.joml.Vector3i;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -323,7 +324,8 @@ class EngineWorldTest {
             return Hull.build(MATERIALS, deck(2, 2)); // Whoever gets it uses it up.
         }
         Object[] some = {
-            1L, 0, 0.5, false, NONE, LEVEL, new Vector3d(), new Vector3i(), Ground.SOFT, new long[64], MATERIALS, deck(2, 2), new Edits(),
+            1L, 0, 0.5, false, NONE, LEVEL, new Vector3d(), new Vector3i(), new Vector3f(), Ground.SOFT, new long[64], new double[1],
+            MATERIALS, deck(2, 2), new Edits(), new EngineWorld.Thrusters(), new EngineWorld.Order(),
             (EngineWorld.Sections) (x, y, z, bits) -> { }, (EngineWorld.Lost) (ship, x, y, z, material, crushed) -> { },
             (EngineWorld.Dug) (x, y, z) -> { }
         };
@@ -365,15 +367,17 @@ class EngineWorldTest {
         try (EngineWorld world = EngineWorld.open(1, 0, 1, false)) {
             launch(world, 1, NONE);
             EngineWorld.Ships ships = world.tick();
+            EngineWorld.Flown flown = ships.flown();
             List<Map<String, Class<?>>> elsewhere = new ArrayList<>();
             Runnable tryAll = () -> {
                 elsewhere.add(thrownByAll(world));
                 elsewhere.add(thrownByAll(ships));
+                elsewhere.add(thrownByAll(flown));
             };
             Thread other = new Thread(tryAll);
             other.start();
             other.join();
-            assertEquals(2, elsewhere.size());
+            assertEquals(3, elsewhere.size());
             elsewhere.forEach(thrown -> allThrow(IllegalStateException.class, thrown));
             assertEquals(EngineWorld.MAX_ROUGH, world.roughLeft());
             assertEquals(1, next(world).size(), "nothing of it happened");
@@ -383,7 +387,8 @@ class EngineWorldTest {
             // Closes it too, somewhere in between, and that alone is no mistake.
             allThrow(IllegalStateException.class, thrownByAll(world), "close[");
             allThrow(IllegalStateException.class, thrownByAll(world), "close[");
-            allThrow(IndexOutOfBoundsException.class, thrownByAll(ships), "count[", "refused[", "splits[", "ended[", "lost[", "fallen[", "dug[");
+            allThrow(IndexOutOfBoundsException.class, thrownByAll(ships), "count[", "refused[", "splits[", "ended[", "lost[", "fallen[", "dug[", "flown[");
+            allThrow(IndexOutOfBoundsException.class, thrownByAll(flown), "count[");
             assertEquals(0, ships.count());
 
             Thread late = new Thread(() -> elsewhere.set(0, thrownByAll(world)));

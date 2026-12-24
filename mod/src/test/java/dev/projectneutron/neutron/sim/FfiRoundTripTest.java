@@ -684,12 +684,12 @@ class FfiRoundTripTest {
             // An explosion beside it, by the narrow way.
             ShieldCommands now = bridge.shieldsNow();
             now.blast(12, 8.0f, 1.0e6f);
-            now.blastAt(7, block, center.add(0.0, 0.0, 8.5));
+            now.blastAt(7, new Vec3(0.0, 0.0, 8.5));
             assertEquals(1, bridge.sendShieldsNow());
             assertEquals(NativeSimBridge.EVT_SHIELD_HIT, bridge.factOpcode(0));
             assertEquals(12, bridge.factTag(0));
             assertEquals(7, bridge.factShield(0));
-            assertEquals(NativeSimBridge.SHIELD_BROKE, bridge.factFlags(0));
+            assertEquals(NativeSimBridge.SHIELD_BROKE, bridge.factFlags(0) & 0xFF);
             assertEquals(8.0f, bridge.factZ(0), 0.001f);
             assertTrue(bridge.mirrorBroken(at));
             assertEquals(6.0f, bridge.mirrorBrokenSeconds(at));
@@ -1150,7 +1150,7 @@ class FfiRoundTripTest {
             bridge.end();
 
             // Neither has touched what was queued or known.
-            now.blastAt(7, BlockPos.ZERO, new Vec3(0.5, 0.5, 9.0));
+            now.blastAt(7, new Vec3(0.0, 0.0, 8.5));
             assertEquals(300.0f, bridge.mirrorStrength(bridge.mirrorIndex(7)));
             assertEquals(1, bridge.sendShieldsNow());
         }

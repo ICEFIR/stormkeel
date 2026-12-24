@@ -241,6 +241,14 @@ impl<T: Hashed> Hashed for Box<T> {
     }
 }
 
+impl<T: Hashed> Hashed for Option<T> {
+    #[inline]
+    fn add_to(&self, hash: &mut StateHash) {
+        self.is_some().add_to(hash);
+        self.iter().for_each(|v| v.add_to(hash));
+    }
+}
+
 impl<T: Hashed> Hashed for Vec<T> {
     #[inline]
     fn add_to(&self, hash: &mut StateHash) {
@@ -270,6 +278,17 @@ always_sound!(u64, usize, String);
 impl<T: Sound> Sound for [T] {
     fn sound(&self) -> Result<(), String> {
         self.iter().enumerate().try_for_each(|(i, v)| sound_in(i, v))
+    }
+
+    #[cfg(test)]
+    fn numbers(&mut self, see: &mut See) {
+        self.iter_mut().for_each(|v| v.numbers(see));
+    }
+}
+
+impl<T: Sound> Sound for Option<T> {
+    fn sound(&self) -> Result<(), String> {
+        self.as_ref().map_or(Ok(()), Sound::sound)
     }
 
     #[cfg(test)]
@@ -346,27 +365,13 @@ pub(crate) mod tests {
     use crate::carrier::{SquadronPhase, StrikeCraftKind};
     use crate::economy::Commodity;
     use crate::fluid::{FluidKind, FluidVessel};
-    use crate::missile::{GuidancePhase, MissileKind, MissileSpawn};
     use crate::politics::{EmpireId, PowerBlocId};
     use crate::shield::{ShieldFieldType, ShieldState, ShieldVolume};
+    use crate::shield_sheets::{Push, Sheets};
     use crate::shield_bank::ShieldHelper;
     use crate::ship_graph::{LinkKind, ShipSubsystemGraph, SubsystemKind};
     use crate::world_graph::{ContractKind, SettlementTier};
     use crate::WorldSim;
-
-    pub(crate) fn missile() -> MissileSpawn {
-        MissileSpawn {
-            pos: Vec3::ONE,
-            vel: Vec3::ONE,
-            target_pos: Vec3::ONE,
-            target_vel: Vec3::ONE,
-            kind: MissileKind::EnergyPlasma,
-            max_speed: 70.0,
-            max_lateral_accel: 110.0,
-            fuel_seconds: 12.0,
-            boost_seconds: 0.25,
-        }
-    }
 
     /// A world with something in every list.
     pub(crate) fn world() -> WorldSim {
@@ -382,6 +387,9 @@ pub(crate) mod tests {
         crate::great_works::tests::start_building(&mut w.macro_world);
         crate::relief::tests::send_relief(&mut w.macro_world);
         w.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
+        let push = Push { sheet: 3, now: [1.0, -0.5], goal: [2.0, -1.0], waits: 9, told: [2.0, -1.0], told_hurries: false };
+        w.shields.placed[0].sheets = Some(Sheets::new(Vec3::new(112.0, 35.25, 43.5)));
+        w.shields.placed[0].sheets.as_mut().unwrap().pushes.push(push);
         w.shields.helpers.push(ShieldHelper { id: 1, space: 1, block: [0; 3], bonus: 0.5 });
         w.fluid_vessels
             .push(FluidVessel::new(1, FluidKind::Honey, 6.0, 0.75));
@@ -393,8 +401,7 @@ pub(crate) mod tests {
             .launch_wing(1, StrikeCraftKind::Interceptor, 4, Vec3::ONE, Vec3::ONE)
             .unwrap();
         w.pose_history.record_pose(1, 1, Vec3::ONE, Vec3::ONE, 8.0);
-        w.missiles.spawn(missile());
-        crate::flights::tests::one_in_the_air(&mut w);
+        crate::flights::tests::one_of_each_in_the_air(&mut w);
         w
     }
 
@@ -413,6 +420,14 @@ pub(crate) mod tests {
             w.shields.placed[0].aboard ^= true;
             w.shields.placed[0].block[1] -= 1;
             w.shields.tell(1, &mut vec![]);
+            w.shields.placed[0].sheets = None;
+            w.shields.placed[0].sheets.as_mut().unwrap().size.y += 1.0;
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes.clear();
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].sheet += 1;
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].now[1] += 0.5;
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].goal[0] += 0.5;
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].waits += 1;
+            w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].told[0] += 0.5;
             w.shields.helpers.clear();
             w.shields.helpers[0].id += 1;
             w.shields.helpers[0].space += 1;
@@ -420,7 +435,7 @@ pub(crate) mod tests {
             w.shields.helpers[0].bonus += 0.1;
             w.shields.placed[0].volume.sub_level_id += 1;
             w.shields.placed[0].volume.local_center.y = 1.0;
-            w.shields.placed[0].volume.radius += 1.0;
+            w.shields.placed[0].volume.half.z += 1.0;
             w.shields.placed[0].volume.field_type = other(w.shields.placed[0].volume.field_type, [ShieldFieldType::BalancedHex, ShieldFieldType::FaradayWard]);
             w.shields.placed[0].volume.integrity -= 1.0;
             w.shields.placed[0].volume.max_integrity += 1.0;
@@ -481,19 +496,38 @@ pub(crate) mod tests {
             w.pose_history.record_pose(1, 1, Vec3::ONE, Vec3::ONE, 9.0);
             w.pose_history.record_pose(1, 2, Vec3::ONE, Vec3::ONE, 8.0);
             w.pose_history.record_pose(17, 1, Vec3::ONE, Vec3::ONE, 8.0);
-            w.missiles.active[0] = false;
-            w.missiles.generations[0] += 1;
-            w.missiles.kinds[0] = MissileKind::EmpDisruptor;
-            w.missiles.phases[0] = other(w.missiles.phases[0], [GuidancePhase::EjectBoost, GuidancePhase::TerminalPn]);
-            w.missiles.pos[0].x += 1.0;
-            w.missiles.vel[0].x += 1.0;
-            w.missiles.target_pos[0].x += 1.0;
-            w.missiles.target_vel[0].x += 1.0;
-            w.missiles.max_speed[0] += 1.0;
-            w.missiles.max_lateral_accel[0] += 1.0;
-            w.missiles.fuel_remaining[0] += 1.0;
-            w.missiles.age[0] += 1.0;
-            w.missiles.boost_duration[0] += 1.0;
+            w.flights.slots[0].generation += 1;
+            w.flights.slots[0].flies = false;
+            w.flights.slots[0].flight.x += 1.0;
+            w.flights.slots[0].flight.y += 1.0;
+            w.flights.slots[0].flight.z += 1.0;
+            w.flights.slots[0].flight.vel.x += 1.0;
+            w.flights.slots[0].flight.told ^= true;
+            w.flights.slots[0].flight.gun += 1;
+            w.flights.slots[0].flight.shell += 1;
+            w.flights.slots[0].flight.owner += 1;
+            w.flights.slots[0].flight.penetration += 1.0;
+            w.flights.slots[0].flight.damage += 1.0;
+            w.flights.slots[0].flight.hull += 1.0;
+            w.flights.slots[0].flight.ticks += 1;
+            w.flights.slots.pop();
+            w.flights.slots[1].flight.homing = None;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().target += 1;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().seen_x += 1.0;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().seen_y += 1.0;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().seen_z += 1.0;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().seen_vel.x += 1.0;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().unseen += 1;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().blind ^= true;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().space += 1;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().origin_x += 1.0;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().origin_y += 1.0;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().origin_z += 1.0;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().out.x -= 0.5;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().clear += 1.0;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().flown += 1.0;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().steered += 1;
+            w.flights.slots[1].flight.homing.as_mut().unwrap().burns ^= true;
             w.macro_world.hour += 1;
             w.macro_world.rng.next_u64();
             w.macro_world.next_id += 1;
@@ -605,43 +639,30 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_order_of_free_missile_slots_counts() {
-        let freed = |order: [usize; 2]| {
-            let mut w = world();
-            let slots = [w.missiles.spawn(missile()), w.missiles.spawn(missile())];
-            for i in order {
-                assert!(w.missiles.despawn(slots[i]));
-            }
-            w.state_hash()
-        };
-        assert_eq!(freed([0, 1]), freed([0, 1]));
-        assert_ne!(freed([0, 1]), freed([1, 0]));
-    }
-
-    #[test]
     fn what_a_free_slot_still_holds_does_not_count() {
         let mut w = world();
-        let gone = w.missiles.spawn(missile());
-        w.missiles.despawn(gone);
         let before = w.state_hash();
-        w.missiles.pos[1] = Vec3::ZERO;
         w.squadrons.pos[5] = Vec3::ONE;
         assert_eq!(w.state_hash(), before);
     }
 
     #[test]
     fn sign_changes_of_one_missile_do_not_cancel_out() {
-        let (before, mut w) = (world(), world());
-        w.missiles.pos[0] = Vec3::new(1.0, -1.0, -1.0);
-        w.missiles.vel[0] = Vec3::new(-1.0, 1.0, 1.0);
+        let (mut before, mut w) = (world(), world());
+        let signs = |w: &mut WorldSim, sign: f32| {
+            let flight = &mut w.flights.slots[1].flight;
+            (flight.vel, flight.homing.as_mut().unwrap().seen_vel) = (Vec3::new(sign, 1.0, 1.0), Vec3::new(1.0, sign, sign));
+        };
+        signs(&mut before, 1.0);
+        signs(&mut w, -1.0);
         assert_ne!(w.state_hash(), before.state_hash());
     }
 
     #[test]
     fn no_two_flipped_bits_of_a_missile_give_an_equal_hash() {
-        let mut bank = world().missiles;
+        let mut bank = world().flights;
         let mut seen = std::collections::HashSet::from([StateHash::of(&bank)]);
-        let start = [bank.pos[0], bank.vel[0]];
+        let start = [bank.slots[1].flight.vel, bank.slots[1].flight.homing.as_ref().unwrap().seen_vel];
         let bits = 6 * 32;
         for a in 0..bits {
             for b in a..bits {
@@ -650,7 +671,8 @@ pub(crate) mod tests {
                     numbers[bit / 32] =
                         f32::from_bits(numbers[bit / 32].to_bits() ^ 1 << (bit % 32));
                 }
-                (bank.pos[0], bank.vel[0]) = (
+                let flight = &mut bank.slots[1].flight;
+                (flight.vel, flight.homing.as_mut().unwrap().seen_vel) = (
                     Vec3::from_slice(&numbers[..3]),
                     Vec3::from_slice(&numbers[3..]),
                 );
