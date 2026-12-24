@@ -204,7 +204,7 @@ final class ShipGround {
      * @param rest where no missing land may be when the ship is at rest
      * @param met  whether that comes to the chunk on the way of the ship, in the direction x, z
      */
-    private static void end(AABB hull, AABB rest, double chunkX, double chunkZ, double x, double z, boolean met, Room room) {
+    private void end(AABB hull, AABB rest, double chunkX, double chunkZ, double x, double z, boolean met, Room room) {
         Vec3 middle = hull.getCenter();
         boolean east = chunkX + 8 > middle.x;
         boolean south = chunkZ + 8 > middle.z;
@@ -214,15 +214,31 @@ final class ShipGround {
         double restX = apart(rest.minX, rest.maxX, chunkX);
         double restZ = apart(rest.minZ, rest.maxZ, chunkZ);
         if (restX == 0 && restZ == 0) {
-            // Nearer than it should ever be. If it lies under the hull, the side counts to which its middle lies.
-            boolean alongX = hullX != hullZ ? hullX > hullZ
-                : Math.abs(chunkX + 8 - middle.x) / hull.getXsize() > Math.abs(chunkZ + 8 - middle.z) / hull.getZsize();
-            room.end(alongX, alongX ? east : south, 0);
+            if (hullX == 0 && hullZ == 0) { // Under the hull. The side counts to which its middle lies.
+                boolean alongX = Math.abs(chunkX + 8 - middle.x) / hull.getXsize() > Math.abs(chunkZ + 8 - middle.z) / hull.getZsize();
+                room.end(alongX, alongX ? east : south, 0);
+                return;
+            }
+            // Nearer than it should ever be when the ship goes on.
+            boolean faceX = hullX > 0 && isOutside(chunkX, chunkZ, true, east);
+            boolean faceZ = hullZ > 0 && isOutside(chunkX, chunkZ, false, south);
+            if (faceX || faceZ) {
+                boolean alongX = faceX && (!faceZ || hullX > hullZ);
+                room.end(alongX, alongX ? east : south, 0);
+            }
         } else if (met) {
             // The side counts that is closed last. Along the other one the ship is beside the chunk by then.
             boolean alongX = restZ == 0 || restX > 0 && restX / Math.abs(x) > restZ / Math.abs(z);
-            room.end(alongX, alongX ? east : south, alongX ? restX : restZ);
+            if (isOutside(chunkX, chunkZ, alongX, alongX ? east : south)) {
+                room.end(alongX, alongX ? east : south, alongX ? restX : restZ);
+            }
         }
+    }
+
+    /** Whether land is loaded beside a missing chunk, on the side where the ship is. If not, that neighbour comes first and counts itself. */
+    private boolean isOutside(double chunkX, double chunkZ, boolean alongX, boolean up) {
+        int towards = up ? -1 : 1;
+        return chunkNow((Mth.floor(chunkX) >> 4) + (alongX ? towards : 0), (Mth.floor(chunkZ) >> 4) + (alongX ? 0 : towards)) != null;
     }
 
     /** Between a side of a box and a chunk, along one axis. */

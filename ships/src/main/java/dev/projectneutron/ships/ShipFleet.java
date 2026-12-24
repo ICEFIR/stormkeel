@@ -456,26 +456,51 @@ final class ShipFleet implements AutoCloseable {
         double soon = Math.max(speed, ShipHelm.AHEAD);
         look(flight, asked, soon, brake < 0.1 ? FARTHEST : Math.min(FARTHEST, soon * soon / (2 * brake) + soon * (late + 3) + 32), brake, late);
         flight.atEdge = speed < 1 && asked.length() > 1 && shareOf(asked) * asked.length() < 1 ? flight.atEdge + 1 : 0;
-        Vec3 along = speed < 0.5 ? asked : level;
-        if (along.length() < 1.0E-3) {
-            return order.noBound();
-        }
-        double[][] sides = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        int closed = 0;
-        int side = 0;
-        for (int i = 0; i < 4; i++) {
-            double x = sides[i][0];
-            double z = sides[i][1];
-            if (room.ways[i] < Double.POSITIVE_INFINITY && Math.max(level.x * x + level.z * z, asked.x * x + asked.z * z) > 1.0E-3) {
-                closed++;
-                side = i;
+        Bound bound = Bound.of(room, level, asked);
+        return bound == null ? order.noBound() : order.bound(bound.x, bound.z, bound.most);
+    }
+
+    /**
+     * The one limit that the engine takes: metres per second along a level direction. There can be several at once, for each
+     * side with missing land and for being near it at all. Whoever keeps to all of them also keeps to any sum of them, so what
+     * is passed or soon will be goes into the sum, the more the further it is passed. Nothing is held back that keeps to all.
+     */
+    record Bound(double x, double z, double most) {
+        /** Metres per second that the ship may gain towards where the pilot asks, before the limit comes round. */
+        private static final double LEAD = 3;
+
+        /** @param room with metres per second for each side, as {@link #look} leaves it */
+        @Nullable
+        static Bound of(ShipGround.Room room, Vec3 level, Vec3 asked) {
+            Vec3 soon = level.add(asked.scale(LEAD / ShipHelm.AHEAD));
+            Vec3 on = (level.length() < 0.5 ? asked : level).normalize();
+            double[][] limits = {{1, 0, room.ways[0]}, {-1, 0, room.ways[1]}, {0, 1, room.ways[2]}, {0, -1, room.ways[3]}, {on.x, on.z, room.speed}};
+            Bound nearest = null;
+            double passed = Double.NEGATIVE_INFINITY;
+            double x = 0;
+            double z = 0;
+            double most = 0;
+            for (double[] limit : limits) {
+                if (!(limit[2] < EngineWorld.MAX_SPEED) || limit[0] == 0 && limit[1] == 0) {
+                    continue;
+                }
+                double over = Math.max(level.x * limit[0] + level.z * limit[1], soon.x * limit[0] + soon.z * limit[1]) - limit[2];
+                if (over > passed) {
+                    passed = over;
+                    nearest = new Bound(limit[0], limit[1], Math.max(0, limit[2]));
+                }
+                if (over > 0) {
+                    x += over * limit[0];
+                    z += over * limit[1];
+                    most += over * Math.max(0, limit[2]);
+                }
             }
+            double length = Math.sqrt(x * x + z * z);
+            if (length < 1.0E-6) {
+                return nearest; // None is passed, or two sides are against each other. The worst one counts then.
+            }
+            return new Bound(x / length, z / length, Math.min(EngineWorld.MAX_SPEED, most / length));
         }
-        if (closed == 1 && room.speed > speed + 2) {
-            return order.bound(sides[side][0], sides[side][1], room.ways[side]); // Only towards the land that is missing.
-        }
-        double most = shareOf(along) * along.length();
-        return most < EngineWorld.MAX_SPEED ? order.bound(along.x, along.z, Math.max(0, most)) : order.noBound();
     }
 
     // --- Parked ships are not in the engine and cost nothing, until something comes that could touch them. ---
@@ -858,42 +883,43 @@ final class ShipFleet implements AutoCloseable {
      * engine takes in a tick, the ship is read again instead.
      */
     private void join(Reading reading, EngineWorld.Hull hull) throws EngineFault {
-        ServerShip ship = reading.ship;
-        EngineWorld.Edits lost = new EngineWorld.Edits();
-        List<BlockPos> cells = reading.damage.stream().filter(reading.hull::has).distinct().toList();
-        if (!cells.isEmpty() && (cells.size() > engine.setsLeft() || engine.batchesLeft() == 0)) {
-            hull.close();
-            reading.hull = new HullBlocks(ship, mostBlocks);
-            reading.launch = null;
-            reading.damage.clear();
-            return;
-        }
-        ShipDrive drive = ShipDrive.of(reading.hull);
-        ShipPose pose = ship.pose();
-        Vec3 corner = pose.toWorld(Vec3.atLowerCornerOf(ship.origin));
-        engine.join(ship.id, hull, vector(corner), pose.rotation(), new Vector3d(), new Vector3d());
-        if (!cells.isEmpty()) {
-            cells.forEach(cell -> lost.set(cell.getX(), cell.getY(), cell.getZ(), 0));
-            engine.damage(ship.id, lost);
-        }
-        if (drive != null) {
-            try {
-                engine.setThrusters(ship.id, drive.bow, drive.thrusters);
-            } catch (IllegalArgumentException | IllegalStateException refused) { // Without them it would be another ship than the one that was built.
-                engine.remove(ship.id);
-                throw refused;
+        try (hull) { // Whatever comes of it: the engine keeps a hull until somebody takes it or gives it back.
+            ServerShip ship = reading.ship;
+            EngineWorld.Edits lost = new EngineWorld.Edits();
+            List<BlockPos> cells = reading.damage.stream().filter(reading.hull::has).distinct().toList();
+            if (!cells.isEmpty() && (cells.size() > engine.setsLeft() || engine.batchesLeft() == 0)) {
+                reading.hull = new HullBlocks(ship, mostBlocks);
+                reading.launch = null;
+                reading.damage.clear();
+                return;
             }
+            ShipDrive drive = ShipDrive.of(reading.hull);
+            ShipPose pose = ship.pose();
+            Vec3 corner = pose.toWorld(Vec3.atLowerCornerOf(ship.origin));
+            engine.join(ship.id, hull, vector(corner), pose.rotation(), new Vector3d(), new Vector3d());
+            if (!cells.isEmpty()) {
+                cells.forEach(cell -> lost.set(cell.getX(), cell.getY(), cell.getZ(), 0));
+                engine.damage(ship.id, lost);
+            }
+            if (drive != null) {
+                try {
+                    engine.setThrusters(ship.id, drive.bow, drive.thrusters);
+                } catch (IllegalArgumentException | IllegalStateException refused) { // Without them it would be another ship than the one that was built.
+                    engine.remove(ship.id);
+                    throw refused;
+                }
+            }
+            readings.remove(ship.id);
+            boolean resting = reading.course == null;
+            Flight flight = new Flight(ship, resting ? Course.fly(Vec3.ZERO, pose.rotation().normalize(new Quaterniond())) : reading.course);
+            flight.resting = resting;
+            flight.drive = drive;
+            flight.mass = reading.hull.mass();
+            flight.heaviest = reading.hull.materials().stream().mapToInt(EngineWorld.Material::kg).max().orElse(0);
+            flights.put(ship.id, flight);
+            ship.motion = flight;
+            LOGGER.info("Ship {} is in the engine with {} blocks", ship.id, hull.made().blocks());
         }
-        readings.remove(ship.id);
-        boolean resting = reading.course == null;
-        Flight flight = new Flight(ship, resting ? Course.fly(Vec3.ZERO, pose.rotation().normalize(new Quaterniond())) : reading.course);
-        flight.resting = resting;
-        flight.drive = drive;
-        flight.mass = reading.hull.mass();
-        flight.heaviest = reading.hull.materials().stream().mapToInt(EngineWorld.Material::kg).max().orElse(0);
-        flights.put(ship.id, flight);
-        ship.motion = flight;
-        LOGGER.info("Ship {} is in the engine with {} blocks", ship.id, hull.made().blocks());
     }
 
     private static Vector3d vector(Vec3 v) {
