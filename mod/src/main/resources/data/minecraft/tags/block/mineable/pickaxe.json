@@ -197,6 +197,7 @@
     "neutron:heat_glass_floor",
     "neutron:heat_glass_lid",
     "neutron:heat_glass_riser",
-    "neutron:heat_glass_pipe"
+    "neutron:heat_glass_pipe",
+    "neutron:dark_iron_chain"
   ]
 }

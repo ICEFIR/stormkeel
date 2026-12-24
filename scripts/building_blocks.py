@@ -78,6 +78,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("blackened_iron", "Blackened Iron", ("block", "slab", "upright_slab"), _r(8, "III", "ICI", "III", I=f"{NS}:riveted_iron", C="coal"), stone_tool=True, edge="blackened_iron_slab"),
     Material("aged_bronze", "Aged Bronze", ("block", "slab"), _r(8, "BBB", "BHB", "BBB", B=f"{NS}:riveted_bronze", H="honeycomb"), stone_tool=True),
     Material("riveted_umber_bronze", "Riveted Umber Bronze", (*FAMILY, "upright_slab"), _r(8, "BBB", "BDB", "BBB", B=f"{NS}:riveted_bronze", D="brown_dye"), stone_tool=True),
+    Material("dark_iron_chain", "Dark Iron Chain", ("block",), _r(4, "N", "I", "N", N="iron_nugget", I=f"{NS}:blackened_iron"), "chain", stone_tool=True),
     Material("umber_bronze", "Umber Bronze", (*FAMILY, "upright_slab"), _r(4, "BB", "BB", B=f"{NS}:riveted_umber_bronze"), stone_tool=True, cut_from="riveted_umber_bronze"),
     Material("holdstone", "Holdstone", ("block",), _r(4, "TD", "DT", T="tuff", D="dripstone_block")),
     Material("holdstone_bricks", "Holdstone Bricks", (*FAMILY, "wall"), _r(4, "HH", "HH", H=f"{NS}:holdstone"), cut_from="holdstone"),
@@ -267,6 +268,8 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
         look = {"facing": "north", "hour": "0", "quarter": "0"} | ({"part": "4"} if m.cube == "great_clock" else {})
     if m.cube == "rungs":
         look |= {"facing": "north"}
+    if m.cube == "chain":
+        look = {"axis": "y"}
     if m.cube == "sign":
         look = {"facing": "north"} | {"kettle": {"sunk": "0"}, "mugs": {"mugs": "1", "sunk": "0"}, "wood_carving": {"carving": "ship"}}.get(m.id, {})
     if m.cube == "shell":
@@ -428,6 +431,8 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return _clock(m)
     if m.cube == "rungs":
         return _ladder(m)
+    if m.cube == "chain":
+        return {"variants": {"axis=x": _use(m.id, 90, 90), "axis=y": _use(m.id), "axis=z": _use(m.id, 90)}}, {m.id: _chain(m)}
     if m.cube == "sign":
         variants, models = store_signs.models(m.id)
         return {"variants": {state: _use(*uses[0]) if len(uses) == 1 else [_use(*u) for u in uses] for state, uses in variants.items()}}, models
@@ -959,6 +964,27 @@ def _ladder(m: Material) -> tuple[Json, dict[str, Json]]:
     parts += [box((3, 13), (15 - y - 1, 15 - y + 1), (14, 15), north=[3, y, 13, y + 2], south=[3, y, 13, y + 2], up=[3, y, 13, y + 1], down=[3, y + 1, 13, y + 2]) for y in range(1, 16, 4)]
     parts += [box((x, x + 2), (y, y + 2), (15, 16), east=[x, 4, x + 1, 6], west=[x, 4, x + 1, 6], up=[x, 4, x + 2, 5], down=[x, 5, x + 2, 6], south=[x, 4, x + 2, 6]) for x in (1, 13) for y in (3, 11)]
     return _hung(m, parts, "blackened_iron")
+
+
+def _chain(m: Material) -> Json:
+    """Two links to a block, crossed and hooked into each other, each 9 wide and 10 high of bars 3 thick. The end of the second one that would reach
+    into the block above lies at the foot of this one instead: so a run of chain has no seam, and nothing stands out at its upper end."""
+    near, bar, mid, far = (3.5, 6.5), 3, (6.5, 9.5), (9.5, 12.5)
+    light, dark = [8, 0, 11, 3], [12, 0, 15, 3]
+    def box(x: tuple[float, float], y: tuple[float, float], z: tuple[float, float], hidden: str = "") -> Json:
+        upright = {f: [0, 16 - y[1], bar, 16 - y[0]] for f in _SIDES}
+        return {"from": [x[0], y[0], z[0]], "to": [x[1], y[1], z[1]], "faces": {f: {"texture": "#side", "uv": uv} for f, uv in (upright | {"up": light, "down": dark}).items() if f not in hidden.split()}}
+    def end(low: float, high: float, hidden: str, first: float) -> Json:
+        """The middle piece of a link's end, from the row `first` of the picture of a bar that lies level."""
+        piece = box(mid, (low, high), mid, hidden)
+        for f in _SIDES:
+            if f in piece["faces"]:
+                piece["faces"][f]["uv"] = [4, first, 7, first + high - low]
+        return piece
+    parts = [box(x, (0, 10), mid) for x in (near, far)] + [box(mid, (8, 16), z) for z in (near, far)]       # the sides of both links
+    parts += [box(mid, (0, 2), near, "south"), box(mid, (0, 2), far, "north")]                               # the head of the second link of the block below
+    parts += [end(0, 3, "east west", 0), end(7, 8, "east west up", 2), end(10, 11, "north south down", 0), end(15, 16, "north south", 2)]   # between 8 and 10 both links fill it, and nobody sees it
+    return {"parent": "minecraft:block/block", "textures": {"side": _tex(m.id), "particle": _tex(m.id)}, "elements": parts}
 
 
 def _hung(m: Material, parts: list[Json], dust: str) -> tuple[Json, dict[str, Json]]:
