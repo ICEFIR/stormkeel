@@ -59,6 +59,48 @@ fn one_block(id: u64, at: [f64; 3]) -> Vec<u8> {
     ship
 }
 
+/// The same for ships that fly by thrusters, whether somebody asks for something, something else steers them or nobody does.
+#[test]
+fn a_warm_tick_with_thrusters_allocates_nothing() {
+    let world = create(1, 0, 0, false);
+    for id in 0..3u64 {
+        let ship = one_block(id, [id as f64 * 50.0, 0.0, 0.0]);
+        insert(world, &ship, &mut [0; INSERTED_BYTES]).unwrap();
+        let mut fits = SHIP_ABI.to_le_bytes().to_vec();
+        fits.extend_from_slice(&1u32.to_le_bytes());
+        fits.extend_from_slice(&id.to_le_bytes());
+        fits.extend_from_slice(&[0; 8]);
+        for number in [0, 0, 0, 2, 0, 1, 0, 0] {
+            fits.extend_from_slice(&i32::to_le_bytes(number));
+        }
+        fits.extend_from_slice(&1f64.to_le_bytes());
+        fit(world, &fits, &mut [0; 4]).unwrap();
+    }
+    let mut input = SHIP_ABI.to_le_bytes().to_vec();
+    input.extend_from_slice(&2u32.to_le_bytes());
+    input.extend_from_slice(&[0; 24]);
+    let mut asked = [0.0; 16];
+    (asked[10], asked[12], asked[14]) = (2.0, 1.0, 0.0);
+    let mut held = [0.0; 16];
+    (held[6], held[7], held[8], held[9]) = (1.0, 5.0, 0.5, 1.0);
+    for (id, kind, numbers) in [(0u64, DRIVE, asked), (1, HELM, held)] {
+        input.extend_from_slice(&id.to_le_bytes());
+        input.extend_from_slice(&kind.to_le_bytes());
+        input.extend_from_slice(&[0; 4]);
+        put(&mut input, &numbers);
+    }
+    let mut out = vec![0; RESULT_BYTES];
+    for _ in 0..50 {
+        tick(world, &input, &[], &[], &mut out).unwrap();
+    }
+    let before = COUNT.get();
+    for _ in 0..50 {
+        tick(world, &input, &[], &[], &mut out).unwrap();
+    }
+    assert_eq!(COUNT.get() - before, 0);
+    close(world).unwrap();
+}
+
 #[test]
 fn a_warm_tick_through_the_bridge_allocates_nothing() {
     let world = create(1, 0, 0, false);

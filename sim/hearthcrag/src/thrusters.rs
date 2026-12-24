@@ -279,6 +279,8 @@ struct Group {
     real: Sum,
     /// Shares of the full push along its way and to both sides.
     now: [f64; 3],
+    /// The same before the last [`Thrusters::share_out`].
+    was: [f64; 3],
 }
 
 /// One number to be found: how much of a push that somebody can give is used.
@@ -411,6 +413,7 @@ impl Thrusters {
                 sides: [side, way.cross(side)],
                 real: Sum::default(),
                 now: [0.0; 3],
+                was: [0.0; 3],
             });
         }
         let mut found = Self {
@@ -427,17 +430,24 @@ impl Thrusters {
             steps: 0,
         };
         found.add_up();
-        found.built = found.lift();
+        // Whether they have power yet or not.
+        let lifts = found.all.iter().map(|t| &found.makes[t.make]);
+        let lifts = lifts.filter(|m| m.aim == Aim::Lift);
+        found.built = lifts.map(|m| m.strongest).sum::<f64>().max(1e-9);
         Ok(found)
     }
 
-    /// Lets each group begin with what thrusters of its kind did in the cell of one of its own.
+    /// Lets each group begin with what thrusters of its kind did in the cell of one of its own, also if the bow is another.
     pub fn take_over(&mut self, before: &Self) {
+        let (old, new) = (before.bow, self.bow);
         for (t, &g) in self.all.iter().zip(&self.of) {
-            if let Ok(i) = before.all.binary_search_by_key(&t.at, |b| b.at) {
+            let at = old.cell_to_bow(new.cell_to_own(t.at));
+            if let Ok(i) = before.all.binary_search_by_key(&at, |b| b.at) {
                 let (was, now) = (&before.groups[before.of[i]], &mut self.groups[g]);
-                if (was.make, was.way) == (now.make, now.way) {
-                    now.now = was.now;
+                let turned = |v: DVec3| new.to_bow(old.to_own(v));
+                if was.make == now.make && turned(was.way) == now.way {
+                    let aside = turned(was.sides[0] * was.now[1] + was.sides[1] * was.now[2]);
+                    now.now = [was.now[0], aside.dot(now.sides[0]), aside.dot(now.sides[1])];
                 }
             }
         }
@@ -765,6 +775,37 @@ impl Thrusters {
         if slow > 0.0 { all / slow } else { 1.0 }
     }
 
+    /// What she can do at this moment: more than in the long run, because engines that push can be swung aside, and because
+    /// rudders have wind. A ship without jets steers by nothing else.
+    pub fn now_can(&self, ship: impl Into<Seen>, mut can: Envelope) -> Envelope {
+        let ship = &ship.into();
+        let (_, vel, spin) = local(ship);
+        for g in &self.groups {
+            let make = &self.makes[g.make];
+            let arm = self.place(g, g.real, ship.centre) - ship.centre;
+            let full = self.full(g, g.real, vel + spin.cross(arm));
+            let (turns, time) = match make.aim {
+                Aim::Vane => (arm.cross(g.way).y.abs(), make.swing_time),
+                Aim::Nozzle => {
+                    let far = make.swing * g.now[0].max(0.0);
+                    let most = g.sides.map(|way| arm.cross(way).y.abs());
+                    (far * (most[0] + most[1]), make.swing_time)
+                }
+                _ => continue,
+            };
+            if turns * full > 1e-3 * can.turn.y {
+                can.turn.y += turns * full;
+                can.turn_lag.y = can.turn_lag.y.max(time);
+            }
+        }
+        can
+    }
+
+    /// Undoes the last [`Thrusters::share_out`], to ask for something else in the same tick.
+    pub fn take_back(&mut self) {
+        self.groups.iter_mut().for_each(|g| g.now = g.was);
+    }
+
     /// Shares out what is wanted for the next tick, as well as they can within it. Returns what comes of it.
     pub fn share_out(&mut self, ship: impl Into<Seen>, order: &Order) -> Wrench {
         let ship = &ship.into();
@@ -777,6 +818,7 @@ impl Thrusters {
         let (centre, mut given, mut i) = (ship.centre, Wrench::default(), 0);
         for g in &mut self.groups {
             let make = &self.makes[g.make];
+            g.was = g.now;
             g.now[0] = self.rows[i].share;
             i += 1;
             if make.aim == Aim::Nozzle && make.swing > 0.0 {

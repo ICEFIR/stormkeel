@@ -3,6 +3,7 @@
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env};
 use hearthcrag::drive::{Ask, Drive, People};
+use hearthcrag::helm::Helm;
 use hearthcrag::hull::{Block, Hull};
 use hearthcrag::pilot::{Auto, Manner, Pilot, Wish};
 use hearthcrag::scenery::{self, empty_sky, palette, solid_box};
@@ -882,6 +883,124 @@ fn a_control_wakes_and_runs_down() {
     assert!(s.body().vel.x < going - 1.0, "now the hand has her");
 }
 
+/// A control that fails at full push with nobody at the helm does not leave the engines running, nor do they start again
+/// when somebody comes and touches nothing.
+#[test]
+fn a_ship_that_is_left_alone_stops_pushing() {
+    let mut s = Hosted::new();
+    let mut ask = Ask {
+        generation: 2,
+        ..Ask::default()
+    };
+    ask.wish.ahead = 1.0;
+    s.fly(2.0, Some(&ask));
+    ask.generation = 0;
+    while s.drive.told().generation > 0 {
+        s.fly(TICK, Some(&ask));
+    }
+    assert!(s.drive.told().levers.engines[0] > 0.3);
+    s.fly(2.0, None);
+    assert_eq!(s.drive.told().levers.engines, [0.0; 2]);
+    assert!(s.drive.told().push < 0.05, "{:?}", s.drive.told());
+    s.fly(1.0, Some(&ask));
+    assert!(s.drive.told().push < 0.05, "{:?}", s.drive.told());
+}
+
+/// The bound counts what the engines really push, not what the levers say on average.
+#[test]
+fn a_bound_holds_with_engines_that_differ() {
+    // One engine on the centre line, or two of which one has little power.
+    for alone in [true, false] {
+        let mut s = Hosted::new();
+        let (makes, mut all) = kit(s.body().mass(), 1);
+        if alone {
+            all.retain(|t| t.make != 0 || t.at[2] == 1);
+            let main = all.iter_mut().find(|t| t.make == 0).unwrap();
+            // At the height of the middle, where the fin was.
+            main.at = [0, 2, 3];
+            all.retain(|t| t.make != 3);
+        } else {
+            all.iter_mut().find(|t| t.make == 0).unwrap().power = 0.1;
+        }
+        s.drive = Drive::new(Thrusters::new(&makes, &all).unwrap());
+        let mut ask = Ask::default();
+        for engines in [[1.0, -1.0], [-1.0, 1.0]] {
+            ask.levers.engines = engines;
+            ask.bound = Some((DVec3::X, 0.0));
+            for _ in 0..200 {
+                s.fly(TICK, Some(&ask));
+                assert!(
+                    s.body().vel.x < 0.15,
+                    "{alone} {engines:?}: {}",
+                    s.body().vel
+                );
+            }
+        }
+    }
+}
+
+/// Amidships the lever for the lift means the same whether the cores had power when they were named or got it later.
+#[test]
+fn cores_may_get_their_power_later() {
+    let climbs = |first: f64| {
+        let mut s = Hosted::new();
+        let (makes, mut all) = kit(s.body().mass(), 1);
+        all.iter_mut().for_each(|t| t.power = first);
+        s.drive = Drive::new(Thrusters::new(&makes, &all).unwrap());
+        s.drive.set_power((0..all.len()).map(|i| (i, 1.0)));
+        s.fly(4.0, Some(&Ask::default()));
+        s.body().vel.y
+    };
+    let full = climbs(1.0);
+    assert!(full.abs() < 1.5, "{full}");
+    assert_eq!(climbs(0.0), full);
+    assert_eq!(climbs(0.5), full);
+}
+
+/// Naming them again with another bow leaves every engine as warm as it was.
+#[test]
+fn another_bow_keeps_the_engines_running() {
+    let mut s = Hosted::new();
+    let mut ask = Ask::default();
+    (ask.levers.engines, ask.levers.wheel) = ([1.0; 2], 0.5);
+    s.fly(2.0, Some(&ask));
+    let (makes, all) = kit(s.body().mass(), 1);
+    let pushes = |t: &Thrusters, bow: Quarter, s: &Hosted| {
+        let seen = hearthcrag::thrusters::Seen::of(s.body(), bow);
+        let own = |p: (usize, DVec3, DVec3, f64)| (bow.to_own(p.1), bow.to_own(p.2));
+        let mut all: Vec<_> = t.pushes(seen).map(own).collect();
+        all.sort_by(|a, b| a.0.to_array().partial_cmp(&b.0.to_array()).unwrap());
+        all
+    };
+    let before = pushes(&s.drive.thrusters, Quarter(0), &s);
+    assert!(before.iter().any(|p| p.1.x > 1e6));
+    for quarter in [1, 3, 2, 0] {
+        let bow = Quarter(quarter);
+        let named = Thrusters::turned(&makes, &all, bow).unwrap();
+        s.drive.refit(named);
+        let after = pushes(&s.drive.thrusters, bow, &s);
+        for (a, b) in before.iter().zip(&after) {
+            assert!(
+                a.0.distance(b.0) < 1e-9 && a.1.distance(b.1) < 1.0,
+                "{quarter}: {a:?} {b:?}"
+            );
+        }
+    }
+}
+
+/// Without jets to the side she can still brake along her length, and says so.
+#[test]
+fn a_ship_without_jets_can_brake() {
+    let mut s = Hosted::new();
+    let (makes, mut all) = kit(s.body().mass(), 1);
+    all.retain(|t| t.make != 2);
+    s.drive = Drive::new(Thrusters::new(&makes, &all).unwrap());
+    let mut ask = Ask::default();
+    ask.levers.engines = [1.0; 2];
+    s.fly(2.0, Some(&ask));
+    assert!(s.drive.told().brake > 2.0, "{:?}", s.drive.told());
+}
+
 /// Whoever steers and however hard: she is never faster along the bound than the host allows, and stops as soon as the told
 /// numbers promise.
 #[test]
@@ -1000,5 +1119,135 @@ fn the_bow_may_point_anywhere() {
         let (other, needs) = fly(quarter, back);
         assert!(vel.distance(other) < 1e-3, "{quarter}: {vel} {other}");
         assert!((needs / power - 1.0).abs() < 1e-3);
+    }
+}
+
+/// Which of two opposite ways a jet, a rudder or a fin is named by does not matter.
+#[test]
+fn a_part_that_works_both_ways_may_be_named_either_way() {
+    let hull = Hull::build(&solid_box([14, 5, 7]), palette()).unwrap();
+    let mut ship = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
+    (ship.vel, ship.spin) = (DVec3::new(9.0, 0.0, 2.0), DVec3::Y * 0.1);
+    let (mut makes, mut all) = kit(ship.mass(), 1);
+    makes.push(Make {
+        aim: Aim::Vane,
+        strongest: 0.01 * ship.mass(),
+        ..makes[2]
+    });
+    all.push(Thruster {
+        at: [0, 2, 2],
+        make: 4,
+        ..*all.last().unwrap()
+    });
+    let mut other = all.clone();
+    for t in other.iter_mut().filter(|t| t.make >= 2 && t.at[2] < 4) {
+        t.way = -t.way;
+    }
+    assert_ne!(all, other);
+    let [mut a, mut b] = [&all, &other].map(|t| Thrusters::new(&makes, t).unwrap());
+    for wheel in [1.0, -0.6, 0.0] {
+        let order = Order {
+            want: Wrench::default(),
+            weights: [1e-9; 6],
+            levers: Some(Levers {
+                wheel,
+                ..Levers::default()
+            }),
+            ease: 1.0,
+            wheel: DVec3::ZERO,
+        };
+        for _ in 0..20 {
+            let (one, two) = (a.share_out(&ship, &order), b.share_out(&ship, &order));
+            let off = (one.push - two.push).length() + (one.turn - two.turn).length();
+            assert!(off < 1e-6 * ship.mass() * G, "{one:?} {two:?}");
+        }
+        assert!(wheel == 0.0 || a.given().turn.y * wheel < 0.0);
+    }
+}
+
+/// Whoever takes the wheel of a ship that was held by other means finds her lift running: she does not drop.
+#[test]
+fn taking_the_wheel_does_not_drop_her() {
+    for generation in [0, 2] {
+        let mut s = Hosted::new();
+        let env = s.world.env;
+        let start = s.body().pos.y;
+        for i in 0..260 {
+            let hold = Helm {
+                velocity: DVec3::Y * if i < 60 { 2.0 } else { 0.0 },
+                facing: DQuat::IDENTITY,
+                max_accel: 6.0,
+                max_turn: 0.5,
+            };
+            hold.steer(s.world.get_mut(s.ship).unwrap(), &env, 1.0);
+            s.drive.stand_by(&s.world.get_mut(s.ship).unwrap(), &env);
+            s.world.step().unwrap();
+        }
+        let height = s.body().pos.y;
+        assert!(height > start + 4.0);
+        let ask = Ask {
+            generation,
+            ..Ask::default()
+        };
+        for _ in 0..100 {
+            s.fly(TICK, Some(&ask));
+            let off = s.body().pos.y - height;
+            assert!(off.abs() < 0.1, "generation {generation}: {off}");
+        }
+    }
+}
+
+/// A ship without jets steers with her engines alone, also when one of two is lost at full push.
+#[test]
+fn engines_that_swing_hold_the_course() {
+    for generation in [0, 2, 3] {
+        let mut s = Hosted::new();
+        let (mut makes, mut all) = kit(s.body().mass(), 1);
+        all.retain(|t| t.make != 2);
+        // A rudder for when she is fast and her engines have little left to do.
+        makes.push(Make {
+            aim: Aim::Vane,
+            strongest: 0.01 * s.body().mass(),
+            ..makes[2]
+        });
+        all.push(Thruster {
+            at: [0, 2, 2],
+            way: DVec3::Z,
+            make: 4,
+            power: 1.0,
+        });
+        s.drive = Drive::new(Thrusters::new(&makes, &all).unwrap());
+        let mut ask = Ask {
+            generation,
+            ..Ask::default()
+        };
+        (ask.levers.engines, ask.wish.ahead) = ([1.0; 2], 1.0);
+        s.fly(2.0, Some(&ask));
+        let lost = all.iter().find(|t| t.make == 0).unwrap().at;
+        s.world.hit(s.ship, &[lost]);
+        for i in 0..400 {
+            s.fly(TICK, Some(&ask));
+            let bow = s.body().rot * DVec3::X;
+            let most = if generation == 0 { 0.25 } else { 0.05 };
+            assert!(
+                bow.z.abs() < most,
+                "generation {generation}, tick {i}: {bow}"
+            );
+        }
+        assert!(s.body().vel.x > 12.0, "{generation}: {}", s.body().vel);
+
+        // By hand nobody holds the course, she only comes round slowly. With a control she is back on it, and also turns.
+        if generation >= 2 {
+            let bow = s.body().rot * DVec3::X;
+            assert!(bow.z.abs() < 1e-3, "{generation}: {bow}");
+            s.drive.turn_to(DVec3::new(1.0, 0.0, 0.5));
+            // With a rudder and one engine that has little left to do that is slow.
+            s.fly(6.0, Some(&ask));
+            let bow = s.body().rot * DVec3::X;
+            assert!(
+                (0.1..0.55).contains(&(bow.z / bow.x)),
+                "{generation}: {bow}"
+            );
+        }
     }
 }

@@ -4,9 +4,9 @@
 //! so the host only says whether there is one with power. When it is gone, the levers stay where it had them until a hand
 //! moves one.
 
-use glam::DVec3;
+use glam::{DQuat, DVec3};
 
-use crate::body::{Env, ShipMut};
+use crate::body::{Body, Env, ShipMut};
 use crate::pilot::{Auto, Manner, Pilot, Wish};
 use crate::thrusters::{Envelope, Levers, Order, Seen, Thrusters, Wrench};
 use crate::world::TICK;
@@ -120,6 +120,11 @@ impl Drive {
         self.pilot.brace(impulse, ticks);
     }
 
+    /// See [`Pilot::turn_to`].
+    pub fn turn_to(&mut self, course: DVec3) {
+        self.pilot.turn_to(course);
+    }
+
     /// Wakes a control, or lets it run down.
     fn switch(&mut self, ask: &Ask) {
         let there = match ask.people {
@@ -141,26 +146,41 @@ impl Drive {
         }
     }
 
+    /// For a tick in which something else flies the ship. Her thrusters carry her as if they had to, but push nothing, so
+    /// that she does not drop when someone takes the wheel. A control forgets where it held her.
+    pub fn stand_by(&mut self, ship: &ShipMut, env: &Env) {
+        self.pilot = Pilot::default();
+        self.fly(ship, env, None);
+        self.pilot = Pilot::default();
+    }
+
     /// Pushes and turns the ship in the next tick. Without anything asked she is left to herself: the engines stop, the
     /// wheel is amidships, and a control stays what it was.
     pub fn steer(&mut self, ship: &mut ShipMut, env: &Env, ask: Option<&Ask>) {
-        let ask = ask.copied().unwrap_or(Ask {
-            levers: Levers {
-                engines: [0.0; 2],
-                wheel: 0.0,
-                ..self.last.levers
-            },
+        if ship.body().waits().is_some() {
+            // She stands still whatever pushes her, and nothing can be learned from that.
+            self.stand_by(ship, env);
+            return;
+        }
+        let rot = self.fly(ship, env, ask);
+        ship.force += rot * self.given.push;
+        ship.torque += rot * self.given.turn;
+    }
+
+    /// Looks which thrusters still stand.
+    pub fn look(&mut self, ship: &Body) {
+        self.stale |= self.thrusters.check(ship.hull());
+    }
+
+    /// Works out what the thrusters give in the next tick. Returns the axes on which that is.
+    fn fly(&mut self, ship: &ShipMut, env: &Env, asked: Option<&Ask>) -> DQuat {
+        let ask = asked.copied().unwrap_or(Ask {
             wish: Wish::default(),
             ..self.last
         });
-        if ship.body().waits().is_some() {
-            // She stands still whatever pushes her, and nothing can be learned from that.
-            self.pilot.look_away();
-            return;
-        }
-        let gone = self.thrusters.check(ship.body().hull());
+        self.look(ship.body());
         let seen = &Seen::of(ship.body(), self.thrusters.bow);
-        if gone || self.stale {
+        if self.stale {
             self.can = self.thrusters.envelope(*seen);
             self.stale = false;
         }
@@ -170,60 +190,63 @@ impl Drive {
             self.kept = Some((self.last.levers, self.thrusters.levers(*seen)));
         }
         self.kept = self.kept.filter(|(hand, _)| *hand == ask.levers);
-        let levers = self.kept.map_or(ask.levers, |k| k.1);
-        let manner = self.manner(seen);
+        if asked.is_none()
+            && let Some((_, kept)) = &mut self.kept
+        {
+            (kept.engines, kept.wheel) = ([0.0; 2], 0.0);
+        }
+        let mut levers = self.kept.map_or(ask.levers, |k| k.1);
+        if asked.is_none() {
+            (levers.engines, levers.wheel) = ([0.0; 2], 0.0);
+        }
+        let can = self.thrusters.now_can(*seen, self.can);
+        let manner = self.manner(seen, &can);
         let hands = (levers, ask.wish);
         let pilot = &mut self.pilot;
-        let mut order = pilot.steer(*seen, env, &self.can, &manner, &self.auto, hands);
-        if let Some(bound) = ask.bound {
-            self.keep_to(seen, bound, &mut order);
-        }
+        let order = pilot.steer(*seen, env, &can, &manner, &self.auto, hands);
         self.given = self.thrusters.share_out(*seen, &order);
+        if let Some(bound) = ask.bound {
+            self.keep_to(seen, bound, order);
+        }
         self.pilot.told(*seen, env, self.given);
         self.tell(seen, env, &ask, levers);
         self.last = ask;
-        ship.force += seen.rot * self.given.push;
-        ship.torque += seen.rot * self.given.turn;
+        seen.rot
     }
 
     /// How fast she goes at full wish, by what she can do.
-    fn manner(&self, ship: &Seen) -> Manner {
+    fn manner(&self, ship: &Seen, can: &Envelope) -> Manner {
         let mass = ship.mass;
-        let climbs = (self.can.up / mass - crate::thrusters::G).max(0.1);
+        let climbs = (can.up / mass - crate::thrusters::G).max(0.1);
         Manner {
-            ahead: (CRUISES * self.can.fastest).max(1.0),
-            side: MOVES * (self.can.side / mass).sqrt().max(0.1),
+            ahead: (CRUISES * can.fastest).max(1.0),
+            side: MOVES * (can.side / mass).sqrt().max(0.1),
             climb: MOVES * climbs.sqrt(),
-            turn: TURNS * (self.can.turn.y / ship.inertia.y_axis.y).sqrt().max(0.01),
+            turn: TURNS * (can.turn.y / ship.inertia.y_axis.y).sqrt().max(0.01),
         }
     }
 
-    /// Changes what is asked where it would make her faster than she may be.
-    fn keep_to(&self, ship: &Seen, (way, most): (DVec3, f64), order: &mut Order) {
+    /// Shares out once more if what came of it would make her faster than she may be. It goes by what the thrusters really
+    /// give, whatever asks for it.
+    fn keep_to(&mut self, ship: &Seen, (way, most): (DVec3, f64), mut order: Order) {
         let own = ship.rot.conjugate() * way;
         let time = (3.0 * own.abs().dot(self.can.push_lag)).max(3.0 * TICK);
-        let allowed = (most - ship.vel.dot(way)) / time;
-        let mut push = ship.rot * order.want.push;
-        // By hand nobody wants a push along the ground. The levers give it: soon as much as they say. While she is held back
-        // they do not drive her along the edge either, or the side jets would have to make up for it.
-        if let Some(Levers {
-            engines: [a, b], ..
-        }) = order.levers
-        {
-            let says = (a + b) / 2.0;
-            let full = if says > 0.0 {
-                self.can.ahead
-            } else {
-                self.can.astern
-            };
-            let along = ship.rot * DVec3::new(says * full, 0.0, self.given.push.z);
-            push = way * along.dot(way) + DVec3::Y * push.y;
+        let allowed = (most - ship.vel.dot(way)) / time * ship.mass;
+        if self.given.push.dot(own) <= allowed {
+            return;
         }
-        let excess = push.dot(way) - allowed * ship.mass;
-        if excess > 0.0 {
-            order.want.push = ship.rot.conjugate() * (push - way * excess);
-            (order.weights[0], order.weights[2]) = (BOUND, BOUND);
-        }
+        let push = ship.rot * order.want.push;
+        // By hand nobody wants a push along the ground. While she is held back the levers do not drive her along the edge
+        // either, or the side jets would have to make up for it.
+        let push = if order.levers.is_some() {
+            way * allowed + DVec3::Y * push.y
+        } else {
+            push + way * (allowed - push.dot(way))
+        };
+        order.want.push = ship.rot.conjugate() * push;
+        (order.weights[0], order.weights[2]) = (BOUND, BOUND);
+        self.thrusters.take_back();
+        self.given = self.thrusters.share_out(*ship, &order);
     }
 
     fn tell(&mut self, ship: &Seen, env: &Env, ask: &Ask, levers: Levers) {
@@ -245,7 +268,10 @@ impl Drive {
             can.astern
         };
         // As far as both can go together that way.
-        let far = |can: f64, part: f64| can / part.abs().max(1e-9);
+        let far = |can: f64, part: f64| match part.abs() {
+            part if part > 1e-3 => can / part,
+            _ => f64::INFINITY,
+        };
         self.told = Told {
             lift: share(given.push.y, can.up),
             push: share(along, if along > 0.0 { can.ahead } else { can.astern }),

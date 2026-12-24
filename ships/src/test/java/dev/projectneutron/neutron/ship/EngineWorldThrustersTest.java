@@ -172,6 +172,31 @@ class EngineWorldThrustersTest {
         }
     }
 
+    /** An order that can no longer be carried out must not stop the ticks of all others. */
+    @Test
+    void anOrderWithoutThrustersNeverReachesTheEngine() throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
+            launch(world, 1);
+            launch(world, 2);
+            Order order = new Order();
+            assertThrows(IllegalArgumentException.class, () -> world.order(1, order));
+            world.setThrusters(1, 0, skiff());
+            world.push(1, NONE, NONE);
+            world.order(1, order);
+            world.push(2, new Vector3d(7, 2.5, 3.5), new Vector3d(4.9e6, 0, 0));
+            world.edit(2, new Edits().set(0, 0, 0, 0));
+            world.setThrusters(1, 0, new Thrusters());
+            assertThrows(IllegalArgumentException.class, () -> world.order(1, order));
+            // Something else may take the helm instead.
+            world.steer(1, NONE, new Quaterniond(), 5, 1, 1);
+            EngineWorld.Ships ships = world.tick();
+            assertEquals(0, ships.velocity(0, new Vector3d()).y, 0.1);
+            assertEquals(489, ships.blocks(1));
+            assertTrue(ships.velocity(1, new Vector3d()).x > 9);
+            assertThrows(IllegalArgumentException.class, () -> world.setPower(1, new double[EngineWorld.MAX_THRUSTERS + 1]));
+        }
+    }
+
     /** Named by the same numbers as the levers are on the wheel: that nobody has mixed up two of them. */
     @Test
     void everyLeverDoesItsOwnWork() throws EngineFault {

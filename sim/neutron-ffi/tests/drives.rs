@@ -316,3 +316,104 @@ fn what_cannot_be_is_refused_and_changes_nothing() {
     assert!(go(world, &[]).flown.is_empty());
     close(world).unwrap();
 }
+
+/// A plate of 128 x 128 blocks with as many thrusters as a ship may have, none beside one of its kind.
+fn plate(world: i64, id: u64) -> Vec<Named> {
+    let mut ship = SHIP_ABI.to_le_bytes().to_vec();
+    ship.extend([0; 4]);
+    ship.extend(id.to_le_bytes());
+    ship.extend([0; 8]);
+    let mut at = [0.0; 13];
+    (at[0], at[6]) = (id as f64 * 500.0, 1.0);
+    ship.extend(bytes(&at, f64::to_le_bytes));
+    ship.extend(bytes(
+        &[SHIP_ABI, 0, 1, 128 * 128, 1000, 0],
+        u32::to_le_bytes,
+    ));
+    ship.extend(1e6f64.to_le_bytes());
+    ship.extend(1u64.to_le_bytes());
+    for i in 0..128 * 128 {
+        ship.extend(bytes(&[i % 128, 0, i / 128, 1], i32::to_le_bytes));
+    }
+    insert(world, &ship, &mut [0; INSERTED_BYTES]).unwrap();
+    let ways = [X, Z, Y, [-1, 0, 0], [0, 0, -1]];
+    let one = |i: i32| {
+        let kind = i % 64 % 3 + i / 64 % 3 * 3;
+        let way = ways[kind as usize % 5];
+        ([i % 64 * 2, 0, i / 64 * 2], 1 + kind / 5 * 2, way)
+    };
+    (0..MAX_THRUSTERS as i32).map(one).collect()
+}
+
+/// As many groups as a world takes are all told, and one more is refused.
+#[test]
+fn a_world_takes_so_many_groups_and_tells_them_all() {
+    let world = create(1, 0, 0, false);
+    for id in 1..=2 {
+        let all = plate(world, id);
+        let mut input = fit_bytes(id, &all);
+        // They come without power.
+        for thruster in input[FIT_HEADER..].as_chunks_mut::<THRUSTER_BYTES>().0 {
+            thruster[32..].fill(0);
+        }
+        let mut out = vec![0; 4 * all.len()];
+        fit(world, &input, &mut out).unwrap();
+        let groups: std::collections::BTreeSet<_> = out.as_chunks::<4>().0.iter().collect();
+        assert_eq!(groups.len(), MAX_THRUSTERS);
+    }
+    enter(world, 3);
+    let one = &skiff()[..1];
+    let err = Some(Refusal(Status::TooMany, 0));
+    assert_eq!(
+        fit_out(world, 3, one).err(),
+        err,
+        "also those without power count"
+    );
+    let told = go(world, &[]);
+    assert!(told.flown.iter().all(|f| f.2.is_empty()));
+    let on = bytes(&vec![1.0; MAX_THRUSTERS], f64::to_le_bytes);
+    (1..=2).for_each(|id| power(world, id, &on).unwrap());
+    let told = go(world, &[]);
+    for flown in &told.flown {
+        assert_eq!(flown.2.len(), MAX_THRUSTERS);
+        let last = flown.2.last().unwrap();
+        assert_eq!(last[0], (MAX_THRUSTERS - 1) as f32);
+        assert!(flown.2.iter().flatten().all(|v| v.is_finite()));
+    }
+    // One gives its place to another.
+    fit_out(world, 1, &[]).unwrap();
+    fit_out(world, 3, one).unwrap();
+    assert_eq!(go(world, &[]).flown.len(), 2);
+    close(world).unwrap();
+}
+
+/// What breaks off takes its thrusters away in the same tick, and a ship that ends all of them.
+#[test]
+fn thrusters_go_with_what_breaks_off() {
+    let world = create(1, 0, 0, false);
+    grant(world, 100, 200).unwrap();
+    enter(world, 1);
+    fit_out(world, 1, &skiff()).unwrap();
+    assert_eq!(go(world, &[]).flown[0].2.len(), 15);
+    let cut = |cells: &[[i32; 3]]| {
+        let mut cut = 1u64.to_le_bytes().to_vec();
+        let head = [DAMAGE, cells.len() as u32, SAME_HELM, 0, 0, 0, 0, 0];
+        cut.extend(bytes(&head, u32::to_le_bytes));
+        for at in cells {
+            cut.extend(bytes(at, i32::to_le_bytes));
+            cut.extend([0; 4]);
+        }
+        cut
+    };
+    // Across behind the bow: two cores and two jets are on the smaller part.
+    let across: Vec<_> = (0..35).map(|i| [10, i % 5, i / 5]).collect();
+    let told = go_on(world, &[], &cut(&across)).unwrap();
+    assert_eq!(told.flown.len(), 1);
+    assert_eq!(told.flown[0].2.len(), 11);
+    let all: Vec<_> = (0..14 * 5 * 7)
+        .map(|i| [i % 14, i / 14 % 5, i / 70])
+        .collect();
+    let told = go_on(world, &[], &cut(&all)).unwrap();
+    assert!(told.flown.is_empty());
+    close(world).unwrap();
+}

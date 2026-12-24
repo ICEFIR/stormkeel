@@ -154,6 +154,8 @@ const LEVEL: f64 = 1e6;
 const HEIGHT: f64 = 100.0;
 const TURN: f64 = 10.0;
 const SPEED: f64 = 1.0;
+/// Who cannot get faster to the side by so many m/s² lets herself drift that way.
+const SLIDES: f64 = 0.02;
 /// Of no matter: the levers say it.
 const FREE: f64 = 1e-9;
 
@@ -350,7 +352,9 @@ impl Pilot {
 
         // Speed over ground.
         if says {
-            (weights[0], weights[2]) = (SPEED, SPEED);
+            // A ship without jets drifts to the side when her engines hold the course. To fight that would cost the course.
+            let slides = can.side < SLIDES * mass;
+            (weights[0], weights[2]) = (SPEED, if slides { FREE } else { SPEED });
             let resting = wish.ahead == 0.0 && wish.side == 0.0;
             if !resting || auto.generation < 3 {
                 self.place = None;

@@ -13,7 +13,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The ships of one dimension in Hearthcrag, our ship engine. Whoever opens a world owns it, and only the thread that
@@ -197,6 +199,8 @@ public final class EngineWorld implements AutoCloseable {
     /** Where the numbers of each ship that flies by thrusters begin in {@link #results}. */
     private int[] flownAt = new int[8];
     private int flying;
+    /** Ships that have thrusters. */
+    private final Set<Long> fitted = new HashSet<>();
     /** The ships in the world, by rising id, and which of them have a helm for the next tick. */
     private final long[] ids = new long[MAX_BODIES];
     private final boolean[] steered = new boolean[MAX_BODIES];
@@ -1194,6 +1198,20 @@ public final class EngineWorld implements AutoCloseable {
         ships++;
     }
 
+    /** Takes back what was asked of a ship for the next tick, all of it or only the order to its thrusters. */
+    private void dropCommands(long id, boolean onlyOrder) {
+        int kept = 0;
+        for (int i = 0; i < count; i++) {
+            int from = TICK_HEADER + i * COMMAND_BYTES;
+            if (commands.getLong(from) != id || onlyOrder && commands.getInt(from + 8) != DRIVE) {
+                commands.put(TICK_HEADER + kept++ * COMMAND_BYTES, commands, from, COMMAND_BYTES);
+            } else if (onlyOrder) {
+                steered[find(id)] = false;
+            }
+        }
+        count = kept;
+    }
+
     /** Takes a ship out, with what was asked of it for the next tick. */
     public void remove(long id) throws EngineFault {
         check();
@@ -1202,14 +1220,8 @@ public final class EngineWorld implements AutoCloseable {
         ships--;
         System.arraycopy(ids, at + 1, ids, at, ships - at);
         System.arraycopy(steered, at + 1, steered, at, ships - at);
-        int kept = 0;
-        for (int i = 0; i < count; i++) {
-            int from = TICK_HEADER + i * COMMAND_BYTES;
-            if (commands.getLong(from) != id) {
-                commands.put(TICK_HEADER + kept++ * COMMAND_BYTES, commands, from, COMMAND_BYTES);
-            }
-        }
-        count = kept;
+        fitted.remove(id);
+        dropCommands(id, false);
         for (int i = 0, from = 0; i < batches; i++) {
             if (changes.getLong(from) == id) {
                 changes.putInt(from + 8, NOTHING);
@@ -1385,8 +1397,8 @@ public final class EngineWorld implements AutoCloseable {
     }
 
     /**
-     * Steers a ship during the next tick, once per ship. Without this a ship that has no thrusters falls. Those it has do nothing
-     * meanwhile.
+     * Steers a ship during the next tick, once per ship. Without this a ship that has no thrusters falls. Those it has push
+     * nothing meanwhile, but are told as if they carried her, and so are ready when an {@link #order} comes.
      *
      * @param velocity world velocity to reach, m/s
      * @param facing   attitude to hold
@@ -1454,15 +1466,26 @@ public final class EngineWorld implements AutoCloseable {
         }
         ByteBuffer out = buffer(4 * Math.max(count, 1));
         judge("Thrusters of ship ", id, nativeFit(handle, in, in.capacity(), out, out.capacity()));
+        if (count > 0) {
+            fitted.add(id);
+        } else if (fitted.remove(id)) {
+            dropCommands(id, true);
+        }
         int[] groups = new int[count];
         out.asIntBuffer().get(groups);
         return groups;
     }
 
-    /** Gives the thrusters of a ship their power, a share from 0 to 1 for each that was named, in that order. */
+    /**
+     * Gives the thrusters of a ship their power, a share from 0 to 1 for each that was named, in that order. It is a call of
+     * its own, for when the supply changes and not for every tick.
+     */
     public void setPower(long id, double[] shares) throws EngineFault {
         check();
         known(id);
+        if (shares.length > MAX_THRUSTERS) {
+            throw new IllegalArgumentException("More than " + MAX_THRUSTERS + " shares: " + shares.length);
+        }
         int bytes = 8 * shares.length;
         ByteBuffer in = !telling && bytes <= more.capacity() ? more : buffer(bytes);
         for (int i = 0; i < shares.length; i++) {
@@ -1493,6 +1516,9 @@ public final class EngineWorld implements AutoCloseable {
             throw new IllegalArgumentException("No control has the generation " + order.generation);
         }
         int ship = known(id);
+        if (!fitted.contains(id)) {
+            throw new IllegalArgumentException("This ship has no thrusters: " + id);
+        }
         if (steered[ship]) {
             throw new IllegalArgumentException("There is a helm for this ship already: " + id);
         }
@@ -1691,6 +1717,9 @@ public final class EngineWorld implements AutoCloseable {
         ended = ends == 0 ? List.of() : new ArrayList<>();
         for (int i = 0; i < ends; i++, at += ENDED_BYTES) {
             ended.add(results.getLong(at));
+        }
+        for (int i = 0; i < ends; i++) {
+            fitted.remove(ended.get(i));
         }
         flying = results.getInt(52);
         if (flying > flownAt.length) {

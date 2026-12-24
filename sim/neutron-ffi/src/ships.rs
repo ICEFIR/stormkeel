@@ -148,7 +148,7 @@ pub const RESULT_BYTES: usize = TICKED_HEADER
 pub const STORED_BYTES: usize = 8 + RECORD_BYTES;
 
 /// Steers towards velocity[3] and attitude[4] with at most so much acceleration and turn; the last number
-/// is the share of the weight that it carries. Then six zeros. The thrusters of the ship do nothing meanwhile.
+/// is the share of the weight that it carries. Then six zeros. The thrusters of the ship stand by meanwhile: they are told as if they carried her, but push nothing.
 pub const HELM: u32 = 1;
 /// Pushes at a point[3] with an impulse[3] in newton seconds, both in ship coordinates; then ten zeros.
 pub const PUSH: u32 = 2;
@@ -1074,7 +1074,12 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
                 continue;
             };
             match order {
-                Order::Helm(helm, lift) => helm.steer(ship, &env, lift),
+                Order::Helm(helm, lift) => {
+                    if let Some(flown) = ships.drives.get_mut(&id) {
+                        flown.drive.stand_by(&ship, &env);
+                    }
+                    helm.steer(ship, &env, lift);
+                }
                 Order::Push(point, impulse) => ship.push(point, impulse),
                 Order::Drive(ask) => {
                     let flown = ships.drives.get_mut(&id).unwrap();
@@ -1106,6 +1111,13 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
         ships.note_wreckage();
         for ship in &ships.ended {
             ships.drives.remove(ship);
+        }
+        if !ships.drives.is_empty() {
+            for (_, body) in ships.world.bodies() {
+                if let Some(flown) = ships.drives.get_mut(&body.id()) {
+                    flown.drive.look(body);
+                }
+            }
         }
         let splits = &ships.world.wreckage.splits;
         let parts = splits.iter().map(|s| s.1.len()).sum();
