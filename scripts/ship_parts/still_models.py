@@ -11,6 +11,7 @@ from dataclasses import replace
 from functools import lru_cache
 import json
 from pathlib import Path
+from math import hypot
 import re
 from typing import TYPE_CHECKING
 
@@ -29,6 +30,7 @@ LONG = 32     # a shape that reaches further is cut into cubes, or all of a pipe
 MODEL = np.array([(0, 1, 0), (0, 0, 1), (1, 0, 0)], float)    # of a mesh file, see `part_model.GAME`
 WORLD = np.array([(1, 0, 0), (0, 0, 1), (0, -1, 0)], float)   # of a structure file, see `build_check.structure`
 FLIP = np.diag([1.0, -1.0, 1.0])
+SLIVER = 1e-7                # square blocks: a face as small as that shows nothing, and the game takes none without an area
 
 
 def _flipped(mesh: BlockMesh) -> BlockMesh:
@@ -89,9 +91,17 @@ def _quaternion(m: np.ndarray) -> tuple[float, float, float, float]:
     return tuple(float(v) for v in q / np.linalg.norm(q))
 
 
+def _area(p: list[list[float]]) -> float:
+    """Of a flat face with any number of corners."""
+    a = [[x - o for x, o in zip(q, p[0])] for q in p[1:]]
+    n = [sum(u[i] * w[j] - u[j] * w[i] for u, w in zip(a, a[1:])) for i, j in ((1, 2), (2, 0), (0, 1))]
+    return hypot(*n) / 2
+
+
 def _joined(name: str, models: Mapping[str, tuple[dict[str, str], np.ndarray]]) -> dict[str, str]:
     """The files of many models as one: the numbers of corners go on, the names of materials are told apart by what they show. Each model
-    comes with the place in its own file that is its origin from now on."""
+    comes with the place in its own file that is its origin from now on. A sliver of a face that has no area left as it is written is
+    left out: the game would refuse the whole file for it."""
     lines, looks, v, vt = [f"mtllib {name}.mtl"], {}, 0, 0
     for shape, (files, middle) in models.items():
         obj, mtl = (next(t for f, t in files.items() if f.endswith(end)) for end in (".obj", ".mtl"))
@@ -103,15 +113,18 @@ def _joined(name: str, models: Mapping[str, tuple[dict[str, str], np.ndarray]]) 
             looks.setdefault(rest, f"look_{len(looks)}")
             mine[own] = looks[rest]
         lines.append(f"o {shape}")
-        has = [0, 0]
+        has, known = [0, 0], []
         for line in obj.split("\n"):
             word, _, rest = line.partition(" ")
             if word in ("v", "vt"):
                 has[word == "vt"] += 1
-                lines.append(line if word == "vt" else "v " + " ".join(f"{x + 0.0:.5g}" for x in (np.array(rest.split(), float) - middle).round(5)))
+                if word == "v":
+                    line = "v " + " ".join(f"{x + 0.0:.5g}" for x in (np.array(rest.split(), float) - middle).round(5))
+                    known.append([float(x) for x in line.split()[1:]])
+                lines.append(line)
             elif word == "usemtl":
                 lines.append(f"usemtl {mine[rest]}")
-            elif word == "f":
+            elif word == "f" and _area([known[int(c.split("/")[0]) - 1] for c in rest.split()]) > SLIVER:
                 lines.append("f " + " ".join(f"{int(a) + v}/{int(b) + vt}" for a, b in (c.split("/") for c in rest.split())))
         v, vt = v + has[0], vt + has[1]
     return {f"{name}.obj": "\n".join(lines) + "\n", f"{name}.mtl": "".join(f"newmtl {own}\n{rest}" for rest, own in looks.items())}
