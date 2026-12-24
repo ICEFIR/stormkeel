@@ -14,7 +14,7 @@ import numpy as np
 BLOCK, WIDE = 32, 16                # pixels of a block, and blocks after which the picture repeats
 FINE = 2 * BLOCK                    # those it is drawn with; all lengths below are counted in these
 SIZE = FINE * WIDE
-TONES = {"hewn_stone": (0.285, 0.286, 0.293), "dark_hewn_stone": (0.228, 0.229, 0.235)}
+TONES = {"hewn_stone": (0.285, 0.286, 0.293), "dark_hewn_stone": (0.206, 0.207, 0.213)}
 SEEDS = {"hewn_stone": 65, "dark_hewn_stone": 66}
 HEIGHTS, LONGS = (2, 1, 2, 2, 1, 2, 1, 2, 1, 2), (2, 3, 3, 4)   # of the courses, and of the stones in them
 MARGIN = 8                          # pixels of the smooth margin round a stone
