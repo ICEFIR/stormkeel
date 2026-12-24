@@ -1,0 +1,58 @@
+package dev.projectneutron.neutron.crane;
+
+/**
+ * How high things stand in the field of a crane, for each column of one block. Deck is 0, an open hatch is as low as the floor below it, and
+ * {@link Double#POSITIVE_INFINITY} closes a column. What lies under something else counts as covered. Outside of it nothing is known, so all is closed.
+ */
+public final class CraneField implements CraneGround {
+    /** Two things that only touch are not in each other's way. */
+    private static final double TOUCH = 1e-6;
+
+    private final int fromX, fromY, sizeX, sizeY;
+    private final double[] tops;
+
+    /** Flat deck from one corner up to the other, the second one not included. */
+    public CraneField(int fromX, int fromY, int toX, int toY) {
+        if (toX <= fromX || toY <= fromY || (long) (toX - fromX) * (toY - fromY) > 1 << 16) {
+            throw new IllegalArgumentException("a field of " + (toX - fromX) + " by " + (toY - fromY));
+        }
+        this.fromX = fromX;
+        this.fromY = fromY;
+        this.sizeX = toX - fromX;
+        this.sizeY = toY - fromY;
+        this.tops = new double[sizeX * sizeY];
+    }
+
+    /** How high this one column stands from now on. Outside of the field nothing happens. */
+    public void set(int x, int y, double top) {
+        if (Double.isNaN(top)) {
+            throw new IllegalArgumentException("a column without a height");
+        }
+        if (x >= fromX && y >= fromY && x < fromX + sizeX && y < fromY + sizeY) {
+            tops[(x - fromX) * sizeY + y - fromY] = top;
+        }
+    }
+
+    @Override
+    public double top(double x0, double x1, double y0, double y1) {
+        int left = first(x0) - fromX, right = last(x1) - fromX, low = first(y0) - fromY, up = last(y1) - fromY;
+        if (!(left >= 0 && low >= 0 && right < sizeX && up < sizeY)) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double most = Double.NEGATIVE_INFINITY;
+        for (int x = left; x <= right; x++) {
+            for (int y = x * sizeY + low; y <= x * sizeY + up; y++) {
+                most = Math.max(most, tops[y]);
+            }
+        }
+        return most;
+    }
+
+    private static int first(double from) {
+        return (int) Math.floor(from + TOUCH);
+    }
+
+    private static int last(double to) {
+        return (int) Math.ceil(to - TOUCH) - 1;
+    }
+}
