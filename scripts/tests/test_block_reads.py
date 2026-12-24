@@ -3,7 +3,8 @@ from pathlib import Path
 import re
 import unittest
 
-CODE = Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron"
+ROOT = Path(__file__).resolve().parents[2]
+CODE = [ROOT / folder / "src/main/java/dev/projectneutron/neutron" for folder in ("mod", "common")]
 READ = re.compile(r"::\s*(?:getBlockState|getBlockEntity|getFluidState|isEmptyBlock)\b|(?<!SubLevelAdapter)\s*\.\s*(?:getBlockState|getBlockEntity|getFluidState|isEmptyBlock)\s*\(\s*(?!\)|(?:pos|state|context\.getClickedPos\(\))\s*[,)])")
 
 
@@ -14,9 +15,9 @@ def raw_reads(java: str) -> list[int]:
 
 class BlockReads(unittest.TestCase):
     def test_neighbours_are_read_through_the_adapter(self) -> None:
-        files = sorted((CODE / "block").rglob("*.java")) + sorted((CODE / "client").rglob("*Model.java"))
-        self.assertTrue({"block", "client"} <= {file.relative_to(CODE).parts[0] for file in files})
-        self.assertEqual([], [f"{file.relative_to(CODE)}:{line}: use SubLevelAdapter.getNeighborState" for file in files for line in raw_reads(file.read_text())])
+        files = sorted(file for code in CODE for part, name in (("block", "*.java"), ("client", "*Model.java")) for file in (code / part).rglob(name))
+        self.assertTrue({"mod/block", "mod/client", "common/block"} <= {f"{file.relative_to(ROOT).parts[0]}/{file.relative_to(ROOT).parts[7]}" for file in files})
+        self.assertEqual([], [f"{file.relative_to(ROOT)}:{line}: use SubLevelAdapter.getNeighborState" for file in files for line in raw_reads(file.read_text())])
 
     def test_the_check_finds_a_raw_read(self) -> None:
         for raw in ("level.getBlockState(pos.relative(face))", "context.getLevel().getBlockState(context.getClickedPos().relative(face))", "level\n    .getBlockState(space)", "level.getBlockEntity(other)", "spaces.map(level::getBlockState)"):

@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "GBG",
+    "GMG",
+    "GBG"
+  ],
+  "key": {
+    "G": {
+      "item": "neutron:amberglass"
+    },
+    "B": {
+      "item": "neutron:riveted_bronze"
+    },
+    "M": {
+      "item": "minecraft:magma_block"
+    }
+  },
+  "result": {
+    "id": "neutron:heat_glass",
+    "count": 8
+  }
+}
