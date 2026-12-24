@@ -1,0 +1,109 @@
+{
+  "variants": {
+    "facing=east,form=foot": {
+      "model": "neutron:block/lunarel_trunk_foot"
+    },
+    "facing=east,form=straight": {
+      "model": "neutron:block/lunarel_trunk_straight"
+    },
+    "facing=east,form=slim": {
+      "model": "neutron:block/lunarel_trunk_slim"
+    },
+    "facing=east,form=lean": {
+      "model": "neutron:block/lunarel_trunk_lean"
+    },
+    "facing=east,form=land": {
+      "model": "neutron:block/lunarel_trunk_land"
+    },
+    "facing=east,form=fork": {
+      "model": "neutron:block/lunarel_trunk_fork"
+    },
+    "facing=east,form=branch": {
+      "model": "neutron:block/lunarel_trunk_branch"
+    },
+    "facing=south,form=foot": {
+      "model": "neutron:block/lunarel_trunk_foot",
+      "y": 90
+    },
+    "facing=south,form=straight": {
+      "model": "neutron:block/lunarel_trunk_straight",
+      "y": 90
+    },
+    "facing=south,form=slim": {
+      "model": "neutron:block/lunarel_trunk_slim",
+      "y": 90
+    },
+    "facing=south,form=lean": {
+      "model": "neutron:block/lunarel_trunk_lean",
+      "y": 90
+    },
+    "facing=south,form=land": {
+      "model": "neutron:block/lunarel_trunk_land",
+      "y": 90
+    },
+    "facing=south,form=fork": {
+      "model": "neutron:block/lunarel_trunk_fork",
+      "y": 90
+    },
+    "facing=south,form=branch": {
+      "model": "neutron:block/lunarel_trunk_branch",
+      "y": 90
+    },
+    "facing=west,form=foot": {
+      "model": "neutron:block/lunarel_trunk_foot",
+      "y": 180
+    },
+    "facing=west,form=straight": {
+      "model": "neutron:block/lunarel_trunk_straight",
+      "y": 180
+    },
+    "facing=west,form=slim": {
+      "model": "neutron:block/lunarel_trunk_slim",
+      "y": 180
+    },
+    "facing=west,form=lean": {
+      "model": "neutron:block/lunarel_trunk_lean",
+      "y": 180
+    },
+    "facing=west,form=land": {
+      "model": "neutron:block/lunarel_trunk_land",
+      "y": 180
+    },
+    "facing=west,form=fork": {
+      "model": "neutron:block/lunarel_trunk_fork",
+      "y": 180
+    },
+    "facing=west,form=branch": {
+      "model": "neutron:block/lunarel_trunk_branch",
+      "y": 180
+    },
+    "facing=north,form=foot": {
+      "model": "neutron:block/lunarel_trunk_foot",
+      "y": 270
+    },
+    "facing=north,form=straight": {
+      "model": "neutron:block/lunarel_trunk_straight",
+      "y": 270
+    },
+    "facing=north,form=slim": {
+      "model": "neutron:block/lunarel_trunk_slim",
+      "y": 270
+    },
+    "facing=north,form=lean": {
+      "model": "neutron:block/lunarel_trunk_lean",
+      "y": 270
+    },
+    "facing=north,form=land": {
+      "model": "neutron:block/lunarel_trunk_land",
+      "y": 270
+    },
+    "facing=north,form=fork": {
+      "model": "neutron:block/lunarel_trunk_fork",
+      "y": 270
+    },
+    "facing=north,form=branch": {
+      "model": "neutron:block/lunarel_trunk_branch",
+      "y": 270
+    }
+  }
+}

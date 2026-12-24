@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "neutron:block/cerisel_bush"
+      },
+      {
+        "model": "neutron:block/cerisel_bush",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/cerisel_bush",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/cerisel_bush",
+        "y": 270
+      }
+    ]
+  }
+}

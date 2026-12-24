@@ -17,6 +17,7 @@ import struct
 
 import numpy as np
 
+from block_meshes import PIECES, round_body
 from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
@@ -61,6 +62,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "cut_crystal": (PARTIAL, {"facing": ("up", "down", *SIDES)} | _DRY),
     "crystal_spire": (PARTIAL, {"facing": ("up", "down", *SIDES), "part": ("shaft", "base", "tip")} | _DRY),
     "crystal_blade": (PARTIAL, {"facing": SIDES, "turned": _OFF, "part": ("bud", "foot", "shaft", "shoulder", "tip")} | _DRY),
+    **{name: (PARTIAL, {"facing": SIDES, "mirrored": _OFF, "piece": tuple(map(str, range(len(pieces))))} | _DRY) for name, pieces in PIECES.items()},
     "petal_hinge": (PARTIAL, {"axis": ("y", "x", "z"), "part": ("axle", "drum")} | _DRY),
 }
 CUBES = {   # one a line and sorted, so that two patches with new blocks do not clash
@@ -88,7 +90,7 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "neutron:steel_hoop": {"axis": ("y", "x", "z")},
     "neutron:steel_strake": {"plank": ("run", "butt", "up_run", "up_butt")},
 }
-LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band"), {"glow": tuple("501234")})  # these shine as well
+LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:bare_blue_light_band", "neutron:wide_blue_light_band"), {"color": ("blue", "gold"), "glow": tuple("501234")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
 POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),),
          **{f"blade {part}": ((wide, 0, 16),) for part, wide in (("bud", 10), ("foot", 12), ("shaft", 12), ("shoulder", 10), ("tip", 6))}}
@@ -216,6 +218,8 @@ def boxes(state: str) -> list[np.ndarray]:
     elif kin == "crystal_blade":   # square whichever way it leans
         (wide, a, b), = POSTS[f"blade {s['part']}"]
         out = [(0, *[(8 - wide // 2, 8 + wide // 2)] * 2, (a, b))]
+    elif kin in PIECES:
+        out = [(turns, x, (16 - z[1], 16 - z[0]), (0, high)) for x, z, high in round_body(kin, int(s["piece"]), s["mirrored"] == "true")]
     elif kin == "thing":
         out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, way or "", s.get("axis", ""))]
     elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
@@ -297,6 +301,7 @@ class Placed:
     planned: int = 0                                                   # floors and walls inside that nobody has placed yet
     cap: int = CAP
     feet: dict[Cell, tuple[str, tuple[float, float, float]]] = field(default_factory=dict)   # which machine a foot carries, and how far it stands off
+    carried: set[str] = field(default_factory=set)                     # the drawn parts that those machines show
 
 
 @dataclass

@@ -1,6 +1,17 @@
 {
-  "parent": "minecraft:block/cube_all",
+  "parent": "minecraft:block/block",
+  "loader": "neutron:rimmed",
   "textures": {
-    "all": "neutron:block/old_bronze"
+    "rim": "neutron:block/old_bronze_rim",
+    "particle": "neutron:block/old_bronze"
+  },
+  "base": {
+    "parent": "minecraft:block/block",
+    "loader": "neutron:picture",
+    "blocks": 8,
+    "textures": {
+      "all": "neutron:block/old_bronze",
+      "particle": "neutron:block/old_bronze"
+    }
   }
 }

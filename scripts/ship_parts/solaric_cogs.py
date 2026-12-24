@@ -289,6 +289,11 @@ def moves(m: PartModel) -> dict:
     return {"format": 1, "machine": m.name, "rest": {joint: 0}, "sequences": {LOOP: {"length": length, "loop": True, "steps": [{"name": LOOP, "start": 0, "length": length, "moves": [turn]}]}}}
 
 
+def across() -> dict[str, int]:
+    """How many blocks each drawing is wide."""
+    return dict.fromkeys(SMOOTH.values(), 1) | {f"cog_{w.name.replace(' ', '_')}": w.size for w in WHEELS} | {"hall_glow": GLOW}
+
+
 @lru_cache
 def files() -> dict[str, str]:
     """Text files of both machines, by path under src/main/resources."""

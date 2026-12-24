@@ -77,16 +77,9 @@ public class EvenSlopeBlock extends Block implements SimpleWaterloggedBlock {
         return parts.reduce(Shapes.empty(), Shapes::or);
     }
 
-    /** The side of the block that lies open before the slant, for which the game keeps the slant's light and its joined tile. */
+    /** The side of the block that lies open before the slant, under which the game lights and hides the slant. */
     public static Direction slant(BlockState state) {
         return state.getValue(HALF) == Half.BOTTOM ? Direction.UP : state.getValue(FACING).getOpposite();
-    }
-
-    /** Whether the plate runs on into the next slope, to the right or the left of one who looks at the slant. */
-    public static boolean runsOn(BlockGetter level, BlockPos pos, BlockState state, boolean right) {
-        Direction facing = state.getValue(FACING);
-        BlockState next = SubLevelAdapter.getNeighborState(level, pos, pos.relative(right ? facing.getClockWise() : facing.getCounterClockWise()));
-        return next.is(state.getBlock()) && next.getValue(FACING) == facing && next.getValue(HALF) == state.getValue(HALF);
     }
 
     @Override

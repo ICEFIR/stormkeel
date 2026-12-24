@@ -128,12 +128,12 @@ public final class FaeFlora {
         return Properties.of().mapColor(MapColor.PLANT).noCollission().noOcclusion().instabreak().sound(sound).pushReaction(PushReaction.DESTROY);
     }
 
-    private static Properties leaves() {
+    static Properties leaves() {
         return Properties.of().mapColor(MapColor.WARPED_NYLIUM).strength(0.2f).sound(SoundType.CHERRY_LEAVES).noOcclusion().ignitedByLava()
             .isValidSpawn((s, l, p, type) -> false).isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false);
     }
 
-    private static Properties wood() {
+    static Properties wood() {
         return Properties.of().mapColor(MapColor.QUARTZ).strength(2, 3).sound(SoundType.CHERRY_WOOD).ignitedByLava();
     }
 }

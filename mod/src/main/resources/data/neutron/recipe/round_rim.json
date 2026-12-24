@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "NNN",
+    "PPP"
+  ],
+  "key": {
+    "N": {
+      "item": "minecraft:gold_nugget"
+    },
+    "P": {
+      "item": "neutron:pearl_tiles"
+    }
+  },
+  "result": {
+    "id": "neutron:round_rim",
+    "count": 6
+  }
+}
