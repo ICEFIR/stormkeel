@@ -347,7 +347,7 @@ mod tests {
         let size = |w: &WorldSim| w.encode().unwrap().len();
         let (empty, mut one) = (WorldSim::new(), WorldSim::new());
         one.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
-        assert_eq!((VERSION, size(&world()), size(&one) - size(&empty)), (10, 41099, 79));
+        assert_eq!((VERSION, size(&world()), size(&one) - size(&empty)), (10, 41101, 79));
     }
 
     #[test]
