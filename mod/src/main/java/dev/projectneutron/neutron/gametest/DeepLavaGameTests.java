@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.gametest;
 
+import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
+
 import com.mojang.authlib.GameProfile;
 import com.simibubi.create.AllBlocks;
 import dev.projectneutron.neutron.Neutron;
@@ -18,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -32,6 +35,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
@@ -48,6 +52,11 @@ public final class DeepLavaGameTests {
     private static final int REST = 40;   // ticks after which anything still moving would show
 
     private DeepLavaGameTests() {}
+
+    /** Whatever a test built, and whatever ran out of it, goes when the test is over: another one takes every block near its ship along. */
+    private static void clearAfter(GameTestHelper helper, BlockPos from, BlockPos to) {
+        whenOver(helper, () -> BlockPos.betweenClosed(helper.absolutePos(from), helper.absolutePos(to)).forEach(at -> helper.getLevel().setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
+    }
 
     private static BlockState source() {
         return NeutronBlocks.DEEP_LAVA.get().defaultBlockState();
@@ -71,6 +80,7 @@ public final class DeepLavaGameTests {
 
     /** Cuts the cells out of solid stone and pours lava into the first. */
     private static void cut(GameTestHelper helper, List<BlockPos> cells) {
+        clearAfter(helper, cells.stream().reduce(BlockPos::min).orElseThrow().offset(-2, -2, -2), cells.stream().reduce(BlockPos::max).orElseThrow().offset(2, 2, 2));
         for (BlockPos cell : cells) {
             BlockPos at = helper.absolutePos(cell);
             helper.getLevel().setChunkForced(SectionPos.blockToSectionCoord(at.getX()), SectionPos.blockToSectionCoord(at.getZ()), true);   // the runner lets go of it after the batch
@@ -163,6 +173,7 @@ public final class DeepLavaGameTests {
     @GameTest(template = "empty", batch = "deep_lava_open", timeoutTicks = 600)
     public static void inTheOpenItRunsAsFarAsLava(GameTestHelper helper) {
         BlockPos ours = new BlockPos(5, 30, 5), games = ours.above(8);
+        clearAfter(helper, ours.offset(-5, -1, -5), games.offset(5, 0, 5));
         for (BlockPos middle : List.of(ours, games)) {
             for (BlockPos at : BlockPos.betweenClosed(middle.offset(-5, -1, -5), middle.offset(5, -1, 5))) {
                 helper.setBlock(at, Blocks.STONE);
@@ -195,6 +206,7 @@ public final class DeepLavaGameTests {
         helper.startSequence().thenExecuteAfter(30, () -> {
             helper.assertTrue(in.isOnFire() && in.getHealth() < in.getMaxHealth(), "a pig in the lava should burn; its health is " + in.getHealth());
             helper.assertTrue(!on.isOnFire() && on.getHealth() == on.getMaxHealth(), "a pig on the cover should not");
+            on.discard();
         }).thenSucceed();
     }
 
@@ -203,6 +215,7 @@ public final class DeepLavaGameTests {
     public static void bucketsTanksAndWaterTakeItAsLava(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos floor = new BlockPos(2, 30, 2), at = floor.above(), tank = floor.east(6);
+        clearAfter(helper, floor.offset(-9, -9, -9), floor.offset(10, 2, 9));   // the water runs
         helper.setBlock(floor, Blocks.STONE);
         Player player = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "[lava]"));
         Vec3 feet = helper.absoluteVec(Vec3.atBottomCenterOf(at.above()));
@@ -263,6 +276,7 @@ public final class DeepLavaGameTests {
     public static void lidRiserAndPipeHoldTheLava(GameTestHelper helper) {
         BlockPos top = new BlockPos(2, 36, 2), foot = top.below(4), brink = foot.south(3), landing = brink.below();
         List<BlockPos> pipes = List.of(top.below(), top.below(2), top.below(3)), run = new ArrayList<>(List.of(foot, foot.south(), foot.south(2), brink, landing, landing.south(), landing.south(2)));
+        clearAfter(helper, top.offset(-2, -7, -2), top.offset(2, 2, 9));
         List<BlockPos> all = new ArrayList<>(run);
         all.addAll(pipes);
         all.add(top);
@@ -295,8 +309,41 @@ public final class DeepLavaGameTests {
             pig[0] = helper.spawnWithNoFreeWill(EntityType.PIG, foot.south().above(2));
         }).thenExecuteAfter(REST, () -> {
             helper.assertTrue(!pig[0].isOnFire() && pig[0].getHealth() == pig[0].getMaxHealth() && pig[0].getY() > helper.absolutePos(foot).getY() + 1.1, "one stands on a lid unharmed");
+            pig[0].discard();
             helper.setBlock(top, Blocks.AIR);
         }).thenWaitUntil(() -> all.forEach(cell -> helper.assertTrue(helper.getBlockState(cell).getFluidState().isEmpty(), "it should drain, also at " + cell)))
             .thenExecute(() -> pipes.forEach(cell -> helper.assertTrue(helper.getBlockState(cell).is(BuildingBlocks.HEAT_GLASS_PIPE), "the pipe should stay when it is empty"))).thenSucceed();
+    }
+
+    /** Create's pump leads it from one tank through its pipes into another, and none is lost. A pump pushes one way only, so one stands each way. */
+    @GameTest(template = "empty", batch = "deep_lava_pump", timeoutTicks = 600)
+    public static void aPumpMovesItThroughPipes(GameTestHelper helper) {
+        List<BlockPos> rows = List.of(new BlockPos(1, 30, 2), new BlockPos(1, 34, 2));
+        clearAfter(helper, rows.getFirst(), rows.getLast().offset(4, 0, 1));
+        for (BlockPos from : rows) {
+            Direction way = from == rows.getFirst() ? Direction.EAST : Direction.WEST;
+            BlockState pipe = AllBlocks.GLASS_FLUID_PIPE.get().defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.X);
+            helper.setBlock(from, AllBlocks.FLUID_TANK.get());
+            helper.setBlock(from.east(4), AllBlocks.FLUID_TANK.get());
+            helper.setBlock(from.east(1), pipe);
+            helper.setBlock(from.east(3), pipe);
+            helper.setBlock(from.east(2), AllBlocks.MECHANICAL_PUMP.get().defaultBlockState().setValue(BlockStateProperties.FACING, way));
+            helper.setBlock(from.offset(2, 0, 1), AllBlocks.COGWHEEL.get().defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.X));
+            helper.setBlock(from.offset(1, 0, 1), AllBlocks.CREATIVE_MOTOR.get().defaultBlockState().setValue(BlockStateProperties.FACING, Direction.EAST));
+            tank(helper, from).fill(new FluidStack(NeutronBlocks.DEEP_LAVA_FLUID.get(), 4000), IFluidHandler.FluidAction.EXECUTE);
+        }
+        helper.succeedWhen(() -> {
+            int moved = 0;
+            for (BlockPos from : rows) {
+                FluidStack left = tank(helper, from).getFluidInTank(0), there = tank(helper, from.east(4)).getFluidInTank(0);
+                helper.assertTrue(left.getAmount() + there.getAmount() == 4000, "of 4000 there are " + left.getAmount() + " and " + there.getAmount());
+                moved += there.is(NeutronBlocks.DEEP_LAVA_FLUID.get()) && left.isEmpty() ? 1 : 0;
+            }
+            helper.assertTrue(moved == 1, moved + " of the two pumps moved it all");
+        });
+    }
+
+    private static IFluidHandler tank(GameTestHelper helper, BlockPos at) {
+        return helper.getLevel().getCapability(Capabilities.FluidHandler.BLOCK, helper.absolutePos(at), null);
     }
 }
