@@ -3,13 +3,12 @@ package dev.projectneutron.neutron.net;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.projectneutron.neutron.net.Delay.Mean;
 import org.junit.jupiter.api.Test;
 
 class DelayTest {
     private static float[] known(int... answers) {
         float[] known = new float[answers.length];
-        Mean mean = new Mean(0, 0);
+        Delay mean = Delay.UNKNOWN;
         for (int i = 0; i < answers.length; i++) {
             mean = mean.and(answers[i]);
             known[i] = mean.ms();

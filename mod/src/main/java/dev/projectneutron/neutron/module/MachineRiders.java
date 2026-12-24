@@ -332,7 +332,7 @@ public final class MachineRiders {
         AABB person = player.getBoundingBox();
         List<MachineBody> about = MachinePeople.counts(player) ? MachineNear.about(player.level(), person.inflate(CLOSE)) : List.of();
         about.forEach(MachineBody::remember);
-        int late = Math.round(Delay.of(player.connection) / A_TICK);
+        int late = Math.round(Delay.of(player.connection).ms() / A_TICK);
         Known was = KNOWN.get(player), known = null;
         for (MachineBody body : about) {
             for (Moving part : body.ago(late)) {
