@@ -190,6 +190,8 @@
     "neutron:bare_blue_light_band",
     "neutron:round_rim",
     "neutron:round_steps",
-    "neutron:round_foot"
+    "neutron:round_foot",
+    "neutron:gun_coil",
+    "neutron:gun_coil_half"
   ]
 }

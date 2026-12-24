@@ -119,6 +119,8 @@ public final class BuildingBlocks {
         add("quenchglass", QuenchglassBlock::new, () -> glass(MapColor.COLOR_BLACK));
     public static final DeferredBlock<TransparentBlock> AMBERGLASS = add("amberglass", TransparentBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
     public static final DeferredBlock<TransparentBlock> CLEARGLASS = add("clearglass", TransparentBlock::new, () -> glass(MapColor.NONE));
+    public static final DeferredBlock<GunCoilBlock> GUN_COIL = add("gun_coil", p -> new GunCoilBlock(false, p), () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion().lightLevel(GunCoilBlock::light));
+    public static final DeferredBlock<GunCoilBlock> GUN_COIL_HALF = add("gun_coil_half", p -> new GunCoilBlock(true, p), () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion().lightLevel(GunCoilBlock::light));
     public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
     public static final DeferredBlock<WallSignBlock> CHALK_MARKS = add("chalk_marks", p -> new WallSignBlock(0.5, p), () -> small(SoundType.CALCITE));
     public static final DeferredBlock<WallSignBlock> TOOL_BOARD = add("tool_board", p -> new WallSignBlock(4, p), () -> small(SoundType.WOOD).ignitedByLava());

@@ -1,0 +1,150 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "plate": "neutron:block/gun_coil_plate",
+    "winding": "neutron:block/gun_coil_winding_3",
+    "particle": "neutron:block/gun_coil_plate"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        12,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#plate",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "down"
+        },
+        "up": {
+          "texture": "#plate",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#plate",
+          "uv": [
+            0,
+            4,
+            16,
+            16
+          ],
+          "cullface": "north"
+        },
+        "east": {
+          "texture": "#plate",
+          "uv": [
+            0,
+            4,
+            16,
+            16
+          ],
+          "cullface": "east"
+        },
+        "south": {
+          "texture": "#plate",
+          "uv": [
+            0,
+            4,
+            16,
+            16
+          ],
+          "cullface": "south"
+        },
+        "west": {
+          "texture": "#plate",
+          "uv": [
+            0,
+            4,
+            16,
+            16
+          ],
+          "cullface": "west"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        12,
+        3
+      ],
+      "to": [
+        16,
+        15.5,
+        13
+      ],
+      "faces": {
+        "north": {
+          "texture": "#winding",
+          "uv": [
+            0,
+            0,
+            16,
+            3.5
+          ]
+        },
+        "east": {
+          "texture": "#winding",
+          "uv": [
+            3,
+            0,
+            13,
+            3.5
+          ],
+          "cullface": "east"
+        },
+        "south": {
+          "texture": "#winding",
+          "uv": [
+            0,
+            0,
+            16,
+            3.5
+          ]
+        },
+        "west": {
+          "texture": "#winding",
+          "uv": [
+            3,
+            0,
+            13,
+            3.5
+          ],
+          "cullface": "west"
+        },
+        "up": {
+          "texture": "#winding",
+          "uv": [
+            0,
+            3,
+            16,
+            13
+          ]
+        }
+      },
+      "shade": false,
+      "neoforge_data": {
+        "block_light": 13,
+        "sky_light": 13,
+        "ambient_occlusion": false
+      }
+    }
+  ]
+}

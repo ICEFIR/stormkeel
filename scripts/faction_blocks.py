@@ -341,6 +341,24 @@ def clearglass(joined: int) -> Tile:
     return Tile(g.rows(), {"b": rgba(BASE["bronze_dark"]), "c": rgba(BASE["umber_bronze"]), "r": rgba((1.0, 0.97, 0.92), 0.12), "-": (255, 255, 255, 0)})
 
 
+WINDING = ((0.075, 0.115, 0.165), (0.07, 0.22, 0.36), (0.09, 0.38, 0.60), (0.32, 0.68, 0.92), (0.88, 0.96, 1.0))   # off, rising, and at the shot
+
+
+def gun_coil_winding(glow: int) -> Tile:
+    """One step of an electric winding: smooth, with soft flecks that run no way, so that it may lie on any side of a bar."""
+    g = Grid("b", 32)
+    for y in range(0, 32, 2):
+        for x in range(0, 32, 2):
+            wave = math.sin((x + 2 * y) * math.pi / 16) + math.sin((2 * x - y) * math.pi / 16 + 1)
+            g.box((x, x + 2), (y, y + 2), "a" if wave < -1.1 else "c" if wave > 1.1 else "b")
+    return Tile(g.rows(), {ink: rgba(tuple(min(1, v * share) for v in WINDING[glow])) for ink, share in (("a", 0.95), ("b", 1), ("c", 1.05))})
+
+
+def gun_coil_plate() -> Tile:
+    """The iron behind it, nearly black and without a rivet."""
+    return Tile(Grid("a", 32).box((0, 32), (0, 1), "b").box((0, 1), (0, 32), "b").rows(), {"a": rgba(tuple(0.72 * v for v in BASE["black_iron"])), "b": rgba(tuple(0.92 * v for v in BASE["black_iron"]))})
+
+
 LANTERN_PANE = {"p": ((1.0, 0.72, 0.36), 0.09), "r": ((1.0, 0.82, 0.52), 0.15), "q": ((1.0, 0.90, 0.68), 0.22), "o": ((1.0, 0.66, 0.28), 0.38)}
 
 
@@ -1326,6 +1344,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "amberglass_pane": lambda: amberglass(0, False),
         "blackened_iron": lambda: riveted_iron("black_iron"),
         "blackened_iron_slab": blackened_iron_slab,
+        "gun_coil_plate": gun_coil_plate,
+        **{f"gun_coil_winding_{glow}": (lambda glow=glow: gun_coil_winding(glow)) for glow in range(5)},
         "bronze_trim": bronze_trim,
         "clearglass": lambda: clearglass(0),
         "crew_cloth": crew_cloth,

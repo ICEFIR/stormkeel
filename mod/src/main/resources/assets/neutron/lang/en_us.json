@@ -382,5 +382,7 @@
   "block.neutron.round_rim": "Round Rim",
   "block.neutron.round_steps": "Round Steps",
   "block.neutron.round_foot": "Round Foot",
-  "block.neutron.still_model": "Still Models"
+  "block.neutron.still_model": "Still Models",
+  "block.neutron.gun_coil": "Gun Coil",
+  "block.neutron.gun_coil_half": "Gun Coil Half"
 }
