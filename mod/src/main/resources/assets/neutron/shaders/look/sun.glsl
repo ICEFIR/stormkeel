@@ -38,6 +38,8 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
     float most = max(c.r, max(c.g, c.b));
     float full = fullness(c);
     float gold = golden(c);
+    float blue = (c.b - c.r) / max(most, 0.001);
+    float redder = (c.r - c.g) / max(most, 0.001), yellower = (c.g - c.b) / max(most, 0.001);
     float outside = open * (1.0 - shines);                 // lamps and rooms have their own light
     float strong = abs(1.0 - 2.0 * night);                 // sun and moon change places at night 0.5, where neither shines
 
@@ -54,7 +56,10 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
     // The low sun only brushes a deck, and there it colours little.
     // The game has already darkened a hull's side; what is still bright there is a petal or a pot, and has to stay white.
     vec3 away = mix(vec3(0.77, 0.84, 0.96), vec3(0.92, 0.94, 0.97), smoothstep(0.62, 0.82, most));
-    vec3 day = face(lit, reached, away, vec3(0.58, 0.65, 0.78), vec3(1.16, 1.09, 0.99));
+    // Dark things have less to lose: their shadow is lighter, and what is warm there shows the blue of the sky.
+    float brown = smoothstep(0.2, 0.27, redder);
+    vec3 dim = vec3(0.71, 0.80, mix(0.88, 1.18, smoothstep(0.1, 0.5, -blue)));
+    vec3 day = face(lit, reached, away, mix(vec3(0.58, 0.65, 0.78), dim, 1.0 - smoothstep(0.35, 0.60, most)), vec3(1.16, 1.09, 0.99));
     vec3 evening = face(lit, reached, vec3(1.09, 1.03, 1.06), vec3(0.72, 0.75, 0.83), mix(vec3(1.25, 1.10, 1.00), vec3(1.95, 1.28, 0.64), lit * lit));
     // White takes on more of the evening than anything else: what looks up lies under the rose sky, what faces the sun turns a pale peach.
     // Any stronger, and the edges of the plates would read as gold trim.
@@ -66,14 +71,12 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
     evening = mix(evening, pearl, pale * mix(0.3, 1.0, takes));
     vec3 moon = face(lit, reached, vec3(1.35, 1.50, 1.38), vec3(1.30, 1.46, 1.36), vec3(2.25, 2.50, 2.05));
     // That much green is there to calm the violet the game paints at night; on grey and brass it would show as green.
-    float blue = (c.b - c.r) / max(most, 0.001);
     moon *= mix(vec3(1.0, 0.9, 1.05), vec3(1.0), smoothstep(0.0, 0.25, blue));
     // What is bright at night has light of its own already. If it is warm as well, a lamp stands beside it, and it stays warm.
     float warm = smoothstep(0.22, 0.42, most) * (1.0 - smoothstep(0.0, 0.25, blue));
     moon = mix(mix(moon, vec3(1.05), bright), mix(vec3(1.75, 1.54, 1.30), vec3(1.25, 1.15, 1.0), bright), warm);
 
     // The game's night leaves little yellow in dim gold, so the moon gives some back.
-    float redder = (c.r - c.g) / max(most, 0.001), yellower = (c.g - c.b) / max(most, 0.001);
     float dimGold = smoothstep(0.11, 0.13, redder) * (1.0 - smoothstep(0.16, 0.18, redder)) * smoothstep(0.135, 0.16, -blue) * (1.0 - smoothstep(0.23, 0.27, -blue)) * (1.0 - smoothstep(0.25, 0.35, most));
     moon *= mix(vec3(1.0), vec3(1.04, 0.96, 0.64), dimGold);
     // Stone beside lava is yellower or greyer than a hull beside a lamp, its dark joints are warmer than any dim hull, and crust is redder.
@@ -90,8 +93,13 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
     // Blue crystal would turn green in golden light.
     light = mix(light, vec3(1.0), 0.8 * smoothstep(0.35, 0.6, blue) * smoothstep(0.2, 0.4, most));
 
-    // Gold keeps the colour the game gives it: shadow darkens it, the evening sun warms it a little, and only the moon makes it brighter.
-    vec3 metal = face(lit, reached, vec3(1.0), mix(vec3(0.66, 0.70, 0.80), vec3(0.76, 0.74, 0.76), low), mix(vec3(1.0), vec3(1.04, 0.97, 0.86), low));
+    // By day gold keeps the colour the game gives it, and shadow darkens it; dark wood is as yellow, but takes the shadow of dark things.
+    vec3 metal = face(lit, reached, vec3(1.0), mix(vec3(0.66, 0.70, 0.80), dim, brown * (1.0 - smoothstep(0.36, 0.46, most))), vec3(1.0));
+    // In the evening it has to be warmer than it is, or it looks olive beside a rose hull. Brass is redder already and needs little.
+    vec3 glow = face(lit, reached, mix(vec3(1.20, 1.04, 0.80), vec3(1.08, 1.00, 0.86), brown), mix(vec3(0.94, 0.82, 0.72), vec3(0.84, 0.79, 0.76), brown),
+        mix(vec3(1.60, 1.28, 0.78), vec3(1.26, 1.12, 0.82), brown));
+    glow = mix(glow, mix(vec3(1.34, 1.12, 0.82), vec3(1.12, 1.01, 0.85), brown), top * reached * (1.0 - lit * lit));
+    metal = mix(metal, glow, low);
     metal = mix(mix(vec3(1.0), metal, strong), light, night);
     seen = mix(seen, c, gold * (1.0 - shines));
     return times(seen, mix(vec3(1.0), mix(light, metal, gold), outside));
