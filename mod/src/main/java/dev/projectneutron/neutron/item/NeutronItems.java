@@ -46,6 +46,9 @@ public final class NeutronItems {
         ITEMS.registerSimpleBlockItem(NeutronBlocks.MACHINE_FOOT);
     public static final DeferredItem<BlockItem> DRIVE_CONTROL =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.DRIVE_CONTROL);
+
+    public static final DeferredItem<BlockItem> CRANE_LEVER =
+        ITEMS.registerSimpleBlockItem(NeutronBlocks.CRANE_LEVER);
     public static final DeferredItem<BlockItem> FAE_FOOT =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.FAE_FOOT);
     public static final DeferredItem<Item> ARMOR_PLATE = ITEMS.registerSimpleItem("armor_plate");
@@ -98,6 +101,7 @@ public final class NeutronItems {
                 output.accept(NEUTRON_CRYSTAL_BLOCK.get());
                 output.accept(MACHINE_FOOT.get());
                 output.accept(DRIVE_CONTROL.get());
+                output.accept(CRANE_LEVER.get());
                 output.accept(ARMOR_PLATE.get());
                 output.accept(FAE_FOOT.get());
                 output.accept(FIORWING_ROW.get());

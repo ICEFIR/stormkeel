@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "hanging=false": {
+      "model": "neutron:block/brass_lantern"
+    },
+    "hanging=true": {
+      "model": "neutron:block/brass_lantern_hanging"
+    }
+  }
+}

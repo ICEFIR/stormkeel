@@ -42,6 +42,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Intersectiond;
 import org.joml.AxisAngle4d;
@@ -545,6 +546,30 @@ public final class SubLevelAdapter {
         }
         SubLevel subLevel = resolve(level, subLevelId);
         return subLevel == null ? null : new Motion(subLevel.logicalPose(), subLevel.lastPose(), Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()));
+    }
+
+    /**
+     * Clips a world-space ray against terrain and Sable ships, returning the hit location and outward face normal in
+     * world coordinates (never raw ship plot coordinates). Returns {@code null} on miss.
+     */
+    public static @Nullable Ships.WorldHit clipWorld(Level level, Vec3 from, Vec3 to) {
+        BlockHitResult hit = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+        if (hit.getType() == HitResult.Type.MISS) {
+            return null;
+        }
+        Vec3 rawPoint = hit.getLocation();
+        Vec3 rawNormal = Vec3.atLowerCornerOf(hit.getDirection().getNormal());
+        return SableCompanion.INSTANCE.getContaining(level, hit.getBlockPos()) instanceof SubLevel ship
+            ? transformHit(poseNow(ship), rawPoint, rawNormal)
+            : new Ships.WorldHit(rawPoint, rawNormal);
+    }
+
+    /** Projects a plot-space hit point and block face normal into world space using {@code pose}. */
+    public static Ships.WorldHit transformHit(Pose3dc pose, Vec3 plotPoint, Vec3 localNormal) {
+        Vec3 worldPoint = pose.transformPosition(plotPoint);
+        Vector3d rot = pose.orientation().transform(new Vector3d(localNormal.x, localNormal.y, localNormal.z));
+        Vec3 worldNormal = new Vec3(rot.x, rot.y, rot.z);
+        return new Ships.WorldHit(worldPoint, worldNormal.lengthSqr() > 1e-8 ? worldNormal.normalize() : localNormal);
     }
 
     /** Where a position in the level is in the world: on a ship if it lies in the ship's plot, else where it says. */

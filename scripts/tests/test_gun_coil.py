@@ -11,6 +11,7 @@ import numpy as np
 
 import building_blocks as bb
 import faction_blocks as fb
+from ship_parts.build_check import WAYS, boxes, patch
 
 OUT = {"up": (1, 1), "down": (1, -1), "north": (2, -1), "south": (2, 1), "west": (0, -1), "east": (0, 1)}   # axis in the game's order, and which way
 
@@ -41,6 +42,20 @@ class GunCoilTest(unittest.TestCase):
                 self.assertEqual(([back, 12], [12, 15.5]), (deep(plate), deep(winding)), state)
                 self.assertEqual((3, 13), (winding[0][along], winding[1][along]), state)
                 self.assertEqual((0, 16), (winding[0][3 - axis - along], winding[1][3 - axis - along]), state)
+
+    def test_the_block_check_knows_how_far_a_winding_reaches(self) -> None:
+        """To half a pixel before the edge: what stands there would be in its way, but nothing can lean on it."""
+        for name, back in (("gun_coil", 0), ("gun_coil_half", 8)):
+            for state in bb.SHAPES["block"](bb.find(name)[0])[0]["variants"]:
+                full = f"neutron:{name}[{state}]"
+                (axis, way), (box,) = WAYS[state.partition("facing=")[2].partition(",")[0]], boxes(full)
+                self.assertEqual(sorted((v if way > 0 else 16 - v) for v in box[axis]), [back, 15.5], state)
+                self.assertEqual(np.delete(box, axis, 0).tolist(), [[0, 16], [0, 16]], state)
+                self.assertFalse(patch(full, axis, int(way > 0)).any(), state)
+                self.assertEqual(patch(full, axis, int(way < 0)).all(), not back, state)
+                for across in {0, 1, 2} - {axis}:
+                    for side in (0, 1):
+                        self.assertEqual(patch(full, across, side).sum(), 16 * (15 - back), (state, "the row at its open side is not filled"))
 
     def test_the_windings_are_wound_wire_blue_at_the_edges_and_grow_brighter(self) -> None:
         light = []

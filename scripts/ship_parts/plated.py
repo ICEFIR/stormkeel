@@ -17,6 +17,7 @@ from plate_rims import DEEP, GRID, SIZE, STAMPS, ends, inked, near
 from ship_parts.game_textures import SIDES
 
 NEAR, FLAT = 0.01, 1e-3
+ROUND = ("north", "east", "south", "west")
 AROUND = tuple(product((-1, 0, 1), repeat=3))
 Near = Callable[[tuple[int, int, int]], "tuple[Side, ...] | None"]
 
@@ -34,6 +35,9 @@ def side(corners: np.ndarray) -> Side:
             kept.append(c)
     n = sum(np.cross(a, b) for a, b in zip(kept, kept[1:] + kept[:1]))
     n = n / np.linalg.norm(n)
+    if abs(n[1]) < FLAT and abs(abs(n[0]) - abs(n[2])) < FLAT:   # the long side of a wedge counts as the first of the two it looks between, clockwise
+        face = next(f for f, after in zip(ROUND, ROUND[1:] + ROUND[:1]) if min(np.dot(n, SIDES[f][0]), np.dot(n, SIDES[after][0])) > 0)
+        return Side(face, tuple(tuple(map(float, c)) for c in kept), tuple(map(float, n)))
     face = max(("up", "north", "south", "west", "east", "down"), key=lambda f: round(float(np.dot(n, SIDES[f][0])), 3))   # a slant that rises counts as a floor
     return Side(face, tuple(tuple(map(float, c)) for c in kept), tuple(map(float, n)))
 
@@ -53,7 +57,7 @@ def by_place(s: Side, corners: np.ndarray, at: tuple[int, int, int], blocks: int
     """Where the corners lie in the picture, to the right and down, from 0 to 1."""
     out = []
     for way in SIDES[s.face][1:]:
-        row = steps(blocks, float(np.dot(s.normal, way)))
+        row = blocks if abs(s.normal[1]) < FLAT else steps(blocks, float(np.dot(s.normal, way)))   # on a wedge one block of the picture lies stretched
         out.append((int(np.dot(way, at)) % row + 0.5 + (np.asarray(corners) - 0.5) @ np.array(way, float)) / row)
     return np.stack(out, 1)
 

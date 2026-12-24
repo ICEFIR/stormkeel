@@ -24,7 +24,6 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -657,15 +656,16 @@ final class FlightSystem {
         }
         ServerLevel level = round.level;
         IntSet inside = shieldsRound(level, hit);
+        LoadedTerrain terrain = new LoadedTerrain(level);
         BreakQueue.Hole<Place, Break> hole = breaking.open(HOLE_GROWS);
         int told = 0;
         for (GunHoles.Around around : blocks.get()) {
             BlockPos block = around.block();
-            BlockState state = level.isLoaded(block) ? level.getBlockState(block) : Blocks.AIR.defaultBlockState();
+            BlockState state = terrain.getBlockState(block);
             if (state.isAir() || state.getBlock() instanceof LiquidBlock) {
                 continue;
             }
-            Armour armour = Armour.of(state, level, block);
+            Armour armour = Armour.of(state, terrain, block);
             if (!armour.isBreakable() || !around.goes(armour.material()) || manager.isSheltered(level, hit, Vec3.atCenterOf(block), inside)) {
                 continue;
             }

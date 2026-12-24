@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:dark_hewn_stone"
+  },
+  "result": {
+    "id": "neutron:dark_hewn_stone_wedge",
+    "count": 2
+  }
+}

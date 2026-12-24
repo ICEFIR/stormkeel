@@ -16,10 +16,12 @@ import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.ServerTickRateManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -97,6 +99,33 @@ public final class FlightGameTests {
             helper.assertTrue(level.getBlockState(wall.get(2)).is(Blocks.GLASS), "the third must stop it");
             clear(level, wall);
         }).thenSucceed();
+    }
+
+    /** The skin of each people's ships stops a deck gun's shell as its material does, and what is no armour does not. */
+    @GameTest(template = "empty", batch = "flight_skins", timeoutTicks = 1200)
+    public static void eachSkinHoldsAsItsMaterial(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = List.of(muzzle.east(12), muzzle.east(13), muzzle.east(14));
+        record Skin(String block, int breaks) {}
+        GameTestSequence steps = ticking(helper, muzzle);
+        for (Skin skin : List.of(
+            new Skin("neutron:dark_iron", 0), new Skin("neutron:umber_bronze", 0), new Skin("neutron:white_ceramic", 1), new Skin("neutron:dusk_plate", 1),
+            new Skin("neutron:steel_strake", 1), new Skin("neutron:holdstone_bricks", 1), new Skin("minecraft:polished_blackstone_bricks", 1),
+            new Skin("neutron:brass_strake", 2), new Skin("neutron:red_canvas", 2), new Skin("minecraft:tuff", 2)
+        )) {
+            steps.thenExecute(() -> {
+                Block block = BuiltInRegistries.BLOCK.get(ResourceLocation.parse(skin.block));
+                helper.assertTrue(block != Blocks.AIR, "there must be such a block: " + skin);
+                wall.forEach(at -> level.setBlock(at, block.defaultBlockState(), Block.UPDATE_CLIENTS));
+                fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+            }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+                int broke = gone(level, wall);
+                wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+                helper.assertTrue(broke == skin.breaks, skin + ", but " + broke + " broke");
+            });
+        }
+        steps.thenSucceed();
     }
 
     /** Iron stops it if it comes straight on, and throws it off if it comes flat. */

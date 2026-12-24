@@ -225,4 +225,6 @@ public final class MachineMovesGameTests {
             gunner.discard();
         }, at -> (MachineFootEntity) helper.getLevel().getBlockEntity(at));
     }
+
+    private static final ResourceLocation CRANE = ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "gametest_crane");
 }
