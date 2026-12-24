@@ -140,8 +140,12 @@ public final class MachineLeverGameTests {
     public static void aLinkedLeverIsForItsMachine(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = place(helper), far = at.offset(5, 0, 4);
+        MachineFootEntity[] feet = new MachineFootEntity[2];
         ShieldGameTests.ticking(helper, at, 32).thenExecute(() -> {
-            MachineFootEntity near = foot(level, at), linked = foot(level, far);
+            feet[0] = foot(level, at);
+            feet[1] = foot(level, far);
+        }).thenExecuteAfter(3, () -> {
+            MachineFootEntity near = feet[0], linked = feet[1];
             Player player = helper.makeMockPlayer(GameType.SURVIVAL);
             ItemStack stack = new ItemStack(NeutronItems.MACHINE_LEVER.get());
             player.setItemInHand(InteractionHand.MAIN_HAND, stack);
@@ -155,7 +159,7 @@ public final class MachineLeverGameTests {
                 entity.loadCustomOnly(entity.saveWithoutMetadata(level.registryAccess()), level.registryAccess());
                 click(helper, lever, false);
                 helper.assertTrue(near.clock().idle() && linked.clock().sequence().equals("load"), "looking " + ahead + " it works the one it was linked to");
-                foot(level, far).loadCustomOnly(idle(), level.registryAccess());
+                linked.loadCustomOnly(idle(), level.registryAccess());
             }
         }).thenSucceed();
     }
