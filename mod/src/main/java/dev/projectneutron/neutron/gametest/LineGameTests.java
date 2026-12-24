@@ -205,7 +205,7 @@ public final class LineGameTests {
     @GameTest(template = "empty", batch = "lines_aboard", timeoutTicks = 200)
     public static void assemblingAShipKeepsEveryLine(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = SubLevelGameTests.dock(helper);
         for (JsonElement each : cases()) {
             JsonObject test = each.getAsJsonObject();
             String name = test.get("name").getAsString();

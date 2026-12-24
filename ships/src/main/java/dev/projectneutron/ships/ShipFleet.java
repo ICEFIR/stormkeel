@@ -641,6 +641,11 @@ final class ShipFleet implements AutoCloseable {
         flight.told.clear();
     }
 
+    /** For tests: whether some push has not reached the engine yet. */
+    boolean hasPushes(ServerShip ship) {
+        return carries(ship) && !flights.get(ship.id).pushes.isEmpty();
+    }
+
     /** For tests: whether a push has come back that would throw the ship over ground that is not known. */
     boolean keepsAPush(ServerShip ship) {
         Flight flight = flights.get(ship.id);

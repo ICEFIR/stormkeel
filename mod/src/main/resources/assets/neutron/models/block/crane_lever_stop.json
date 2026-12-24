@@ -1,0 +1,24 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/dark_iron_tile",
+    "plate": "neutron:block/dark_iron_tile",
+    "bronze": "neutron:block/dark_bronze_tile",
+    "glow": "neutron:block/kindled_heat_glass",
+    "grip": "neutron:block/heat_glass_ring"
+  },
+  "elements": [
+    {"from": [0, 0, 0], "to": [16, 5, 16], "faces": {"down": {"texture": "#plate", "cullface": "down"}, "up": {"texture": "#plate"}, "north": {"texture": "#plate", "cullface": "north"}, "south": {"texture": "#plate", "cullface": "south"}, "west": {"texture": "#plate", "cullface": "west"}, "east": {"texture": "#plate", "cullface": "east"}}},
+    {"from": [3, 5, 6.5], "to": [13, 6.5, 9.5], "faces": {"down": {"texture": "#bronze"}, "up": {"texture": "#bronze"}, "north": {"texture": "#bronze"}, "south": {"texture": "#bronze"}, "west": {"texture": "#bronze"}, "east": {"texture": "#bronze"}}},
+    {"from": [1.2, 5, 11], "to": [2.2, 5.8, 14.5], "faces": {"down": {"texture": "#bronze"}, "up": {"texture": "#bronze"}, "north": {"texture": "#bronze"}, "south": {"texture": "#bronze"}, "west": {"texture": "#bronze"}, "east": {"texture": "#bronze"}}},
+    {"from": [2.8, 5, 11], "to": [3.8, 5.8, 14.5], "faces": {"down": {"texture": "#bronze"}, "up": {"texture": "#bronze"}, "north": {"texture": "#bronze"}, "south": {"texture": "#bronze"}, "west": {"texture": "#bronze"}, "east": {"texture": "#bronze"}}},
+    {"from": [4.4, 5, 11], "to": [5.4, 5.8, 14.5], "faces": {"down": {"texture": "#bronze"}, "up": {"texture": "#bronze"}, "north": {"texture": "#bronze"}, "south": {"texture": "#bronze"}, "west": {"texture": "#bronze"}, "east": {"texture": "#bronze"}}},
+    {"from": [6.8, 5, 12], "to": [9.2, 5.8, 13.4], "faces": {"down": {"texture": "#glow"}, "up": {"texture": "#glow"}, "north": {"texture": "#glow"}, "south": {"texture": "#glow"}, "west": {"texture": "#glow"}, "east": {"texture": "#glow"}}, "neoforge_data": {"block_light": 15, "sky_light": 15}},
+    {"from": [10.8, 5, 11], "to": [14.8, 5.8, 11.7], "faces": {"down": {"texture": "#bronze"}, "up": {"texture": "#bronze"}, "north": {"texture": "#bronze"}, "south": {"texture": "#bronze"}, "west": {"texture": "#bronze"}, "east": {"texture": "#bronze"}}},
+    {"from": [10.8, 5, 13.8], "to": [14.8, 5.8, 14.5], "faces": {"down": {"texture": "#bronze"}, "up": {"texture": "#bronze"}, "north": {"texture": "#bronze"}, "south": {"texture": "#bronze"}, "west": {"texture": "#bronze"}, "east": {"texture": "#bronze"}}},
+    {"from": [10.8, 5, 11.7], "to": [11.5, 5.8, 13.8], "faces": {"down": {"texture": "#bronze"}, "up": {"texture": "#bronze"}, "north": {"texture": "#bronze"}, "south": {"texture": "#bronze"}, "west": {"texture": "#bronze"}, "east": {"texture": "#bronze"}}},
+    {"from": [14.1, 5, 11.7], "to": [14.8, 5.8, 13.8], "faces": {"down": {"texture": "#bronze"}, "up": {"texture": "#bronze"}, "north": {"texture": "#bronze"}, "south": {"texture": "#bronze"}, "west": {"texture": "#bronze"}, "east": {"texture": "#bronze"}}},
+    {"from": [7.25, 4, 7.25], "to": [8.75, 12.5, 8.75], "faces": {"down": {"texture": "#bronze"}, "up": {"texture": "#bronze"}, "north": {"texture": "#bronze"}, "south": {"texture": "#bronze"}, "west": {"texture": "#bronze"}, "east": {"texture": "#bronze"}}},
+    {"from": [6.75, 12.5, 6.75], "to": [9.25, 15, 9.25], "faces": {"down": {"texture": "#grip"}, "up": {"texture": "#grip"}, "north": {"texture": "#grip"}, "south": {"texture": "#grip"}, "west": {"texture": "#grip"}, "east": {"texture": "#grip"}}}
+  ]
+}

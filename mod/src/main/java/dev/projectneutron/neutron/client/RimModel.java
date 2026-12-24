@@ -187,7 +187,7 @@ public record RimModel(BlockModel base) implements IUnbakedGeometry<RimModel> {
                 if (hiddenBy.get(s) == side) {
                     for (int tile : tiles[s]) {
                         int at = s;
-                        out.add(laid.computeIfAbsent(256 * s + tile, key -> lay(quads.get(at), tile)));
+                        out.add(PictureModel.lit(laid.computeIfAbsent(256 * s + tile, key -> lay(quads.get(at), tile)), data));
                     }
                 }
             }

@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.registries.datamaps.DataMapType;
 import net.neoforged.neoforge.registries.datamaps.RegisterDataMapTypesEvent;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * What a block is to a shell: a material of {@code materials.toml} by its number, and how thick the plate is. Which block is
@@ -19,6 +20,17 @@ import net.neoforged.neoforge.registries.datamaps.RegisterDataMapTypesEvent;
 public record Armour(int material, int plate) {
     public static final int LIGHT_HULL = 1;
     public static final int FULL_PLATE = 3;
+
+    /** A block that is not of the same material everywhere, as one that holds what a player has built in it. */
+    public interface Varied {
+        /**
+         * Null if nothing is known of this place; then the block counts as any other.
+         *
+         * @param level only what is loaded: whoever answers looks nowhere else, or a shell would load the world
+         */
+        @Nullable Armour armourAt(BlockGetter level, BlockPos pos);
+    }
+
     /** In no table of Rust, so nothing breaks it. */
     private static final int UNBREAKABLE = 255;
 
@@ -46,6 +58,15 @@ public record Armour(int material, int plate) {
         if (state.getDestroySpeed(level, pos) < 0.0f) {
             return NEVER;
         }
+        return state.getBlock() instanceof Varied varied && varied.armourAt(level, pos) instanceof Armour here ? here : listed(state);
+    }
+
+    /** The number of the material that something is made of which looks like this block. What a shell meets in the world, only {@link #of} knows. */
+    public static int materialOfLook(BlockState look) {
+        return listed(look).material;
+    }
+
+    private static Armour listed(BlockState state) {
         Armour known = state.getBlockHolder().getData(OF_BLOCK);
         return known != null ? known : DEFAULT;
     }

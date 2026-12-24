@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X ",
+    "XX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:dark_hewn_stone"
+    }
+  },
+  "result": {
+    "id": "neutron:dark_hewn_stone_slope",
+    "count": 6
+  }
+}

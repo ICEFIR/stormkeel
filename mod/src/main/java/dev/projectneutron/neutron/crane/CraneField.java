@@ -30,8 +30,27 @@ public final class CraneField {
         }
     }
 
+    /** How high this one column stands; closed outside of the field. */
+    public double top(int x, int y) {
+        return x >= fromX && y >= fromY && x < fromX + sizeX && y < fromY + sizeY ? tops[(x - fromX) * sizeY + y - fromY] : Double.POSITIVE_INFINITY;
+    }
+
+    public int columns() {
+        return tops.length;
+    }
+
+    /** Along the rails, the column with this number. */
+    public int x(int column) {
+        return fromX + column / sizeY;
+    }
+
+    /** Across the rails. */
+    public int y(int column) {
+        return fromY + column % sizeY;
+    }
+
     /** The highest thing in this rectangle. What only touches its edge does not count. Ask {@link CraneDeck}, which knows the shells as well. */
-    double top(double x0, double x1, double y0, double y1) {
+    public double top(double x0, double x1, double y0, double y1) {
         int left = first(x0) - fromX, right = last(x1) - fromX, low = first(y0) - fromY, up = last(y1) - fromY;
         if (!(left >= 0 && low >= 0 && right < sizeX && up < sizeY)) {
             return Double.POSITIVE_INFINITY;

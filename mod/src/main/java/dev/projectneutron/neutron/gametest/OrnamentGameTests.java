@@ -572,6 +572,7 @@ public final class OrnamentGameTests {
     public static void signsComeAboard(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(2, 40, 2));
+        Awake.land(helper, dock, 16);
         List<BlockPos> shifts = new ArrayList<>();
         List<ServerSubLevel> ships = new ArrayList<>();
         Map<BlockPos, BlockState> scene = new LinkedHashMap<>();
@@ -620,6 +621,7 @@ public final class OrnamentGameTests {
     public static void ornamentsRideOnBearings(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos pivot = helper.absolutePos(MIDDLE).above(20);
+        Awake.land(helper, pivot, 8);
         BlockState time = facing(Direction.EAST).setValue(ClockFaceBlock.HOUR, 10).setValue(ClockFaceBlock.QUARTER, 1);
         FishingNetBlock net = BuildingBlocks.FISHING_NET.get();
         GameTestSequence steps = helper.startSequence();
@@ -680,6 +682,7 @@ public final class OrnamentGameTests {
     public static void ornamentsComeAboardWhole(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(2, 40, 2));
+        Awake.land(helper, dock, 16);
         Map<BlockPos, BlockState> scene = new LinkedHashMap<>();
         scene.put(dock, Blocks.STONE.defaultBlockState());
         scene.putAll(clock(dock.east(), facing(Direction.EAST)));

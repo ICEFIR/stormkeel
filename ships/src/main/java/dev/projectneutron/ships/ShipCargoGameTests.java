@@ -6,6 +6,7 @@ import com.simibubi.create.content.contraptions.actors.seat.SeatBlock;
 import com.simibubi.create.content.contraptions.actors.seat.SeatEntity;
 import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlockEntity;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
+import dev.projectneutron.neutron.gametest.Awake;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -280,7 +281,7 @@ public final class ShipCargoGameTests {
             .thenExecute(() -> {
                 for (int x = -2; x <= 2; x++) {
                     for (int z = -2; z <= 2; z++) {
-                        world.setChunkForced((BlockPos.containing(left[0]).getX() >> 4) + x, (BlockPos.containing(left[0]).getZ() >> 4) + z, true);
+                        Awake.hold(world, (BlockPos.containing(left[0]).getX() >> 4) + x, (BlockPos.containing(left[0]).getZ() >> 4) + z, true);
                     }
                 }
             })
