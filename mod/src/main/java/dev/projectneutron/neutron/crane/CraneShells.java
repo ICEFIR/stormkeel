@@ -60,6 +60,16 @@ public final class CraneShells {
         return shell.id < next && !all.containsKey(shell.id) && add(shell);
     }
 
+    /** Whether there is room for one more in this place. */
+    boolean fits(double x, double y, double z) {
+        return all.size() < MOST && all.values().stream().noneMatch(other -> touch(new Shell(0, "", x, y, z), other));
+    }
+
+    /** A number for a shell that does not lie here; 0 if all are given. */
+    int number() {
+        return next < Integer.MAX_VALUE ? next++ : 0;
+    }
+
     /** Takes it away. Null if it is not there, for example because somebody else was quicker. */
     public Shell take(int id) {
         return all.remove(id);

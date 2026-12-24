@@ -141,7 +141,7 @@ class CraneSearchTest {
                 }
             }
         }
-        return new Case(shape, columns, shells, new Pose(x, hangs), holding, new Goal(goalX, goalZ, goals), wrong);
+        return new Case(shape, columns, shells, new Pose(x, hangs), holding, new Goal(goalX, goalZ, goals, false), wrong);
     }
 
     private static double[] places(Random chance, int grabs, double apart, double side) {
@@ -210,7 +210,7 @@ class CraneSearchTest {
     }
 
     private static CraneFetch plan(Case c, CraneField field) {
-        return CraneFetch.plan(new CraneDeck(c.shape, field, c.shells), c.from, c.holding, c.goal, "iron");
+        return CraneFetch.plan(new CraneDeck(c.shape, field, c.shells), c.from, c.holding, c.goal, shell -> shell.kind().equals("iron"));
     }
 
     /** One order as somebody at the levers gives it, right or wrong. The checker says beforehand whether it can be carried out. */

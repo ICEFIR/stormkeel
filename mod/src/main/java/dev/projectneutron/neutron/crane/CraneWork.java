@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.crane;
 
+import dev.projectneutron.neutron.crane.CraneKind.Spot;
 import dev.projectneutron.neutron.crane.CraneShells.Shell;
 import dev.projectneutron.neutron.crane.CraneTrip.Grab;
 import dev.projectneutron.neutron.crane.CraneTrip.Hang;
@@ -7,6 +8,7 @@ import dev.projectneutron.neutron.crane.CraneTrip.Pose;
 import dev.projectneutron.neutron.crane.CraneTrip.Stop;
 import dev.projectneutron.neutron.crane.CraneTrip.Work;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -15,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -28,8 +32,11 @@ import net.minecraft.nbt.Tag;
  * the server and the players work out the same, and nothing is sent. Only when a trip ends or is broken off the server writes down what became of it.
  */
 public final class CraneWork {
-    /** What the one lever of the crane says. */
-    public enum Order { READY, STOP }
+    /**
+     * What the one lever of the crane says. READY: shells lie ready on deck, and the guns are fed from there; that is fast. CLEAR: the guns are fed from
+     * the store, and what lies on deck is stowed; that is safe. STOP: the crane stands still, but for coming up out of the trays.
+     */
+    public enum Order { READY, CLEAR, STOP }
 
     /** Of one read from the world, until {@link #wake}: no tick is after it, so the crane stands. */
     private static final long ASLEEP = Long.MAX_VALUE;
@@ -41,7 +48,7 @@ public final class CraneWork {
     private final CraneKind kind;
     private final CraneShells deck;
     private final Map<Integer, Shell> held = new TreeMap<>(), trays = new TreeMap<>();
-    private final List<Shell> left = new ArrayList<>();
+    private final List<Shell> left = new ArrayList<>(), stored = new ArrayList<>();
     private Order order = Order.READY;
     private Pose rest;
     private CraneTrip trip;
@@ -84,6 +91,11 @@ public final class CraneWork {
         return Collections.unmodifiableList(left);
     }
 
+    /** What is in the store and does not lie ready under the hatch. */
+    public List<Shell> stored() {
+        return Collections.unmodifiableList(stored);
+    }
+
     /** By grab, what lies in its tray. */
     public Map<Integer, Shell> trays() {
         return Collections.unmodifiableMap(trays);
@@ -101,22 +113,38 @@ public final class CraneWork {
     public List<Seen> seen(double tick) {
         List<Seen> out = new ArrayList<>();
         Map<Integer, Integer> lifted = new HashMap<>();
-        Set<Integer> set = new HashSet<>();
-        works(tick, (grab, work) -> {
-            if (work == Work.TAKE) {
+        Map<Integer, Seen> down = new HashMap<>();
+        works(tick, (stop, grab, place) -> {
+            if (place.work() == Work.TAKE) {
                 lifted.put(takes.get(grab), grab);
-            } else if (work == Work.SET) {
-                set.add(grab);
+            } else if (place.work() == Work.SET) {
+                Shell shell = held.containsKey(grab) ? held.get(grab) : deck.get(takes.get(grab));
+                down.put(shell.id(), tray(stop, grab, place) ? new Seen(shell, -1, grab) : new Seen(at(shell, stop.x(), place.y(), place.z()), -1, -1));
             }
         });
-        deck.all().forEach(shell -> out.add(new Seen(shell, lifted.getOrDefault(shell.id(), -1), -1)));
-        held.forEach((grab, shell) -> out.add(set.contains(grab) ? new Seen(shell, -1, grab) : new Seen(shell, grab, -1)));
+        deck.all().forEach(shell -> out.add(down.getOrDefault(shell.id(), new Seen(shell, lifted.getOrDefault(shell.id(), -1), -1))));
+        held.forEach((grab, shell) -> out.add(down.getOrDefault(shell.id(), new Seen(shell, grab, -1))));
         trays.forEach((grab, shell) -> out.add(new Seen(shell, -1, grab)));
         return out;
     }
 
+    private static Shell at(Shell shell, double x, double y, double z) {
+        return new Shell(shell.id(), shell.kind(), x, y, z);
+    }
+
+    /** Whether this is the place of a tray, and not one on deck or in the store. */
+    private boolean tray(Stop stop, int grab, Grab place) {
+        return stop.x() == kind.x() && place.y() == kind.trays().get(grab) && place.z() == kind.tray();
+    }
+
+    /** Whether the crane sets shells down here by itself: on a cradle or into the store. */
+    private boolean place(Stop stop, Grab place) {
+        Spot spot = new Spot(stop.x(), place.y(), place.z());
+        return kind.cradles().contains(spot) || kind.store() != null && kind.store().ready().contains(spot);
+    }
+
     private interface Did {
-        void did(int grab, Work work);
+        void did(Stop stop, int grab, Grab place);
     }
 
     /** What the grabs have done on this trip by now. */
@@ -124,7 +152,7 @@ public final class CraneWork {
         for (int i = 0; trip != null && i < trip.stops().size() && trip.done(i) <= gone(tick); i++) {
             List<Grab> grabs = trip.stops().get(i).grabs();
             for (int g = 0; g < grabs.size(); g++) {
-                did.did(g, grabs.get(g).work());
+                did.did(trip.stops().get(i), g, grabs.get(g));
             }
         }
     }
@@ -140,13 +168,57 @@ public final class CraneWork {
     /** Lays a new shell on deck. Returns its number, or 0 if there is no room, or if it would lie in the way down into the trays. Whoever calls this breaks off the trip first, see {@link #cut}. */
     public int put(String of, double x, double y, double z) {
         idle();
-        return inWay(x, y) ? 0 : deck.put(of, x, y, z);
+        return kind.inWay(x, y) ? 0 : deck.put(of, x, y, z);
     }
 
     /** Takes a shell off the deck for good. Null if it does not lie there. */
     public Shell take(int id) {
         idle();
         return deck.take(id);
+    }
+
+    /** Puts a new shell into the store. Returns its number, or 0 if there is no store or no room in it. */
+    public int stock(String of) {
+        int id = kind.store() == null || of.isEmpty() || room() < 1 ? 0 : deck.number();
+        if (id > 0) {
+            stored.add(new Shell(id, of, 0, 0, 0));
+        }
+        return id;
+    }
+
+    /** How many shells the store can still take. */
+    private int room() {
+        return kind.store().holds() - stored.size() - (int) deck.all().stream().filter(this::ready).count();
+    }
+
+    /** Whether this shell lies ready under the hatch. */
+    private boolean ready(Shell shell) {
+        return kind.store() != null && kind.store().ready().contains(new Spot(shell.x(), shell.y(), shell.z()));
+    }
+
+    /** The next shells of the store are brought under the hatch. */
+    private boolean serve() {
+        boolean told = false;
+        for (Spot spot : kind.store() == null ? List.<Spot>of() : kind.store().ready()) {
+            Shell next = stored.stream().filter(this::ammunition).findFirst().orElse(null);
+            if (next != null && deck.lay(at(next, spot.x(), spot.y(), spot.z()))) {
+                stored.remove(next);
+                told = true;
+            }
+        }
+        return told;
+    }
+
+    /** What lies under the hatch is stowed, so that there is room for more. Returns what lay there. */
+    private List<Shell> stow() {
+        List<Shell> all = deck.all().stream().filter(this::ready).toList();
+        List<Shell> stowed = all.subList(0, Math.clamp(kind.store().holds() - stored.size(), 0, all.size()));
+        stowed.forEach(shell -> stored.add(at(deck.take(shell.id()), 0, 0, 0)));
+        return stowed;
+    }
+
+    private boolean ammunition(Shell shell) {
+        return shell.kind().equals(kind.ammunition());
     }
 
     /** The guns take what lies in this tray. Null if it is empty. */
@@ -178,19 +250,108 @@ public final class CraneWork {
         return order != Order.STOP && work(field, traysFree, now) || laid;
     }
 
+    /**
+     * In this order: down into the trays; shells for empty trays; what hangs in a grab whose tray is full goes back; then the deck is filled or cleared.
+     * Whichever way the lever stands, no tray stays empty while there is any shell for it: the lever only says where to look first.
+     */
     private boolean work(CraneField field, boolean traysFree, long now) {
-        CraneDeck all = new CraneDeck(kind.shape(), field, deck);
-        if (!held.isEmpty() && over()) {
-            return traysFree && held.keySet().stream().noneMatch(trays::containsKey) && go(new CraneTrip(kind.shape(), rest, List.of(down(), up())), Map.of(), now);
+        Set<Integer> bring = new TreeSet<>(held.keySet());
+        bring.removeAll(trays.keySet());
+        if (!bring.isEmpty() && bring.stream().allMatch(this::over)) {
+            return traysFree && go(new CraneTrip(kind.shape(), rest, List.of(down(bring), up())), Map.of(), now);
         }
+        CraneDeck all = new CraneDeck(kind.shape(), field, deck);
         Map<Integer, Double> goals = new TreeMap<>();
         for (int g = 0; g < kind.trays().size(); g++) {
-            if (held.containsKey(g) || !trays.containsKey(g)) {
+            if (!trays.containsKey(g)) {
                 goals.put(g, kind.trays().get(g));
             }
         }
-        CraneFetch fetch = goals.isEmpty() ? null : CraneFetch.plan(all, rest, held.keySet(), new CraneFetch.Goal(kind.x(), kind.above(), goals), kind.ammunition());
-        return fetch != null && go(fetch.trip(), fetch.took(), now);
+        boolean told = false;
+        if (!goals.isEmpty()) {
+            CraneFetch.Goal guns = new CraneFetch.Goal(kind.x(), kind.above(), goals, false);
+            told = order == Order.CLEAR && serve();
+            CraneFetch fetch = CraneFetch.plan(all, rest, bring, guns, shell -> ammunition(shell) && ready(shell) == (order == Order.CLEAR));
+            if (fetch == null || fetch.took().size() + bring.size() < goals.size()) {
+                told |= serve();
+                CraneFetch any = CraneFetch.plan(all, rest, bring, guns, this::ammunition);
+                fetch = fetch == null || any != null && any.took().size() > fetch.took().size() ? any : fetch;
+            }
+            if (fetch != null) {
+                return go(fetch.trip(), fetch.took(), now);
+            }
+        }
+        if (!bring.isEmpty()) {
+            return told;        // the way to the trays is closed, and it keeps what it holds
+        }
+        return order == Order.READY ? fill(all, now) || (!held.isEmpty() && clear(all, now)) || told : clear(all, now) || (!held.isEmpty() && fill(all, now)) || told;
+    }
+
+    /** Fills the cradles on deck from the store, or with what hangs in the grabs. */
+    private boolean fill(CraneDeck all, long now) {
+        List<Spot> free = kind.cradles().stream().filter(spot -> deck.fits(spot.x(), spot.y(), spot.z())).toList();
+        boolean told = !free.isEmpty() && held.size() < kind.trays().size() && serve();
+        return carry(all, free, this::ready, now) || told;
+    }
+
+    /** Stows what lies on deck, and what hangs in the grabs. */
+    private boolean clear(CraneDeck all, long now) {
+        if (kind.store() == null || held.isEmpty() && deck.all().stream().allMatch(this::ready)) {
+            return false;
+        }
+        List<Shell> stowed = stow();
+        if (carry(all, kind.store().ready().stream().limit(Math.max(0, room())).toList(), shell -> !ready(shell), now)) {
+            return true;
+        }
+        for (Shell shell : stowed) {        // nothing comes, so nothing has changed
+            stored.removeLast();
+            deck.lay(shell);
+        }
+        return false;
+    }
+
+    /** One trip to one line of these places, the one that takes the most. What hangs in the grabs comes first. */
+    private boolean carry(CraneDeck all, List<Spot> free, Predicate<Shell> which, long now) {
+        CraneFetch best = null;
+        for (double x : new TreeSet<>(free.stream().map(Spot::x).toList())) {
+            for (double z : new TreeSet<>(free.stream().filter(spot -> spot.x() == x).map(Spot::z).toList())) {
+                List<Double> ys = free.stream().filter(spot -> spot.x() == x && spot.z() == z).map(Spot::y).sorted().toList();
+                Map<Integer, Double> goals = share(all, x, z, ys, 0, -kind.shape().side());
+                if (goals.keySet().containsAll(held.keySet())) {
+                    CraneFetch fetch = CraneFetch.plan(all, rest, held.keySet(), new CraneFetch.Goal(x, z, goals, true), which);
+                    best = fetch != null && (best == null || fetch.took().size() > best.took().size()) ? fetch : best;
+                }
+            }
+        }
+        return best != null && go(best.trip(), best.took(), now);
+    }
+
+    /**
+     * By grab, a place in this line for as many as can stand there together; first of all for those that hold something.
+     *
+     * @param least where this grab may stand at the least, for those before it. One that gets no place needs its room between the others all the same.
+     */
+    private Map<Integer, Double> share(CraneDeck all, double x, double z, List<Double> ys, int grab, double least) {
+        if (grab == kind.shape().grabs()) {
+            return Map.of();
+        }
+        double apart = kind.shape().apart();
+        Map<Integer, Double> best = share(all, x, z, ys, grab + 1, least + apart);
+        for (double y : ys) {
+            if (y < least - CraneShape.TOUCH || all.hinders(grab, x, y, z, List.of()) != null) {
+                continue;
+            }
+            Map<Integer, Double> one = new TreeMap<>(share(all, x, z, ys, grab + 1, y + apart));
+            one.put(grab, y);
+            if (worth(one) > worth(best)) {
+                best = one;
+            }
+        }
+        return best;
+    }
+
+    private int worth(Map<Integer, Double> goals) {
+        return goals.keySet().stream().mapToInt(grab -> held.containsKey(grab) ? 10 : 1).sum();
     }
 
     /** Finds a place on deck for what is left over: its old one, or the first one from which a grab could fetch it. True if any found one. */
@@ -222,25 +383,19 @@ public final class CraneWork {
                 return false;       // the crane itself is there
             }
         }
-        return !inWay(x, y) && IntStream.range(0, kind.shape().grabs()).anyMatch(g -> all.hinders(g, x, y, z, List.of()) == null);
+        return !kind.inWay(x, y) && IntStream.range(0, kind.shape().grabs()).anyMatch(g -> all.hinders(g, x, y, z, List.of()) == null);
     }
 
-    /** Whether a shell there would lie in the way down into the trays. */
-    private boolean inWay(double x, double y) {
-        CraneShape shape = kind.shape();
-        return Math.abs(x - kind.x()) < shape.longHalf() + kind.shellLong() && kind.trays().stream().anyMatch(tray -> Math.abs(y - tray) < shape.wideHalf() + kind.shellRound());
-    }
-
-    /** Whether every grab that holds something hangs over its tray. */
-    private boolean over() {
-        return rest.x() == kind.x() && held.keySet().stream().allMatch(g -> rest.grabs().get(g).y() == kind.trays().get(g) && rest.grabs().get(g).z() == kind.above());
+    /** Whether this grab hangs right over its tray. */
+    private boolean over(int grab) {
+        return rest.x() == kind.x() && rest.grabs().get(grab).y() == kind.trays().get(grab) && rest.grabs().get(grab).z() == kind.above();
     }
 
     /** From right above into the trays. No ground is asked: a tray holds the shell between its walls, and whoever draws the machine has proved that way. No shell can be laid there, see {@link #put}. */
-    private Stop down() {
+    private Stop down(Set<Integer> bring) {
         List<Grab> grabs = new ArrayList<>();
         for (int g = 0; g < rest.grabs().size(); g++) {
-            grabs.add(held.containsKey(g) ? new Grab(kind.trays().get(g), kind.tray(), Work.SET) : new Grab(rest.grabs().get(g).y(), 0, Work.NOTHING));
+            grabs.add(bring.contains(g) ? new Grab(kind.trays().get(g), kind.tray(), Work.SET) : new Grab(rest.grabs().get(g).y(), 0, Work.NOTHING));
         }
         return new Stop(kind.x(), kind.above(), grabs);
     }
@@ -252,18 +407,28 @@ public final class CraneWork {
 
     /** Whether a grab is in a tray at this tick or on its way in or out: nothing of the guns may move there then. */
     public boolean inTrays(double tick) {
-        return trip != null && trip.stops().getFirst().grabs().stream().anyMatch(grab -> grab.work() == Work.SET) || at(tick).grabs().stream().anyMatch(grab -> grab.z() < kind.above()) && at(tick).x() == kind.x();
+        return trip != null && down(trip.stops().getFirst()) || at(tick).grabs().stream().anyMatch(grab -> grab.z() < kind.above()) && at(tick).x() == kind.x();
+    }
+
+    private boolean down(Stop stop) {
+        return IntStream.range(0, stop.grabs().size()).anyMatch(g -> stop.grabs().get(g).work() == Work.SET && tray(stop, g, stop.grabs().get(g)));
     }
 
     /** Whether there is anything to do by itself: only then is it worth looking at the deck. */
     public boolean wants() {
-        return trip == null && (inTrays(since) || !left.isEmpty() || order != Order.STOP && (!held.isEmpty() || trays.size() < kind.trays().size() && deck.all().stream().anyMatch(shell -> shell.kind().equals(kind.ammunition()))));
+        if (trip != null || order == Order.STOP) {
+            return trip == null && (inTrays(since) || !left.isEmpty());
+        }
+        boolean shells = !stored.isEmpty() || !deck.all().isEmpty();
+        return inTrays(since) || !left.isEmpty() || !held.isEmpty() || shells && trays.size() < kind.trays().size()
+            || order == Order.CLEAR && kind.store() != null && !deck.all().stream().allMatch(this::ready) && room() > 0
+            || order == Order.READY && (!stored.isEmpty() || deck.all().stream().anyMatch(this::ready)) && kind.cradles().stream().anyMatch(spot -> deck.fits(spot.x(), spot.y(), spot.z()));
     }
 
     /** The shells that this trip fetches, and which it has not lifted yet. So one can show on deck what the crane will do next. */
     public Set<Integer> wanted(double tick) {
         Set<Integer> out = new HashSet<>(takes.values());
-        works(tick, (grab, work) -> out.remove(work == Work.TAKE ? takes.get(grab) : null));
+        works(tick, (stop, grab, place) -> out.remove(place.work() == Work.TAKE ? takes.get(grab) : null));
         return out;
     }
 
@@ -295,12 +460,16 @@ public final class CraneWork {
 
     private boolean end(long now) {
         Pose stands = at(now);
-        works(now, (grab, work) -> {
-            if (work == Work.TAKE) {
-                Shell shell = deck.take(takes.get(grab));
-                held.put(grab, new Shell(shell.id(), shell.kind(), 0, 0, 0));      // from now on the grab says where it is
-            } else if (work == Work.SET && held.containsKey(grab)) {
-                trays.put(grab, held.remove(grab));
+        works(now, (stop, grab, place) -> {
+            if (place.work() == Work.TAKE) {
+                held.put(grab, at(deck.take(takes.get(grab)), 0, 0, 0));      // from now on the grab says where it is
+            } else if (place.work() == Work.SET && held.containsKey(grab)) {
+                Shell shell = held.remove(grab);
+                if (tray(stop, grab, place)) {
+                    trays.put(grab, shell);
+                } else if (!deck.lay(at(shell, stop.x(), place.y(), place.z()))) {
+                    left.add(shell);
+                }
             }
         });
         rest = stands;
@@ -341,6 +510,9 @@ public final class CraneWork {
         ListTag over = new ListTag();
         left.forEach(shell -> over.add(CraneShells.write(shell)));
         tag.put("left", over);
+        ListTag below = new ListTag();
+        stored.forEach(shell -> below.add(CraneShells.write(shell)));
+        tag.put("stored", below);
         tag.put("rest", write(trip == null ? rest : trip.start()));
         if (trip != null) {
             ListTag stops = new ListTag();
@@ -405,15 +577,17 @@ public final class CraneWork {
     public static CraneWork read(CraneKind kind, CompoundTag tag) {
         CraneWork out = new CraneWork(kind);
         out.left.addAll(out.deck.load(tag));
-        List.copyOf(out.deck.all()).stream().filter(shell -> out.inWay(shell.x(), shell.y())).forEach(shell -> out.left.add(out.deck.take(shell.id())));      // the trays may be elsewhere now
-        out.order = Order.STOP.name().equals(tag.getString("order")) ? Order.STOP : Order.READY;
+        List.copyOf(out.deck.all()).stream().filter(shell -> kind.inWay(shell.x(), shell.y())).forEach(shell -> out.left.add(out.deck.take(shell.id())));      // the trays may be elsewhere now
+        out.order = Arrays.stream(Order.values()).filter(order -> order.name().equals(tag.getString("order"))).findFirst().orElse(Order.READY);
         Set<Integer> known = new HashSet<>();
         out.deck.all().forEach(shell -> known.add(shell.id()));
         out.left.forEach(shell -> known.add(shell.id()));
-        for (Tag one : tag.getList("left", Tag.TAG_COMPOUND)) {
-            Shell shell = CraneShells.read((CompoundTag) one);
-            if (shell != null && known.add(shell.id())) {
-                out.left.add(shell);
+        for (String list : List.of("left", "stored")) {
+            for (Tag one : tag.getList(list, Tag.TAG_COMPOUND)) {
+                Shell shell = CraneShells.read((CompoundTag) one);
+                if (shell != null && known.add(shell.id())) {
+                    (list.equals("stored") && kind.store() != null && out.stored.size() < kind.store().holds() ? out.stored : out.left).add(shell);
+                }
             }
         }
         out.read(tag.getCompound("held"), known, out.held);
@@ -460,7 +634,7 @@ public final class CraneWork {
                     must(shell != null && full.add(g) && !take.containsValue(shell.id()) && shell.x() == stop.x() && shell.y() == grabs.get(g).y() && shell.z() == grabs.get(g).z());
                     take.put(g, shell.id());
                 } else if (grabs.get(g).work() == Work.SET) {
-                    must(full.remove(g) && !trays.containsKey(g) && stop.x() == kind.x() && grabs.get(g).y() == kind.trays().get(g) && grabs.get(g).z() == kind.tray());
+                    must(full.remove(g) && (tray(stop, g, grabs.get(g)) ? !trays.containsKey(g) : place(stop, grabs.get(g))));
                 }
             }
             stops.add(stop);

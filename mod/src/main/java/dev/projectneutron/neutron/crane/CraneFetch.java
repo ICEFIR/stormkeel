@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /**
  * One trip that fetches a shell for each of some grabs, each from wherever one lies, and brings all of them to one line behind the guns.
@@ -27,18 +28,19 @@ import java.util.TreeSet;
  * @param took by grab, the number of the shell it takes
  */
 public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
-    /** Where the shells go: x and z are the same for all. @param y by grab */
-    public record Goal(double x, double z, Map<Integer, Double> y) {}
+    /** Where the shells go: x and z are the same for all. @param y by grab. `down`: they are set down there, else the grabs hold them */
+    public record Goal(double x, double z, Map<Integer, Double> y, boolean down) {}
 
     /**
      * Null if there is nothing to bring, or no way to do it.
      *
      * @param from    every grab that is to take something must be open. After a break in the middle of a trip the caller sees to that first.
      * @param holding those that hold a shell already. They take nothing and bring what they have, so each needs a goal.
+     * @param which   the shells that may be fetched
      */
-    public static CraneFetch plan(CraneDeck deck, Pose from, Set<Integer> holding, Goal goal, String kind) {
+    public static CraneFetch plan(CraneDeck deck, Pose from, Set<Integer> holding, Goal goal, Predicate<Shell> which) {
         check(deck.shape(), from, holding, goal);
-        Map<Integer, List<Shell>> can = can(deck, from, holding, goal, kind);
+        Map<Integer, List<Shell>> can = can(deck, from, holding, goal, which);
         if (can == null) {
             return null;
         }
@@ -73,7 +75,7 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
         Map<Integer, Place> bring = new HashMap<>();
         goal.y.forEach((grab, y) -> {
             if (took.containsKey(grab) || holding.contains(grab)) {
-                bring.put(grab, new Place(y, goal.z, false));
+                bring.put(grab, new Place(y, goal.z, goal.down));
             }
         });
         stops.add(sure(CranePlanner.go(deck, Set.copyOf(took.values()), pose, goal.x, bring)));
@@ -96,7 +98,7 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
      * Which shells each empty grab could fetch and bring to its goal. Null if what hangs in the others cannot be brought. This alone decides what
      * can be done: as nothing on the free stretch of the rails is too high to pass over, no grab ever takes another one's way.
      */
-    private static Map<Integer, List<Shell>> can(CraneDeck deck, Pose from, Set<Integer> holding, Goal goal, String kind) {
+    private static Map<Integer, List<Shell>> can(CraneDeck deck, Pose from, Set<Integer> holding, Goal goal, Predicate<Shell> which) {
         Map<Integer, List<Shell>> out = new TreeMap<>();
         boolean home = deck.rolls(from.x(), goal.x);
         Map<Double, Boolean> rolls = new HashMap<>();
@@ -104,7 +106,7 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
             int grab = one.getKey();
             boolean free = home && deck.hinders(grab, goal.x, one.getValue(), goal.z, List.of()) == null;
             if (!holding.contains(grab)) {
-                out.put(grab, !free ? List.of() : deck.shells().all().stream().filter(shell -> shell.kind().equals(kind)
+                out.put(grab, !free ? List.of() : deck.shells().all().stream().filter(shell -> which.test(shell)
                     && deck.hinders(grab, shell.x(), shell.y(), shell.z(), List.of(shell.id())) == null
                     && rolls.computeIfAbsent(shell.x(), x -> deck.rolls(from.x(), x))).toList());
             } else if (!free) {

@@ -22,14 +22,14 @@ import org.junit.jupiter.api.Test;
 /** Shells of 5 by 2 blocks under the invented crane of {@link CranePlannerTest}. */
 class CraneFetchTest {
     private static final CraneShape SHAPE = CranePlannerTest.SHAPE;
-    private static final Goal TRAYS = new Goal(8, 17, Map.of(0, -8.0, 1, 0.0, 2, 8.0));
+    private static final Goal TRAYS = new Goal(8, 17, Map.of(0, -8.0, 1, 0.0, 2, 8.0), false);
 
     private final CraneShells shells = new CraneShells(2.5, 1);
     private final CraneField field = new CraneField(0, -28, 60, 28);
     private final Pose parked = CranePlanner.parked(SHAPE, 8);
 
     private CraneFetch fetch() {
-        return CraneFetch.plan(new CraneDeck(SHAPE, field, shells), parked, Set.of(), TRAYS, "iron");
+        return CraneFetch.plan(new CraneDeck(SHAPE, field, shells), parked, Set.of(), TRAYS, shell -> shell.kind().equals("iron"));
     }
 
     /** Nothing is touched, by the boxes of the shells themselves; and every shell is taken where it lies. */
@@ -98,7 +98,7 @@ class CraneFetchTest {
             shells.put("iron", 32, y, 3);
         }
         for (int trip = 0; trip < 3; trip++) {
-            CraneFetch fetch = CraneFetch.plan(new CraneDeck(wider, field, shells), parked, Set.of(), TRAYS, "iron");
+            CraneFetch fetch = CraneFetch.plan(new CraneDeck(wider, field, shells), parked, Set.of(), TRAYS, shell -> shell.kind().equals("iron"));
             assertEquals(3, fetch.took().size());
             fetch.took().values().forEach(shells::take);
         }
@@ -109,7 +109,7 @@ class CraneFetchTest {
     void ofTwoLikePlacesItTakesTheOneItReachesSooner() {
         shells.put("iron", 40, 0, 3);
         int near = shells.put("iron", 22, 0, 3);
-        CraneFetch fetch = CraneFetch.plan(new CraneDeck(SHAPE, field, shells), parked, Set.of(), new Goal(8, 17, Map.of(1, 0.0)), "iron");
+        CraneFetch fetch = CraneFetch.plan(new CraneDeck(SHAPE, field, shells), parked, Set.of(), new Goal(8, 17, Map.of(1, 0.0), false), shell -> shell.kind().equals("iron"));
         assertEquals(Map.of(1, near), fetch.took());
     }
 
@@ -130,13 +130,13 @@ class CraneFetchTest {
         shells.put("iron", 20, 1, 3);
         shells.put("iron", 44, -15, 3);
         Pose broken = new Pose(30, List.of(new CraneTrip.Hang(-10, 9, 0), new CraneTrip.Hang(0, 9, 0), new CraneTrip.Hang(12, 9, 1)));
-        CraneFetch fetch = CraneFetch.plan(new CraneDeck(SHAPE, field, shells), broken, Set.of(2), TRAYS, "iron");
+        CraneFetch fetch = CraneFetch.plan(new CraneDeck(SHAPE, field, shells), broken, Set.of(2), TRAYS, shell -> shell.kind().equals("iron"));
         assertEquals(Map.of(0, 2, 1, 1), fetch.took());
         Pose end = fetch.trip().at(fetch.trip().length());
         end.grabs().forEach(grab -> assertEquals(1, grab.shut()));
         assertEquals(8, end.grabs().get(2).y());
         fetch.took().values().forEach(shells::take);
-        assertEquals(1, CraneFetch.plan(new CraneDeck(SHAPE, field, shells), broken, Set.of(2), TRAYS, "iron").trip().stops().size());
+        assertEquals(1, CraneFetch.plan(new CraneDeck(SHAPE, field, shells), broken, Set.of(2), TRAYS, shell -> shell.kind().equals("iron")).trip().stops().size());
     }
 
     @Test
@@ -153,7 +153,7 @@ class CraneFetchTest {
     void itComesHomeOverWhatLiesThere() {
         shells.put("iron", 20, 0, 3);
         Pose loaded = new Pose(32, List.of(new CraneTrip.Hang(-7, 26, 0), new CraneTrip.Hang(0, 3, 1), new CraneTrip.Hang(7, 26, 0)));
-        CraneFetch fetch = CraneFetch.plan(new CraneDeck(SHAPE, field, shells), loaded, Set.of(1), new Goal(8, 17, Map.of(1, 0.0)), "iron");
+        CraneFetch fetch = CraneFetch.plan(new CraneDeck(SHAPE, field, shells), loaded, Set.of(1), new Goal(8, 17, Map.of(1, 0.0), false), shell -> shell.kind().equals("iron"));
         assertEquals(4 + CraneShape.GAP + SHAPE.feet(), fetch.trip().stops().getFirst().clear());
         clean(fetch);
     }
