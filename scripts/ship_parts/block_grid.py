@@ -683,6 +683,8 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts = [(((6.5 * p, 9.5 * p), (7.5 * p, 8.5 * p), full), tile), (((7.5 * p, 8.5 * p), (6.5 * p, 9.5 * p), full), tile)]
     elif (plain := b.kind.partition("[")[0]) in FURNITURE:
         parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, *(b.kind.partition(f"{word}=")[2].partition(",")[0].rstrip("]") for word in ("facing", "axis")))]
+    elif b.kind == "machine_foot":
+        parts = [((full, full, (0, 4 * p)), tile)]
     elif b.kind == "pearl_ladder":   # rungs alone, each let into the wall at both ends
         parts = [(box, tile) for z in (0, 4, 8, 12) for box in (((3 * p, 13 * p), (14 * p, 15 * p), (z * p, (z + 1) * p)), ((3 * p, 4 * p), (15 * p, 1), (z * p, (z + 1) * p)), ((12 * p, 13 * p), (15 * p, 1), (z * p, (z + 1) * p)))]
     elif b.kind in ("ladder", "iron_ladder", "rungs"):

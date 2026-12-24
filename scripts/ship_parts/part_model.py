@@ -52,10 +52,22 @@ Span = tuple[Sequence[float], Sequence[float]]
 
 
 class Look(NamedTuple):
-    """A material of the game: a block by its name and state, and the light it gives by itself, 0 to 15."""
+    """A material of the game: a block by its name and state, and the light it gives by itself, 0 to 15. With `tile` all its sides show
+    that texture instead, for metal without the frame that a single block has."""
 
     block: str
     light: int = 0
+    tile: str = ""
+
+
+class Sheet(NamedTuple):
+    """One drawing over a whole flat front, instead of a block's tile on every block. The front looks along y, and the drawing's own up is z."""
+
+    texture: str                 # by its name in the game
+    low: tuple[float, float]     # x and z of the corner of the mesh where it begins, at the lower left seen from -y
+    size: float                  # blocks it is wide and high
+    light: int = 0
+    clear: bool = False
 
 
 class Textures(Protocol):
@@ -228,14 +240,27 @@ def _unseen(faces: list[Face], solids: list[np.ndarray]) -> np.ndarray:
     return out
 
 
-def _tiled(mesh: BlockMesh, looks: Mapping[str, Look], textures: Textures) -> list[Face]:
+def _on_sheet(poly: np.ndarray, sheet: Sheet, name: str) -> Face:
+    """A face with its part of a drawing, in the game's axes."""
+    n = _normal(poly)
+    x, z = poly[:, GAME.index(0)], poly[:, GAME.index(2)]
+    uv = np.column_stack([x - sheet.low[0], sheet.low[1] + sheet.size - z]) / sheet.size
+    if abs(n[GAME.index(1)]) < (1 - 1e-6) * np.linalg.norm(n) or uv.min() < -1e-6 or uv.max() > 1 + 1e-6:
+        raise ValueError(f"the drawing of {name} is for a front that looks along y and lies inside it")
+    return Face(sheet.texture, sheet.light, poly, np.clip(uv, 0, 1))
+
+
+def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Textures) -> list[Face]:
     """All faces of a mesh in whole tiles, in the game's axes. A material that names a block needs no entry in `looks`."""
     if lost := [m for m in mesh.materials() if m not in looks and ":" not in m]:
         raise KeyError(f"no block of the game is named for {', '.join(map(repr, lost))}")
     out = []
     for m in mesh.materials():
         look = looks.get(m) or Look(m)
-        sides = textures.sides(look.block)
+        if isinstance(look, Sheet):
+            out += [_on_sheet(poly[np.r_[True, np.abs(np.diff(poly, axis=0)).max(1) > 1e-9]], look, m) for group in mesh.faces(m) for poly in group[..., GAME]]
+            continue
+        sides = {s: Side(look.tile, right, down) for s, (_, right, down) in SIDES.items()} if look.tile else textures.sides(look.block)
         for group in mesh.faces(m):
             for poly in group[..., GAME]:
                 for flat in _flat(poly):
@@ -414,7 +439,7 @@ def _short(name: str, root: str) -> str:
     return re.sub("[^a-z0-9]+", "_", name.removeprefix(root).strip().lower()) or "base"
 
 
-def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str, BlockMesh | Blocks], looks: Mapping[str, Look], textures: Textures, travel: Travel,
+def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str, BlockMesh | Blocks], looks: Mapping[str, Look | Sheet], textures: Textures, travel: Travel,
                boxes: Mapping[str, Sequence[Span]] | None = None, points: Mapping[str, tuple[str, Sequence[float]]] | None = None, mirrored: bool = False, most: int = MOST_FACES,
                untouched: Collection[str] = (), geared: Mapping[str, tuple[str, float | Sequence[tuple[float, float]]]] | None = None,
                things: Mapping[str, BlockMesh | Blocks] | None = None) -> PartModel:
@@ -460,7 +485,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         else:
             if inner := sorted({s for s in m.made if clear(s)}):
                 raise ValueError(f"{k} was made of blocks, {inner[0]} among them, and has no faces behind it: hand over the grid of blocks itself")
-            drawn[k], hiding[k] = m, _opaque(m, {s for s in m.materials() if (s in looks or ":" in s) and clear((looks.get(s) or Look(s)).block)})
+            drawn[k], hiding[k] = m, _opaque(m, {s for s in m.materials() if (s in looks or ":" in s) and (look.clear if isinstance(look := looks.get(s) or Look(s), Sheet) else clear(look.block))})
 
     def carrier(n: Node | None) -> str | None:
         while n is not None and n.name not in moves:
@@ -480,7 +505,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
 
     stands = [on(n, np.asarray(s, float).reshape(-1, 3)) for n in mine if carrier(n) == root and n.mesh for s in drawn[n.mesh].solids]
     out, known = PartModel(name, _numbers((0, min(s[:, 2].min() for s in stands) if stands else 0, 0))), {}
-    out.clear = {s.texture for b, yes in known_clear.items() if yes for s in textures.sides(b).values()}
+    out.clear = {s.texture for b, yes in known_clear.items() if yes for s in textures.sides(b).values()} | {s.texture for s in looks.values() if isinstance(s, Sheet) and s.clear}
     strange = [k for k in {**(boxes or {}), **{node: 0 for node, _ in (points or {}).values()}} if k not in here]
     if strange:
         raise KeyError(f"{', '.join(map(repr, strange))} is not on {root}")

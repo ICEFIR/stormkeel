@@ -52,6 +52,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "lantern": (HELD, {"hanging": _OFF} | _DRY),
     "chain": (HELD, {"axis": ("y", "x", "z")} | _DRY),
     "ladder": (HELD, _FLAT | _DRY),
+    "machine_foot": (PARTIAL, _FLAT),
     "fluid": (FLUID, {"level": ("0",)}),
     "still_water": (FLUID, {"axis": ("z", "x"), "look": ("plain", "faint", "glimmer", "bright", "gold")}),   # it would not run out, but a pond without a wall looks like jelly
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
@@ -178,6 +179,8 @@ def boxes(state: str) -> list[np.ndarray]:
     turns, arms = SIDES.index(way) if way in SIDES else 0, [(n, s[k]) for n, k in enumerate(SIDES) if s.get(k, "false") not in ("false", "none")]
     if kin == "cube" or "double" in (s.get("type"), s.get("side")):
         out = [(0, flat, flat, flat)]
+    elif kin == "machine_foot":
+        out = [(0, flat, flat, (0, 4))]
     elif kin == "slab":
         out = [(0, flat, flat, near)]
     elif kin == "upright":
@@ -293,6 +296,8 @@ class Placed:
     effects: dict[str, BlockMesh] = field(default_factory=dict)        # fire, smoke and light, by the node that draws it
     planned: int = 0                                                   # floors and walls inside that nobody has placed yet
     cap: int = CAP
+    feet: dict[Cell, tuple[str, tuple[float, float, float]]] = field(default_factory=dict)   # which machine a foot carries, and how far it stands off
+    carried: set[str] = field(default_factory=set)                     # the drawn parts that those machines show
 
 
 @dataclass
@@ -693,6 +698,9 @@ def check(ship: Placed) -> Report:
     return Report(ship.name, faults, notes, +shopping, total, standing, moving, len(ship.machines), ship.planned)
 
 
+FOOT = "neutron:machine_foot"
+
+
 def structure(ship: Placed) -> bytes:
     """The ship at rest as a Minecraft structure file, every state written in full. The game's south is -y here. What stands turned is
     not in it: the game has no place for that but a contraption."""
@@ -706,8 +714,12 @@ def structure(ship: Placed) -> bytes:
     ints = lambda v: many(3, [struct.pack(">i", i) for i in v])
     entry = lambda plain, state: named(8, "Name", text(plain)) + named(10, "Properties", b"".join(named(8, k, text(v)) for k, v in state) + b"\0") + b"\0"
     key = lambda s: (s[0], tuple(s[2].items()))
+    feet = {(x, z, -y - 1): foot for (x, y, z), foot in ship.feet.items()}
+    if lost := [c for c in feet if c not in at or at[c][0] != FOOT]:
+        raise ValueError(f"no foot stands at {lost[0]} to carry {feet[lost[0]][0]}")
+    held = lambda machine, shift: named(10, "nbt", named(8, "id", text(FOOT)) + named(8, "machine", text(machine)) + b"".join(named(5, f"shift_{a}", struct.pack(">f", v)) for a, v in zip("xyz", shift)) + b"\0")
     palette = {k: i for i, k in enumerate(sorted({key(s) for s in at.values()}))}
-    blocks = [named(9, "pos", ints([c[a] - low[a] for a in range(3)])) + named(3, "state", struct.pack(">i", palette[key(s)])) + b"\0" for c, s in sorted(at.items(), key=lambda b: b[0])]
+    blocks = [named(9, "pos", ints([c[a] - low[a] for a in range(3)])) + named(3, "state", struct.pack(">i", palette[key(s)])) + (held(*feet[c]) if c in feet else b"") + b"\0" for c, s in sorted(at.items(), key=lambda b: b[0])]
     root = named(3, "DataVersion", struct.pack(">i", 3955)) + named(9, "size", ints([max(c[a] for c in at) - low[a] + 1 for a in range(3)]))
     root += named(9, "palette", many(10, [entry(*k) for k in palette])) + named(9, "blocks", many(10, blocks)) + named(9, "entities", many(10, []))
     return gzip.compress(named(10, "", root + b"\0"), mtime=0)
