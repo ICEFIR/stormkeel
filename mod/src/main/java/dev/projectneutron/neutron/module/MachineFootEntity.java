@@ -106,6 +106,11 @@ public final class MachineFootEntity extends BlockEntity {
         return body.drawn(of, partial);
     }
 
+    /** Whether a part is there to be drawn, see {@link Machine#there}. */
+    public boolean shows(Machine of, int part) {
+        return body.shows(of, part);
+    }
+
     Matrix4f[] places(Machine of, Map<Integer, Double> values) {
         Matrix4f frame = frame(of);
         Matrix4f[] places = MachinePose.of(of, values);
@@ -137,7 +142,12 @@ public final class MachineFootEntity extends BlockEntity {
                 held.putIfAbsent(thing, hold);
             }
         });
-        held.forEach((thing, hold) -> out.put(thing, new Matrix4f(places[hold.by()]).mul(hold.way())));
+        Machine of = Machines.get(level, machine);
+        held.forEach((thing, hold) -> {
+            if (of != null && shows(of, hold.by())) {
+                out.put(thing, new Matrix4f(places[hold.by()]).mul(hold.way()));
+            }
+        });
         return out;
     }
 
@@ -316,11 +326,12 @@ public final class MachineFootEntity extends BlockEntity {
             if (!loads && !fires) {
                 continue;
             }
-            MachineGuns.Bore bore = gun.bore(places(of, run.at(of, moves(), fired, level.getGameTime())));
+            Map<Integer, Double> then = run.at(of, moves(), fired, level.getGameTime());
+            MachineGuns.Bore bore = gun.bore(places(of, then));
             if (loads) {
                 tell(true);
                 NeutronSimManager.getInstance().sound((ServerLevel) level, NativeSimBridge.SOUND_BREECH_LOCK, Ships.get().inWorld((ServerLevel) level, inLevel(bore.start())), 1.0f, 0.8f);
-            } else if (aground()) {
+            } else if (aground() && of.there(gun.breech().part(), then)) {
                 fire(gun, bore, fired.who());
             }
         }

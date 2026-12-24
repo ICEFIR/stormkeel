@@ -21,7 +21,7 @@ import org.joml.Vector3f;
  *
  * <p>All places count from the machine's origin, in blocks, everything at rest. A parent stands before its children in the list.
  */
-public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear, List<List<Box>> boxes, List<Thing> things, Map<String, Point> points) {
+public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear, List<List<Box>> boxes, List<Thing> things, Map<String, Point> points, List<List<Span>> spans) {
     private static final int MOST_BOXES = 512, MOST_PARTS = 256, MOST_CORNERS = 8192, LONGEST_NAME = 64, MOST_THINGS = 64, MOST_POINTS = 256;   // a client reads what a server sends
 
     /**
@@ -87,6 +87,31 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             }
             return new double[] {least, most};
         }
+    }
+
+    /** A part is there only while this joint stands at `from` or above it, and below `to`. */
+    public record Span(int joint, double from, double to) {
+        /** A value may be off by a hair after a long way. */
+        private static final double HAIR = 1e-6;
+
+        boolean holds(double value) {
+            return value >= from - HAIR && value < to - HAIR;
+        }
+    }
+
+    /**
+     * Whether a part is there: drawn, solid and able to do something. Else it still has its place, and what points at it or is geared to it goes on.
+     * What it carries is there only with it. This follows from the joints alone, so nobody has to be told of it.
+     *
+     * @param given as for {@link MachinePose#of}
+     */
+    public boolean there(int part, Map<Integer, Double> given) {
+        for (Span span : spans.get(part)) {
+            if (!span.holds(MachinePose.value(this, span.joint, given))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Refuses, by name, whatever could not be drawn or moved later. */
@@ -173,7 +198,36 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             if (json.has("clear")) {
                 json.getAsJsonArray("clear").forEach(e -> clear.add(e.getAsString()));
             }
-            return new Machine(id, vector(json, "foot"), List.copyOf(parts), Map.copyOf(geared), Set.copyOf(clear), boxes(index, parts), things(), points(index, parts));
+            return new Machine(id, vector(json, "foot"), List.copyOf(parts), Map.copyOf(geared), Set.copyOf(clear), boxes(index, parts), things(), points(index, parts), spans(index, parts));
+        }
+
+        /** For each part all that decides whether it is there, also what those above it hang on. */
+        private List<List<Span>> spans(Map<String, Integer> index, List<Part> parts) {
+            Map<Integer, Span> own = new HashMap<>();
+            if (json.has("shown")) {
+                json.getAsJsonObject("shown").entrySet().forEach(e -> own.put(of(index, e.getKey()), span(e.getKey(), e.getValue().getAsJsonArray(), index, parts)));
+            }
+            List<List<Span>> out = new ArrayList<>();
+            for (int part = 0; part < parts.size(); part++) {
+                List<Span> all = new ArrayList<>(part == 0 ? List.of() : out.get(parts.get(part).parent));
+                if (own.containsKey(part)) {
+                    all.add(own.get(part));
+                }
+                out.add(List.copyOf(all));
+            }
+            return List.copyOf(out);
+        }
+
+        private Span span(String name, JsonArray row, Map<String, Integer> index, List<Part> parts) {
+            check(row.size() == 2 || row.size() == 3, name + " is shown by a joint, from where on and, if it does not stay, up to where: " + row);
+            Part joint = parts.get(of(index, row.get(0).getAsString()));
+            check(joint.axis != null, name + " is shown by " + joint.name + ", which does not move");
+            check(!joint.endless(), name + " is shown by " + joint.name + ", which turns without end");
+            double from = exact(row.get(1)), to = row.size() == 3 ? exact(row.get(2)) : Double.POSITIVE_INFINITY;
+            check(from < to, name + " is shown from a value to a higher one, not " + row);
+            check(from <= joint.most, name + " is never shown: " + joint.name + " goes only to " + joint.most);
+            check(from >= joint.least && (row.size() == 2 || to <= joint.most), name + " is shown from " + from + " to " + to + ", but " + joint.name + " goes from " + joint.least + " to " + joint.most);
+            return new Span(of(index, row.get(0).getAsString()), from, to);
         }
 
         private Map<String, Point> points(Map<String, Integer> index, List<Part> parts) {

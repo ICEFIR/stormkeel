@@ -9,6 +9,7 @@ which mesh, where its hinge lies, and how it turns or slides. The same files ser
      "points": [{"name", "part", "at"}, ...],     muzzles and the like
      "clear":  [material, ...],                   what one sees through
      "geared": {part: [part it follows, times], or [part it follows, [[value there, value here], ...]]},
+     "shown":  {part: [joint, from], or [joint, from, to]},
      "things": [{"name", "mesh", "faces", "at": [x, y, z]}, ...]}      what parts carry for a time, such as a shell
 
 Hinges, axes, boxes and points count from the origin of the whole model, everything at rest; there nothing is turned, so a part is
@@ -17,7 +18,8 @@ axis stands still on its parent. A link that points at a place on another part h
 about that axis alone, and lies in its mesh as it does at rest. Turns are in degrees by the right-hand rule, slides in blocks. Axes are the game's: x east, y up, z south,
 the bow to the north. A geared part takes its value from the one it follows: times a number, or straight between the corners of a
 list, which repeats if it covers a whole turn of the other and ends as it began; nobody else drives it. The file never asks for a
-mirror image: it holds that as a mesh of its own. A thing's mesh counts from its middle, and `at` is where that lies when the thing
+mirror image: it holds that as a mesh of its own. A part in `shown`, with all it carries, is there only while that joint stands at `from` or above, and
+below `to`; the list is left out if there are none. A thing's mesh counts from its middle, and `at` is where that lies when the thing
 first appears in a sequence; the sequence file says who carries it from then on. The list is left out if there are none.
 """
 from __future__ import annotations
@@ -317,6 +319,7 @@ class PartModel:
     points: list[dict] = field(default_factory=list)
     clear: set[str] = field(default_factory=set)   # textures one sees through
     geared: dict[str, list] = field(default_factory=dict)
+    shown: dict[str, list] = field(default_factory=dict)
     things: list[dict] = field(default_factory=list)
 
     def drawn(self) -> int:
@@ -356,7 +359,8 @@ class PartModel:
         library = "".join(f"newmtl {name}\nKa {' '.join([shine(light)] * 3)}\nKd 1 1 1\nmap_Kd {texture}\n" for (texture, light), name in looks.items())
         rows = ",\n ".join(f'"{key}": [\n  ' + ",\n  ".join(json.dumps(r) for r in rows) + "\n ]" if rows else f'"{key}": []' for key, rows in (("parts", self.parts), ("boxes", self.boxes), ("points", self.points)))
         things = f',\n "things": {json.dumps(self.things)}' if self.things else ""
-        return {f"{self.name}.obj": "\n".join(lines) + "\n", f"{self.name}.mtl": library, f"{self.name}.json": f'{{"foot": {json.dumps(self.foot)},\n {rows},\n "clear": {json.dumps(sorted(n for (t, _), n in looks.items() if t in self.clear))},\n "geared": {json.dumps(self.geared)}{things}}}\n'}
+        shown = f',\n "shown": {json.dumps(self.shown)}' if self.shown else ""
+        return {f"{self.name}.obj": "\n".join(lines) + "\n", f"{self.name}.mtl": library, f"{self.name}.json": f'{{"foot": {json.dumps(self.foot)},\n {rows},\n "clear": {json.dumps(sorted(n for (t, _), n in looks.items() if t in self.clear))},\n "geared": {json.dumps(self.geared)}{shown}{things}}}\n'}
 
     def write(self, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
@@ -468,6 +472,22 @@ def _followers(geared: Mapping[str, tuple[str, float | Sequence[tuple[float, flo
     return out
 
 
+def _spans(shown: Mapping[str, tuple], joints: dict[str, Node], travel: Travel, root: str) -> dict[str, list]:
+    """When what is there, for the file."""
+    out = {}
+    for k, (joint, *span) in shown.items():
+        if joint not in joints:
+            raise KeyError(f"{k} cannot be shown by {joint}: {joint!r} is no joint of {root}")
+        n = joints[joint]
+        least, most = travel[n.travel]
+        if len(span) not in (1, 2) or not np.isfinite(span).all() or len(span) == 2 and not span[0] < span[1]:
+            raise ValueError(f"{k} is shown by {joint} from a value on, or from a value to a higher one, not {tuple(span)}")
+        if n.slide is None and most - least >= 360 or not least <= span[0] <= most or span[-1] > most:
+            raise ValueError(f"{k} is shown by {joint} at {tuple(span)}, but that goes from {least:g} to {most:g}" + (", without end" if n.slide is None and most - least >= 360 else ""))
+        out[_short(k, root)] = [_short(joint, root), *_numbers(np.array(span) * (1 if n.slide is None else np.linalg.norm(n.slide)))]
+    return out
+
+
 def _numbers(v: Sequence[float]) -> list[float]:
     return [round(float(x), 5) + 0.0 for x in v]
 
@@ -479,7 +499,8 @@ def _short(name: str, root: str) -> str:
 def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str, BlockMesh | Blocks], looks: Mapping[str, Look | Sheet], textures: Textures, travel: Travel,
                boxes: Mapping[str, Sequence[Span]] | None = None, points: Mapping[str, tuple[str, Sequence[float]]] | None = None, mirrored: bool = False, most: int = MOST_FACES,
                untouched: Collection[str] = (), geared: Mapping[str, tuple[str, float | Sequence[tuple[float, float]]]] | None = None,
-               things: Mapping[str, BlockMesh | Blocks] | None = None, upright: Mapping[str, np.ndarray] | None = None) -> PartModel:
+               things: Mapping[str, BlockMesh | Blocks] | None = None, upright: Mapping[str, np.ndarray] | None = None,
+               shown: Mapping[str, tuple[str, float] | tuple[str, float, float]] | None = None) -> PartModel:
     """The node `root` with everything on it as one model, its origin where that node stands.
 
     A mesh may also be a grid of placed blocks, which then looks as those blocks do in the game. Nodes that do not move are drawn as
@@ -487,7 +508,8 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
     in the axes of their own mesh; one that stands at an angle becomes the upright box round it. The drawn skin may stand out of them
     by `SLACK` at most, and by `FOOTING` where one can stand. Without any a part has one box round its mesh. What nobody ever touches,
     such as a high mast or a light, is named in `untouched`: it has no box, and the list says so. `geared` says of a joint which other
-    one it follows, in the values of the nodes: times a number, or by corners (value there, value here). `points` give a node and a
+    one it follows, in the values of the nodes: times a number, or by corners (value there, value here). `shown` names a joint and the values
+    from which on, and below which, a node is there with all it carries; such a node is a part of its own, also if it does not move. `points` give a node and a
     place on its mesh. `things` are what the parts carry for a time, each as a mesh that lies in the ship where the thing first appears,
     as `Sequence.loads` takes it. A model comes out as if its root were not mirrored, because a model that is its own mirror image serves both
     sides; `mirrored` keeps the mirror image. `upright` gives for a mesh that leans the turn that sets it square to its tiles."""
@@ -504,7 +526,9 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
     world = world_matrices(list(nodes), {})
     turn = np.eye(3) if mirrored else np.linalg.inv(world[root][:3, :3])
     here = {n.name: np.block([[turn @ world[n.name][:3, :3], (turn @ (world[n.name][:3, 3] - world[root][:3, 3]))[:, None]], [np.zeros((1, 3)), 1]]) for n in mine}
-    moves = {n.name for n in mine if n.name == root or n.travel or n.aim}
+    if absent := [k for k in shown or {} if k not in here or k == root]:
+        raise KeyError(f"{root} carries all and is always there" if absent[0] == root else f"{absent[0]!r} is not on {root}")
+    moves = {n.name for n in mine if n.name == root or n.travel or n.aim or n.name in (shown or {})}
     drawn, hiding, known_clear = {}, {}, {}
 
     def clear(block: str) -> bool:
@@ -531,7 +555,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
 
     def stiff() -> set[str]:
         """Links that point at a place on the very part they stand on: they never move against it."""
-        return {n.name for n in mine if n.name in moves and n.name != root and n.aim in here and carrier(by[n.aim]) == carrier(by[n.parent])}
+        return {n.name for n in mine if n.name in moves and n.name != root and n.name not in (shown or {}) and n.aim in here and carrier(by[n.aim]) == carrier(by[n.parent])}
 
     while still := stiff():   # one may stand on another
         moves -= still
@@ -613,6 +637,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
     if len({p["name"] for p in out.parts}) < len(out.parts):
         raise ValueError(f"two parts of {root} get the same name in the file")
     out.geared = _followers(geared or {}, {n.name: n for n in mine if n.name in moves and n.travel and n.name != root}, root)
+    out.shown = _spans(shown or {}, {n.name: n for n in mine if n.name in moves and n.travel and n.name != root}, travel, root)
     for label, (node, at) in (points or {}).items():
         n = by[node]
         out.points.append({"name": label, "part": _short(carrier(n), root), "at": _numbers((on(n, np.array(at, float)) + here[carrier(n)][:3, 3])[list(GAME)])})

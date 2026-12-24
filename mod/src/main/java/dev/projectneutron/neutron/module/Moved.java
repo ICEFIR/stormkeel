@@ -179,7 +179,16 @@ public final class Moved {
     }
 
     /** Boxes that go together, from one place to the next. Of a gun each part is one of these: the house, the cradle, every barrel. */
-    public record Moving(List<AABB> boxes, Pose from, Pose to) {
+    public record Moving(List<AABB> boxes, Pose from, Pose to, boolean appears) {
+        public Moving(List<AABB> boxes, Pose from, Pose to) {
+            this(boxes, from, to, false);
+        }
+
+        /** What was not there a moment ago. It comes from nowhere, so it pushes nobody, and cannot come while somebody is in its place. */
+        static Moving appears(List<AABB> boxes, Pose at) {
+            return new Moving(boxes, at, at, true);
+        }
+
         double farthest() {
             double far = 0;
             for (AABB box : boxes) {
@@ -208,7 +217,7 @@ public final class Moved {
     /** The same for somebody who has jumped from the part `from` and goes along with it in the air. */
     static @Nullable Vec3 carry(World world, List<Moving> parts, AABB person, @Nullable Moving from) {
         double far = parts.stream().mapToDouble(Moving::farthest).max().orElse(0);
-        if (!(far <= FARTHEST)) {
+        if (!(far <= FARTHEST) || parts.stream().anyMatch(part -> part.appears && cuts(part.to.of(part.boxes), person))) {
             return null;   // also what is no number
         }
         int bits = (int) Math.ceil(far / STRIDE);   // a quick slide would jump over somebody

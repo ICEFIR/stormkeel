@@ -69,7 +69,9 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         int all = places.length + faces.machine().things().size();
         Seen[] seen = SEEN.compute(foot, (f, was) -> was != null && was.length == all ? was : new Seen[all]);
         for (int i = 0; i < places.length; i++) {
-            draw(foot, seen, i, faces.shape(i), places[i], pose, buffers);
+            if (foot.shows(faces.machine(), i)) {
+                draw(foot, seen, i, faces.shape(i), places[i], pose, buffers);
+            }
         }
         foot.thingsAt(places, tick).forEach((thing, place) -> draw(foot, seen, places.length + thing, faces.shapeOfThing(thing), place, pose, buffers));   // numbered behind the parts
     }
