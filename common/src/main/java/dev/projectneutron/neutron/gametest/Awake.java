@@ -12,7 +12,9 @@ import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.fml.util.ObfuscationReflectionHelper;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
@@ -23,14 +25,15 @@ import java.util.function.BooleanSupplier;
  */
 public final class Awake {
     private static final long PATIENCE = TimeUnit.SECONDS.toNanos(30);
-    /** Tests that are stopped by hand never say that they are over. So a hold ends by itself after twice the ticks of the longest test. */
-    private static final TicketType<Long> TICKET = TicketType.create("neutron_game_test", Long::compare, 24_000);
+    private static final TicketType<Long> TICKET = TicketType.create("neutron_game_test", Long::compare);
     private static final int TICKS = 2;   // the distance at which everything in the chunk itself ticks
 
     /** So many blocks round the room of every test run by themselves. */
     public static final int AROUND = 64;
 
     private static long tickets;
+    /** What is held now, by ticket, and how to let go of it. */
+    private static final Map<Long, Runnable> HELD = new HashMap<>();
 
     private Awake() {}
 
@@ -44,8 +47,19 @@ public final class Awake {
         List<ChunkPos> chunks = ChunkPos.rangeClosed(new ChunkPos(from), new ChunkPos(to)).toList();
         long ticket = tickets++;
         chunks.forEach(chunk -> level.getChunkSource().addRegionTicket(TICKET, chunk, TICKS, ticket, true));
-        whenOver(test, () -> chunks.forEach(chunk -> level.getChunkSource().removeRegionTicket(TICKET, chunk, TICKS, ticket, true)));
+        HELD.put(ticket, () -> chunks.forEach(chunk -> level.getChunkSource().removeRegionTicket(TICKET, chunk, TICKS, ticket, true)));
+        whenOver(test, () -> {
+            if (HELD.remove(ticket) instanceof Runnable release) {
+                release.run();
+            }
+        });
         return chunks;
+    }
+
+    /** All tests have been stopped, and none of them will say so. */
+    public static void letGo() {
+        HELD.values().forEach(Runnable::run);
+        HELD.clear();
     }
 
     /** For every test as its room is made. @return whether all land around it runs by now */

@@ -4,8 +4,6 @@ import dev.projectneutron.neutron.gametest.Awake;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestRunner;
-import net.minecraft.server.level.ServerLevel;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -28,21 +26,18 @@ abstract class GameTestInfoMixin {
     private static final long NEUTRON$PATIENCE = TimeUnit.MINUTES.toNanos(2);
 
     @Shadow
-    @Final
-    private ServerLevel level;
-    @Shadow
     private long startTick;
     @Unique
     private BooleanSupplier neutron$runs;
     @Unique
-    private long neutron$since;
+    private int neutron$waited;
     @Unique
     private long neutron$end;
 
     @Inject(method = "prepareTestStructure", at = @At("RETURN"))
     private void neutron$wake(CallbackInfoReturnable<GameTestInfo> info) {
         neutron$runs = Awake.around((GameTestInfo) (Object) this);
-        neutron$since = level.getGameTime();
+        neutron$waited = 0;
         neutron$end = System.nanoTime() + NEUTRON$PATIENCE;
     }
 
@@ -53,15 +48,17 @@ abstract class GameTestInfoMixin {
         }
         boolean runs = neutron$runs.getAsBoolean();
         if (!runs && System.nanoTime() - neutron$end < 0) {
+            neutron$waited++;
             info.cancel();
             return;
         }
         neutron$runs = null;
-        startTick += level.getGameTime() - neutron$since; // a test that is run again in its old room has a clock already, and waiting is no part of its time
-        if (!runs) { // as its first step, so that all who wait for its end hear of it
-            ((GameTestInfo) (Object) this).setRunAtTickTime(0, () -> {
-                throw new GameTestAssertException("the land round this test does not wake up");
-            });
+        startTick += neutron$waited; // a test that is run again in its old room has a clock already, and waiting is no part of its time
+        if (!runs) { // it ends here, without having begun, and all who wait for its end hear of it
+            GameTestInfo test = (GameTestInfo) (Object) this;
+            test.fail(new GameTestAssertException("the land round this test does not wake up"));
+            test.getListeners().forEach(listener -> listener.testFailed(test, runner));
+            info.cancel();
         }
     }
 }
