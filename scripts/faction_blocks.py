@@ -768,6 +768,12 @@ def white_ceramic() -> Tile:
 GOLD_LINE = {"g": rgba((0.89, 0.77, 0.47)), "f": rgba((0.64, 0.56, 0.35))}
 
 
+def soft_ceramic() -> Tile:
+    """The same plate a little greyer, for a few quiet fields on a wide white deck."""
+    rows, inks = white_ceramic()
+    return Tile(rows, {k: (*(round(v * 0.92) for v in ink[:3]), ink[3]) for k, ink in inks.items()})
+
+
 def coarse_ceramic() -> Tile:
     """The white plate in the 16 pixels of the glass that it frames, until that glass is drawn anew. Large and glazed, with clipped corners; four of them leave a small diamond."""
     g = Grid().plate((0, 16), (0, 16)).dots("b", (0, 0), (14, 0), (0, 14), (14, 14)).dots("e", (1, 1))
@@ -1457,6 +1463,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "ceramic_plain": lambda: solid(Grid(), "ceramic", CERAMIC),
         "conduit_bed": conduit_bed,
         "coarse_ceramic": coarse_ceramic,
+        "soft_ceramic": soft_ceramic,
         "crystal_blade_bud": lambda: crystal_blade("bud"),
         "crystal_blade_foot": lambda: crystal_blade("foot"),
         "crystal_blade_shaft": lambda: crystal_blade("shaft"),
