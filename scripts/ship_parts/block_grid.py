@@ -7,7 +7,7 @@ faces its low side.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Container
+from collections.abc import Callable, Container
 from functools import lru_cache
 import re
 from typing import NamedTuple
@@ -16,6 +16,7 @@ import numpy as np
 
 from block_meshes import BLADE, FITTINGS, PIECES
 from ship_parts.furniture import FURNITURE, fills
+from ship_parts import forge_windows
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
 from ship_parts.forge_lava import LOOKS, Look
@@ -112,6 +113,9 @@ KINDS: dict[str, Kind] = {
     "clearglass": Kind("clearglass", "neutron:clearglass"),   # where one has to see what happens outside
     "amberglass": Kind("amberglass", "neutron:amberglass", other="neutron:amberglass_pane"),   # window glass; one frame runs round a whole window
     "cyan": Kind("cyan", "neutron:quenchglass[axis=?]"),
+    "heat_glass": Kind("amberglass", "neutron:heat_glass[axis=?]"),   # before a forge; one looks through it along its facing, and its panes and bars follow from the blocks beside it
+    "kindled_glass": Kind("window", "neutron:kindled_heat_glass[axis=?]"),   # the same with an amber sheet in it, for windows with nothing behind
+    "forge_frame": Kind("iron_dk", "neutron:forge_frame[axis=?]"),   # round both; it turns to the glass by itself
     "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
     "sign": Kind("sign", "neutron:ember_line[glow=dark]"),   # a great rune at rest, and in use
     "sign_lit": Kind("sign_lit", "neutron:ember_line[glow=lit]"),
@@ -124,6 +128,7 @@ KINDS: dict[str, Kind] = {
     "shutter": Kind("timber", other="minecraft:spruce_trapdoor"),
     "lantern": Kind("lamp", other="minecraft:lantern"),
     "chain": Kind("chain", other="minecraft:chain"),
+    "dark_iron_chain": Kind("iron_dk", other="neutron:dark_iron_chain"),
     "ladder": Kind("timber", other="minecraft:ladder[facing=?]"),   # it looks away from the wall it hangs on, and so do ours
     "iron_ladder": Kind("iron_dk", other="neutron:dark_iron_ladder[facing=?]"),
     "pearl_ladder": Kind("ivory_hi", other="neutron:pearl_ladder[facing=?]"),
@@ -212,7 +217,7 @@ def _whole(b: Block) -> bool:
     return b.shape == "cube" and b.kind not in PONDS
 
 
-CLEAR = {"amberglass", "clearglass", "faeglass"}   # whole blocks one sees through: what stands behind them is drawn
+CLEAR = {"amberglass", "clearglass", "faeglass", "heat_glass"}   # whole blocks one sees through: what stands behind them is drawn
 AIR = Block("air", "none")   # a cell that was emptied on purpose: no cube, so nothing takes it for a block to stand on
 
 
@@ -343,7 +348,8 @@ class Blocks:
         """Every placed block as written in a command, with the state that looks the way it is drawn.
 
         Refused when the game has no such block or state."""
-        return {c: real(_state(b, self.links(c))) for c, b in self.cells.items() if b is not AIR}
+        windows = self._windows()   # each once, not anew for every block of it
+        return {c: real(_state(b, windows.get(c, {}) if b.kind in PANES or b.kind == "forge_frame" else self.links(c))) for c, b in self.cells.items() if b is not AIR}
 
     def solid(self, cell: Cell) -> bool:
         """Whether a whole block stands there; a pond is none."""
@@ -408,6 +414,8 @@ class Blocks:
     def links(self, cell: Cell) -> dict[str, str]:
         """What the game itself decides for a block from its neighbours: arms of walls, fences and bars, corners of stairs."""
         b = self._at(cell)
+        if b.kind in PANES or b.kind == "forge_frame":
+            return self._windows().get(cell, {})
         if b.shape == "stairs":
             return {"shape": self._bend(cell, b)}
         if b.shape == "corner":   # a corner that was asked for
@@ -428,6 +436,21 @@ class Blocks:
         else:
             up = self._covers(above, None)
         return out | {"up": "true" if up else "false"}
+
+    def _windows(self) -> dict[Cell, dict[str, str]]:
+        """What the state of heat glass and of the frames round it says, by the rule in `forge_windows`, as when a player lays the window."""
+        walls: dict[tuple[bool, int], dict[forge_windows.At, Cell]] = {}
+        for (x, y, z), b in self.cells.items():
+            if b.kind in PANES or b.kind == "forge_frame":   # as seen from the front of its wall: to the right is east, or south where one looks from west to east
+                side = b.facing in (EAST, WEST)
+                walls.setdefault((side, x if side else y), {})[-y if side else x, -z] = (x, y, z)
+        out: dict[Cell, dict[str, str]] = {}
+        for wall in walls.values():
+            kind = {at: self.cells[cell].kind for at, cell in wall.items()}
+            panes, beams = forge_windows.lay({at: k for at, k in kind.items() if k in PANES}, {at for at, k in kind.items() if k not in PANES})
+            out |= {wall[at]: {k: str(v).lower() for k, v in pane._asdict().items()} for at, pane in panes.items()}
+            out |= {wall[at]: {"opening": side, "plate": plate} for at, (side, plate) in beams.items()}
+        return out
 
     def _at(self, cell: Cell) -> Block:
         return self.cells.get(cell, AIR)
@@ -498,7 +521,10 @@ class Blocks:
             return not b.top and f != b.facing
         if b.shape == "wall" or reaches(b):
             return f is None or COMPASS[f] in self.links(cell)
-        return f is None and (b.kind == "chain" or b.kind == "lantern" and not b.top)
+        return f is None and (b.kind in ("chain", "dark_iron_chain") or b.kind == "lantern" and not b.top)
+
+
+PANES = ("heat_glass", "kindled_glass")
 
 
 COMPASS = ("south", "east", "north", "west")  # game names of SOUTH, EAST, NORTH and WEST
@@ -557,7 +583,7 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s |= {"facing": COMPASS[b.facing], "half": "top" if b.kind == "grate" else "bottom"}
     elif b.kind == "lantern":
         s["hanging"] = "true" if b.top else "false"
-    elif b.kind == "chain":
+    elif b.kind in ("chain", "dark_iron_chain"):
         s["axis"] = "y"
     if s.pop("back", ""):   # a creeper: it holds on to the block behind it
         s[COMPASS[(b.facing + 2) % 4]] = "true"
@@ -706,6 +732,9 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts = [((full, full, (0, 14 * p)), tile)]
     elif b.kind == "chain":
         parts = [(((6.5 * p, 9.5 * p), (7.5 * p, 8.5 * p), full), tile), (((7.5 * p, 8.5 * p), (6.5 * p, 9.5 * p), full), tile)]
+    elif b.kind == "dark_iron_chain":   # two links, crossed, as `building_blocks._chain` has them
+        side, mid = ((3.5 * p, 6.5 * p), (9.5 * p, 12.5 * p)), (6.5 * p, 9.5 * p)
+        parts = [((x, mid, (0, 10 * p)), tile) for x in side] + [((mid, y, z), tile) for y in side for z in ((8 * p, 1), (0, 2 * p))] + [((mid, mid, z), tile) for z in ((0, 3 * p), (7 * p, 11 * p), (15 * p, 1))]
     elif (plain := b.kind.partition("[")[0]) in FURNITURE:
         parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, *(b.kind.partition(f"{word}=")[2].partition(",")[0].rstrip("]") for word in ("facing", "axis")))]
     elif b.kind == "machine_foot":

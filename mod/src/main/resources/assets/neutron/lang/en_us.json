@@ -380,9 +380,13 @@
   "neutron.missile_nest.reloading": "Nest is cycling",
   "neutron.missile_nest.aboard": "This ground nest does not fire aboard a ship yet",
   "neutron.missile_nest.refused": "Target unreachable or launch refused",
+  "block.neutron.heat_glass": "Heat Glass",
+  "block.neutron.kindled_heat_glass": "Kindled Heat Glass",
+  "block.neutron.forge_frame": "Forge Frame",
   "block.neutron.bare_blue_light_band": "Bare Blue Light Band",
   "block.neutron.round_rim": "Round Rim",
   "block.neutron.round_steps": "Round Steps",
   "block.neutron.round_foot": "Round Foot",
-  "block.neutron.still_model": "Still Models"
+  "block.neutron.still_model": "Still Models",
+  "block.neutron.dark_iron_chain": "Dark Iron Chain"
 }
