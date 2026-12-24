@@ -331,14 +331,14 @@ def amberglass(joined: int, framed: bool = True, inks: dict[str, tuple[RGB, floa
 
 
 def clearglass(joined: int) -> Tile:
-    """Glass one looks through as through nothing: no colour, only the thin bronze rim of the whole window, and in its upper left corner a faint stroke of light."""
+    """Glass one looks through as through nothing: no colour, only the thin rim of the whole window in two tones of bronze, and in its upper left corner a faint stroke of light."""
     g = Grid("-", 32)
     for y in range(32):
         for x in range(32):
             depth = _edge(255 if joined == 16 else joined, x, y, 32)[0]
             stroke = not joined & 0b1001 and abs(x - y) <= 13 and x + y in (30, 31, 32, 36)
             g.dots("c" if depth == 0 else "b" if depth == 1 else "r" if stroke else "-", (x, y))
-    return Tile(g.rows(), {"b": rgba(BASE["bronze_dark"]), "c": rgba(BASE["umber_bronze"]), "r": rgba((1.0, 0.97, 0.92), 0.12), "-": (255, 255, 255, 0)})
+    return Tile(g.rows(), {"b": rgba(BASE["bronze"]), "c": rgba(BASE["bronze_dark"]), "r": rgba((1.0, 0.97, 0.92), 0.12), "-": (255, 255, 255, 0)})
 
 
 # A winding by its five steps, off, rising and at the shot: the blue at both edges, and the middle.
