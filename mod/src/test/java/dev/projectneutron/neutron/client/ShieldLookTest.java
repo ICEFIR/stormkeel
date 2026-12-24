@@ -47,28 +47,43 @@ class ShieldLookTest {
         assertFalse(look.isSeen(FAE, 2.01f + ShieldLook.FADES));
     }
 
+    /** Four are seen at once, and each ends by itself. Many small ones do not wipe out a heavy one. */
     @Test
-    void theLastTwoHitsAreSeenAndEndByThemselves() {
+    void theNewestHitsAreSeenButAHeavyOneStays() {
         ShieldLook look = new ShieldLook(FULL, false, 0);
-        assertEquals(1.0f, look.age(0, 0));
-        look.hit(new Vector3f(2, 0, 0), 1);
-        look.hit(new Vector3f(0, 0, 3), 1.5f);
-        look.hit(new Vector3f(), 1.6f); // from nowhere
+        assertEquals(-1.0f, look.told(0, 0));
+        look.hit(new Vector3f(2, 0, 0), 1.0f, 1);
+        look.hit(new Vector3f(), 1.0f, 1.1f); // from nowhere
+        for (int i = 0; i < 10; i++) {
+            look.hit(new Vector3f(0, 0, 3), 0.2f, 1.2f + 0.02f * i);
+        }
         assertEquals(new Vector3f(0, 0, 1), look.towards(0));
-        assertEquals(new Vector3f(1, 0, 0), look.towards(1));
-        assertTrue(look.age(0, 1.6f) < look.age(1, 1.6f));
-        assertEquals(1.0f, look.age(0, 1.51f + ShieldLook.GLOWS));
+        assertEquals(new Vector3f(1, 0, 0), look.towards(ShieldLook.HITS - 1));
+        assertEquals(16 * 63 + 0.5f, look.told(ShieldLook.HITS - 1, 1.5f), 1.0e-3);
+        assertEquals(-1.0f, look.told(0, 1.5f + ShieldWave.lasts(0.2f)));
+        assertTrue(look.told(ShieldLook.HITS - 1, 1.5f + ShieldWave.lasts(0.2f)) > 0.0f);
+        assertEquals(-1.0f, look.told(ShieldLook.HITS - 1, 1.01f + ShieldWave.lasts(1.0f)));
     }
 
     /** Told is only the way from the middle. The ring begins on the shield in that direction. */
     @Test
     void aHitIsShownWhereItWas() {
         ShieldLook look = new ShieldLook(FULL, false, 0);
-        look.hit(new Vector3f(30, 6, 5), 1);
+        look.hit(new Vector3f(30, 6, 5), 0.5f, 1);
         ShieldBody oval = new ShieldBody(new Vec3(3, 1, 0), new Vec3(40, 12, 15));
         Dome dome = new Dome(1, 0L, BlockPos.ZERO, oval, 0, ShieldPeople.FAE, FULL);
         Vec3 on = Placed.of(look, dome, new Vec3(0, 0, 90), dome.middle(), new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)).hit(0);
         assertEquals(0.0, oval.gap(on.add(oval.middle())), 1.0e-5);
         assertEquals(0.0, on.normalize().distanceTo(new Vec3(30, 6, 5).normalize()), 1.0e-6);
+    }
+
+    /** A hit runs the same way over all of them; only the humans' light leaves a trail. All three can be told apart by their colour. */
+    @Test
+    void eachPeopleHasItsOwnLight() {
+        ShieldStyle human = ShieldStyle.of(ShieldPeople.HUMAN, 0);
+        ShieldStyle dwarf = ShieldStyle.of(ShieldPeople.DWARF, 0);
+        assertTrue(human.trail() > FAE.trail() && human.trail() > dwarf.trail());
+        assertTrue(human.rest() < FAE.rest() && human.rim() < FAE.rim(), "at rest it is hardly there");
+        assertTrue(FAE.colour()[2] > FAE.colour()[0] && human.colour()[1] > dwarf.colour()[1] + 0.2f, "cyan, sun gold and ember");
     }
 }

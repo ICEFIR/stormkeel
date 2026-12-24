@@ -9,8 +9,6 @@ out vec4 painted;
 
 const int RUNE[11] = int[11](511, 511, 16, 124, 68, 84, 68, 124, 16, 511, 511); // a square between two hammer heads, nine places each, the same from all sides
 
-float hill(float x) { return exp(-x * x); }
-
 // How far inside its outline.
 float inside() {
     vec2 corners[6] = vec2[6](a.xy, a.zw, b.xy, b.zw, c.xy, c.zw);
@@ -37,7 +35,7 @@ void main() {
         ivec2 i = ivec2(floor(vec2(p.x, -p.y) / (2.1 * s.y) + vec2(4.5, 5.5)));
         float rune = i.x >= 0 && i.x < 9 && i.y >= 0 && i.y < 11 && (RUNE[i.y] >> i.x & 1) == 1 ? 1.0 : 0.0;
         dense = (0.29 * line + 0.17 * melt + 0.060) * bright
-            + line * (0.50 * lit + 0.22 * near) + lit * (0.20 * melt + 0.24 * flow + 0.06) + 0.05 * near * melt + rune * 0.88 * lit;
+            + line * (0.50 * lit + 0.45 * near) + lit * (0.20 * melt + 0.24 * flow + 0.06) + 0.16 * near * melt + rune * 0.88 * lit;
         glow = clamp(line * (0.42 + 0.48 * lit) + rune * 0.90 * lit, 0.0, 1.0);
     }
     // Those beyond the ship show their backs and stand back.

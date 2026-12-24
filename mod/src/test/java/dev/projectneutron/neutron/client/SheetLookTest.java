@@ -7,6 +7,10 @@ import dev.projectneutron.neutron.sim.ShieldSheets;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.IntStream;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,23 +45,50 @@ class SheetLookTest {
         }
     }
 
-    /** The one that is hit glows, those beside it a little, and it swings back to its place. */
+    /** One after the other, the nearest first, and weaker the farther away. */
+    @Test
+    void aHeavyHitRunsOnOverTheSheetsRoundIt() {
+        SheetLook look = new SheetLook(0.0f);
+        ShieldSheets.Sheet sheet = SHEETS.all().get(ONE);
+        look.hit(Hit.on(7, ShieldBody.ofSheets(Vec3.ZERO, SHEETS.size()), ONE, sheet.middle(), 1.0f), SHEETS, 1.0f);
+        List<Integer> others = IntStream.range(0, ShieldSheets.COUNT).filter(i -> i != ONE).boxed().sorted(Comparator.comparingDouble(i -> SHEETS.all().get(i).middle().distanceTo(sheet.middle()))).toList();
+        float before = 1.0f;
+        float brighter = look.lit(ONE, 1.2f);
+        for (int other : others.subList(0, 12)) {
+            float comes = before;
+            while (look.near(SHEETS, other, comes) == 0.0f) {
+                comes += 0.01f;
+                assertTrue(comes < 5.0f, "the wave must come to " + other);
+            }
+            float most = 0.0f;
+            for (float time = comes; time < comes + 1.3f; time += 0.02f) {
+                most = Math.max(most, look.near(SHEETS, other, time));
+            }
+            assertTrue(most > 0.1f && most <= brighter, other + " glows with " + most + " after one with " + brighter);
+            double away = SHEETS.all().get(other).middle().distanceTo(sheet.middle());
+            assertEquals(away / ShieldWave.speed(1.0f), comes - 1.0f, 0.05, "it runs in every direction equally fast");
+            before = comes - 0.02f;
+            brighter = most + 0.01f;
+        }
+    }
+
+    /** The one that is hit glows, a light blow spares those beside it, and it swings back to its place. */
     @Test
     void aHitLightsTheSheetItWasOn() {
         SheetLook look = new SheetLook(0.0f);
         ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, SHEETS.size());
         ShieldSheets.Sheet sheet = SHEETS.all().get(ONE);
-        Hit hit = Hit.on(7, body, ONE, sheet.middle().add(sheet.right().scale(0.25 * sheet.width())).add(sheet.up().scale(-0.25 * sheet.height())), 0.5f);
+        Hit hit = Hit.on(7, body, ONE, sheet.middle().add(sheet.right().scale(0.25 * sheet.width())).add(sheet.up().scale(-0.25 * sheet.height())), 0.3f);
         assertEquals(ONE, hit.sheet());
+        assertEquals(0.0, hit.place(SHEETS).distanceTo(sheet.middle().add(sheet.right().scale(0.25 * sheet.width())).add(sheet.up().scale(-0.25 * sheet.height()))), 1.0);
         assertEquals(0.25, hit.y(), 0.01);
         assertEquals(-0.25, hit.z(), 0.01);
         assertEquals(0.0f, look.lit(ONE, 1.0f));
-        look.hit(hit, 1.0f);
-        assertTrue(look.lit(ONE, 1.2f) > 0.9f && look.lit(ONE - 1, 1.2f) == 0.0f);
-        assertTrue(look.near(SHEETS, ONE - 1, 1.2f) > 0.3f && look.near(SHEETS, ONE, 1.2f) == 0.0f);
-        assertTrue(away(look, ONE, 1.2f) > 1.0);
-        assertEquals(0.0f, look.lit(ONE, 1.0f + ShieldLook.GLOWS));
-        assertEquals(0.0, away(look, ONE, 1.0f + ShieldLook.GLOWS));
+        look.hit(hit, SHEETS, 1.0f);
+        assertTrue(look.lit(ONE, 1.2f) > 0.5f && look.lit(ONE - 1, 1.2f) == 0.0f);
+        assertTrue(look.near(SHEETS, ONE - 1, 1.2f) == 0.0f && away(look, ONE, 1.2f) > 1.0);
+        assertEquals(0.0f, look.lit(ONE, 3.0f));
+        assertEquals(0.0, away(look, ONE, 3.0f));
     }
 
     /** With a shader pack the sheets are drawn by hand, without the shader. */

@@ -24,7 +24,7 @@ final class ShieldByHand {
         Vec3 half = shield.body().half();
         Vec3[] hits = new Vec3[ShieldLook.HITS]; // those that still show
         for (int hit = 0; hit < hits.length; hit++) {
-            hits[hit] = look.age(hit, now) < 1.0f ? shield.hit(hit) : null;
+            hits[hit] = look.told(hit, now) < 0.0f ? null : shield.hit(hit);
         }
         for (int i = 0; i < ALONG; i++) {
             for (int k = 0; k < ROUND; k++) {
@@ -35,14 +35,11 @@ final class ShieldByHand {
                     Vec3 place = on.multiply(half);
                     Vec3 outward = on.multiply(1.0 / half.x, 1.0 / half.y, 1.0 / half.z).normalize();
                     double slant = Math.abs(outward.dot(place.subtract(shield.eye()).normalize()));
-                    double dense = light * (shield.style().rest() + shield.style().rim() * hill(slant / 0.30));
+                    double dense = light * (shield.style().rest() + shield.style().rim() * ShieldWave.hill(slant / 0.30));
                     for (int hit = 0; hit < hits.length; hit++) {
-                        if (hits[hit] == null) {
-                            continue;
+                        if (hits[hit] != null) { // wider than on the graphics card, as there are fewer places here
+                            dense += hitLight * look.light(hit, place.distanceTo(hits[hit]), 0.07 * shield.body().reach(), now);
                         }
-                        float age = look.age(hit, now);
-                        double away = place.distanceTo(hits[hit]) / shield.body().reach();
-                        dense += hitLight * (1.0 - age) * 0.5 * hill((away - 0.05 - 0.30 * age) / 0.07);
                     }
                     put(out, toCamera, place, shield.style().colour(), dense * 0.5); // both sides are seen
                 }
@@ -97,10 +94,6 @@ final class ShieldByHand {
         put(out, pose, seen.place(x1, y0), colour, dense);
         put(out, pose, seen.place(x1, y1), colour, dense);
         put(out, pose, seen.place(x0, y1), colour, dense);
-    }
-
-    private static double hill(double x) {
-        return Math.exp(-x * x);
     }
 
     private static void put(VertexConsumer out, Matrix4f toCamera, Vec3 place, float[] colour, double dense) {

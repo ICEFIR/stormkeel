@@ -15,6 +15,7 @@ public final class CombatClient {
         CombatNetworking.registerShieldsHandler(ShieldDomes::accept);
         NeoForge.EVENT_BUS.addListener(ShieldDomes::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(ShieldDomes::onClientLoggingOut);
+        NeoForge.EVENT_BUS.addListener(ShieldBlows::onCameraAngles);
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> Ships.get().forgetAll());
         DeckGunRenderer.register(modEventBus);
         NeoForge.EVENT_BUS.addListener(DeckGunRenderer::onAttackKey);

@@ -32,8 +32,8 @@ final class InstancedLight {
         this.corners = corners.position() / 3;
         floats = Arrays.stream(inputs).sum();
         data = BufferUtils.createFloatBuffer(64 * floats);
-        attach(GL33C.GL_VERTEX_SHADER, text(name + ".vsh"));
-        attach(GL33C.GL_FRAGMENT_SHADER, text(name + ".fsh"));
+        attach(GL33C.GL_VERTEX_SHADER, withWave(name + ".vsh"));
+        attach(GL33C.GL_FRAGMENT_SHADER, withWave(name + ".fsh"));
         GL33C.glLinkProgram(program);
         if (GL33C.glGetProgrami(program, GL33C.GL_LINK_STATUS) == 0) {
             throw new IllegalStateException(GL33C.glGetProgramInfoLog(program));
@@ -55,7 +55,13 @@ final class InstancedLight {
         GL33C.glBindBuffer(GL33C.GL_ARRAY_BUFFER, 0);
     }
 
-    private static String text(String file) {
+    /** All of them know the wave that a hit makes. It comes after the first line, which has to say the version. */
+    static String withWave(String file) {
+        String[] parts = text(file).split("\n", 2);
+        return parts[0] + "\n" + text("wave.glsl") + parts[1];
+    }
+
+    static String text(String file) {
         try (InputStream in = InstancedLight.class.getResourceAsStream("/assets/neutron/shaders/shield/" + file)) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {

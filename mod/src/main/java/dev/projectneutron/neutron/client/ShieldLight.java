@@ -13,7 +13,7 @@ final class ShieldLight {
     private static final int ROUND = 64;
     private static final int ALONG = 32;
 
-    private final InstancedLight light = new InstancedLight("shield", oval(), 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4);
+    private final InstancedLight light = new InstancedLight("shield", oval(), 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4);
 
     /** @param shields in the order in which they lie over each other; @param day the light of the day, from 0 to 1 */
     void draw(Matrix4f matrix, List<Placed> shields, float day, float now) {
@@ -30,11 +30,11 @@ final class ShieldLight {
         put(data, shield.body().half());
         put(data, shield.eye());
         data.put(style.colour()).put(style.pale()).put(style.cold());
-        data.put(style.rest()).put(style.rim()).put(style.rimAtNight());
+        data.put(style.rest()).put(style.rim()).put(style.rimAtNight()).put(style.trail());
         data.put(look.woken(style, now)).put(look.strength()).put(look.light(now)).put(look.broken(style, now));
         for (int i = 0; i < ShieldLook.HITS; i++) {
             put(data, shield.hit(i));
-            data.put(look.age(i, now));
+            data.put(look.told(i, now));
         }
     }
 

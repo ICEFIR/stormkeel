@@ -98,6 +98,12 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
             return Math.round(x * 127.0f);
         }
 
+        /** Where it was on a shield with these sheets, from its middle. */
+        public Vec3 place(ShieldSheets sheets) {
+            ShieldSheets.Sheet at = sheets.all().get(sheet());
+            return at.middle().add(at.right().scale(y * at.width())).add(at.up().scale(z * at.height()));
+        }
+
         /** @param fromMiddle of any length */
         public static Hit of(int id, Vec3 fromMiddle, float blow) {
             Vec3 way = fromMiddle.normalize();

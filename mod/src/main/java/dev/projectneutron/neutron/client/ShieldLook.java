@@ -3,20 +3,32 @@ package dev.projectneutron.neutron.client;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
 /** What one shield is doing: it wakes, stands, was hit, grows weak, fades or breaks. How that looks is up to {@link ShieldLight}. */
 final class ShieldLook {
-    /** Seconds that fading and the trace of a hit take. How long it wakes and breaks is in its {@link ShieldStyle}. */
+    /** Seconds that fading takes. How long it wakes and breaks is in its {@link ShieldStyle}, and a hit in {@link ShieldWave}. */
     static final float FADES = 1.5f;
-    static final float GLOWS = 1.1f;
-    /** So many hits are seen at once: the newest. */
-    static final int HITS = 2;
+    /** So many hits are seen at once. */
+    static final int HITS = 4;
+
+    private static final Vector3f UP = new Vector3f(0, 1, 0);
 
     private enum Phase { UP, WAKING, FADING, BREAKING, DOWN }
 
-    /** The newest first. The way from the middle, and since when. */
-    private final Vector3f[] towards = {new Vector3f(0, 1, 0), new Vector3f(0, 1, 0)};
-    private final float[] hitAt = {Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
-    /** Of a shield that is made of them. */
+    /** Which way from the middle, how heavy, from 0 to 1, and since when. */
+    private record Blow(Vector3f towards, float heavy, float at) {
+        float left(float now) {
+            return (0.35f + 0.65f * heavy) * Math.max(0.0f, 1.0f - (now - at) / ShieldWave.lasts(heavy));
+        }
+    }
+
+    /** The newest first. */
+    private final List<Blow> blows = new ArrayList<>();
+    /** What its sheets of light do, if it has any. */
     final SheetLook sheets;
     private Phase phase;
     private float since;
@@ -49,12 +61,13 @@ final class ShieldLook {
         }
     }
 
-    void hit(Vector3f fromMiddle, float now) {
+    /** Many small ones never take the place of a heavy one that is still seen. */
+    void hit(Vector3f fromMiddle, float heavy, float now) {
         if (fromMiddle.lengthSquared() > 1.0e-6f) {
-            towards[1].set(towards[0]);
-            hitAt[1] = hitAt[0];
-            fromMiddle.normalize(towards[0]);
-            hitAt[0] = now;
+            if (blows.size() == HITS) {
+                blows.remove(Collections.min(blows, Comparator.comparingDouble(blow -> blow.left(now))));
+            }
+            blows.addFirst(new Blow(fromMiddle.normalize(new Vector3f()), heavy, now));
         }
     }
 
@@ -100,11 +113,16 @@ final class ShieldLook {
     }
 
     Vector3f towards(int hit) {
-        return towards[hit];
+        return hit < blows.size() ? blows.get(hit).towards : UP;
     }
 
-    /** From 0 to 1; 1 is over. */
-    float age(int hit, float now) {
-        return Math.clamp((now - hitAt[hit]) / GLOWS, 0.0f, 1.0f);
+    /** How heavy a hit is and how old, in one number for the shader, see {@link ShieldWave#told}. */
+    float told(int hit, float now) {
+        return hit < blows.size() ? ShieldWave.told(blows.get(hit).heavy, now - blows.get(hit).at) : -1.0f;
+    }
+
+    /** How dense its light is so far from the hit, for what the processor draws. */
+    double light(int hit, double away, double least, float now) {
+        return ShieldWave.at(blows.get(hit).heavy, now - blows.get(hit).at, away, least);
     }
 }

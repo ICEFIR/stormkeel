@@ -65,7 +65,7 @@ final class ShieldDomes {
 
     private ShieldDomes() {}
 
-    private static float now() {
+    static float now() {
         return (System.nanoTime() - START) * 1.0e-9f;
     }
 
@@ -90,10 +90,16 @@ final class ShieldDomes {
         }
         for (NeutronShieldsPayload.Hit hit : payload.hits()) {
             Shown shown = SHOWN.get(hit.id());
-            if (shown != null && shown.dome.body().sheets() != null) {
-                shown.look.sheets.hit(hit, now);
-            } else if (shown != null) {
-                shown.look.hit(new Vector3f(hit.x(), hit.y(), hit.z()), now);
+            if (shown == null) {
+                continue;
+            }
+            ShieldBody body = shown.dome.body();
+            if (body.sheets() != null) {
+                shown.look.sheets.hit(hit, body.sheets(), now);
+                ShieldBlows.felt(shown.dome, hit.place(body.sheets()), hit.blow(), now);
+            } else {
+                shown.look.hit(new Vector3f(hit.x(), hit.y(), hit.z()), hit.blow(), now);
+                ShieldBlows.felt(shown.dome, body.towards(new Vec3(hit.x(), hit.y(), hit.z())), hit.blow(), now);
             }
         }
         for (NeutronShieldsPayload.Push push : payload.pushes()) {
@@ -116,6 +122,7 @@ final class ShieldDomes {
 
     static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         SHOWN.clear();
+        ShieldBlows.forget();
     }
 
     static void onRenderLevelStage(RenderLevelStageEvent event) {
