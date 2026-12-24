@@ -4,6 +4,7 @@ import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
@@ -32,7 +33,7 @@ import org.jetbrains.annotations.Nullable;
 public class HeatGlassPipeBlock extends Block implements LiquidBlockContainer {
     public static final BooleanProperty UP = BlockStateProperties.UP, DOWN = BlockStateProperties.DOWN, RING = BooleanProperty.create("ring"), FILLED = BooleanProperty.create("filled");
     /** Four thin walls: nothing runs out at the sides, and it is open above and below. */
-    private static final VoxelShape WALLS = Shapes.join(Shapes.block(), box(1, 0, 1, 15, 16, 15), BooleanOp.ONLY_FIRST);
+    private static final VoxelShape BORE = box(1, 0, 1, 15, 16, 15), WALLS = Shapes.join(Shapes.block(), BORE, BooleanOp.ONLY_FIRST);
 
     HeatGlassPipeBlock(Properties properties) {
         super(properties);
@@ -104,6 +105,12 @@ public class HeatGlassPipeBlock extends Block implements LiquidBlockContainer {
             level.setBlock(pos, state.cycle(RING), UPDATE_CLIENTS);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    /** An open end is wide enough to fall into; who only leans against the glass is unharmed. */
+    @Override
+    protected void entityInside(BlockState state, Level level, BlockPos pos, Entity entity) {
+        DeepLava.burn(level, pos, entity, BORE.bounds());
     }
 
     @Override

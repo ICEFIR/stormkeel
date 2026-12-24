@@ -210,7 +210,7 @@ class ShieldSyncTest {
     /** Whoever changes these bytes must raise the version as well: another version is refused before anything is read. */
     @Test
     void theBytesBelongToThisNetworkVersion() {
-        assertEquals("11", CombatNetworking.PROTOCOL_VERSION);
+        assertEquals("12", CombatNetworking.PROTOCOL_VERSION);
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         NeutronShieldsPayload.encode(buf, new NeutronShieldsPayload(true, List.of(3), List.of(new Dome(5, 6L, new BlockPos(1, -2, 16_777_217), ShieldBody.ball(7.5), 2, ShieldPeople.DWARF, 32)),
             List.of(new NeutronShieldsPayload.Strength(4, BROKEN)), List.of(Hit.of(5, new Vec3(0, -2, 0)))));

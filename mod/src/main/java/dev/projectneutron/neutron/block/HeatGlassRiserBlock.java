@@ -5,11 +5,13 @@ import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -35,6 +37,17 @@ public class HeatGlassRiserBlock extends HorizontalDirectionalBlock {
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return SHAPES.get(state.getValue(FACING));
+    }
+
+    /** Whether a pane stands in this block on that side of it, be it with a lid or without. */
+    public static boolean stands(BlockState state, Direction side) {
+        return state.getBlock() instanceof HeatGlassRiserBlock ? state.getValue(FACING) == side : state.getBlock() instanceof HeatGlassLidBlock && state.getValue(HeatGlassLidBlock.RISER) == HeatGlassLidBlock.Riser.at(side);
+    }
+
+    /** Lava behind the pane shows its front in a picture of its own, for its top has another; see `DeepLavaLook`. */
+    @Override
+    public boolean shouldDisplayFluidOverlay(BlockState state, BlockAndTintGetter level, BlockPos pos, FluidState fluid) {
+        return fluid.getType() instanceof DeepLava;
     }
 
     @Override

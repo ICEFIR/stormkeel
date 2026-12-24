@@ -18,6 +18,7 @@ sys.path.insert(0, str(SCRIPTS))
 import building_blocks as bb  # noqa: E402
 import faction_blocks as fb  # noqa: E402
 import generate_assets as gen  # noqa: E402
+from ship_parts import fae_queen_quad_guns as quad_guns  # noqa: E402
 from ship_parts.game_textures import GameFiles  # noqa: E402
 from ship_parts.block_grid import written  # noqa: E402
 from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFACES  # noqa: E402
@@ -417,6 +418,15 @@ class BuildingBlocks(unittest.TestCase):
             self.assertEqual(wide[y][:-1], wide[y - 1][1:], f"row {y}: the glints break")
         self.assertGreater(len(set(wide[0])), 4)
 
+    def test_clear_glass_is_empty_but_for_its_rim_and_one_stroke(self) -> None:
+        """Blocks inside a window, which show tile 255 or, here and there, 16, have nothing on them; the stroke lies in the upper left corner only."""
+        shown = lambda k: {(x, y): tile.inks[ink] for tile in (fb.clearglass(k),) for y, row in enumerate(tile.rows) for x, ink in enumerate(row) if tile.inks[ink][3]}
+        for inner in (16, 255):
+            self.assertEqual({}, shown(inner), inner)
+        for k in range(256):
+            faint = [at for at, ink in shown(k).items() if ink[3] < 255]
+            self.assertEqual(k & 0b1001 == 0 and k != 16, bool(faint), k)
+
     def test_a_narrow_side_of_lantern_glass_is_one_thing_only(self) -> None:
         """It is drawn from two sheets with one number: whatever the number, one of them shows nothing. And all fire of the hearth window is there."""
         empty = lambda tile: {ink[3] for row in tile.pixels() for ink in row} == {0}
@@ -438,8 +448,9 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {}), *r.get("children", {}).values()) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
-        for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
+        for renderer in (p for folder in ("mod", "common") for p in (SCRIPTS.parent / folder / "src/main/java").rglob("*Renderer.java")):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
+        used |= {look.tile.removeprefix("neutron:block/") for look in quad_guns.LOOKS.values()}  # and what turns on a ship names its tiles in its looks
         pond = {name for name, (module, _) in gen.WATER.items() if module == "still_water"}   # a liquid, not a building block: see test_still_water
         pool = {name for name, (sheet, _) in gen.LAVA.items() if sheet.startswith("liquid/")}   # another: see test_deep_lava
         self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) - pool | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS) | set(gen.FORGE_WINDOWS), used)
@@ -459,7 +470,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_model_of_ours_begins_its_faces_in_one_place(self) -> None:
         """`Faces.begin` asks for smooth light; a model that makes a face by itself can forget it."""
-        made = [p.name for p in (SCRIPTS.parent / "mod/src/main/java").rglob("*.java") if "new QuadBakingVertexConsumer(" in p.read_text(encoding="utf-8")]
+        made = [p.name for folder in ("mod", "common") for p in (SCRIPTS.parent / folder / "src/main/java").rglob("*.java") if "new QuadBakingVertexConsumer(" in p.read_text(encoding="utf-8")]
         self.assertEqual(["Faces.java"], made)
 
     def test_copper_slabs_have_the_roof_top_of_their_full_block(self) -> None:

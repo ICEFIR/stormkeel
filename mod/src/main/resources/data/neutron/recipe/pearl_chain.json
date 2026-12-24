@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "N",
+    "P",
+    "N"
+  ],
+  "key": {
+    "N": {
+      "item": "minecraft:gold_nugget"
+    },
+    "P": {
+      "item": "neutron:pearl"
+    }
+  },
+  "result": {
+    "id": "neutron:pearl_chain",
+    "count": 4
+  }
+}
