@@ -289,6 +289,7 @@ public final class ShipHitGameTests {
     /**
      * More blocks than may go in a tick, so some are asked about once more in the next. Whoever is asked about one of those puts a full chest
      * where another one was that has been asked about already and goes in the same tick: nobody has hit the chest, so it stays with all that is in it.
+     * It is put in the second layer, as the third holds it: the ship parts with what hangs on nothing.
      */
     @GameTest(template = "empty", batch = "ship_hit_replaced", timeoutTicks = 600)
     public static void whatIsPutAboardWhileOthersGoStays(GameTestHelper helper) {
@@ -304,7 +305,7 @@ public final class ShipHitGameTests {
                 return;
             }
             if (chest[0] == null) {
-                chest[0] = at;
+                chest[0] = at.getZ() == target[0].home.getZ() + 1 ? at : null;
             } else if (!at.equals(chest[0])) {
                 chest[1] = at;
                 level.setBlockAndUpdate(chest[0], Blocks.CHEST.defaultBlockState());
@@ -315,7 +316,7 @@ public final class ShipHitGameTests {
             NeoForge.EVENT_BUS.addListener(swap);
             Vec3 middle = target[0].now().now().toWorld(Vec3.atCenterOf(target[0].home));
             for (int i = 0; i < 576; i++) {
-                manager.launch(new Launch(level, middle.add(i % 24 - 11.5, i / 24 - 11.5, 16.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
+                manager.launch(new Launch(level, middle.add(i % 24 - 12.0, i / 24 - 12.0, 16.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
             }
         }).thenExecuteFor(30, () -> target[0].hold()).thenExecute(() -> {
             NeoForge.EVENT_BUS.unregister(swap);

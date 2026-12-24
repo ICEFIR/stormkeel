@@ -258,6 +258,7 @@ final class FlightSystem {
         spaces.clear();
         hulls.clear();
         ways.clear();
+        finds.clear();
         answered.clear();
         decided.clear();
         breaking.clear();
@@ -356,6 +357,7 @@ final class FlightSystem {
             }
         }
         ways.clear();
+        finds.clear(); // they hold ships and their levels
         work = new FlightWork(waysSearched, blocksWalked, bodies.values().stream().mapToInt(NearBodies::asked).sum(), lookedAt());
         bodies.clear();
         workNanos = System.nanoTime() - start;
