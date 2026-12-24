@@ -7,9 +7,9 @@ use std::f32::consts::TAU;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
-use neutron_sim::abi::{StepInputHeader, ABI_VERSION};
+use neutron_sim::abi::{EVT_FLIGHT, EVT_LAUNCHED, RawCommand, StepInputHeader, ABI_VERSION};
 use neutron_sim::fluid::{FluidKind, FluidVessel};
-use neutron_sim::missile::{MissileKind, MissileSpawn};
+use neutron_sim::handles::SlotHandle;
 use neutron_sim::shield::ShieldVolume;
 use neutron_sim::WorldSim;
 
@@ -149,19 +149,19 @@ impl PackedScene {
         });
     }
 
-    fn push_shield_wireframe(&mut self, center: Vec3, radius: f32, color: [f32; 4]) {
+    fn push_shield_wireframe(&mut self, center: Vec3, half: Vec3, color: [f32; 4]) {
         let lat_rings = 7;
         let segs = 28;
         for r in 1..lat_rings {
             let phi = (r as f32 / lat_rings as f32) * std::f32::consts::PI;
-            let y = center.y + radius * phi.cos();
-            let ring_r = radius * phi.sin();
+            let y = center.y + half.y * phi.cos();
+            let ring = half * phi.sin();
             for s in 0..segs {
                 let a0 = (s as f32 / segs as f32) * TAU;
                 let a1 = ((s + 1) as f32 / segs as f32) * TAU;
                 self.push_line(
-                    Vec3::new(center.x + ring_r * a0.cos(), y, center.z + ring_r * a0.sin()),
-                    Vec3::new(center.x + ring_r * a1.cos(), y, center.z + ring_r * a1.sin()),
+                    Vec3::new(center.x + ring.x * a0.cos(), y, center.z + ring.z * a0.sin()),
+                    Vec3::new(center.x + ring.x * a1.cos(), y, center.z + ring.z * a1.sin()),
                     color,
                     color,
                 );
@@ -175,9 +175,9 @@ impl PackedScene {
                 let p1 = ((k + 1) as f32 / steps as f32) * std::f32::consts::PI;
                 let pt = |phi: f32| {
                     Vec3::new(
-                        center.x + radius * phi.sin() * theta.cos(),
-                        center.y + radius * phi.cos(),
-                        center.z + radius * phi.sin() * theta.sin(),
+                        center.x + half.x * phi.sin() * theta.cos(),
+                        center.y + half.y * phi.cos(),
+                        center.z + half.z * phi.sin() * theta.sin(),
                     )
                 };
                 self.push_line(pt(p0), pt(p1), color, color);
@@ -199,67 +199,36 @@ pub fn simulate_and_pack_battle(ticks: u64) -> PackedScene {
     world.fluid_vessels.push(FluidVessel::new(1, FluidKind::Honey, 6.0, 0.85));
     world.fluid_vessels.push(FluidVessel::new(2, FluidKind::CryoCoolant, 6.0, 0.85));
 
-    // Ripple-spawn a 56-missile curving swarm (alternating kinetic white-smoke & magenta plasma!)
-    let missile_count = 56usize;
-    let mut trails: Vec<Vec<Vec3>> = Vec::with_capacity(missile_count);
-    for m in 0..missile_count {
-        let from_friendly = m < 32;
-        let idx = if from_friendly { m } else { m - 32 };
-        let fan = ((idx as f32) * 0.34) - 2.6;
-        let origin = if from_friendly {
-            friendly_pos + Vec3::new(4.0, 3.5, (idx % 6) as f32 * 1.1 - 2.75)
-        } else {
-            enemy_pos + Vec3::new(-4.0, 3.0, (idx % 6) as f32 * 1.1 - 2.75)
-        };
-        let target = if from_friendly { enemy_pos } else { friendly_pos };
-        let eject_vel = if from_friendly {
-            Vec3::new(8.0, 16.0 + (idx % 4) as f32 * 4.0, fan * 9.5)
-        } else {
-            Vec3::new(-8.0, 15.0 + (idx % 4) as f32 * 4.5, -fan * 10.5)
-        };
-        let kind = if m % 3 == 0 {
-            MissileKind::EnergyPlasma
-        } else {
-            MissileKind::KineticDirect
-        };
-
-        world.missiles.spawn(MissileSpawn {
-            pos: origin,
-            vel: eject_vel,
-            target_pos: target,
-            target_vel: Vec3::ZERO,
-            kind,
-            max_speed: 44.0,
-            max_lateral_accel: 58.0,
-            fuel_seconds: 8.0,
-            boost_seconds: 0.25 + (idx % 5) as f32 * 0.08,
-        });
-        trails.push(vec![origin]);
-    }
-
+    // Each ship fires one missile after the other, straight up from its deck: ours the crystal kind, theirs the other.
+    let ships = [(friendly_pos, 4.0, 2u8, 2u32), (enemy_pos, -4.0, 1, 1)];
+    let mut trails: Vec<(SlotHandle, bool, Vec<Vec3>)> = vec![];
     let mut last_hash = 0u64;
     for t in 1..=ticks {
-        let out = world.step_with_header(StepInputHeader {
-            abi_version: ABI_VERSION,
-            _pad0: 0,
-            tick: t,
-            dt_seconds: 0.05,
-            command_count: 0,
-            flags: 0,
-            _reserved: 0,
-        });
-        last_hash = out.state_hash;
-        for (i, trail) in trails.iter_mut().enumerate() {
-            if i < world.missiles.active.len() && world.missiles.active[i] {
-                trail.push(world.missiles.pos[i]);
+        let mut commands = vec![];
+        for (number, (at, ..)) in (1..).zip(ships) {
+            commands.extend([RawCommand::target(number, [0; 3], at), RawCommand::target_motion(number, Vec3::ZERO)]);
+        }
+        let told = world.last_events().iter().filter(|e| e.opcode == EVT_FLIGHT);
+        commands.extend(told.map(|e| RawCommand::look(SlotHandle::unpack(e.primary_u64), 1.0, false)));
+        if t % 4 == 1 {
+            for (tag, (at, forward, missile, target)) in (0..).zip(ships) {
+                let nest = at + Vec3::new(forward, 3.5, (t / 4 % 6) as f32 * 1.1 - 2.75);
+                commands.extend([RawCommand::launch_missile(tag, 0, [0; 3], missile, 0, tag), RawCommand::launch_at(target, nest, Vec3::Y)]);
             }
+        }
+        let header = StepInputHeader { abi_version: ABI_VERSION, _pad0: 0, tick: t, dt_seconds: 0.05, command_count: commands.len() as u32, flags: 0, _reserved: 0 };
+        last_hash = world.step_with_commands(header, &commands).state_hash;
+        let launched = world.last_facts().iter().filter(|f| f.opcode == EVT_LAUNCHED);
+        trails.extend(launched.map(|f| (SlotHandle::unpack(f.primary_u64), f.tag_or_bloc == 0, vec![])));
+        for (missile, _, trail) in &mut trails {
+            trail.extend(world.flights.get(*missile).map(|f| f.pos().as_vec3()));
         }
     }
 
     let mut scene = PackedScene {
         triangles: Vec::with_capacity(4096),
         lines: Vec::with_capacity(8192),
-        active_missiles: world.missiles.active_count(),
+        active_missiles: world.flights.missiles(),
         total_ticks: ticks,
         state_hash: last_hash,
     };
@@ -300,12 +269,12 @@ pub fn simulate_and_pack_battle(ticks: u64) -> PackedScene {
         } else {
             [0.72, 0.40, 1.0, 1.0]
         };
-        scene.push_shield_wireframe(s.local_center, s.radius, col);
+        scene.push_shield_wireframe(s.local_center, s.half, col);
     }
 
-    // Live curving missile trails + missile warhead boxes straight from `world.missiles`
-    for (i, trail) in trails.iter().enumerate() {
-        let is_plasma = i % 3 == 0;
+    // Live curving missile trails + missile warhead boxes straight from `world.flights`
+    for (missile, is_plasma, trail) in &trails {
+        let is_plasma = *is_plasma;
         let head_col = if is_plasma {
             [1.0, 0.32, 0.85, 1.0]
         } else {
@@ -331,7 +300,7 @@ pub fn simulate_and_pack_battle(ticks: u64) -> PackedScene {
             scene.push_line(trail[seg - 1], trail[seg], lerp(t0), lerp(t1));
         }
         if let Some(&tip) = trail.last() {
-            if i < world.missiles.active.len() && world.missiles.active[i] {
+            if world.flights.get(*missile).is_some() {
                 scene.push_box(tip, Vec3::splat(0.45), head_col, true);
             }
         }

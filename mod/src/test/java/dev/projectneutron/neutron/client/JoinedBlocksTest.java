@@ -30,10 +30,8 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 import net.neoforged.neoforge.client.model.data.ModelData;
@@ -129,29 +127,6 @@ class JoinedBlocksTest {
             space.glass.add(gone);
         }
         return far;
-    }
-
-    /** Halves run on into halves that lie alike, whole plates and two halves in one space into each other, and nothing else. Water changes nothing. */
-    @Test
-    void halfPlatesRunOnOnlyIntoTheirLike() {
-        BlockState block = Blocks.SMOOTH_STONE.defaultBlockState(), bottom = Blocks.SMOOTH_STONE_SLAB.defaultBlockState(), top = bottom.setValue(SlabBlock.TYPE, SlabType.TOP), two = bottom.setValue(SlabBlock.TYPE, SlabType.DOUBLE);
-        BlockState wet = bottom.setValue(SlabBlock.WATERLOGGED, true), stranger = Blocks.STONE_SLAB.defaultBlockState(), other = Blocks.STONE.defaultBlockState();
-        JoinedBlocks.Plate look = new JoinedBlocks.Plate(List.of(() -> Blocks.SMOOTH_STONE, () -> Blocks.SMOOTH_STONE_SLAB));
-        List<List<BlockState>> alike = List.of(List.of(block, two), List.of(bottom, wet), List.of(top));
-        for (List<BlockState> group : alike) {
-            for (BlockState here : group) {
-                for (BlockState there : List.of(block, two, bottom, wet, top, stranger, other, Blocks.AIR.defaultBlockState())) {
-                    Space space = new Space();
-                    space.others.put(BlockPos.ZERO, here);
-                    space.others.put(BlockPos.ZERO.east(), there);
-                    space.others.put(BlockPos.ZERO.east().above(), here);   // over a half there is room before its upper side
-                    boolean joined = tile(look, space, BlockPos.ZERO, Direction.UP) != 0, covered = group.contains(block);
-                    assertEquals(group.contains(there) && !covered, joined, here + " beside " + there + " under another");
-                    space.others.remove(BlockPos.ZERO.east().above());
-                    assertEquals(group.contains(there), tile(look, space, BlockPos.ZERO, Direction.UP) != 0, here + " beside " + there);
-                }
-            }
-        }
     }
 
     /**

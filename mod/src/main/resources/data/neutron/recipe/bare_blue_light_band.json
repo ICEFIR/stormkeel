@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BB"
+  ],
+  "key": {
+    "B": {
+      "item": "neutron:blue_light_band"
+    }
+  },
+  "result": {
+    "id": "neutron:bare_blue_light_band",
+    "count": 2
+  }
+}

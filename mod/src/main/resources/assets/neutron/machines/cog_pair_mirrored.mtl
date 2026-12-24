@@ -1,0 +1,24 @@
+newmtl cog_brass
+Ka 0 0 0
+Kd 1 1 1
+map_Kd neutron:block/cog_brass
+newmtl cog_dark_brass
+Ka 0 0 0
+Kd 1 1 1
+map_Kd neutron:block/cog_dark_brass
+newmtl cog_iron
+Ka 0 0 0
+Kd 1 1 1
+map_Kd neutron:block/cog_iron
+newmtl cog_large_wheel
+Ka 0 0 0
+Kd 1 1 1
+map_Kd neutron:block/cog_large_wheel
+newmtl cog_small_wheel
+Ka 0 0 0
+Kd 1 1 1
+map_Kd neutron:block/cog_small_wheel
+newmtl hall_glow_light_15
+Ka 1 1 1
+Kd 1 1 1
+map_Kd neutron:block/hall_glow

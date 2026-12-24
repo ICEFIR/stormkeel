@@ -32,7 +32,7 @@ class Material(NamedTuple):
     title: str
     shapes: tuple[str, ...]
     recipe: Recipe = Recipe((), {}, 0)   # of the full block
-    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, lantern, seam, rune, inlay, lights, line, half_line, band, half_band, trim, half_trim, stream, crust, tank, fitting, clock, great_clock, shell, sign, net, sash or rungs: how the full block picks its textures
+    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, lantern, seam, rune, inlay, lights, line, half_line, band, half_band, trim, half_trim, stream, crust, tank, fitting, clock, great_clock, shell, sign, net, sash, heat_glass, forge_frame or rungs: how the full block picks its textures
     end: str = ""              # texture of a column's ends, or of the top and bottom of shapes with a `base`
     pane_edge: str = ""
     clear: bool = False        # see-through
@@ -45,6 +45,7 @@ class Material(NamedTuple):
     edge: str = ""             # texture of the thin sides of slabs, whose large sides show the whole picture
     pane_face: str = ""        # texture of the pane, where that of the full block has a frame
     wide: int = 0              # its picture covers so many blocks each way, and every block shows the part that belongs to its place
+    rim: bool = False          # over it lies a rim where the material ends, from the sheet named after it; see `plate_rims`
     shine: int = 0             # light level at which see-through sides are drawn at least, so that a window glows evenly at night; the world gets only `light`
 
 
@@ -59,6 +60,7 @@ TEMPERS = ("black", "soot", "smoke", "plain", "warm", "straw", "violet", "dusk",
 PLANKS = ("run", "butt", "up_run", "up_butt")   # a block of a level or an upright plank, and one where such a plank ends
 STATES |= {"temper": ("temper", dict.fromkeys(TEMPERS, 0), "plain"), "strake": ("plank", dict.fromkeys(PLANKS, 0), "run")}
 CREST = 16   # blocks of the cog that is set into a breech, four by four
+BANDS = ("blue", "gold")   # colors of a band of light
 STATES["band"] = STATES["half_band"] = ("glow", {str(n): 2 * n for n in range(6)}, "5")
 
 
@@ -86,6 +88,9 @@ BLOCKS: tuple[Material, ...] = (
     Material("clearglass", "Clearglass", ("block",), _r(8, "GGG", "GBG", "GGG", G="glass", B=f"{NS}:riveted_bronze"), clear=True),
     Material("dark_iron_ladder", "Dark Iron Ladder", ("block",), _r(6, "N N", "NIN", "N N", N="iron_nugget", I=f"{NS}:blackened_iron"), "rungs"),
     Material("gun_shell", "Gun Shell", ("block",), _r(8, "III", "III", "BBB", I=f"{NS}:blackened_iron", B=f"{NS}:riveted_bronze"), "shell", stone_tool=True),
+    Material("heat_glass", "Heat Glass", ("block",), _r(8, "GBG", "GMG", "GBG", G=f"{NS}:amberglass", B=f"{NS}:riveted_bronze", M="magma_block"), "heat_glass", clear=True),
+    Material("kindled_heat_glass", "Kindled Heat Glass", ("block",), _r(8, "GGG", "GLG", "GGG", G=f"{NS}:heat_glass", L="glowstone_dust"), "heat_glass", clear=True, light=10),
+    Material("forge_frame", "Forge Frame", ("block",), _r(8, "III", "IBI", "III", I=f"{NS}:blackened_iron", B=f"{NS}:riveted_bronze"), "forge_frame", stone_tool=True),
     Material("chalk_marks", "Chalk Marks", ("block",), _r(8, "C", C="calcite"), "sign", clear=True),
     Material("kettle", "Kettle", ("block",), _r(1, " N ", "I I", " I ", N="iron_nugget", I="iron_ingot"), "sign"),
     Material("tool_board", "Tool Board", ("block",), _r(1, "PIP", "PLP", "PLP", P="dark_oak_planks", I="iron_ingot", L="leather"), "sign", tool="axe"),
@@ -128,10 +133,14 @@ BLOCKS: tuple[Material, ...] = (
     Material("light_band_half", "Light Band Half", ("block",), Recipe(("B",), {"B": f"{NS}:light_band"}, 2), "half_trim", light=14),
     Material("blue_light_band", "Blue Light Band", ("block",), _r(8, "CCC", "RGR", "CCC", C=f"{NS}:white_ceramic_slab", G="glowstone_dust", R=CRYSTAL), "band"),
     Material("blue_light_band_half", "Blue Light Band Half", ("block",), Recipe(("B",), {"B": f"{NS}:blue_light_band"}, 2), "half_band"),
+    Material("bare_blue_light_band", "Bare Blue Light Band", ("block",), Recipe(("BB",), {"B": f"{NS}:blue_light_band"}, 2), "band"),
     Material("wide_blue_light_band", "Wide Blue Light Band", ("block",), Recipe(("B", "B"), {"B": f"{NS}:blue_light_band"}, 1), "band"),
     Material("crystal_spire", "Crystal Spire", ("block",), _r(6, "R", "C", "G", R=CRYSTAL, C=f"{NS}:white_ceramic", G="gold_nugget"), "fitting"),
     Material("cut_crystal", "Cut Crystal", ("block",), _r(2, "R", "N", R=CRYSTAL, N="gold_nugget"), "fitting"),
     Material("crystal_blade", "Crystal Blade", ("block",), _r(4, "R", "R", "N", R=CRYSTAL, N="gold_nugget"), "fitting"),
+    Material("round_rim", "Round Rim", ("block",), _r(6, "NNN", "PPP", N="gold_nugget", P=f"{NS}:pearl_tiles"), "fitting"),
+    Material("round_steps", "Round Steps", ("block",), _r(6, " N ", "PPP", N="gold_nugget", P=f"{NS}:pearl"), "fitting"),
+    Material("round_foot", "Round Foot", ("block",), _r(4, "N", "P", N="gold_nugget", P=f"{NS}:pearl"), "fitting"),
     Material("ceramic_barrel", "Ceramic Barrel", ("block",), _r(6, "CC", "CC", "CC", C=f"{NS}:white_ceramic_slab"), "fitting"),
     Material("petal_hinge", "Petal Hinge", ("block",), _r(4, "NNN", "NIN", "NNN", N="gold_nugget", I="iron_ingot"), "fitting"),
     Material("blossom_lamp", "Blossom Lamp", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone"), light=15),
@@ -147,8 +156,9 @@ BLOCKS: tuple[Material, ...] = (
     Material("steel_strake", "Steel Strake", ("block",), _r(6, "SS", "SS", "SS", S=f"{NS}:forged_steel"), "strake", stone_tool=True),
     Material("dark_brass_strake", "Dark Brass Strake", ("block",), _r(6, "BB", "BB", "BB", B=f"{NS}:forged_dark_brass"), "strake", stone_tool=True),
     Material("cog_crest", "Cog Crest", ("block",), _r(8, "SBS", "B B", "SBS", S=f"{NS}:forged_steel", B=f"{NS}:forged_brass"), "crest", stone_tool=True),
-    *(Material(name, title, ("block", *halves, "slope"), _r(8, "MMM", "MNM", "MMM", M=f"{NS}:{of}", N="iron_nugget"), stone_tool=True, edge=f"{name}_edge" if halves else "") for name, title, of, halves in (
-        ("dark_iron", "Dark Iron", "blackened_iron", ("slab", "upright_slab")), ("dark_bronze", "Dark Bronze", "riveted_umber_bronze", ()), ("worn_iron", "Worn Iron", "riveted_iron", ("slab",)), ("old_bronze", "Old Bronze", "aged_bronze", ()))),
+    *(Material(name, title, shapes, _r(8, "MMM", "MNM", "MMM", M=f"{NS}:{of}", N="iron_nugget"), stone_tool=True, wide=8, rim=True) for name, title, of, shapes in (
+        ("dark_iron", "Dark Iron", "blackened_iron", (*FAMILY, "upright_slab", "slope")), ("dark_bronze", "Dark Bronze", "riveted_umber_bronze", (*FAMILY, "upright_slab", "slope")),
+        ("worn_iron", "Worn Iron", "riveted_iron", ("block", "slab", "slope")), ("old_bronze", "Old Bronze", "aged_bronze", ("block", "slope")))),
     Material("brass_window", "Brass Window", ("block", "pane"), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:brass_plate", G="glass", L="glowstone_dust"), pane_edge="brass_plate", light=13),
     Material("sash_window", "Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P="birch_planks", G="glass"), "sash", tool="axe", clear=True),
     Material("brass_sash_window", "Brass Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P=f"{NS}:brass_plate", G="glass"), "sash", clear=True),
@@ -234,6 +244,8 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "tank": {"axis": "y", "boiling": "false"}, "hoop": {"axis": "y"}, "crest": {"facing": "north", "part": "0"}, "foot": {"facing": "down"}, "framed": {"facing": "north"}, "lantern": {"facing": "north"}}.get(m.cube, {}) if shape == "block" else {}
     if m.cube == "vein":
         look |= {"axis": "z", "vein": "point_down"}
+    if m.cube in ("band", "half_band"):
+        look |= {"color": "blue"}
     if m.cube in ("line", "band", "trim"):
         look |= dict.fromkeys(("up", *_SIDES), "false") | {"down": "true"}
     if m.cube in ("half_line", "half_band", "half_trim"):
@@ -241,7 +253,7 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     if m.cube == "stream":
         look |= {"facing": "north"}
     if m.cube == "fitting":
-        look |= {"crystal_spire": {"facing": "up", "part": "shaft"}, "cut_crystal": {"facing": "up"}, "crystal_blade": {"facing": "north", "turned": "false", "part": "bud"}, "ceramic_barrel": {"facing": "north", "part": "tube"}, "petal_hinge": {"axis": "y", "part": "axle"}}[m.id]
+        look |= {"crystal_spire": {"facing": "up", "part": "shaft"}, "cut_crystal": {"facing": "up"}, "crystal_blade": {"facing": "north", "turned": "false", "part": "bud"}, **{name: {"facing": "north", "mirrored": "false", "piece": "0"} for name in block_meshes.ROUND}, "ceramic_barrel": {"facing": "north", "part": "tube"}, "petal_hinge": {"axis": "y", "part": "axle"}}[m.id]
     if m.cube == "rune":
         look |= {"orientation": "north_up", "sign": "flame"}
     if m.cube == "lit" and shape == "block":
@@ -262,6 +274,10 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
         look = {"facing": "up", "corner": "0", "part": "base"}
     if m.cube == "net":
         look = {"facing": "north", "form": "heap", "loose": "false"}
+    if m.cube == "heat_glass":
+        look = {"axis": "z", "gleam": "0"} | dict.fromkeys(("left", "right", "up", "down", "turned"), "false")
+    if m.cube == "forge_frame":
+        look = {"axis": "z", "opening": "up", "plate": "first"}
     if m.cube == "sash":
         look = {"facing": "north", "curtain": "none"}
     return SHAPE_DEFAULTS[shape] | look
@@ -280,6 +296,11 @@ def _by_place(m: Material, model: Json) -> Json:
     """The same shape, with the part of a wide picture that belongs to its place; `client/PictureModel` lays it on."""
     picture = {"all": _tex(m.id), "particle": _tex(m.id)}
     return {"parent": "minecraft:block/block", "loader": f"{NS}:picture", "blocks": m.wide, "textures": picture} | ({} if model["parent"] == "minecraft:block/cube_all" else {"shape": model})
+
+
+def _rimmed(m: Material, model: Json) -> Json:
+    """The same model with a rim where the material ends; `client/RimModel` lays it on."""
+    return {"parent": "minecraft:block/block", "loader": f"{NS}:rimmed", "textures": {"rim": _tex(f"{m.id}_rim"), "particle": _tex(m.id)}, "base": model}
 
 
 def _use(model: str, x: int = 0, y: int = 0, lock: bool = False, weight: int = 0) -> Json:
@@ -359,13 +380,14 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"variants": {f"crust={c}": _use(f"{m.id}_{c}") for c in shine}}, {f"{m.id}_{c}": {"parent": "minecraft:block/block", "loader": f"{NS}:picture", "blocks": 16} | light | {"textures": {"all": _tex(f"{m.id}_{c}"), "particle": _tex(f"{m.id}_{c}")}} for c, light in shine.items()}
     if m.cube in ("band", "half_band"):   # the same rail, and on it a light whose brightness hangs on its level; unlit it takes the light around it
         levels = STATES[m.cube][1]
-        def band(g: str) -> Json:
-            glow = {"width": 8, "height": 1, "texture": "glow"} if m.id.startswith("wide") else {"width": 4, "height": 2, "texture": "glow"}
-            layers = ([] if m.id.startswith("wide") else [{"width": 6, "height": 1, "texture": "rail"}]) + [glow | ({"light": 14} if int(g) else {})]
-            textures = {"glow": _tex(f"blue_light_band_{g}"), "particle": _tex("blue_light_band_5")} | ({} if m.id.startswith("wide") else {"rail": _tex("ceramic_plain")})
+        def band(color: str, g: str) -> Json:
+            alone = {"wide": 8, "bare": 6}.get(m.id.partition("_")[0], 0)   # no rail under it
+            glow = {"width": alone, "height": 1, "texture": "glow"} if alone else {"width": 4, "height": 2, "texture": "glow"}
+            layers = ([] if alone else [{"width": 6, "height": 1, "texture": "rail"}]) + [glow | ({"light": 14} if int(g) else {})]
+            textures = {"glow": _tex(f"{color}_light_band_{g}"), "particle": _tex(f"{color}_light_band_5")} | ({} if alone else {"rail": _tex("ceramic_plain")})
             return {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": layers, "textures": textures}
-        name = m.id.removesuffix("_half")
-        return {"variants": {f"glow={g}": _use(f"{name}_{g}") for g in levels}}, {f"{name}_{g}": band(g) for g in levels} if m.cube == "band" else {}
+        name = {color: m.id.removesuffix("_half").replace("blue", color) for color in BANDS}
+        return {"variants": {f"color={c},glow={g}": _use(f"{name[c]}_{g}") for c in BANDS for g in levels}}, {f"{name[c]}_{g}": band(c, g) for c in BANDS for g in levels} if m.cube == "band" else {}
     if m.id.startswith("light_band"):   # a pale rail, and on it the light, always equally bright
         rail, glow = _tex("ceramic_plain"), _tex("light_band")
         return {"variants": {"": _use("light_band")}}, {} if m.cube == "half_trim" else {"light_band": {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": [{"width": 6, "height": 1, "texture": "rail"}, {"width": 4, "height": 2, "texture": "glow", "light": 15}], "textures": {"rail": rail, "glow": glow, "particle": glow}}}
@@ -375,13 +397,15 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
     if m.cube == "fitting":
         turns: dict[str, dict[str, tuple[int, int]]] = {"crystal_spire": {f"facing={f}": t for f, t in FROM_UP.items()}, "cut_crystal": {f"facing={f}": t for f, t in FROM_UP.items()}, "ceramic_barrel": {f"facing={f}": t for f, t in FROM_UP.items()}, "petal_hinge": {"axis=x": (90, 90), "axis=y": (0, 0), "axis=z": (90, 0)}}.get(m.id, {"": (0, 0)})
         name = lambda part: f"{m.id}_{part}" if part else m.id
-        skin = {"white": "ceramic_plain", "gold": "gold_plain", "dark": "conduit_bed", "bore": "bore", "crystal": "crystal_facet", "heart": "conduit_heart_2", "particle": "gold_plain" if m.id == "petal_hinge" else "ceramic_plain"}
+        skin = {"white": "ceramic_plain", "pearl": "pearl_plain", "floor": "pearl_tiles_plain", "gold": "gold_plain", "dark": "conduit_bed", "bore": "bore", "crystal": "crystal_facet", "heart": "conduit_heart_2", "particle": {"petal_hinge": "gold_plain", "round_rim": "pearl_tiles_plain", "round_steps": "pearl_plain", "round_foot": "pearl_plain"}.get(m.id, "ceramic_plain")}
         used = lambda part: {f.material for solid in block_meshes.FITTINGS[m.id][part].solids for f in solid} | {"particle"}
         models = {name(part): {"parent": "minecraft:block/block", "loader": "neoforge:obj", "model": f"{NS}:models/block/{name(part)}.obj", "textures": {k: _tex(v) for k, v in skin.items() if k in used(part)}} for part in block_meshes.FITTINGS[m.id]}
         if m.id == "crystal_blade":   # clear, and it stands in eight ways: four turns of each of two models
             own = lambda part: {"clear": _tex(name(part)), "heart": _tex("conduit_heart_2" if part in ("bud", "foot") else name(part))}   # only the root has a white core
             models = {name(part + end): (v := models[name(part + end)]) | {"render_type": "minecraft:translucent", "textures": v["textures"] | {k: t for k, t in own(part).items() if k in used(part + end)}} for part in block_meshes.BLADE for end in ("", "_turned")}
             return {"variants": {f"facing={side},part={part},turned={str(bool(end)).lower()}": _use(name(part + end), 0, 90 * i) for i, side in enumerate(_SIDES) for part in block_meshes.BLADE for end in ("", "_turned")}}, models
+        if m.id in block_meshes.ROUND:
+            return {"variants": {f"facing={side},mirrored={str(bool(end)).lower()},piece={piece}": _use(name(f"{piece}{end}"), 0, 90 * i) for i, side in enumerate(_SIDES) for piece in range(len(block_meshes.PIECES[m.id])) for end in ("", "_mirrored")}}, models
         return {"variants": {",".join(k for k in (turn, f"part={part}" if part else "") if k): _use(name(part), x, y) for turn, (x, y) in turns.items() for part in block_meshes.FITTINGS[m.id]}}, models
     if m.cube == "lights":   # by position, some blocks have a light out or one that is brighter
         return {"variants": {f"lights={c}": [_use(f"{m.id}_{c}{v}") for v in GALLERY] for c in STATES["lights"][1]}}, {f"{m.id}_{c}{v}": _lamp_model(f"{m.id}_{c}{v}") for c in STATES["lights"][1] for v in GALLERY}
@@ -407,6 +431,10 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"variants": {f"corner={c},facing={f},part={part}": _use(f"{m.id}_{part}_{c}", x, y) for f, (x, y) in FROM_UP.items() for part in gun_shell.LAYERS for c in range(4)}}, models
     if m.cube == "net":
         return {"variants": {f"facing={side},form={form}": _use(f"{m.id}_{form}", 0, 90 * i) for i, side in enumerate(_SIDES) for form in NET_FORMS}}, {f"{m.id}_{form}": _net_model(form) for form in NET_FORMS}
+    if m.cube == "heat_glass":   # drawn by its state and its place, see `client/HeatGlassModel`; the tools read here which states there are
+        return {"variants": {f"axis={axis},gleam={gleam}": _use(m.id) for axis in "xz" for gleam in range(4)}}, {m.id: {"parent": "minecraft:block/block", "loader": f"{NS}:heat_glass", "kindled": m.id.startswith("kindled"), "textures": {"glass": _tex("heat_glass"), "frame": _tex("heat_glass_frame"), "particle": _tex("forge_frame_side")}}}
+    if m.cube == "forge_frame":
+        return _forge_frame(m)
     if m.cube == "sash":   # the model turns with `facing` and joins its neighbours; see `client/SashModel.java`
         frame = _tex("sash_paint" if m.id == "sash_window" else "sash_brass")
         skin = lambda c: {"frame": frame, "glass": _tex("sash_glass"), "glint": _tex("sash_glint"), "particle": frame} | ({} if c == "none" else {"curtain": _tex(f"curtain_{c}")})
@@ -434,6 +462,19 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
 
 
 _ENDS = ("west", "east")   # the narrow sides of a burning window that looks south
+
+
+def _forge_frame(m: Material) -> tuple[Json, dict[str, Json]]:
+    """Iron round a forge window, the same from both sides. The picture on the back is that of the other hand, so the bronze lies along the opening there too."""
+    hands, plates = {"left": "right", "right": "left"}, {"first": "second", "second": "first"}
+    models = {f"{m.id}_corner": _box_model({"front": "forge_frame_corner", "back": "forge_frame_corner", "side": "forge_frame_side"}, False)}
+    for way in ("up", "down", "left", "right"):
+        for plate in plates:
+            back = f"{hands.get(way, way)}_{plate if way in hands else plates[plate]}"
+            models[f"{m.id}_{way}_{plate}"] = _box_model({"front": f"forge_frame_{way}_{plate}", "back": f"forge_frame_{back}", "side": "forge_frame_side"}, False)
+    openings = {way: way for way in ("up", "down", "left", "right")} | dict.fromkeys(("up_left", "up_right", "down_left", "down_right"), "corner")
+    use = lambda part, plate, y: _use(f"{m.id}_{part}" + ("" if part == "corner" else f"_{plate}"), 0, y)
+    return {"variants": {f"axis={axis},opening={opening},plate={plate}": use(part, plate, y) for axis, y in (("z", 0), ("x", 90)) for opening, part in openings.items() for plate in plates}}, models
 
 
 def _lantern(m: Material, clear: tuple[str, ...]) -> Json:
@@ -706,7 +747,7 @@ def _slope(m: Material, shape: str) -> tuple[Json, dict[str, Json]]:
             kinds = []
             for kind in dict.fromkeys(GALLERY) if look else ("",):
                 model = f"{name}_{half}" + (f"_{look}{kind}" if look else "")
-                skin = {"side": m.end or m.id, "slant": m.id} | ({"end": f"{m.id}_slope_end"} if shape == "slope" else {}) | ({"slant": f"{m.id}_{look}{kind}", "lights": f"{m.id}_{look}{kind}_lights"} if look else {})
+                skin = {"side": m.end or m.id, "slant": m.id} | ({"end": m.id} if shape == "slope" else {}) | ({"slant": f"{m.id}_{look}{kind}", "lights": f"{m.id}_{look}{kind}_lights"} if look else {})
                 models[model] = _glass(m, f"{shape}_{half}") if m.clear else {"parent": "minecraft:block/block"} | ({"render_type": "minecraft:cutout"} if look else {}) | {
                     "loader": "neoforge:obj", "model": f"{NS}:models/block/{shape}_{half}{'_lights' if look else ''}.obj", "textures": {k: _tex(v) for k, v in (skin | {"particle": skin["side"]}).items()}}
                 kinds += [model] * GALLERY.count(kind)
@@ -924,7 +965,7 @@ def _item(m: Material, shape: str) -> Json:
         return {"parent": _tex(m.id + {"kettle": "_0", "mugs": "_3_0"}.get(m.id, ""))}
     if m.cube == "shell":
         return gun_shell.icon()
-    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "crust": "_lake", "fitting": {"crystal_spire": "_tip", "crystal_blade": "_bud", "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "temper": "_plain", "strake": "_butt", "crest": "_east_5", "clock": "_whole", "great_clock": "_whole", "net": "_heap", "sash": "_none"}.get(m.cube, "")
+    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "crust": "_lake", "fitting": {"crystal_spire": "_tip", "crystal_blade": "_bud", **{name: "_0" for name in block_meshes.ROUND}, "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "temper": "_plain", "strake": "_butt", "crest": "_east_5", "clock": "_whole", "great_clock": "_whole", "net": "_heap", "sash": "_none", "forge_frame": "_up_first"}.get(m.cube, "")
     out: Json = {"parent": _tex((m.id if m.cube != "half_line" else "crystal_conduit") + look)} if m.cube in ("line", "half_line") else {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower", "slope": "_bottom"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
     if m.id == "light_band_half":
         out["parent"] = _tex("light_band")
@@ -986,6 +1027,8 @@ def resources() -> dict[str, Json]:
             state, models = SHAPES[shape](m)
             if m.wide:
                 models = {k: _by_place(m, v) for k, v in models.items()}
+            if m.rim:
+                models = {k: _rimmed(m, v) for k, v in models.items()}
             out[f"{assets}/blockstates/{name}.json"] = state
             out |= {f"{assets}/models/block/{k}.json": v for k, v in models.items()}
             out[f"{assets}/models/item/{name}.json"] = _item(m, shape)

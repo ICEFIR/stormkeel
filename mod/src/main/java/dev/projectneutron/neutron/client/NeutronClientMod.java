@@ -7,17 +7,22 @@ import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.mesh.SolidMesh;
 import dev.projectneutron.neutron.client.module.MachineModels;
 import dev.projectneutron.neutron.client.module.MachineRenderer;
+import dev.projectneutron.neutron.client.module.StillModels;
 import dev.projectneutron.neutron.client.module.WingGhost;
 import dev.projectneutron.neutron.client.module.WingRenderer;
 import dev.projectneutron.neutron.client.plate.PlateClicks;
 import dev.projectneutron.neutron.client.plate.PlateLook;
+import dev.projectneutron.neutron.module.MachinePeople;
 import dev.projectneutron.neutron.module.Machines;
+import dev.projectneutron.neutron.module.StillModelEntity;
 import dev.projectneutron.neutron.net.NeutronNetworking;
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
@@ -40,9 +45,11 @@ public final class NeutronClientMod {
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "line"), LineModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "rimmed"), RimModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "tank"), TankModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "still_water"), StillWaterModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "sash"), SashModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "heat_glass"), HeatGlassModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "thin_window"), PaneModel.Loader.INSTANCE);
         });
         modEventBus.addListener(KeptFaces::onTextures);
@@ -51,6 +58,8 @@ public final class NeutronClientMod {
         modEventBus.addListener(CrownModel::wrap);
         modEventBus.addListener(PetalParticle::register);
         modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new MachineModels()));
+        modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new StillModels()));
+        StillModelEntity.changed = StillModels::changed;
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MACHINE_FOOT_ENTITY.get(), context -> new MachineRenderer()));
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MODULE_FOOT_ENTITY.get(), context -> new WingRenderer()));
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
@@ -60,6 +69,12 @@ public final class NeutronClientMod {
         NeoForge.EVENT_BUS.addListener(WingGhost::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(SolidMesh::onFrame);
         NeoForge.EVENT_BUS.addListener(KeptFaces::onClientTick);
+        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre event) -> {
+            Minecraft game = Minecraft.getInstance();
+            if (game.level != null && !game.isPaused()) {
+                MachinePeople.onClientTick(game.level);
+            }
+        });
         NeutronNetworking.registerMachinesHandler(one -> {
             if (Machines.accept(one)) {
                 MachineModels.join();
@@ -67,11 +82,14 @@ public final class NeutronClientMod {
         });
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
             Machines.forget();
+            StillModels.forget();
             MachineModels.join();
         });
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronLabHudOverlay::onRenderGuiPost);
         NeoForge.EVENT_BUS.addListener(PlateLook::section);
+        NeoForge.EVENT_BUS.addListener(StillModels::section);
+        NeoForge.EVENT_BUS.addListener(StillModels::onClientTick);
         NeoForge.EVENT_BUS.addListener(PlateClicks::click);
         NeoForge.EVENT_BUS.addListener(PlateClicks::wheel);
         NeoForge.EVENT_BUS.addListener(PlateClicks::tick);

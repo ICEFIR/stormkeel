@@ -21,7 +21,7 @@ import generate_assets as gen  # noqa: E402
 from ship_parts.block_models import Models  # noqa: E402
 from ship_parts.game_textures import GameFiles  # noqa: E402
 
-JAVA = Path(__file__).resolve().parents[2] / "mod/src/main/java"
+JAVA = [Path(__file__).resolve().parents[2] / folder / "src/main/java" for folder in ("mod", "common")]
 TEXTURES = Path(__file__).resolve().parents[2] / "mod/src/main/resources/assets/neutron/textures"
 
 
@@ -142,7 +142,7 @@ class TextureSizes(unittest.TestCase):
     def test_the_list_of_things_drawn_together_is_that_of_the_java_files(self) -> None:
         groups = [set(group) for group in bb.DRAWN_TOGETHER]
         seen = 0
-        for java in sorted(JAVA.rglob("*.java")):
+        for java in sorted(path for folder in JAVA for path in folder.rglob("*.java")):
             text = java.read_text(encoding="utf-8")
             used = set(re.findall(r'\btexture\("(\w+)"\)', text)) | {name.lower() for name in re.findall(r"\bsprite\([^;]*?BuildingBlocks\.(\w+)\.get\(\)", text)}
             if used:
