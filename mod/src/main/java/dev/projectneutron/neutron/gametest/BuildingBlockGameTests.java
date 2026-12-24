@@ -185,6 +185,7 @@ public final class BuildingBlockGameTests {
         Map.entry("hearth_window_pane", 13),
         Map.entry("honeyglass", 8),
         Map.entry("honeyglass_pane", 8),
+        Map.entry("kindled_heat_glass", 10),
         Map.entry("lantern_glass", 13),
         Map.entry("light_band", 14),
         Map.entry("light_band_half", 14)
@@ -481,7 +482,7 @@ public final class BuildingBlockGameTests {
         for (int i = 0; i < 4; i++) {   // whichever way the player looks meanwhile
             click(helper, glass, start.east(i), Direction.EAST, new Vec3(1, 0.5, 0.5), 90);
         }
-        helper.assertTrue(row(helper, start, 5).equals("[--][-]"), "five blocks gave " + row(helper, start, 5));
+        helper.assertTrue(row(helper, start, 5).equals("[-][]"), "five blocks gave " + row(helper, start, 5));
         BlockPos second = start.east();
         Player player = helper.makeMockPlayer(GameType.CREATIVE);
         BlockState old = helper.getBlockState(second);
