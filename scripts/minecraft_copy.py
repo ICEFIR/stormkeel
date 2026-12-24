@@ -48,6 +48,7 @@ HEAP = {CLIENT: "3G"}  # every other run gets 2G; Java would otherwise take a qu
 MEMORY_DISK = Path("/dev/shm")
 PORTS = range(25800, 25900)  # used when nobody gave a port
 MARK = ".minecraft-copy"  # inside each folder this script made; only such a folder is ever deleted
+NO_MEMORY = "Terminating due to java.lang.OutOfMemoryError"  # Java itself says so with ExitOnOutOfMemoryError
 PASSED = re.compile(r"\[minecraft/GameTestServer\]: All (\d+) required tests passed")
 # Game tests must compile and run this checkout's mod, so nothing that could skip or replace that is accepted.
 SAFE_GRADLE = re.compile(r"-P\w[\w.-]*=.*")
@@ -278,15 +279,21 @@ def run_tests(command: list[str], locks: list[int], expected: int) -> int:
         for number in ENDS:
             signal.signal(number, lambda n, _: game.send_signal(n))
         signal.pthread_sigmask(signal.SIG_UNBLOCK, ENDS)
-        passed = 0
+        passed, no_memory = 0, ""
         for line in game.stdout:
             print(line, end="", flush=True)
+            if NO_MEMORY in line:
+                no_memory = line.partition(NO_MEMORY)[2].strip(" :\n") or "out of memory"
             if found := PASSED.search(line):
                 passed = int(found[1])
         code = game.wait()
     finally:
         game.kill()  # does nothing if it has ended
         game.wait()
+    if no_memory:
+        print(f"minecraft-copy: FAILED: the game had no memory left ({no_memory}) and was ended at once, or it might have waited for ever; "
+              f"what it was testing need not be at fault. --jvm=-Xmx3G gives it more", file=sys.stderr)
+        return code or 1
     if code:
         return 128 - code if code < 0 else code
     if passed < max(1, expected):
@@ -373,6 +380,8 @@ def main(argv: list[str]) -> None:
         if eula.is_file() and not (folder / "eula.txt").exists():
             replace_file(folder / "eula.txt", eula.read_text())
     java = [f"-Xmx{HEAP.get(run, '2G')}"]
+    if run == TESTS:
+        java.append("-XX:+ExitOnOutOfMemoryError")  # else the game may wait for ever for a thread that died of it
     if threads := os.environ.get("MINECRAFT_THREADS"):
         java.append(f"-XX:ActiveProcessorCount={threads}")
     if any(arg.startswith("--quickPlaySingleplayer") for arg in game_args):  # it visits a world by itself; else it would wait for ever at the screen that says why not

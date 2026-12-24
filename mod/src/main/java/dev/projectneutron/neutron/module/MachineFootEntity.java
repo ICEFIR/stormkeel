@@ -138,7 +138,7 @@ public final class MachineFootEntity extends BlockEntity {
         if (moves == null) {
             return "this machine does nothing by itself";
         }
-        MachineGuns guns = MachineGuns.of(machine);
+        MachineGuns guns = MachineGuns.FILES.of(machine);
         MachineMoves.Sequence asked = moves.sequences().get(sequence);
         String why = run.hinders(moves, sequence, level.getGameTime());
         if (why == null) {
@@ -179,6 +179,8 @@ public final class MachineFootEntity extends BlockEntity {
     /** Every tick of the server. A mark that fires may load a gun or let it off, see {@link MachineGuns}. */
     List<MachineClock.Fired> tick() {
         long now = level.getGameTime();
+        String loop = MachineDrive.FILES.of(machine).loop();
+        tell(run.follow(moves(), loop, loop == null ? 0 : Drives.pace((ServerLevel) level, this), now));
         MachineRun.Ticked ticked = run.tick(moves(), now);
         tell(ticked.told());
         if (!ticked.fires().isEmpty()) {
@@ -191,7 +193,7 @@ public final class MachineFootEntity extends BlockEntity {
     private void passed(MachineClock.Fired fired) {
         Machine of = Machines.get(level, machine);
         String mark = fired.mark().name();
-        for (MachineGuns.Gun gun : of == null ? List.<MachineGuns.Gun>of() : MachineGuns.of(machine).guns()) {
+        for (MachineGuns.Gun gun : of == null ? List.<MachineGuns.Gun>of() : MachineGuns.FILES.of(machine).guns()) {
             boolean loads = gun.loaded().equals(mark) && loaded.add(gun.name()), fires = gun.fired().equals(mark) && loaded.contains(gun.name()) && !shots.containsKey(gun.name());
             if (!loads && !fires) {
                 continue;
