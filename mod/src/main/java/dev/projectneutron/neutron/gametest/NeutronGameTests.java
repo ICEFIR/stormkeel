@@ -214,6 +214,11 @@ public final class NeutronGameTests {
         MinecraftServer server = helper.getLevel().getServer();
         NeutronSimManager manager = NeutronSimManager.getInstance();
         int usual = NeutronConfig.WORLD_SPEED_PERCENT.get();
+        Awake.whenOver(helper, () -> {
+            NeutronConfig.WORLD_SPEED_PERCENT.set(usual);
+            server.tickRateManager().stopStepping();
+            server.tickRateManager().setFrozen(false);
+        });
         long[] start = new long[2];
         ServerPlayer[] player = new ServerPlayer[1];
         Runnable mark = () -> {

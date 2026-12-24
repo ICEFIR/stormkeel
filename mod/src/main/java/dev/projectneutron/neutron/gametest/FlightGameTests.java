@@ -431,7 +431,10 @@ public final class FlightGameTests {
         }).thenExecute(() -> {
             waits[0] = NeutronSimManager.getInstance().blocksStillToBreak();
             NeoForge.EVENT_BUS.addListener(look);
-            Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(look));
+            Awake.whenOver(helper, () -> {
+                NeoForge.EVENT_BUS.unregister(look);
+                time.setFrozen(false); // nobody else would thaw it, and no test runs in a frozen game
+            });
             time.setFrozen(true);
         }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
             NeoForge.EVENT_BUS.unregister(look);
