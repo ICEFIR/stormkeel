@@ -12,10 +12,15 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -24,15 +29,26 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -449,6 +465,84 @@ public final class MachineGameTests {
             helper.assertTrue(new HashSet<>(heard).equals(riders), "chunk still to be sent: " + late[0].connection.chunkSender.isPending(new ChunkPos(foot.getBlockPos()).toLong()) + "; of " + riders.size() + " only " + new HashSet<>(heard).size() + " were told");
             helper.assertTrue(heard.size() == riders.size(), "each once, not " + heard.size() + " in all");
         }).thenSucceed();
+    }
+
+    /** Whoever is drawn beside their place is found just as if they were there: the game itself is the measure, with the same people really there. */
+    @GameTest(template = "empty", batch = "machine_aim")
+    public static void theCrosshairFindsPeopleWhereTheyAreDrawn(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 middle = Vec3.atCenterOf(SectionPos.of(helper.absolutePos(BlockPos.ZERO).above(24)).center());   // all in one section, as the game asks one after the other
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        whenOver(helper, () -> level.getServer().getPlayerList().remove(player));
+        player.setPos(middle);
+        Pig mount = new Pig(EntityType.PIG, level);
+        mount.setPos(middle.add(0, -1, 0));
+        List<LivingEntity> people = new ArrayList<>(List.of(mount));
+        for (int i = 0; i < 5; i++) {
+            people.add(new ArmorStand(EntityType.ARMOR_STAND, level));
+        }
+        people.forEach(one -> {
+            one.setPos(middle);
+            level.addFreshEntity(one);
+            whenOver(helper, one::discard);
+        });
+        RandomSource random = RandomSource.create(7);
+        Supplier<Vec3> near = () -> new Vec3(random.nextDouble() * 4 - 2, random.nextDouble() * 2 - 1, random.nextDouble() * 4 - 2);
+        int hits = 0, inside = 0, own = 0;
+        for (int round = 0; round < 3000; round++) {
+            if (round == 1500) {
+                helper.assertTrue(player.startRiding(mount, true), "the player must sit on it");
+            }
+            Map<Entity, Vec3> shifts = new IdentityHashMap<>();
+            for (LivingEntity one : people) {
+                one.setPos(middle.add(near.get()));
+                if (random.nextInt(3) > 0) {
+                    shifts.put(one, near.get());
+                }
+            }
+            Vec3 from = random.nextInt(3) == 0 ? people.get(random.nextInt(6)).getEyePosition().add(0, -0.2, 0) : middle.add(near.get()), to = from.add(near.get().normalize().scale(4));
+            double most = random.nextInt(4) == 0 ? 0 : 16;
+            Function<Double, EntityHitResult> game = further -> ProjectileUtil.getEntityHitResult(player, from, to, new AABB(from, to).inflate(1 + further), one -> people.contains(one), most);
+            List<AABB> boxes = people.stream().map(Entity::getBoundingBox).toList();
+            EntityHitResult drawn = MachineRiders.aimed(shifts, game::apply);
+            helper.assertTrue(boxes.equals(people.stream().map(Entity::getBoundingBox).toList()), "their own boxes must be as they were");
+            shifts.forEach((one, shift) -> one.setPos(one.position().add(shift)));
+            EntityHitResult there = game.apply(3.0);
+            helper.assertTrue(drawn == null ? there == null : there != null && drawn.getEntity() == there.getEntity() && drawn.getLocation().closerThan(there.getLocation(), 1e-6), "in round " + round + " it finds " + drawn + " and the game " + there);
+            if (drawn != null) {
+                Vec3 on = MachineRiders.onThem(drawn).getLocation().add(shifts.getOrDefault(drawn.getEntity(), Vec3.ZERO)).subtract(drawn.getLocation());
+                helper.assertTrue(on.length() < 1e-6, "the place on them is off by " + on);
+                hits++;
+                inside += drawn.getLocation().equals(from) ? 1 : 0;
+            }
+            own += round >= 1500 && mount.getBoundingBox().clip(from, to).isPresent() ? 1 : 0;
+        }
+        helper.assertTrue(hits > 500 && inside > 50 && own > 100, "too few tries say something: " + hits + ", from inside " + inside + ", at the own mount " + own);
+        player.stopRiding();
+        helper.succeed();
+    }
+
+    /** A click on the chest of an armour stand takes the breastplate, wherever it is drawn. */
+    @GameTest(template = "empty", batch = "machine_aim")
+    public static void aClickTakesWhatItPointsAt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(BlockPos.ZERO).above(20));
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        whenOver(helper, () -> level.getServer().getPlayerList().remove(player));
+        for (double up : new double[] {0.5, -0.5, 0}) {
+            ArmorStand stand = new ArmorStand(EntityType.ARMOR_STAND, level);
+            stand.setPos(at);
+            stand.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+            stand.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+            level.addFreshEntity(stand);
+            whenOver(helper, stand::discard);
+            Vec3 from = at.add(0, 1.2 + up, 2), to = from.add(0, 0, -4);
+            EntityHitResult hit = MachineRiders.onThem(MachineRiders.aimed(Map.of(stand, new Vec3(0, up, 0)), further -> ProjectileUtil.getEntityHitResult(player, from, to, new AABB(from, to).inflate(1 + further), one -> one == stand, 16)));
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            stand.interactAt(player, hit.getLocation().subtract(stand.position()), InteractionHand.MAIN_HAND);
+            helper.assertTrue(player.getMainHandItem().is(Items.IRON_CHESTPLATE), "drawn " + up + " higher it gave " + player.getMainHandItem());
+        }
+        helper.succeed();
     }
 
     /** Somebody who sees the machine from far above, 20 ticks from now on and once they {@link #comeCloser}. */

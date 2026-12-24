@@ -7,11 +7,11 @@ import dev.projectneutron.neutron.module.Moved.Pose;
 import dev.projectneutron.neutron.net.PlayerSyncState;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.IntFunction;
-import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -366,26 +366,46 @@ public final class MachineRiders {
         return SHOWN.get(one) instanceof Shown shown ? shown.glide.off(partial) : Vec3.ZERO;
     }
 
-    /** Whom the crosshair finds, by the game's own rules. One hits what one sees, so it looks for riders where they are drawn. */
-    public static @Nullable EntityHitResult aimed(Entity looks, Vec3 from, Vec3 to, Predicate<Entity> filter, double most, Finder game) {
-        EntityHitResult best = game.find(one -> !SHOWN.containsKey(one) && filter.test(one), most);
-        double least = best == null ? most : from.distanceToSqr(best.getLocation());
-        for (Entity one : SHOWN.keySet()) {
-            if (one == looks || one.isRemoved() || one.level() != looks.level() || !filter.test(one)) {
-                continue;
-            }
-            AABB box = one.getBoundingBox().inflate(one.getPickRadius()).move(off(one, 1));
-            Vec3 hit = box.contains(from) ? from : box.clip(from, to).orElse(null);
-            if (hit != null && from.distanceToSqr(hit) < least) {
-                least = from.distanceToSqr(hit);
-                best = new EntityHitResult(one, hit);
-            }
-        }
-        return best;
+    /**
+     * Whom the crosshair finds: the game searches by its own rules, and has the riders where they are drawn at this moment. Their boxes go there
+     * for the search alone.
+     */
+    public static @Nullable EntityHitResult aimed(float partial, Search game) {
+        Map<Entity, Vec3> shifts = new IdentityHashMap<>();
+        SHOWN.keySet().forEach(one -> shifts.put(one, one.getPosition(partial).add(off(one, partial)).subtract(one.position())));
+        return aimed(shifts, game);
     }
 
-    /** The game's own search, for some of those that are there and up to a distance, squared. */
-    public interface Finder {
-        @Nullable EntityHitResult find(Predicate<Entity> filter, double most);
+    /** The same with everybody shifted by so much. */
+    public static @Nullable EntityHitResult aimed(Map<Entity, Vec3> shifts, Search game) {
+        Map<Entity, AABB> own = new IdentityHashMap<>();
+        shifts.keySet().forEach(one -> own.put(one, one.getBoundingBox()));
+        try {
+            shifts.forEach((one, shift) -> one.setBoundingBox(own.get(one).move(shift)));
+            EntityHitResult hit = game.within(shifts.values().stream().mapToDouble(Vec3::length).max().orElse(0));
+            return hit != null && shifts.get(hit.getEntity()) instanceof Vec3 shift ? new Drawn(hit, shift) : hit;
+        } finally {
+            own.forEach(Entity::setBoundingBox);
+        }
+    }
+
+    /** The game's own search; `further` says by how much more than usual it has to look around for whom it may meet. */
+    public interface Search {
+        @Nullable EntityHitResult within(double further);
+    }
+
+    /** Somebody was hit where they are drawn. */
+    private static final class Drawn extends EntityHitResult {
+        private final Vec3 shift;
+
+        private Drawn(EntityHitResult hit, Vec3 shift) {
+            super(hit.getEntity(), hit.getLocation());
+            this.shift = shift;
+        }
+    }
+
+    /** The same hit beside the place where the game has them, as whoever asks which part of them it was counts from there. */
+    public static EntityHitResult onThem(EntityHitResult hit) {
+        return hit instanceof Drawn drawn ? new EntityHitResult(hit.getEntity(), hit.getLocation().subtract(drawn.shift)) : hit;
     }
 }
