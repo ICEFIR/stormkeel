@@ -17,9 +17,6 @@ interface MapCard {
 
     void drop(int texture);
 
-    /** From now on faults count; those that others have left behind do not. */
-    void listen();
-
-    /** Throws if the card has reported a fault since {@link #listen}. */
+    /** Throws if the card has noted a fault. Never throws one away unseen: it might be somebody else's who still has to ask. */
     void check(String what);
 }

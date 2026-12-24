@@ -57,6 +57,7 @@ class ShipMapsTest {
 
     private List<Seen> look(Ship... ships) {
         now += ShipMaps.AGAIN;
+        assertTrue(maps.asks());
         return maps.look(() -> List.of(ships), Vec3.ZERO, new Matrix4f());
     }
 
@@ -136,6 +137,22 @@ class ShipMapsTest {
         for (Seen one : seen) {
             assertTrue(solid(one) > 0, "thin and wide ships cast too, in coarser cells");
         }
+    }
+
+    @Test
+    void sayWhenTheyWillTouchTheCard() {
+        pace = ShipMaps.READS;
+        Ship one = ship(UUID.randomUUID(), new Object(), 0, 2, columns(0, 2));
+        look(one);
+        assertTrue(maps.asks(), "the second chunk still waits");
+        maps.look(() -> List.of(one), Vec3.ZERO, new Matrix4f());
+        pace = 0;
+        int writes = card.writes;
+        assertFalse(maps.asks());
+        maps.look(() -> {
+            throw new AssertionError("no refresh is due");
+        }, Vec3.ZERO, new Matrix4f());
+        assertEquals(writes, card.writes);
     }
 
     @Test

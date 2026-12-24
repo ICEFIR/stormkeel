@@ -11,6 +11,10 @@ final class Fuse {
         this.what = what;
     }
 
+    boolean isBlown() {
+        return blown;
+    }
+
     /**
      * @param clean gives back what the part holds, once it has failed
      * @return whether the work was done

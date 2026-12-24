@@ -9,8 +9,14 @@ import java.nio.IntBuffer;
 /** The graphics card itself. Expects that pictures are read from plain memory without gaps, as {@link GlScope} sees to. */
 final class GlMapCard implements MapCard, AutoCloseable {
     private static final int LARGEST = ShipMap.SECTION;
-    private final IntBuffer numbers = MemoryUtil.memAllocInt(LARGEST * LARGEST / 2 * LARGEST / 2);
-    private final ByteBuffer bytes = MemoryUtil.memAlloc(LARGEST * LARGEST * LARGEST / 64);
+    private final Faults faults;
+    /** What is on its way to the card: seen as numbers, or as bytes. */
+    private final ByteBuffer bytes = MemoryUtil.memAlloc(LARGEST * LARGEST * LARGEST);
+    private final IntBuffer numbers = bytes.asIntBuffer();
+
+    GlMapCard(Faults faults) {
+        this.faults = faults;
+    }
 
     static int widest() {
         return GL33C.glGetInteger(GL33C.GL_MAX_3D_TEXTURE_SIZE);
@@ -18,7 +24,6 @@ final class GlMapCard implements MapCard, AutoCloseable {
 
     @Override
     public int make(int wide, int high, int deep, boolean isNumbers) {
-        listen();
         int kind = isNumbers ? GL33C.GL_UNSIGNED_INT : GL33C.GL_UNSIGNED_BYTE, texture = GL33C.glGenTextures();
         ByteBuffer slice = null;
         try {
@@ -74,23 +79,12 @@ final class GlMapCard implements MapCard, AutoCloseable {
     }
 
     @Override
-    public void listen() {
-        while (GL33C.glGetError() != GL33C.GL_NO_ERROR) {
-            // faults of others that nobody has asked for yet
-        }
-    }
-
-    @Override
     public void check(String what) {
-        int fault = GL33C.glGetError();
-        if (fault != GL33C.GL_NO_ERROR) {
-            throw new IllegalStateException(what + ": OpenGL reports fault " + fault);
-        }
+        faults.check(what);
     }
 
     @Override
     public void close() {
-        MemoryUtil.memFree(numbers);
         MemoryUtil.memFree(bytes);
     }
 }

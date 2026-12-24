@@ -3,8 +3,10 @@ package dev.projectneutron.neutron.client.look;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferUploader;
+import org.lwjgl.opengl.ARBDrawBuffersBlend;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL33C;
+import org.lwjgl.opengl.GL40C;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.ByteBuffer;
@@ -78,6 +80,17 @@ final class GlScope implements AutoCloseable {
         }
     }
 
+    /** For the first picture alone, wherever each can have its own: from OpenGL 4 on. Before that there is only one for all. */
+    static void blendEquation(int colour, int alpha) {
+        if (GL.getCapabilities().OpenGL40) {
+            GL40C.glBlendEquationSeparatei(0, colour, alpha);
+        } else if (GL.getCapabilities().GL_ARB_draw_buffers_blend) {
+            ARBDrawBuffersBlend.glBlendEquationSeparateiARB(0, colour, alpha);
+        } else {
+            GL33C.glBlendEquationSeparate(colour, alpha);
+        }
+    }
+
     @Override
     public void close() {
         for (int i = 0; i < TEXTURES; i++) {
@@ -99,7 +112,7 @@ final class GlScope implements AutoCloseable {
         GlStateManager._viewport(view[0], view[1], view[2], view[3]);
         GL33C.glColorMaski(0, writes[0], writes[1], writes[2], writes[3]);
         RenderSystem.depthMask(writesDepth);
-        GL33C.glBlendEquationSeparate(blendColour, blendAlpha);
+        blendEquation(blendColour, blendAlpha);
         if (blends) {
             GL33C.glEnablei(GL33C.GL_BLEND, 0);
         }

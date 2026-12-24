@@ -62,9 +62,6 @@ final class FakeMapCard implements MapCard {
     }
 
     @Override
-    public void listen() {}
-
-    @Override
     public void check(String what) {
         if (faulty) {
             throw new IllegalStateException(what);

@@ -30,8 +30,7 @@ final class LookCard implements AutoCloseable {
 
     /** The unit of the first of the two maps of a ship. */
     private static final int CELLS = 5;
-    /** Nanoseconds between two questions for a fault, as each makes the processor wait. */
-    private static final long ASKS = 1_000_000_000L;
+    private static final Faults FAULTS = new Faults(GL33C::glGetError);
 
     private static final class Program {
         private static final String[] TEXTURES = {"picture", "depths", "near", "wide", "reached", "cells", "coarse"};
@@ -118,9 +117,6 @@ final class LookCard implements AutoCloseable {
         final Picture reached;
 
         Pictures(int wideGame, int highGame) {
-            while (GL33C.glGetError() != GL33C.GL_NO_ERROR) {
-                // faults of others that nobody has asked for yet
-            }
             try {
                 whole = make(wideGame, highGame);
                 near = make(wideGame / 3, highGame / 3);
@@ -137,7 +133,7 @@ final class LookCard implements AutoCloseable {
         private Picture make(int wide, int high) {
             Picture picture = new Picture(wide, high);
             made.add(picture);
-            sound("a picture of " + picture.wide + " x " + picture.high); // a card without room says so only here
+            FAULTS.check("a picture of " + picture.wide + " x " + picture.high); // a card without room says so only here
             attach(picture.frame, picture.texture);
             return picture;
         }
@@ -159,13 +155,6 @@ final class LookCard implements AutoCloseable {
         }
     }
 
-    private static void sound(String what) {
-        int fault = GL33C.glGetError();
-        if (fault != GL33C.GL_NO_ERROR) {
-            throw new IllegalStateException(what + ": OpenGL reports fault " + fault);
-        }
-    }
-
     private static void attach(int frame, int texture) {
         GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, frame);
         GlStateManager._glFramebufferTexture2D(GL33C.GL_FRAMEBUFFER, GL33C.GL_COLOR_ATTACHMENT0, GL33C.GL_TEXTURE_2D, texture, 0);
@@ -183,7 +172,6 @@ final class LookCard implements AutoCloseable {
     private final Fuse shadows = new Fuse("The shadows of ships");
     private @Nullable GlMapCard mapCard;
     private @Nullable ShipMaps ships;
-    private long asked = System.nanoTime() - ASKS;
     /** It draws no corners of its own, but OpenGL wants one of these bound. */
     private final int nothing = GL33C.glGenVertexArrays();
     /** The game's picture without its depths: these are read while it is written, and may not hang on the same frame. */
@@ -208,6 +196,16 @@ final class LookCard implements AutoCloseable {
             return; // the window is hidden
         }
         boolean fresh = pictures == null || pictures.whole.wide != game.width || pictures.whole.high != game.height;
+        if (ships != null) {
+            ships.at(frame.full ? frame.level : null);
+        }
+        boolean casts = frame.full && frame.open > 0.0f && !shadows.isBlown();
+        boolean maps = casts && (ships == null || ships.asks()), asks = fresh || maps;   // settled here for the whole frame
+        FAULTS.frame(asks, () -> prepare(game, fresh), () -> cast(game, frame, casts, asks), () -> finish(game, frame, fresh));
+    }
+
+    /** The copy of the game's picture, and the glow from it. */
+    private void prepare(RenderTarget game, boolean fresh) {
         if (fresh) {
             forget();
             pictures = new Pictures(game.width, game.height);
@@ -225,9 +223,9 @@ final class LookCard implements AutoCloseable {
         blur(near, pictures.nearToo, near);
         blur(near, pictures.wideToo, wide);
         blur(wide, pictures.wideToo, wide);
+    }
 
-        cast(game, frame);
-
+    private void finish(RenderTarget game, Frame frame, boolean fresh) {
         GlStateManager._glUseProgram(last.id);
         GL33C.glUniform2f(last.at("pixel"), 1.0f / game.width, 1.0f / game.height);
         GL33C.glUniform4f(last.at("lens"), frame.wide, frame.high, frame.depthA, frame.depthB);
@@ -243,9 +241,9 @@ final class LookCard implements AutoCloseable {
         attach(out, game.getColorTextureId());
         try {
             if (fresh) {
-                sound("the first picture of this size"); // asked once a size, as asking makes the processor wait
+                FAULTS.check("the first picture of this size"); // asked once a size, as asking makes the processor wait
             }
-            pass(out, game.width, game.height, whole.texture, game.getDepthTextureId(), near.texture, wide.texture, pictures.reached.texture);
+            pass(out, game.width, game.height, pictures.whole.texture, game.getDepthTextureId(), pictures.near.texture, pictures.wide.texture, pictures.reached.texture);
         } finally {
             GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, out);
             GlStateManager._glFramebufferTexture2D(GL33C.GL_FRAMEBUFFER, GL33C.GL_COLOR_ATTACHMENT0, GL33C.GL_TEXTURE_2D, 0, 0);
@@ -253,30 +251,23 @@ final class LookCard implements AutoCloseable {
     }
 
     /** The shadows of the ships: first light everywhere, then each ship takes hers away. */
-    private void cast(RenderTarget game, Frame frame) {
+    private void cast(RenderTarget game, Frame frame, boolean casts, boolean asks) {
         Picture reached = pictures.reached;
         GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, reached.frame);
         GL33C.glClearBufferfv(GL33C.GL_COLOR, 0, new float[] {1.0f, 1.0f, 1.0f, 1.0f});
-        if (ships != null) {
-            ships.at(frame.full ? frame.level : null);
-        }
-        if (frame.full && frame.open > 0.0f && !shadows.run(() -> castEach(game, frame, reached), this::endShadows)) {
+        if (casts && !FAULTS.apart(shadows, () -> castEach(game, frame, reached, asks), this::endShadows)) {
             GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, reached.frame);
             GL33C.glClearBufferfv(GL33C.GL_COLOR, 0, new float[] {1.0f, 1.0f, 1.0f, 1.0f}); // half a shadow is worse than none
         }
     }
 
-    private void castEach(RenderTarget game, Frame frame, Picture reached) {
+    private void castEach(RenderTarget game, Frame frame, Picture reached, boolean asks) {
         if (ships == null) {
             shadow = new Program("shadow.fsh");
-            mapCard = new GlMapCard();
+            mapCard = new GlMapCard(FAULTS);
             ships = new ShipMaps(mapCard, GlMapCard.widest(), System::nanoTime);
             ships.at(frame.level);
-        }
-        boolean asks = System.nanoTime() - asked >= ASKS;
-        if (asks) {
-            asked = System.nanoTime();
-            mapCard.listen();
+            ships.asks();
         }
         RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + CELLS);
         List<ShipMaps.Seen> seen = ships.look(() -> ShipChunks.of(frame.level), frame.eye, frame.view);
@@ -285,7 +276,7 @@ final class LookCard implements AutoCloseable {
         GL33C.glUniform4f(shadow.at("lens"), frame.wide, frame.high, frame.depthA, frame.depthB);
         GL33C.glUniform3f(shadow.at("sunWay"), frame.sunWay.x, frame.sunWay.y, frame.sunWay.z);
         GL33C.glEnablei(GL33C.GL_BLEND, 0);
-        GL33C.glBlendEquation(GL33C.GL_MIN); // the darkest shadow wins, whichever ship comes first
+        GlScope.blendEquation(GL33C.GL_MIN, GL33C.GL_MIN); // the darkest shadow wins, whichever ship comes first
         try {
             seen.forEach(ship -> castOne(game, reached, ship));
         } finally {

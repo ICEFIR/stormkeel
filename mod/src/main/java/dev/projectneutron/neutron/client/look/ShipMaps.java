@@ -55,6 +55,7 @@ final class ShipMaps {
     private List<Ship> ships = List.of();
     private long next;
     private boolean fresh = true;
+    private boolean due;
     private int turn;
 
     ShipMaps(MapCard card, int widest, LongSupplier clock) {
@@ -71,6 +72,12 @@ final class ShipMaps {
         }
     }
 
+    /** Whether the next {@link #look} will make or fill maps, so that the card has to be asked for faults. To be asked before each. */
+    boolean asks() {
+        due = fresh || clock.getAsLong() - next >= 0;
+        return due || maps.values().stream().anyMatch(known -> known.map.hasWork());
+    }
+
     /**
      * Brings the maps up to date. Binds textures of three dimensions on the active unit.
      *
@@ -79,7 +86,8 @@ final class ShipMaps {
      */
     List<Seen> look(Supplier<List<Ship>> all, Vec3 eye, Matrix4f view) {
         long start = clock.getAsLong();
-        if (fresh || start - next >= 0) {
+        if (due) {
+            due = false;
             next = start + AGAIN;
             fresh = false;
             refresh(all.get(), eye);
@@ -131,7 +139,6 @@ final class ShipMaps {
         if (all.stream().noneMatch(ShipMap::hasWork)) {
             return;
         }
-        card.listen();
         do {
             turn = (turn + 1) % all.size();
             all.get(turn).readOne();

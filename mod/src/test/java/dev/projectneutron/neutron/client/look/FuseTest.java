@@ -17,6 +17,7 @@ class FuseTest {
             throw new IllegalStateException("the card has no room");
         }, () -> did[1]++));
         assertFalse(fuse.run(() -> did[0]++, () -> did[1]++), "stays off");
+        assertTrue(fuse.isBlown());
         assertEquals(2, did[0]);
         assertEquals(1, did[1], "cleaned up once");
     }
