@@ -44,6 +44,7 @@ public final class NeutronClientMod {
         container.registerConfig(ModConfig.Type.CLIENT, LookOption.SPEC);
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         NeoForge.EVENT_BUS.addListener(OwnShader::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(OwnShader::onClientLoggingOut);
         CombatClient.register(modEventBus);
         JoinedBlocks.register();
         modEventBus.addListener((RegisterClientExtensionsEvent event) -> event.registerFluidType(StillWaterModel.LIQUID, NeutronBlocks.STILL_WATER_TYPE.get()));

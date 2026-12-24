@@ -17,7 +17,7 @@ in vec2 at;
 out vec4 colour;
 
 vec3 place(vec2 there) {
-    float far = lens.w / (texture(depths, there).r * 2.0 - 1.0 + lens.z);
+    float far = lens.w / (textureLod(depths, there, 0.0).r * 2.0 - 1.0 + lens.z);
     return vec3((there * 2.0 - 1.0) * lens.xy, -1.0) * far;
 }
 
@@ -36,7 +36,7 @@ float turned(vec3 here, float guess) {
 
 void main() {
     vec3 c = texture(picture, at).rgb;
-    bool sky = texture(depths, at).r == 1.0;
+    bool sky = textureLod(depths, at, 0.0).r == 1.0;
     vec3 here = sky ? vec3(0.0) : place(at);
     float faded = gone == 0.0 ? 0.0 : sky ? 1.0 : smoothstep(0.85, 1.0, length(here) / gone);
     vec3 seen = c;

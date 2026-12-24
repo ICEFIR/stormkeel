@@ -12,7 +12,7 @@ void main() {
         for (int y = -1; y <= 1; y++) {
             vec2 here = at + vec2(x, y) / 3.0 * pixel;
             vec3 c = texture(picture, here).rgb;
-            sum += texture(depths, here).r < 1.0 ? c * shines(c) : vec3(0.0);
+            sum += textureLod(depths, here, 0.0).r < 1.0 ? c * shines(c) : vec3(0.0);
         }
     }
     colour = vec4(sum / 9.0, 1.0);

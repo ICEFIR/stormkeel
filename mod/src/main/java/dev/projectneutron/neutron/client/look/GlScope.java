@@ -1,0 +1,95 @@
+package dev.projectneutron.neutron.client.look;
+
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL33C;
+import org.lwjgl.system.MemoryStack;
+
+import java.nio.ByteBuffer;
+
+/**
+ * What {@link LookCard} changes in OpenGL, as it was before, and put back at the end whatever happens in between: whoever draws
+ * after us must not notice. It is set through the game's own functions, as those remember what is bound.
+ */
+final class GlScope implements AutoCloseable {
+    static final int TEXTURES = 4;
+    /** Samplers of their own came with OpenGL 3.3, and the game asks only for 3.2. */
+    private static final boolean SAMPLERS = GL.getCapabilities().OpenGL33 || GL.getCapabilities().GL_ARB_sampler_objects;
+
+    private final int readFrame = GL33C.glGetInteger(GL33C.GL_READ_FRAMEBUFFER_BINDING);
+    private final int drawFrame = GL33C.glGetInteger(GL33C.GL_DRAW_FRAMEBUFFER_BINDING);
+    private final int program = GL33C.glGetInteger(GL33C.GL_CURRENT_PROGRAM);
+    private final int corners = GL33C.glGetInteger(GL33C.GL_VERTEX_ARRAY_BINDING);
+    private final int active = GL33C.glGetInteger(GL33C.GL_ACTIVE_TEXTURE);
+    private final int[] textures = new int[TEXTURES];
+    private final int[] samplers = new int[TEXTURES];
+    private final int[] view = new int[4];
+    private final boolean blends = GL33C.glIsEnabled(GL33C.GL_BLEND);
+    private final boolean testsDepth = GL33C.glIsEnabled(GL33C.GL_DEPTH_TEST);
+    private final boolean culls = GL33C.glIsEnabled(GL33C.GL_CULL_FACE);
+    private final boolean cuts = GL33C.glIsEnabled(GL33C.GL_SCISSOR_TEST);
+    private final boolean writesDepth = GL33C.glGetBoolean(GL33C.GL_DEPTH_WRITEMASK);
+    private final boolean[] writes = new boolean[4];
+
+    GlScope() {
+        GL33C.glGetIntegerv(GL33C.GL_VIEWPORT, view);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ByteBuffer mask = stack.malloc(4);
+            GL33C.glGetBooleanv(GL33C.GL_COLOR_WRITEMASK, mask);
+            for (int i = 0; i < 4; i++) {
+                writes[i] = mask.get(i) != 0;
+            }
+        }
+        for (int i = 0; i < TEXTURES; i++) {
+            RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + i);
+            textures[i] = GL33C.glGetInteger(GL33C.GL_TEXTURE_BINDING_2D);
+            samplers[i] = SAMPLERS ? GL33C.glGetInteger(GL33C.GL_SAMPLER_BINDING) : 0;
+            sampler(i, 0); // one that another mod has left there would change how we read
+        }
+        BufferUploader.reset();
+        RenderSystem.disableBlend();
+        RenderSystem.disableDepthTest();
+        RenderSystem.disableCull();
+        RenderSystem.disableScissor(); // it would also cut the copy
+        RenderSystem.depthMask(false);
+        RenderSystem.colorMask(true, true, true, true);
+    }
+
+    private static void sampler(int unit, int sampler) {
+        if (SAMPLERS) {
+            GL33C.glBindSampler(unit, sampler);
+        }
+    }
+
+    @Override
+    public void close() {
+        for (int i = 0; i < TEXTURES; i++) {
+            RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + i);
+            GlStateManager._bindTexture(textures[i]);
+            sampler(i, samplers[i]);
+        }
+        RenderSystem.activeTexture(active);
+        GlStateManager._glUseProgram(program);
+        BufferUploader.reset();
+        GlStateManager._glBindVertexArray(corners);
+        GlStateManager._glBindFramebuffer(GL33C.GL_READ_FRAMEBUFFER, readFrame);
+        GlStateManager._glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER, drawFrame);
+        GlStateManager._viewport(view[0], view[1], view[2], view[3]);
+        RenderSystem.colorMask(writes[0], writes[1], writes[2], writes[3]);
+        RenderSystem.depthMask(writesDepth);
+        if (blends) {
+            RenderSystem.enableBlend();
+        }
+        if (testsDepth) {
+            RenderSystem.enableDepthTest();
+        }
+        if (culls) {
+            RenderSystem.enableCull();
+        }
+        if (cuts) {
+            GlStateManager._enableScissorTest();
+        }
+    }
+}
