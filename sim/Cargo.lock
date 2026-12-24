@@ -975,7 +975,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "neutron-sim",
- "png 0.17.16",
+ "png",
  "rayon",
 ]
 
@@ -1111,7 +1111,7 @@ dependencies = [
  "byteorder-lite",
  "moxcms",
  "num-traits",
- "png 0.18.1",
+ "png",
  "tiff",
 ]
 
@@ -1466,7 +1466,7 @@ dependencies = [
  "eframe",
  "glam",
  "neutron-sim",
- "png 0.17.16",
+ "png",
  "pollster",
  "wgpu",
 ]
@@ -1904,19 +1904,6 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
-
-[[package]]
-name = "png"
-version = "0.17.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82151a2fc869e011c153adc57cf2789ccb8d9906ce52c0b39a6b5697749d7526"
-dependencies = [
- "bitflags 1.3.2",
- "crc32fast",
- "fdeflate",
- "flate2",
- "miniz_oxide 0.8.9",
-]
 
 [[package]]
 name = "png"
