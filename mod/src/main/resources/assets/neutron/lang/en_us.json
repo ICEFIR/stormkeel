@@ -420,6 +420,7 @@
   "neutron.machine_lever.clear": "Deck clear: the crane loads from the store and stows the deck",
   "neutron.machine_lever.stop": "The crane stops",
   "neutron.machine_lever.alone": "This lever finds no machine",
+  "neutron.machine_lever.gone": "This lever is for %s, which its machine cannot do now",
   "neutron.machine_lever.crane": "the crane",
   "neutron.machine_lever.task": "This lever is for: %s",
   "neutron.machine_lever.linked": "Now place the lever: it is for this machine",

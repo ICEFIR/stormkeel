@@ -35,9 +35,9 @@ public final class MachineLeverEntity extends BlockEntity {
 
     /** The bed of its machine, counted from here as if the lever looked north, so that it holds when a ship is turned or moved. Null: the nearest one. */
     private @Nullable BlockPos link;
-    /** Null until somebody has picked something: then it is for the first thing that the machine can do. */
+    /** What somebody has picked, or what it did when it was first pulled; it is for nothing else then, also if the machine can no longer do that. Null: for the first thing that the machine can do. */
     private @Nullable String task;
-    /** Whether redstone reached it at the last look; null if it has never looked, for a lever is not pulled by being placed. */
+    /** Whether redstone reached it at the last look; null if it has not looked since it was placed or loaded. It is pulled only by a signal that it has seen coming, so this is never saved. */
     private @Nullable Boolean powered;
 
     public MachineLeverEntity(BlockPos pos, BlockState state) {
@@ -88,21 +88,20 @@ public final class MachineLeverEntity extends BlockEntity {
         return out;
     }
 
-    /** What it is for now; null if there is nothing. */
+    /** What it does now; null if there is nothing, or if what it is for is gone. */
     private @Nullable String task(@Nullable MachineFootEntity foot) {
         List<String> all = foot == null ? List.of() : tasks(foot);
-        return all.isEmpty() ? null : task != null && all.contains(task) ? task : all.getFirst();
+        return all.isEmpty() || task != null && !all.contains(task) ? null : task != null ? task : all.getFirst();
     }
 
     /** Somebody picks the next thing that the machine can do. */
     Component next() {
         MachineFootEntity foot = foot();
-        String now = task(foot);
-        if (now == null) {
+        List<String> all = foot == null ? List.of() : tasks(foot);
+        if (all.isEmpty()) {
             return says("alone");
         }
-        List<String> all = tasks(foot);
-        task = all.get((all.indexOf(now) + 1) % all.size());
+        task = all.get((all.indexOf(task(foot)) + 1) % all.size());     // the first one if its own is gone
         setChanged();
         look();
         return says("task", name(task));
@@ -121,11 +120,20 @@ public final class MachineLeverEntity extends BlockEntity {
         MachineFootEntity foot = foot();
         String now = task(foot);
         if (now == null) {
-            return says("alone");
+            look();
+            return foot == null || tasks(foot).isEmpty() ? says("alone") : says("gone", name(task));
         }
+        keep(now);
         Component said = now.equals(CRANE) ? order(foot, place) : pull(foot, now, who);
         look();
         return said;
+    }
+
+    private void keep(String now) {
+        if (task == null) {
+            task = now;
+            setChanged();
+        }
     }
 
     private Component order(MachineFootEntity foot, Order place) {
@@ -137,7 +145,7 @@ public final class MachineLeverEntity extends BlockEntity {
     /** Starts the sequence, or lets it go on if it waits for somebody. While it runs a pull changes nothing. */
     private Component pull(MachineFootEntity foot, String sequence, @Nullable Entity who) {
         if (foot.clock().runs(sequence)) {
-            boolean goesOn = foot.goOn();
+            boolean goesOn = foot.clock().sequence().equals(sequence) && foot.goOn();      // while another one runs in its wait, that is not for this lever
             clack(!goesOn);
             return says(goesOn ? "goes_on" : "runs", name(sequence));
         }
@@ -156,22 +164,22 @@ public final class MachineLeverEntity extends BlockEntity {
         if (powered == null || now != powered) {
             MachineFootEntity foot = powered == null || !now ? null : foot();
             String what = task(foot);
+            powered = now;
             if (what != null && !what.equals(CRANE)) {      // a signal has no place to click at, so it orders no crane
+                keep(what);
                 pull(foot, what, null);
             }
-            powered = now;
-            setChanged();
         }
         if (Math.floorMod(level.getGameTime() + worldPosition.asLong(), LOOKS) == 0) {
             look();
         }
     }
 
-    /** Shows what the machine does. */
+    /** Shows what the machine does. A lever that is for nothing stands upright, as at a crane that has stopped. */
     private void look() {
         MachineFootEntity foot = foot();
         String now = task(foot);
-        Place place = now == null ? Place.REST : now.equals(CRANE) ? Place.of(foot.crane().order()) : foot.clock().runs(now) ? Place.PULLED : Place.REST;
+        Place place = now == null ? Place.STOP : now.equals(CRANE) ? Place.of(foot.crane().order()) : foot.clock().runs(now) ? Place.PULLED : Place.REST;
         if (getBlockState().getValue(MachineLeverBlock.PLACE) != place) {
             level.setBlockAndUpdate(worldPosition, getBlockState().setValue(MachineLeverBlock.PLACE, place));
         }
@@ -186,9 +194,6 @@ public final class MachineLeverEntity extends BlockEntity {
         if (task != null) {
             tag.putString("task", task);
         }
-        if (powered != null) {
-            tag.putBoolean("powered", powered);
-        }
     }
 
     @Override
@@ -196,6 +201,6 @@ public final class MachineLeverEntity extends BlockEntity {
         super.loadAdditional(tag, registries);
         link = NbtUtils.readBlockPos(tag, "link").orElse(null);
         task = tag.contains("task") ? tag.getString("task") : null;
-        powered = tag.contains("powered") ? tag.getBoolean("powered") : null;
+        powered = null;
     }
 }

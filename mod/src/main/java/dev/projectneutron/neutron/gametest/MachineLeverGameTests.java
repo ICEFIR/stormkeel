@@ -134,7 +134,86 @@ public final class MachineLeverGameTests {
         }).thenExecuteAfter(40, () -> {
             helper.assertTrue(foot[0].clock().released() == 0, "a signal that stays pulls once, also after loading");
             level.setBlockAndUpdate(signal, Blocks.AIR.defaultBlockState());
+        }).thenExecuteAfter(5, () -> {
+            BlockEntity lever = level.getBlockEntity(one);      // saved in the dark, and loaded when the signal is there already
+            CompoundTag saved = lever.saveWithoutMetadata(level.registryAccess());
+            level.setBlockAndUpdate(signal, Blocks.REDSTONE_BLOCK.defaultBlockState());
+            lever.loadCustomOnly(saved, level.registryAccess());
+        }).thenExecuteAfter(10, () -> {
+            helper.assertTrue(foot[0].clock().sequence().equals("load") && foot[0].clock().released() == 0, "a signal that came while it was not loaded does not pull it");
+            level.setBlockAndUpdate(signal, Blocks.AIR.defaultBlockState());
         }).thenExecuteAfter(5, () -> level.setBlockAndUpdate(signal, Blocks.REDSTONE_BLOCK.defaultBlockState())).thenExecuteAfter(5, () -> helper.assertTrue(foot[0].clock().released() == 1, "the next one lets it go on")).thenSucceed();
+    }
+
+    /** Its sequence is taken out of the file: then neither redstone nor a hand makes it do another one, until somebody picks that or its own is back. */
+    @GameTest(template = "empty", batch = "lever_task_gone", timeoutTicks = 400)
+    public static void aLeverWhoseTaskIsGoneDoesNothing(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper), one = at.offset(3, 0, 0), two = at.offset(-3, 0, 0), signal = one.above();
+        String without = MOVES.replace("\"load\"", "\"fire\"");     // the same moves under another name
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ShieldGameTests.ticking(helper, at, 32).thenExecute(() -> {
+            foot[0] = foot(level, at);
+            lever(level, one);
+            lever(level, two);
+        }).thenExecuteAfter(8, () -> {
+            click(helper, one, false);      // never picked, but pulled once
+            helper.assertTrue(foot[0].clock().sequence().equals("load"), "it runs: " + foot[0].clock());
+            click(helper, two, true);
+            click(helper, two, true);       // through all it can do and back to the first one
+            helper.assertTrue(Machines.learn(ID, MACHINE, without, "", true), "the other file is good");
+        }).thenExecuteAfter(8, () -> {
+            helper.assertTrue(foot[0].clock().idle() && shows(helper, one) == Place.STOP && shows(helper, two) == Place.STOP, "both stand upright: " + foot[0].clock());
+            foot[0].loadCustomOnly(idle(), level.registryAccess());
+            helper.assertTrue(foot[0].hinders("fire") == null, "the other sequence could start: " + foot[0].hinders("fire"));
+            click(helper, one, false);
+            click(helper, two, false);
+            level.setBlockAndUpdate(signal, Blocks.REDSTONE_BLOCK.defaultBlockState());
+        }).thenExecuteAfter(8, () -> {
+            helper.assertTrue(foot[0].clock().idle(), "nothing else starts instead: " + foot[0].clock());
+            click(helper, two, true);
+            click(helper, two, false);
+            helper.assertTrue(foot[0].clock().sequence().equals("fire"), "but somebody may pick it");
+            foot[0].loadCustomOnly(idle(), level.registryAccess());
+            helper.assertTrue(Machines.learn(ID, MACHINE, MOVES, "", true), "the first file again");
+            level.setBlockAndUpdate(signal, Blocks.AIR.defaultBlockState());
+        }).thenExecuteAfter(8, () -> {
+            helper.assertTrue(shows(helper, one) == Place.REST && shows(helper, two) == Place.STOP, "the first one has its task again, the other one's is gone now");
+            level.setBlockAndUpdate(signal, Blocks.REDSTONE_BLOCK.defaultBlockState());
+        }).thenExecuteAfter(5, () -> helper.assertTrue(foot[0].clock().sequence().equals("load"), "and it works as before")).thenSucceed();
+    }
+
+    /** One sequence runs in the wait of another and waits for somebody itself. That word is for its own lever, not for the one of the sequence that waits for it. */
+    @GameTest(template = "empty", batch = "lever_nested", timeoutTicks = 400)
+    public static void aLeverLetsOnlyItsOwnSequenceGoOn(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper), one = at.offset(3, 0, 0), two = at.offset(-3, 0, 0);
+        String nested = """
+            {"format": 1, "machine": "gametest_lever", "rest": {"ram": 0}, "sequences": {
+              "all": {"length": 10, "steps": [{"name": "on", "start": 4, "length": 6, "wait": "part", "moves": []}]},
+              "part": {"length": 10, "steps": [{"name": "on", "start": 4, "length": 6, "wait": "word", "moves": []}]}}}""";
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ShieldGameTests.ticking(helper, at, 32).thenExecute(() -> {
+            foot[0] = foot(level, at);
+            helper.assertTrue(Machines.learn(ID, MACHINE, nested, "", true), "the file is good");
+            lever(level, one);
+            lever(level, two);
+        }).thenExecuteAfter(8, () -> {
+            click(helper, two, true);       // for the part
+            click(helper, one, false);
+            helper.assertTrue(foot[0].clock().sequence().equals("all"), "the whole runs: " + foot[0].clock());
+        }).thenExecuteAfter(12, () -> {
+            click(helper, one, false);
+            helper.assertTrue(foot[0].clock().sequence().equals("all") && foot[0].clock().released() == 0, "it waits for the part, not for its lever");
+            click(helper, two, false);
+            helper.assertTrue(foot[0].clock().sequence().equals("part"), "the part runs: " + foot[0].clock());
+        }).thenExecuteAfter(12, () -> {
+            helper.assertTrue(shows(helper, one) == Place.PULLED && shows(helper, two) == Place.PULLED, "both run");
+            click(helper, one, false);
+            helper.assertTrue(foot[0].clock().sequence().equals("part") && foot[0].clock().released() == 0, "the word is not for the lever of the whole");
+            click(helper, two, false);
+            helper.assertTrue(foot[0].clock().released() == 1, "but for that of the part");
+        }).thenExecuteAfter(30, () -> helper.assertTrue(foot[0].clock().idle(), "all is over")).thenSucceed();
     }
 
     /** Clicked at a machine before it is placed, a lever is for that one, though another one is nearer; looking any way, and after loading. */
