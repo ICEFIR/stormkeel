@@ -312,7 +312,8 @@ def pipe_elements(up: bool, down: bool, ring: bool) -> dict[str, list[dict[str, 
         if there:   # four beams round the glass, so that the lava stays open above and below
             uv = [0, 0, 16, RING]
             for low, high in (((-OUT, y, -OUT), (16 + OUT, y + RING, 0)), ((-OUT, y, 16), (16 + OUT, y + RING, 16 + OUT)), ((-OUT, y, 0), (0, y + RING, 16)), ((16, y, 0), (16 + OUT, y + RING, 16))):
-                part = _box(low, high, "bronze", skin=dict.fromkeys(("north", "east", "south", "west"), uv))
+                top = [0, 9, 16, 9 + OUT] if high[0] > 16 and low[0] < 0 else [9, 0, 9 + OUT, 16]   # plain bronze; the beam itself lies outside the picture
+                part = _box(low, high, "bronze", skin=dict.fromkeys(("north", "east", "south", "west"), uv) | dict.fromkeys(("up", "down"), top))
                 for face in part["faces"].values():
                     face.pop("cullface", None)   # it stands out of its block and is seen beside whatever touches it
                 bronze.append(part)

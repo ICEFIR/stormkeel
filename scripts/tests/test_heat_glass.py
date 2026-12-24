@@ -122,6 +122,9 @@ class HeatGlass(unittest.TestCase):
             for e in parts["glass"] + parts["iron"]:
                 for axis in (0, 2):
                     self.assertTrue(-0.18 * 16 <= e["from"][axis] and e["to"][axis] <= 16 * 1.18)
+                for face in e["faces"].values():   # a face without width in its picture shows its neighbours in the atlas
+                    a, b, c, d = face["uv"]
+                    self.assertTrue(all(0 <= v <= 16 for v in face["uv"]) and abs(c - a) >= 0.5 and abs(d - b) >= 0.5, e)
                 self.assertTrue(any(e["to"][axis] <= 0.5 or e["from"][axis] >= 15.5 for axis in (0, 2)), e)
             self.assertEqual((not up) + (not down or ring), sum(e["to"][1] - e["from"][1] == hg.RING for e in parts["iron"]) / 4)
 
