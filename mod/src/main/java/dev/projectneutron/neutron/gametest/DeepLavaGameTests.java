@@ -13,6 +13,7 @@ import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
+import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import java.util.ArrayList;
@@ -62,6 +63,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.joml.Vector3d;
 
 /** Lava led through covered gutters runs far, drains wholly and rests; in the open it is like any lava. */
 @GameTestHolder(Neutron.MOD_ID)
@@ -369,6 +371,21 @@ public final class DeepLavaGameTests {
         return laid == InteractionResult.PASS ? lids.use(player.level(), player, InteractionHand.MAIN_HAND).getResult() : laid;
     }
 
+    /** Makes a ship of all that stands between two places, two blocks over a floor of iron, and it goes with the test. The ground of the test's own world does not hold it. */
+    private static ServerSubLevel ship(GameTestHelper helper, BlockPos dock, BlockPos low, BlockPos high) {
+        ServerLevel level = helper.getLevel();
+        List<BlockPos> floor = BlockPos.betweenClosedStream(low.offset(-8, -2, -8), new BlockPos(high.getX() + 8, low.getY() - 2, high.getZ() + 8)).map(BlockPos::immutable).toList();
+        floor.forEach(at -> level.setBlock(at, Blocks.IRON_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS));
+        whenOver(helper, () -> floor.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
+        List<BlockPos> all = BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).filter(at -> !level.getBlockState(at).isAir()).toList();
+        return ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, dock, all, new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
+    }
+
+    private static void liesStill(GameTestHelper helper, ServerSubLevel ship, BlockPos dock) {
+        double down = dock.getY() - ship.logicalPose().transformPosition(Vec3.atLowerCornerOf(ship.getPlot().getCenterBlock())).y;
+        helper.assertTrue(down > 0.5 && down < 2 && RigidBodyHandle.of(ship).getLinearVelocity(new Vector3d()).length() < 0.05, "the ship should lie on the floor, but is " + down + " down");
+    }
+
     /** What a player looks at, for a test that fails. */
     private static String seen(Player player) {
         Vec3 eye = player.getEyePosition();
@@ -379,7 +396,7 @@ public final class DeepLavaGameTests {
     /** On the ground and aboard: one walks along an open gutter, looks at the lava ahead and lays a lid over it; the lava runs on under them to the end. */
     private static void closesLidByLid(GameTestHelper helper, boolean aboard) {
         ServerLevel level = helper.getLevel();
-        List<BlockPos> cells = way(new BlockPos(2, aboard ? 3 : 40, 2), "eeeeeeee");   // the ship falls only a little and lies on the ground: one that falls fast is somewhere else by the time of the click
+        List<BlockPos> cells = way(new BlockPos(2, 40, 2), "eeeeeeee");
         cut(helper, cells);
         cells.forEach(cell -> helper.setBlock(cell.above(), Blocks.AIR));
         BlockState lid = BuildingBlocks.HEAT_GLASS_LID.get().defaultBlockState();
@@ -393,17 +410,11 @@ public final class DeepLavaGameTests {
         var steps = helper.startSequence().thenExecuteAfter(REST, () -> {
             if (aboard) {
                 BlockPos low = dock.offset(-1, -1, -1), high = dock.offset(cells.size(), 1, 1);
-                body[0] = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, dock, BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).filter(at -> !level.getBlockState(at).isAir()).toList(), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
+                body[0] = ship(helper, dock, low, high);
             }
-        }).thenExecuteAfter(2 * REST, () -> {
-            if (aboard) {   // where the ship was made nothing may be left to look at instead
-                BlockPos.betweenClosed(dock.offset(-1, -1, -1), dock.offset(cells.size(), 1, 1)).forEach(at -> {
-                    if (!level.getBlockState(at).isAir()) {
-                        Neutron.LOGGER.info("deep lava, aboard: at the dock was left at {} {}", at.subtract(dock), level.getBlockState(at));
-                        level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-                    }
-                });
-                Neutron.LOGGER.info("deep lava, aboard: the ship has moved by {}, its deck looks to {}", world.apply(Vec3.atLowerCornerOf(home.get())).subtract(Vec3.atLowerCornerOf(dock)), world.apply(new Vec3(0, 1, 0)).subtract(world.apply(Vec3.ZERO)));
+        }).thenExecuteAfter(REST, () -> {}).thenWaitUntil(() -> {
+            if (aboard) {
+                liesStill(helper, body[0], dock);
             }
         });
         for (int i = 1; i < cells.size(); i++) {
@@ -468,6 +479,11 @@ public final class DeepLavaGameTests {
         helper.succeed();
     }
 
+    private static String took(List<Long> times) {
+        List<Long> sorted = times.stream().sorted().toList();
+        return sorted.isEmpty() ? "none at the limit" : String.format("%d ticks at the limit took %.1f ms in the middle and %.1f at most", sorted.size(), sorted.get(sorted.size() / 2) / 1e6, sorted.getLast() / 1e6);
+    }
+
     /** A wide field of crossing gutters, closed at once, is far more than a tick may look at: it takes its time, keeps to the limit and still drains to the last block. */
     @GameTest(template = "empty", batch = "deep_lava_field", timeoutTicks = 12000)
     public static void aLargeFieldKeepsToTheLimitOfATick(GameTestHelper helper) {
@@ -482,22 +498,25 @@ public final class DeepLavaGameTests {
         cut(helper, List.copyOf(all));
         int turn = 5 * 4 * all.size();   // whoever reaches the limit ends its turn: it looks for itself and its four neighbours, at four sides of every block
         int[] most = new int[1];
-        long[] time = {System.nanoTime(), 0};   // when the last tick was, and the longest since the spring was closed
+        long[] last = {System.nanoTime()};
+        List<Long> times = new ArrayList<>();   // of the ticks with all the search that one may hold
         helper.onEachTick(() -> {
             long now = System.nanoTime();
             most[0] = Math.max(most[0], DeepLava.looks(helper.getLevel()));
-            time[1] = DeepLava.looks(helper.getLevel()) < DeepLava.LOOKS ? time[1] : Math.max(time[1], now - time[0]);   // only ticks with all the search that one may hold
-            time[0] = now;
+            if (DeepLava.looks(helper.getLevel()) >= DeepLava.LOOKS) {
+                times.add(now - last[0]);
+            }
+            last[0] = now;
             helper.assertTrue(DeepLava.looks(helper.getLevel().getServer().getLevel(Level.NETHER)) == 0, "another dimension has its own limit");
         });
         helper.startSequence().thenWaitUntil(() -> all.forEach(cell -> lava(helper, cell))).thenExecute(() -> {
-            Neutron.LOGGER.info("deep lava, a large field fills: at most {} blocks looked at in a tick, the longest tick took {} ms", most[0], time[1] / 1_000_000);
+            Neutron.LOGGER.info("deep lava, a large field fills: at most {} blocks looked at in a tick, {}", most[0], took(times));
             helper.assertTrue(most[0] < DeepLava.LOOKS + turn, "while it fills a tick looked at " + most[0] + " blocks");
             most[0] = 0;
-            time[1] = 0;
+            times.clear();
             helper.setBlock(middle, Blocks.STONE);
         }).thenWaitUntil(() -> all.stream().filter(cell -> !cell.equals(middle)).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "it should drain, also at " + cell))).thenExecute(() -> {
-            Neutron.LOGGER.info("deep lava, a large field drains: at most {} blocks looked at in a tick, the longest tick took {} ms", most[0], time[1] / 1_000_000);
+            Neutron.LOGGER.info("deep lava, a large field drains: at most {} blocks looked at in a tick, {}", most[0], took(times));
             helper.assertTrue(most[0] >= DeepLava.LOOKS, "the field should reach the limit, or it proves nothing: " + most[0]);
             helper.assertTrue(most[0] < DeepLava.LOOKS + turn, "a tick looked at " + most[0] + " blocks");
         }).thenSucceed();
@@ -635,13 +654,13 @@ public final class DeepLavaGameTests {
             .thenExecute(() -> falls[0].discard()).thenSucceed();
     }
 
-    /** The same aboard: beside the pipe one is unharmed, in it one burns, and so one does in open lava. */
+    /** The same aboard a ship that lies askew: beside the pipe one is unharmed, in it one burns, and so one does in open lava. */
     @GameTest(template = "empty", batch = "deep_lava_pipe_ship", timeoutTicks = 400)
     public static void aboardOnlyWhoIsInThePipeBurns(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(4, 3, 4)), low = dock.offset(-2, -1, -2), high = dock.offset(4, 1, 2);
+        BlockPos dock = helper.absolutePos(new BlockPos(4, 40, 4)), low = dock.offset(-2, -1, -2), high = dock.offset(4, 1, 2);
         BlockState full = BuildingBlocks.HEAT_GLASS_PIPE.get().defaultBlockState().setValue(HeatGlassPipeBlock.FILLED, true);
-        clearAfter(helper, new BlockPos(2, 2, 2), new BlockPos(8, 4, 6));
+        clearAfter(helper, new BlockPos(2, 39, 2), new BlockPos(8, 41, 6));
         BlockPos.betweenClosed(low, new BlockPos(high.getX(), low.getY(), high.getZ())).forEach(at -> level.setBlock(at, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS));
         level.setBlock(dock, full, Block.UPDATE_CLIENTS);
         BlockPos pool = new BlockPos(3, 0, 0);
@@ -649,19 +668,37 @@ public final class DeepLavaGameTests {
             level.setBlock(dock.offset(pool).relative(side), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
         }
         level.setBlock(dock.offset(pool), source(), Block.UPDATE_CLIENTS);
-        ServerSubLevel ship = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, dock, BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).filter(at -> !level.getBlockState(at).isAir()).toList(), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
+        ServerSubLevel ship = ship(helper, dock, low, high);
         BlockPos home = ship.getPlot().getCenterBlock();
-        Map<String, Vec3> places = Map.of("beside", new Vec3(0, 0, 0.5 + 0.2 + 0.002), "in the pipe", Vec3.ZERO, "in the lava", Vec3.atLowerCornerOf(pool));
+        UnaryOperator<Vec3> world = at -> ship.logicalPose().transformPosition(Vec3.atBottomCenterOf(home).add(at));
+        double[] turned = new double[1], glass = new double[1];   // how far the ship has turned, and how near one comes to the middle of the pipe before the glass stops one
+        Map<String, Supplier<Vec3>> places = Map.of("beside", () -> new Vec3(0, 0, glass[0]), "on the other side", () -> new Vec3(-glass[0], 0, 0), "in the pipe", () -> Vec3.ZERO, "in the lava", () -> Vec3.atLowerCornerOf(pool));
         Map<String, Chicken> who = new HashMap<>();
-        helper.startSequence().thenExecuteAfter(2 * REST, () -> places.forEach((name, at) -> {
-            Chicken one = helper.spawnWithNoFreeWill(EntityType.CHICKEN, new BlockPos(4, 6, 4));
-            whenOver(helper, one::discard);
-            who.put(name, one);
-        })).thenExecuteFor(REST, () -> {
+        helper.startSequence().thenExecuteAfter(2, () -> {   // up a little and round, so that it lies askew to everybody
+            Vector3d middle = new Vector3d(ship.getMassTracker().getCenterOfMass());
+            Vec3 local = new Vec3(middle.x, middle.y, middle.z).subtract(Vec3.atLowerCornerOf(home));
+            long id = SubLevelAdapter.anchorOf(level, home).subLevelId();
+            double mass = ship.getMassTracker().getMass();
+            SubLevelAdapter.applyImpulse(level, id, local, new Vec3(0, 5 * mass, 0));
+            SubLevelAdapter.applyImpulse(level, id, local.add(2, 0, 0), new Vec3(0, 0, mass));
+            SubLevelAdapter.applyImpulse(level, id, local.add(-2, 0, 0), new Vec3(0, 0, -mass));
+        }).thenExecuteAfter(REST, () -> {}).thenWaitUntil(() -> liesStill(helper, ship, dock)).thenExecute(() -> {
+            Vec3 along = world.apply(new Vec3(1, 0, 0)).subtract(world.apply(Vec3.ZERO));
+            turned[0] = Math.toDegrees(Math.atan2(along.z, along.x));
+            glass[0] = 0.5 + 0.2 * (Math.abs(along.x) + Math.abs(along.z)) + 0.002;
+            helper.assertTrue(Math.abs(turned[0]) % 90 > 5 && Math.abs(turned[0]) % 90 < 85, "the ship should lie askew, but has turned by " + turned[0]);
+            places.keySet().forEach(name -> {
+                Chicken one = helper.spawnWithNoFreeWill(EntityType.CHICKEN, new BlockPos(4, 46, 4));
+                whenOver(helper, one::discard);
+                who.put(name, one);
+            });
+        }).thenExecuteFor(REST, () -> {
             level.setBlock(home, full, Block.UPDATE_CLIENTS);
-            places.forEach((name, at) -> who.get(name).setPos(ship.logicalPose().transformPosition(Vec3.atBottomCenterOf(home).add(at))));
+            places.forEach((name, at) -> who.get(name).setPos(world.apply(at.get())));
         }).thenExecute(() -> {
-            helper.assertTrue(unharmed(who.get("beside")), "aboard the glass should hurt nobody");
+            for (String name : List.of("beside", "on the other side")) {
+                helper.assertTrue(unharmed(who.get(name)), "the glass should hurt nobody " + name + " on a ship turned by " + turned[0]);
+            }
             for (String name : List.of("in the pipe", "in the lava")) {
                 helper.assertFalse(unharmed(who.get(name)), "aboard one should burn " + name);
             }
