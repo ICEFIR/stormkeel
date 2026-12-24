@@ -335,8 +335,8 @@ def clearglass(joined: int) -> Tile:
     g = Grid("-", 32)
     for y in range(32):
         for x in range(32):
-            depth = _edge(255 if joined == 16 else joined, x, y, 32)[0]
-            stroke = not joined & 0b1001 and abs(x - y) <= 13 and x + y in (30, 31, 32, 36)
+            depth = _edge(255 if joined == 16 else joined, x, y, 32)[0]   # tile 16 lies here and there inside a large window, see `JoinedBlocks.Glass`
+            stroke = joined != 16 and not joined & 0b1001 and abs(x - y) <= 13 and x + y in (30, 31, 32, 36)
             g.dots("c" if depth == 0 else "b" if depth == 1 else "r" if stroke else "-", (x, y))
     return Tile(g.rows(), {"b": rgba(BASE["bronze"]), "c": rgba(BASE["bronze_dark"]), "r": rgba((1.0, 0.97, 0.92), 0.12), "-": (255, 255, 255, 0)})
 

@@ -417,6 +417,15 @@ class BuildingBlocks(unittest.TestCase):
             self.assertEqual(wide[y][:-1], wide[y - 1][1:], f"row {y}: the glints break")
         self.assertGreater(len(set(wide[0])), 4)
 
+    def test_clear_glass_is_empty_but_for_its_rim_and_one_stroke(self) -> None:
+        """Blocks inside a window, which show tile 255 or, here and there, 16, have nothing on them; the stroke lies in the upper left corner only."""
+        shown = lambda k: {(x, y): tile.inks[ink] for tile in (fb.clearglass(k),) for y, row in enumerate(tile.rows) for x, ink in enumerate(row) if tile.inks[ink][3]}
+        for inner in (16, 255):
+            self.assertEqual({}, shown(inner), inner)
+        for k in range(256):
+            faint = [at for at, ink in shown(k).items() if ink[3] < 255]
+            self.assertEqual(k & 0b1001 == 0 and k != 16, bool(faint), k)
+
     def test_a_narrow_side_of_lantern_glass_is_one_thing_only(self) -> None:
         """It is drawn from two sheets with one number: whatever the number, one of them shows nothing. And all fire of the hearth window is there."""
         empty = lambda tile: {ink[3] for row in tile.pixels() for ink in row} == {0}
