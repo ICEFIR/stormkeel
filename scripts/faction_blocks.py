@@ -32,7 +32,7 @@ BASE: dict[str, RGB] = {
     "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "ladder_iron": (0.225, 0.225, 0.235), "chain_iron": (0.242, 0.215, 0.194), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "pearl": (0.83, 0.87, 0.91), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.26, 0.253, 0.397),
-    "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
+    "clear_blue": (0.33, 0.64, 0.81), "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
     "dark_brass": (0.56, 0.375, 0.14), "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "teal": (0.047, 0.294, 0.306), "ochre": (0.345, 0.222, 0.066), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
 
@@ -936,6 +936,37 @@ def _cut_gem() -> Grid:
     return g.dots("e", (6, 9), (7, 8), (8, 7), (9, 6)).dots("d", (7, 10), (8, 9), (9, 8), (10, 7))
 
 
+# The faces of one large cut crystal in one picture, 32 pixels to a block: from and to, across and down.
+GUN_CRYSTAL = {"back": ((0, 42), (0, 42)), "side": ((42, 64), (0, 42)), "top": ((0, 42), (42, 64))}
+
+
+def gun_crystal() -> Tile:
+    """The crystal on a small gun of the Fae Queen, cut like `crystal_panel` but each face as one stone: a light edge, wide bevels, and a table in two facets
+    with a glint."""
+    g = Grid("c", 64)
+    for (x0, x1), (y0, y1) in GUN_CRYSTAL.values():
+        w, h = x1 - x0, y1 - y0
+        rim = min(w, h) // 6
+        for y in range(h):
+            for x in range(w):
+                left, right, up, down = x, w - 1 - x, y, h - 1 - y
+                d = min(left, right, up, down)
+                if d == 0:
+                    ink = "e"
+                elif d < rim:
+                    ink = "d" if up == d else "a" if down == d else "c" if left == d else "b"
+                elif d == rim:
+                    ink = "e" if up == d or left == d else "b"
+                else:
+                    lean = (x - w // 2) + (y - h // 2) // 2   # the table breaks along one steep line
+                    ink = "d" if lean < 0 else "c"
+                g.dots(ink, (x0 + x, y0 + y))
+        mid, high = x0 + w // 2, y0 + h // 2 + 1
+        for k in range(-(min(w, h) // 10), min(w, h) // 10 + 1):
+            g.dots("e", (mid + k, high - k), (mid + k + 1, high - k)).dots("d", (mid + k + 3, high - k), (mid + k + 4, high - k))
+    return solid(g, "clear_blue", GEM)
+
+
 def crystal_panel_slab(lit: bool) -> Tile:
     """Two low step-cut stones, one for each half of a slab."""
     g = Grid("c")
@@ -1406,6 +1437,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "gilded_ceramic": gilded_ceramic,
         "gold_plain": lambda: solid(Grid(), "court_gold"),
         "gold_trim": lambda: polished("court_gold"),
+        "gun_crystal": gun_crystal,
         "light_band": light_band,
         "midnight_plate": midnight_plate,
         "night_blue": night_blue,
