@@ -754,6 +754,7 @@ public final class DeepLavaGameTests {
         Map<BlockPos, BlockState> ship = new HashMap<>();
         BlockPos dock = helper.absolutePos(cells.getFirst());
         ServerSubLevel[] body = new ServerSubLevel[1];
+        Runnable left = () -> ship.keySet().forEach(at -> helper.assertTrue(level.getBlockState(dock.offset(at)).isAir(), "left behind at the dock, at " + at + ": " + level.getBlockState(dock.offset(at))));
         helper.startSequence().thenWaitUntil(() -> lava(helper, cells.getLast())).thenExecuteAfter(REST, () -> {
             BlockPos low = dock, high = dock;
             for (BlockPos cell : cells) {
@@ -765,6 +766,8 @@ public final class DeepLavaGameTests {
                 }
             }
             body[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, ship.keySet().stream().map(dock::offset).toList(), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ()));
+            left.run();   // at once, and on every tick from now on: it would burn whoever stands at the dock
+            helper.onEachTick(left);
         }).thenExecuteAfter(2 * REST, () -> {
             BlockPos home = body[0].getPlot().getCenterBlock();
             ship.forEach((at, state) -> {
