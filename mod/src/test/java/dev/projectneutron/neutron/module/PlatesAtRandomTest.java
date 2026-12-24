@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.module;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.life.Alone;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -63,7 +64,7 @@ class PlatesAtRandomTest {
         final List<String> done = new ArrayList<>();
         int built, grown, fell, most;
         private final Random random;
-        private final BodyWork work = new BodyWork();
+        private final BodyWork work = new BodyWork(Alone.life());
         private final Map<BlockPos, Fills> bodies = new HashMap<>();
         private final Map<BlockPos, PlateKeeper> keepers = new HashMap<>();
         private final Map<BlockPos, CompoundTag> away = new HashMap<>();

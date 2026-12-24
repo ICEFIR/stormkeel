@@ -3,6 +3,11 @@ package dev.projectneutron.neutron.sim;
 import dev.projectneutron.neutron.NeutronConfig;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.compat.Ships;
+import dev.projectneutron.neutron.life.Full;
+import dev.projectneutron.neutron.life.Keeper;
+import dev.projectneutron.neutron.life.Lifetime;
+import dev.projectneutron.neutron.life.LimitedMap;
+import dev.projectneutron.neutron.life.Scope;
 import dev.projectneutron.neutron.net.NetworkBudgetManager;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
@@ -71,6 +76,7 @@ import java.util.zip.ZipException;
 public final class NeutronSimManager {
     public static final int DEFAULT_PLAYER_BYTES_PER_TICK = 4096;
     public static final int BLOCK_INTERACT_COOLDOWN_TICKS = 4;
+    private static final int MOST_PLAYERS = 4096;
     private static final int INPUT_BUFFER_BYTES = 131_072;
     private static final int OUTPUT_BUFFER_BYTES = 262_144; // twice the input: each command about a shield may answer
     private static final int PAYLOAD_HEADER_BYTES = 12;
@@ -108,7 +114,14 @@ public final class NeutronSimManager {
     private final Map<ResourceKey<Level>, List<NeutronSimEventsPayload.AudioCueDto>> soundsToPlay = new HashMap<>();
     /** What else players are told of in every tick. */
     private final List<BiConsumer<ServerPlayer, PlayerSyncState>> alsoTold = new ArrayList<>();
-    private final Map<UUID, PlayerSyncState> playerSync = new HashMap<>();
+    /** What each player was told, all in one lifetime with room for so many. */
+    private record Players(Lifetime life, LimitedMap<UUID, PlayerSyncState> known) {
+        Players(Lifetime life) {
+            this(life, new LimitedMap<>(life, MOST_PLAYERS, Full.refuseNew(), PlayerSyncState::close));
+        }
+    }
+
+    private final Keeper<Players> playerSync = new Keeper<>(Scope.SERVER, "players", MOST_PLAYERS + 1, Players::new);
     private final Map<UUID, Long> playerLastInteractTick = new HashMap<>();
 
     private NeutronSimManager() {}
@@ -601,7 +614,7 @@ public final class NeutronSimManager {
 
     /** A new connection knows nothing. The next tick sends what it needs. */
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        playerSync.put(event.getEntity().getUUID(), new PlayerSyncState());
+        playerSync.get().known.remove(event.getEntity().getUUID());
     }
 
     /**
@@ -612,13 +625,21 @@ public final class NeutronSimManager {
         alsoTold.add(teller);
     }
 
-    private PlayerSyncState syncStateOf(UUID player) {
-        return playerSync.computeIfAbsent(player, id -> new PlayerSyncState());
+    /** Null for whoever comes when there is no room for more. They are told nothing. */
+    private @Nullable PlayerSyncState syncStateOf(UUID player) {
+        Players all = playerSync.get();
+        if (all.known.get(player) == null && all.known.size() < MOST_PLAYERS) {
+            all.known.put(player, new PlayerSyncState(all.life));
+        }
+        return all.known.get(player);
     }
 
     /** Start a player's tick: first the ships they track, then what there is to tell of them. */
     private void syncPlayer(ServerPlayer player) {
         PlayerSyncState sync = syncStateOf(player.getUUID());
+        if (sync == null) {
+            return;
+        }
         sync.beginTick(DEFAULT_PLAYER_BYTES_PER_TICK);
         introduce(player, sync.syncShips(Ships.get().seenBy(player)));
 
@@ -668,7 +689,7 @@ public final class NeutronSimManager {
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() != null) {
             playerLastInteractTick.remove(event.getEntity().getUUID());
-            playerSync.remove(event.getEntity().getUUID());
+            playerSync.get().known.remove(event.getEntity().getUUID());
         }
     }
 
@@ -774,6 +795,9 @@ public final class NeutronSimManager {
     /** Send the staged cues a player can place, introducing ships they track but have not been told about. */
     private void sendCues(ServerPlayer player) {
         PlayerSyncState sync = syncStateOf(player.getUUID());
+        if (sync == null) {
+            return;
+        }
         Set<Long> critical = new LinkedHashSet<>();
         Set<Long> other = new LinkedHashSet<>();
         for (NeutronSimEventsPayload.AudioCueDto cue : tickAudioStaging) {
@@ -912,7 +936,7 @@ public final class NeutronSimManager {
         worldClock.set(0L);
         serverTickCounter = 0L;
         simStepCounter = 0L;
-        playerSync.clear();
+        playerSync.end();
         registeredCanonicalShips = 0;
         totalShedCues = 0L;
         tickAudioStaging.clear();
