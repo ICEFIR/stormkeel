@@ -86,6 +86,7 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "neutron:gold_trim": {"axis": ("y", "x", "z")},
     "neutron:forge_frame": {"axis": ("z", "x"), "opening": ("up", "down", "left", "right", "up_left", "up_right", "down_left", "down_right"), "plate": ("first", "second")},
     "neutron:heat_glass": {"axis": ("z", "x"), "gleam": ("0", "1", "2", "3")} | dict.fromkeys(("left", "right", "up", "down", "turned"), _OFF),
+    "neutron:heat_glass_floor": {"axis": ("z", "x")} | _ARMS,
     "neutron:holdstone_pillar": {"axis": ("y", "x", "z")},
     "neutron:honeyglass": {"axis": ("y", "x", "z")},
     "neutron:kindled_heat_glass": {"axis": ("z", "x"), "gleam": ("0", "1", "2", "3")} | dict.fromkeys(("left", "right", "up", "down", "turned"), _OFF),

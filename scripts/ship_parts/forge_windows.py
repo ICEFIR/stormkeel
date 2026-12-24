@@ -2,7 +2,7 @@
 `mod/src/test/resources/forge_windows.json`, also for walls out of which blocks are broken. The file is written by `python3 scripts/ship_parts/forge_windows.py`.
 
 An opening is all glass of one kind that touches side by side in one wall. The box round it is cut into as few columns and rows as will do,
-none wider than four blocks and as even as can be, the longer ones first. So bars run straight through, whatever outline it has. A wall is
+none wider than four blocks and as even as can be. So bars run straight through, whatever outline it has. A wall is
 seen from its front here: a cell is (steps to the right, steps down).
 """
 from __future__ import annotations
@@ -95,6 +95,17 @@ def lay(glass: dict[At, str], frames: set[At]) -> tuple[dict[At, Pane], dict[At,
     return out, beams
 
 
+def floor(cells: set[At]) -> dict[At, tuple[bool, bool, bool, bool]]:
+    """Glass that lies in a floor, as one opening whose strips run to the right: to which sides each block goes on, back, forth, and to either side."""
+    start = min(x for x, _ in cells)
+    long = max(x for x, _ in cells) + 1 - start
+    out = {}
+    for x, y in cells:
+        _, inside, last = cut(x - start, long)
+        out[x, y] = inside > 0 and (x - 1, y) in cells, not last and (x + 1, y) in cells, (x, y - 1) in cells, (x, y + 1) in cells
+    return out
+
+
 def read(rows: list[str]) -> tuple[dict[At, str], set[At]]:
     """A drawing: `#` and `+` are two kinds of glass, `F` is frame."""
     cells = {(x, y): c for y, row in enumerate(rows) for x, c in enumerate(row)}
@@ -128,7 +139,9 @@ def examples() -> list[dict[str, object]]:
     stepped = [" " * k + "#" * (12 - 2 * k) + " " * k for k in (3, 2, 1, 1, 0, 0, 0, 0)]
     large = [full(28, 20), full(36, 1), full(LONGEST, 2), stepped]
     small = [full(1, 1), full(7, 1), full(1, 6), full(3, 2), full(3, 6), full(5, 5), ["##  ##", "######", "## ###"], ["###", "# #", "###"], ["#", " ", "#"], ["## ##"], ["# #", "   ", "# #"], ["##++", "##++"], ["## +", "   +", "+++ "]]   # windows that share a beam or a corner, and two kinds side by side
-    return [example(framed(rows), False) for rows in large] + [example(framed(rows), True) for rows in small]
+    floors = [full(1, 1), full(5, 1), full(14, 1), full(6, 3), ["##  ", "####", " ###"]]
+    lying = [{"floor": rows, "states": {f"{x},{y}": "".join(k if on else "-" for k, on in zip("bfud", sides)) for (x, y), sides in sorted(floor({(x, y) for y, row in enumerate(rows) for x, c in enumerate(row) if c == "#"}).items())}} for rows in floors]
+    return [example(framed(rows), False) for rows in large] + [example(framed(rows), True) for rows in small] + lying
 
 
 if __name__ == "__main__":

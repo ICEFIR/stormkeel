@@ -10,6 +10,7 @@ import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.ForgeFrameBlock;
 import dev.projectneutron.neutron.block.HeatGlassBlock;
+import dev.projectneutron.neutron.block.HeatGlassFloorBlock;
 import dev.projectneutron.neutron.block.ClockFaceBlock;
 import dev.projectneutron.neutron.block.CogCrestBlock;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
@@ -136,6 +137,7 @@ public final class BuildingBlockGameTests {
         "gold_line",
         "hearth_window_pane",
         "heat_glass",
+        "heat_glass_floor",
         "honeyglass",
         "honeyglass_pane",
         "kettle",
@@ -562,10 +564,42 @@ public final class BuildingBlockGameTests {
         return out.toString();
     }
 
+    /** Glass in a floor cuts its strip into panes as it is laid, again when a block is broken, and turns with a ship. One stands on it as on any block. */
+    @GameTest(template = "empty")
+    public static void glassInAFloorCutsItsStrip(GameTestHelper helper) {
+        Block glass = BuildingBlocks.HEAT_GLASS_FLOOR.get();
+        BlockPos start = new BlockPos(0, 2, 2);
+        helper.setBlock(start.below(), Blocks.STONE);
+        click(helper, glass, start.below(), Direction.UP, new Vec3(0.5, 1, 0.5), 90);
+        for (int i = 0; i < 4; i++) {
+            click(helper, glass, start.east(i), Direction.EAST, new Vec3(1, 0.5, 0.5), NORTHWARD);
+        }
+        helper.assertTrue(strip(helper, start).equals("[-][]"), "five blocks gave " + strip(helper, start));
+        BlockPos second = helper.absolutePos(start.east());
+        BlockState old = helper.getLevel().getBlockState(second);
+        helper.assertTrue(old.isCollisionShapeFullBlock(helper.getLevel(), second) && old.getFriction(helper.getLevel(), second, null) == Blocks.STONE.getFriction(), "one must walk on it");
+        old.onDestroyedByPlayer(helper.getLevel(), second, helper.makeMockPlayer(GameType.CREATIVE), false, old.getFluidState());
+        helper.assertTrue(strip(helper, start).equals("o [-]"), "without its second block it is " + strip(helper, start));
+        BlockState east = glass.defaultBlockState().setValue(HeatGlassFloorBlock.AXIS, Direction.Axis.X).setValue(BlockStateProperties.EAST, true);
+        BlockState turned = east.rotate(helper.getLevel(), second, Rotation.CLOCKWISE_90);
+        helper.assertTrue(turned == glass.defaultBlockState().setValue(BlockStateProperties.SOUTH, true), "turned it is " + turned);
+        helper.succeed();
+    }
+
+    private static String strip(GameTestHelper helper, BlockPos start) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < 5; i++) {
+            BlockState state = helper.getBlockState(start.east(i));
+            boolean glass = state.getBlock() instanceof HeatGlassFloorBlock, west = glass && state.getValue(BlockStateProperties.WEST), east = glass && state.getValue(BlockStateProperties.EAST);
+            out.append(!glass ? ' ' : west ? east ? '-' : ']' : east ? '[' : 'o');
+        }
+        return out.toString();
+    }
+
     /** Turning round twice or mirroring twice gives back every property of every state. */
     @GameTest(template = "empty")
     public static void forgeWindowsTurnAndComeBack(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.HEAT_GLASS.get(), BuildingBlocks.KINDLED_HEAT_GLASS.get(), BuildingBlocks.FORGE_FRAME.get())) {
+        for (Block block : List.of(BuildingBlocks.HEAT_GLASS.get(), BuildingBlocks.KINDLED_HEAT_GLASS.get(), BuildingBlocks.HEAT_GLASS_FLOOR.get(), BuildingBlocks.FORGE_FRAME.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 UnaryOperator<BlockState> quarter = s -> s.rotate(helper.getLevel(), helper.absolutePos(BlockPos.ZERO), Rotation.CLOCKWISE_90);
                 UnaryOperator<BlockState> half = s -> s.rotate(helper.getLevel(), helper.absolutePos(BlockPos.ZERO), Rotation.CLOCKWISE_180);

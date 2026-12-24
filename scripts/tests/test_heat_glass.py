@@ -86,6 +86,26 @@ class HeatGlass(unittest.TestCase):
                     self.assertEqual(256, sum((e["to"][0] - e["from"][0]) * (e["to"][1] - e["from"][1]) for e in glass))
                 self.assertTrue(all(0 <= v <= 16 for e in faces for f in e["faces"].values() for v in (*e["from"], *e["to"], *f["uv"])))
 
+    def test_a_strip_in_a_floor_has_bars_every_four_blocks(self) -> None:
+        for facing, names in ((0, ("north", "south", "west", "east")), (EAST, ("west", "east", "north", "south"))):
+            g = Blocks()
+            for i in range(14):   # from north to south, and from west to east
+                g.put(*((i, 0) if facing == EAST else (0, -i)), 0, "heat_glass_floor", facing=facing)
+            strip = [parse(s)[1] for s in g.states().values()]
+            back = [s[names[0]] == "false" for s in strip]
+            self.assertEqual([4, 3, 4, 3], [int(k) for k in np.diff([*np.flatnonzero(back), 14])])
+            self.assertEqual({"false"}, {s[n] for s in strip for n in names[2:]})
+
+    def test_glass_in_a_floor_has_a_pane_on_every_free_side(self) -> None:
+        """And a block that stands alone, as on a stair, has no bar across it: its iron is one sixteenth wide."""
+        for bits in range(16):
+            on = {side: bool(bits >> i & 1) for i, side in enumerate(("north", "east", "south", "west"))}
+            parts = hg.floor_elements(on)
+            self.assertEqual({"up"} | {s for s in on if not on[s]}, {f for e in parts["glass"] for f in e["faces"]})
+            self.assertTrue(all(0 <= a <= b <= 16 for e in parts["glass"] + parts["iron"] for a, b in zip(e["from"], e["to"])))
+            wide = {e["to"][2] - e["from"][2] for e in parts["iron"] if e["from"][0] == 0 and e["to"][0] == 16 and e["to"][1] == 16}
+            self.assertEqual(set() if on["north"] and on["south"] else {1} if not on["north"] and not on["south"] else {4}, wide)
+
 
 if __name__ == "__main__":
     unittest.main()

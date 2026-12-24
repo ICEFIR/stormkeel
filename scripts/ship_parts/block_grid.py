@@ -114,6 +114,7 @@ KINDS: dict[str, Kind] = {
     "cyan": Kind("cyan", "neutron:quenchglass[axis=?]"),
     "heat_glass": Kind("amberglass", "neutron:heat_glass[axis=?]"),   # before a forge; one looks through it along its facing, and its panes and bars follow from the blocks beside it
     "kindled_glass": Kind("window", "neutron:kindled_heat_glass[axis=?]"),   # the same with an amber sheet in it, for windows with nothing behind
+    "heat_glass_floor": Kind("amberglass", "neutron:heat_glass_floor[axis=?]"),   # lies in a floor; its strips run along its facing
     "forge_frame": Kind("iron_dk", "neutron:forge_frame[axis=?]"),   # round both; it turns to the glass by itself
     "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
     "sign": Kind("sign", "neutron:ember_line[glow=dark]"),   # a great rune at rest, and in use
@@ -215,7 +216,7 @@ def _whole(b: Block) -> bool:
     return b.shape == "cube" and b.kind not in PONDS
 
 
-CLEAR = {"amberglass", "clearglass", "faeglass", "heat_glass"}   # whole blocks one sees through: what stands behind them is drawn
+CLEAR = {"amberglass", "clearglass", "faeglass", "heat_glass", "heat_glass_floor"}   # whole blocks one sees through: what stands behind them is drawn
 AIR = Block("air", "none")   # a cell that was emptied on purpose: no cube, so nothing takes it for a block to stand on
 
 
@@ -347,7 +348,7 @@ class Blocks:
 
         Refused when the game has no such block or state."""
         windows = self._windows()   # each once, not anew for every block of it
-        return {c: real(_state(b, windows.get(c, {}) if b.kind in PANES or b.kind == "forge_frame" else self.links(c))) for c, b in self.cells.items() if b is not AIR}
+        return {c: real(_state(b, windows.get(c, {}) if b.kind in PANES or b.kind in ("forge_frame", "heat_glass_floor") else self.links(c))) for c, b in self.cells.items() if b is not AIR}
 
     def solid(self, cell: Cell) -> bool:
         """Whether a whole block stands there; a pond is none."""
@@ -412,7 +413,7 @@ class Blocks:
     def links(self, cell: Cell) -> dict[str, str]:
         """What the game itself decides for a block from its neighbours: arms of walls, fences and bars, corners of stairs."""
         b = self._at(cell)
-        if b.kind in PANES or b.kind == "forge_frame":
+        if b.kind in PANES or b.kind in ("forge_frame", "heat_glass_floor"):
             return self._windows().get(cell, {})
         if b.shape == "stairs":
             return {"shape": self._bend(cell, b)}
@@ -443,6 +444,16 @@ class Blocks:
                 side = b.facing in (EAST, WEST)
                 walls.setdefault((side, x if side else y), {})[-y if side else x, -z] = (x, y, z)
         out: dict[Cell, dict[str, str]] = {}
+        floors: dict[tuple[bool, int], dict[forge_windows.At, Cell]] = {}
+        for (x, y, z), b in self.cells.items():
+            if b.kind == "heat_glass_floor":   # along its strips, and to the other side: east and south in the game
+                east = b.facing in (EAST, WEST)
+                floors.setdefault((east, z), {})[(x, -y) if east else (-y, x)] = (x, y, z)
+        for (east, _), glass in floors.items():
+            names = ("west", "east", "north", "south") if east else ("north", "south", "west", "east")
+            while (left := glass.keys() - {at for at, cell in glass.items() if cell in out}):
+                for at, sides in forge_windows.floor(forge_windows.opening(min(left), glass.__contains__)).items():
+                    out[glass[at]] = {k: str(v).lower() for k, v in zip(names, sides)}
         for wall in walls.values():
             kind = {at: self.cells[cell].kind for at, cell in wall.items()}
             panes, beams = forge_windows.lay({at: k for at, k in kind.items() if k in PANES}, {at for at, k in kind.items() if k not in PANES})

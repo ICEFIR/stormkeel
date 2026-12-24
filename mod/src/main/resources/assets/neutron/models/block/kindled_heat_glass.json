@@ -5,6 +5,7 @@
   "textures": {
     "glass": "neutron:block/heat_glass",
     "frame": "neutron:block/heat_glass_frame",
-    "particle": "neutron:block/forge_frame_side"
+    "particle": "neutron:block/forge_frame_side",
+    "amber": "neutron:block/kindled_heat_glass"
   }
 }
