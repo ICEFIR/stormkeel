@@ -187,6 +187,7 @@ public final class BuildingBlockGameTests {
         Map.entry("amberglass", 6),
         Map.entry("amberglass_pane", 6),
         Map.entry("blossom_lamp", 15),
+        Map.entry("brass_lantern", 15),
         Map.entry("brass_window", 13),
         Map.entry("brass_window_pane", 13),
         Map.entry("crystal_window", 7),

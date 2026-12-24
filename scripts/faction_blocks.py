@@ -1175,6 +1175,23 @@ def brass_window() -> Tile:
     return solid(g, "brass", METAL, {"o": rgba((0.84, 0.42, 0.08)), "p": rgba((0.98, 0.64, 0.20)), "q": rgba((1.0, 0.80, 0.42))})
 
 
+def brass_lantern() -> Tile:
+    """Amber glass in a brass frame, for the shape of the game's own lantern: a side with its cap, the top below it, the chain on the right."""
+    g = Grid("-", 32)
+    g.box((2, 10), (0, 1), "h").box((2, 10), (1, 4), "b")                                                          # cap
+    g.box((0, 12), (4, 18), "b").box((0, 11), (4, 5), "h").box((0, 1), (4, 18), "h").box((11, 12), (4, 18), "s").box((1, 12), (17, 18), "s")   # side
+    g.box((2, 10), (6, 16), "o").box((3, 9), (7, 15), "p").box((4, 8), (9, 14), "q")
+    g.box((0, 12), (18, 30), "b").box((1, 11), (19, 29), "s").box((2, 10), (20, 28), "b").box((2, 10), (20, 21), "h")   # top and bottom
+    for y, end in ((4, 8), (12, 16), (20, 24)):   # links seen from the side, and between them links seen from the front
+        g.box((23, 25), (y, y + 1), "h").box((23, 25), (y + 1, end), "b")
+    for y, end in ((2, 4), (8, 12), (16, 20)):
+        for x in (22, 25):
+            g.box((x, x + 1), (y, end), "b")
+            if y > 2:   # the first one goes on in the block above
+                g.box((x, x + 1), (y, y + 1), "h")
+    return Tile(g.rows(), {"-": (0, 0, 0, 0), "h": (214, 170, 88, 255), "b": (166, 122, 52, 255), "s": (104, 72, 30, 255), "o": (214, 104, 22, 255), "p": (250, 158, 46, 255), "q": (255, 206, 112, 255)})
+
+
 def sash_glass(glint: bool) -> Tile:
     """Clear glass, hardly a tint. A window shows one short glint in its upper left corner, however large it is."""
     g = Grid("v").dots("w", *(((4, 6), (5, 5), (6, 4), (5, 6), (6, 5)) if glint else ()))
@@ -1516,6 +1533,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "studded_steel_chain": lambda: linked("studded_steel_chain", "steel", "chain_steel", (0.66, 0.86, 1.0, 1.15, 1.4)),
         "studded_steel_chain_stud": lambda: linked("studded_steel_chain", "stud", "brass", (0.66, 0.86, 1.0, 1.10, 1.3)),
         "brass_hoop": lambda: forged_hoop(10, BASE["brass"], False),
+        "brass_lantern": brass_lantern,
         "brass_plate": brass_plate,
         "brass_window": brass_window,
         "clock_dial": clock_dial,

@@ -33,7 +33,7 @@ class Material(NamedTuple):
     title: str
     shapes: tuple[str, ...]
     recipe: Recipe = Recipe((), {}, 0)   # of the full block
-    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, lantern, seam, rune, inlay, lights, line, half_line, band, half_band, trim, half_trim, stream, crust, tank, fitting, clock, great_clock, shell, sign, net, sash, heat_glass, glass_floor, forge_frame or rungs: how the full block picks its textures
+    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, lantern, hung_lantern, seam, rune, inlay, lights, line, half_line, band, half_band, trim, half_trim, stream, crust, tank, fitting, clock, great_clock, shell, sign, net, sash, heat_glass, glass_floor, forge_frame or rungs: how the full block picks its textures
     end: str = ""              # texture of a column's ends, or of the top and bottom of shapes with a `base`
     pane_edge: str = ""
     clear: bool = False        # see-through
@@ -183,6 +183,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("ochre_canvas", "Ochre Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WDW", "WWW", W="yellow_wool", D="brown_dye"), tool="axe"),
     Material("red_canvas_seam", "Red Canvas Seam", ("block", "slab", "upright_slab"), _r(8, "CCC", "CSC", "CCC", C=f"{NS}:red_canvas", S="string"), "seam", tool="axe"),
     Material("studded_steel_chain", "Studded Steel Chain", ("block",), _r(4, "N", "I", "N", N="iron_nugget", I=f"{NS}:bolted_steel"), "chain", stone_tool=True),
+    Material("brass_lantern", "Brass Lantern", ("block",), _r(1, "NNN", "NTN", "NNN", N="gold_nugget", T="torch"), "hung_lantern", light=15),
     Material("cream_plaster", "Cream Plaster", ("block", "upright_slab"), _r(8, "CSC", "SCS", "CSC", C="calcite", S="smooth_sandstone")),
     Material("oxblood_panel", "Oxblood Panel", ("block",), _r(8, "PPP", "PDP", "PPP", P="dark_oak_planks", D="red_dye"), tool="axe"),
     Material("deepslate_tile", "Deepslate Tile", ("upright_slab",), base="minecraft:deepslate_tiles", cut_skin="minecraft:block/deepslate_tiles"),
@@ -286,6 +287,8 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
         look |= {"facing": "north"}
     if m.cube == "chain":
         look = {"axis": "y"}
+    if m.cube == "hung_lantern":
+        look = {"hanging": "false"}
     if m.cube == "sign":
         look = {"facing": "north"} | {"kettle": {"sunk": "0"}, "mugs": {"mugs": "1", "sunk": "0"}, "wood_carving": {"carving": "ship"}}.get(m.id, {})
     if m.cube == "shell":
@@ -455,6 +458,9 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return _ladder(m)
     if m.cube == "chain":
         return {"variants": {"axis=x": _use(m.id, 90, 90), "axis=y": _use(m.id), "axis=z": _use(m.id, 90)}}, {m.id: _chain(m)}
+    if m.cube == "hung_lantern":   # the shape of the game's own lantern
+        models = {name: {"parent": f"minecraft:block/template_{of}", "render_type": "minecraft:cutout", "textures": {"lantern": _tex(m.id)}} for name, of in ((m.id, "lantern"), (f"{m.id}_hanging", "hanging_lantern"))}
+        return {"variants": {"hanging=false": _use(m.id), "hanging=true": _use(f"{m.id}_hanging")}}, models
     if m.cube == "sign":
         variants, models = store_signs.models(m.id)
         return {"variants": {state: _use(*uses[0]) if len(uses) == 1 else [_use(*u) for u in uses] for state, uses in variants.items()}}, models

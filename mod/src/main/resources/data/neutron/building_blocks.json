@@ -2446,6 +2446,16 @@
       },
       "tool": "axe",
       "stone_tool": false
+    },
+    "neutron:brass_lantern": {
+      "default": {
+        "hanging": "false"
+      },
+      "light": {
+        "": 15
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
     }
   },
   "recipes": {
@@ -6158,6 +6168,22 @@
       ],
       "result": "neutron:fishing_net",
       "count": 4
+    },
+    "neutron:brass_lantern": {
+      "width": 3,
+      "grid": [
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:torch",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:brass_lantern",
+      "count": 1
     }
   },
   "borrowed_textures": [
