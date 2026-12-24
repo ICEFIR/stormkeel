@@ -59,20 +59,20 @@ final class MuzzleBlast {
         RandomSource random = level.random;
         // The ball of fire at the mouth, and the tongue that shoots out of it.
         for (int i = puffs(level, 5, part); i > 0; i--) {
-            puff(muzzle.add(aside(random, way, 0.6 * size)), way.scale(0.15 * size), size, 1.6f, 3.4f, 4 + random.nextInt(3), 99);
+            puff(muzzle.add(aside(random, way, 1.0 * size)), way.scale(0.3 * size), size, 2.4f, 5.0f, 4 + random.nextInt(3), 99);
         }
-        for (int i = puffs(level, 26, part); i > 0; i--) {
+        for (int i = puffs(level, 34, part); i > 0; i--) {
             double out = random.nextDouble();
-            puff(muzzle, way.scale((0.4 + 2.4 * out) * size).add(aside(random, way, (0.22 - 0.12 * out) * size)), size, 0.7f, 1.9f - 0.9f * (float) out, 5 + random.nextInt(5), 99);
+            puff(muzzle, way.scale((0.6 + 3.9 * out) * size).add(aside(random, way, (0.34 - 0.18 * out) * size)), size, 1.1f, 3.0f - 1.4f * (float) out, 5 + random.nextInt(5), 99);
         }
         // Smoke: most of it is thrown far out, some goes to all sides, and the rest hangs before the mouth.
-        for (int i = puffs(level, 60, part); i > 0; i--) {
+        for (int i = puffs(level, 90, part); i > 0; i--) {
             double out = random.nextDouble();
-            puff(muzzle, way.scale((0.15 + 2.1 * out) * size).add(aside(random, way, 0.16 * size)), size, 0.9f, 2.0f + random.nextFloat(), 90 + random.nextInt(90), 3 + random.nextInt(5));
+            puff(muzzle, way.scale((0.2 + 3.6 * out) * size).add(aside(random, way, 0.25 * size)), size, 1.3f, 3.0f + 1.8f * random.nextFloat(), 100 + random.nextInt(100), 3 + random.nextInt(5));
         }
-        for (int i = puffs(level, 26, part); i > 0; i--) {
+        for (int i = puffs(level, 36, part); i > 0; i--) {
             Vec3 side = aside(random, way, 1.0).normalize();
-            puff(muzzle, side.scale((0.35 + 0.4 * random.nextDouble()) * size).add(way.scale(0.25 * size)), size, 0.8f, 1.7f + random.nextFloat(), 70 + random.nextInt(70), 2 + random.nextInt(3));
+            puff(muzzle, side.scale((0.5 + 0.7 * random.nextDouble()) * size).add(way.scale(0.35 * size)), size, 1.2f, 2.6f + 1.4f * random.nextFloat(), 80 + random.nextInt(80), 2 + random.nextInt(3));
         }
     }
 
