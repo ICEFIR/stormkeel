@@ -92,9 +92,10 @@ KINDS: dict[str, Kind] = {
     "iron": Kind("iron_plate", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", "neutron:riveted_iron_wall", half="neutron:riveted_iron_upright_slab"),
     "black": Kind("iron_black", "neutron:blackened_iron", "neutron:blackened_iron_slab", half="neutron:blackened_iron_upright_slab"),   # the skin of old guns
     "iron_worn": Kind("iron_worn", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", half="neutron:riveted_iron_upright_slab"),
-    # Heavy plates of the old guns. Their blocks and their slopes join into long plates, as `forged.py` draws them.
-    **{name: Kind(tile, f"neutron:{name}", slab, half=half, slope=f"neutron:{name}_slope") for name, tile, slab, half in (("dark_iron", "iron_worn", "neutron:dark_iron_slab", "neutron:dark_iron_upright_slab"),
-       ("dark_bronze", "umber", "", ""), ("worn_iron", "iron_plate", "neutron:worn_iron_slab", ""), ("old_bronze", "umber_riv", "", ""))},
+    # Forged plates of the dwarves, four blocks long and two high, that run on through all their shapes.
+    **{name: Kind(tile, f"neutron:{name}", f"neutron:{name}_slab", f"neutron:{name}_stairs", half=f"neutron:{name}_upright_slab", slope=f"neutron:{name}_slope") for name, tile in (("dark_iron", "iron_worn"), ("dark_bronze", "umber"))},
+    "worn_iron": Kind("iron_plate", "neutron:worn_iron", "neutron:worn_iron_slab", slope="neutron:worn_iron_slope"),
+    "old_bronze": Kind("umber_riv", "neutron:old_bronze", slope="neutron:old_bronze_slope"),
     "umber": Kind("umber", "neutron:umber_bronze", "neutron:umber_bronze_slab", "neutron:umber_bronze_stairs", half="neutron:umber_bronze_upright_slab"),   # dark bronze, so that window and fire are brighter than any metal
     "copper": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),  # pipes: the game's copper turns pink in evening light
     "plank": Kind("plank", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
@@ -158,7 +159,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
 }
 
 
-LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line", "neutron:light_band", "neutron:light_band_half", "neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band")  # thin lines on a surface, see `lines`
+LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line", "neutron:light_band", "neutron:light_band_half", "neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:bare_blue_light_band", "neutron:wide_blue_light_band")  # thin lines on a surface, see `lines`
 # Small models with a form of their own, by the block and the part `block_meshes` draws. They stand, or hang when `top`; a hinge lies along its facing.
 FITTED = {"cut_crystal": ("cut_crystal", ""), **{f"spire_{part}": ("crystal_spire", part) for part in ("base", "shaft", "tip")}, **{f"hinge_{part}": ("petal_hinge", part) for part in ("axle", "drum")}}
 BLADES = {f"blade_{key}": key for key in FITTINGS["crystal_blade"]}   # by the piece that is drawn

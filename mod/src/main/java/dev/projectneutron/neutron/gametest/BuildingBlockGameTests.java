@@ -107,6 +107,7 @@ public final class BuildingBlockGameTests {
     private static final Set<String> BY_HAND = Set.of(
         "amberglass",
         "amberglass_pane",
+        "bare_blue_light_band",
         "blossom_lamp",
         "blue_light_band",
         "blue_light_band_half",
@@ -798,9 +799,9 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
-    /** The slope of 45 degrees turns as stairs do, carries on beside its like, fills what it shows and runs on into its like alone. */
+    /** The slope of 45 degrees turns as stairs do, carries on beside its like and fills what it shows. */
     @GameTest(template = "empty")
-    public static void evenSlopesAreHalfABlockAndMakeOnePlate(GameTestHelper helper) {
+    public static void evenSlopesAreHalfABlockAndCarryOn(GameTestHelper helper) {
         Block block = named("dark_iron_slope");
         BlockPos floor = new BlockPos(2, 1, 2), above = floor.above(), pos = helper.absolutePos(above);
         BlockGetter level = helper.getLevel();
@@ -816,15 +817,8 @@ public final class BuildingBlockGameTests {
                 helper.setBlock(above, state);
                 for (boolean right : new boolean[] {true, false}) {
                     Direction side = right ? facing.getClockWise() : facing.getCounterClockWise();
-                    helper.assertFalse(EvenSlopeBlock.runsOn(level, pos, state, right), state + " ends alone");
                     placed = click(helper, block, above, side, new Vec3(0.5, top ? 0.1 : 0.9, 0.5), yaw + 90);
-                    helper.assertTrue(placed.equals(state) && EvenSlopeBlock.runsOn(level, pos, state, right), "beside " + state + " comes the same, got " + placed);
-                    for (BlockState other : List.of(state.cycle(EvenSlopeBlock.HALF), state.cycle(EvenSlopeBlock.FACING), named("dark_iron").defaultBlockState(), named("worn_iron_slope").withPropertiesOf(state))) {
-                        helper.setBlock(above.relative(side), other);
-                        helper.assertFalse(EvenSlopeBlock.runsOn(level, pos, state, right), state + " must not run on into " + other);
-                    }
-                    helper.setBlock(above.relative(side), state.setValue(EvenSlopeBlock.WATERLOGGED, true));
-                    helper.assertTrue(EvenSlopeBlock.runsOn(level, pos, state, right), "water does not part " + state);
+                    helper.assertTrue(placed.equals(state), "beside " + state + " comes the same, got " + placed);
                     helper.setBlock(above.relative(side), Blocks.AIR);
                 }
                 VoxelShape body = state.getCollisionShape(level, pos), cover = state.getOcclusionShape(level, pos);

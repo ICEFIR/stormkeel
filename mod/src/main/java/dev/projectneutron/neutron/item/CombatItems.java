@@ -36,6 +36,8 @@ public final class CombatItems {
         });
     public static final DeferredItem<BlockItem> DECK_GUN =
         ITEMS.registerSimpleBlockItem(CombatBlocks.DECK_GUN);
+    public static final DeferredItem<BlockItem> MISSILE_NEST =
+        ITEMS.registerSimpleBlockItem(CombatBlocks.MISSILE_NEST);
     public static final DeferredItem<Item> ARMOUR_PIERCING_SHELL = ITEMS.register(
         "armour_piercing_shell",
         () -> new Item(new Item.Properties().stacksTo(16))

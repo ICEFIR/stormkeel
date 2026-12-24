@@ -15,6 +15,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
+
 /** Flash, smoke and thunder at the mouth of a gun that has fired, as big as its bore. */
 final class MuzzleBlast {
     /** From this bore on, in blocks, a gun throws heavy smoke that rolls and stays. */
@@ -55,24 +57,42 @@ final class MuzzleBlast {
         Impacts.burst(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, muzzle, way, Impacts.count(level, 8, part), 0.12, 0.03, 1.0f);
     }
 
+    /**
+     * One kind of piece in the blast of a great gun, for a bore of {@link #WRITTEN_FOR}; lengths and speeds grow with the bore. `least` and `more`:
+     * at least so much, and up to so much more by chance.
+     *
+     * @param count  so many of them
+     * @param along  blocks a tick along the bore
+     * @param aside  blocks a tick to the side, as a spread around 0; for a ring, at least that
+     * @param born   size at birth, from the middle to the edge, and `grown`: at the end
+     * @param life   ticks
+     * @param cools  ticks until fire has become smoke; {@link #NEVER}: it goes out as fire
+     */
+    private record Piece(int count, Range along, Range aside, boolean ring, float born, Range grown, Range life, Range cools) {}
+
+    private record Range(double least, double more) {
+        double any(RandomSource random) {
+            return least + more * random.nextDouble();
+        }
+    }
+
+    private static final Range NEVER = new Range(1000, 0);
+    /** What all have in common, brake, rise and roll, stands in {@link GunSmoke}. */
+    private static final List<Piece> GREAT_BLAST = List.of(
+        new Piece(5, new Range(0.3, 0), new Range(0.15, 0), false, 2.4f, new Range(5.0, 0), new Range(4, 3), NEVER),               // the ball of fire at the mouth
+        new Piece(34, new Range(0.6, 3.9), new Range(0.24, 0), false, 1.1f, new Range(1.6, 1.4), new Range(5, 5), NEVER),          // the tongue that shoots out of it
+        new Piece(90, new Range(0.2, 3.6), new Range(0.25, 0), false, 1.3f, new Range(3.0, 1.8), new Range(100, 100), new Range(3, 5)),   // smoke that is thrown far out
+        new Piece(36, new Range(0.35, 0), new Range(0.5, 0.7), true, 1.2f, new Range(2.6, 1.4), new Range(80, 80), new Range(2, 3))       // and to all sides
+    );
+
     private static void great(ClientLevel level, Vec3 muzzle, Vec3 way, float size, float part) {
         RandomSource random = level.random;
-        // The ball of fire at the mouth, and the tongue that shoots out of it.
-        for (int i = puffs(level, 5, part); i > 0; i--) {
-            puff(muzzle.add(aside(random, way, 1.0 * size)), way.scale(0.3 * size), size, 2.4f, 5.0f, 4 + random.nextInt(3), 99);
-        }
-        for (int i = puffs(level, 34, part); i > 0; i--) {
-            double out = random.nextDouble();
-            puff(muzzle, way.scale((0.6 + 3.9 * out) * size).add(aside(random, way, (0.34 - 0.18 * out) * size)), size, 1.1f, 3.0f - 1.4f * (float) out, 5 + random.nextInt(5), 99);
-        }
-        // Smoke: most of it is thrown far out, some goes to all sides, and the rest hangs before the mouth.
-        for (int i = puffs(level, 90, part); i > 0; i--) {
-            double out = random.nextDouble();
-            puff(muzzle, way.scale((0.2 + 3.6 * out) * size).add(aside(random, way, 0.25 * size)), size, 1.3f, 3.0f + 1.8f * random.nextFloat(), 100 + random.nextInt(100), 3 + random.nextInt(5));
-        }
-        for (int i = puffs(level, 36, part); i > 0; i--) {
-            Vec3 side = aside(random, way, 1.0).normalize();
-            puff(muzzle, side.scale((0.5 + 0.7 * random.nextDouble()) * size).add(way.scale(0.35 * size)), size, 1.2f, 2.6f + 1.4f * random.nextFloat(), 80 + random.nextInt(80), 2 + random.nextInt(3));
+        for (Piece piece : GREAT_BLAST) {
+            for (int i = puffs(level, piece.count, part); i > 0; i--) {
+                Vec3 side = aside(random, way);
+                side = (piece.ring ? side.normalize() : side).scale(piece.aside.any(random));
+                puff(muzzle, way.scale(piece.along.any(random)).add(side).scale(size), size, piece.born, (float) piece.grown.any(random), (int) piece.life.any(random), (int) piece.cools.any(random));
+            }
         }
     }
 
@@ -80,9 +100,9 @@ final class MuzzleBlast {
         return Impacts.wanted(Impacts.count(level, all, part));
     }
 
-    /** Somewhere to the side of the bore, not along it. */
-    private static Vec3 aside(RandomSource random, Vec3 way, double spread) {
-        Vec3 any = new Vec3(random.nextGaussian(), random.nextGaussian(), random.nextGaussian()).scale(spread);
+    /** Somewhere to the side of the bore, not along it, about one block away. */
+    private static Vec3 aside(RandomSource random, Vec3 way) {
+        Vec3 any = new Vec3(random.nextGaussian(), random.nextGaussian(), random.nextGaussian());
         return any.subtract(way.scale(any.dot(way)));
     }
 
