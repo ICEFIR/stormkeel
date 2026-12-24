@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "neutron:block/firelit_holdstone_bricks"
+    }
+  }
+}

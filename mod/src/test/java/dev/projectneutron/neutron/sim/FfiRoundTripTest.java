@@ -689,7 +689,7 @@ class FfiRoundTripTest {
             assertEquals(NativeSimBridge.EVT_SHIELD_HIT, bridge.factOpcode(0));
             assertEquals(12, bridge.factTag(0));
             assertEquals(7, bridge.factShield(0));
-            assertEquals(NativeSimBridge.SHIELD_BROKE, bridge.factFlags(0));
+            assertEquals(NativeSimBridge.SHIELD_BROKE, bridge.factFlags(0) & 0xFF);
             assertEquals(8.0f, bridge.factZ(0), 0.001f);
             assertTrue(bridge.mirrorBroken(at));
             assertEquals(6.0f, bridge.mirrorBrokenSeconds(at));

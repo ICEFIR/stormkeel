@@ -105,5 +105,7 @@ public final class NeutronClientMod {
         NeoForge.EVENT_BUS.addListener(PlateClicks::click);
         NeoForge.EVENT_BUS.addListener(PlateClicks::wheel);
         NeoForge.EVENT_BUS.addListener(PlateClicks::tick);
+        NeoForge.EVENT_BUS.addListener(LavaSound::onClientTick);
+        NeoForge.EVENT_BUS.addListener(LavaSound::onLoggingOut);
     }
 }

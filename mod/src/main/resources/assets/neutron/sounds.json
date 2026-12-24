@@ -252,5 +252,25 @@
         "preload": true
       }
     ]
+  },
+  "lava.flow": {
+    "subtitle": "subtitles.neutron.lava.flow",
+    "sounds": [
+      {
+        "name": "neutron:lava/flow",
+        "volume": 1.0,
+        "preload": true
+      }
+    ]
+  },
+  "lava.drain": {
+    "subtitle": "subtitles.neutron.lava.drain",
+    "sounds": [
+      {
+        "name": "neutron:lava/drain",
+        "volume": 1.0,
+        "preload": true
+      }
+    ]
   }
 }

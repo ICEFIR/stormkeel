@@ -24,6 +24,7 @@ RGBA = tuple[int, int, int, int]
 N = 16   # pixels along a side, where a tile does not say otherwise
 SIZES = (16, 32, 64, 128, 256, 512)   # pixels a block that a texture may have
 LARGE: dict[str, str] = {   # a texture of 128 or more by folder and name, such as "block/throne", and in one line why it needs them
+    "block/grace_light": "plain colours beside each other, each wide enough to stay itself at the last mip level",
 }
 STEPS = "abcde"
 
@@ -277,6 +278,14 @@ def holdstone_bricks() -> Tile:
     for x, y, w, ink in ((3, 3, 5, "d"), (9, 5, 4, "b"), (1, 11, 4, "b"), (11, 10, 4, "d"), (10, 13, 3, "b")):
         g.box((x, x + w), (y, y + 1), ink)
     return solid(g, "holdstone", STONE)
+
+
+FIRE = {"firelit": (1.22, 0.98, 0.74), "emberlit": (1.40, 0.99, 0.62)}   # what the light of a great fire does to a stone beside it
+
+
+def by_fire(stone: Tile, look: str) -> Tile:
+    """The same stone near a great fire."""
+    return Tile(stone.rows, {k: (*(min(255, round(v * f)) for v, f in zip(ink, FIRE[look])), *ink[3:]) for k, ink in stone.inks.items()})
 
 
 def holdstone_pillar() -> Tile:
@@ -1415,6 +1424,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "hearth_window": hearth_window,
         "holdstone": holdstone,
         "holdstone_bricks": holdstone_bricks,
+        **{f"{look}_{name}": (lambda draw=draw, look=look: by_fire(draw(), look)) for look in FIRE for name, draw in (("holdstone", holdstone), ("holdstone_bricks", holdstone_bricks))},
         "holdstone_pillar": holdstone_pillar,
         "holdstone_pillar_end": holdstone_pillar_end,
         "honeyglass": honeyglass,

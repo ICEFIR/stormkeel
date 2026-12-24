@@ -31,7 +31,7 @@ public final class Slipway implements AutoCloseable {
     /** Far less than the thread can do, even on a slow and busy machine: ours builds 50,000 blocks in a millisecond. */
     static final int BLOCKS_PER_TICK = 200_000;
     /** Most ships that join in one tick. With as many blocks as fit one, eight took the engine up to 1.3 milliseconds on our busy machine. */
-    static final int SHIPS_PER_TICK = 4;
+    public static final int SHIPS_PER_TICK = 4;
     /** Most ships that are laid down and neither taken nor called off. As many as fly in two dimensions. */
     static final int MOST_LAID = 2 * EngineWorld.MAX_SHIPS;
 
@@ -208,6 +208,11 @@ public final class Slipway implements AutoCloseable {
         laid.add(launch);
         builder.execute(launch::build);
         return launch;
+    }
+
+    /** The tick in which the last ship that was laid down is due. It can be over. */
+    public long lastDue() {
+        return lastDue;
     }
 
     /** How often a tick had to wait for a hull. */

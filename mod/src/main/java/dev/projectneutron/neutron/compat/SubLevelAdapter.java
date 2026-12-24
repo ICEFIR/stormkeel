@@ -55,7 +55,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.LongConsumer;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /**
@@ -220,6 +223,66 @@ public final class SubLevelAdapter {
         return blocks instanceof Level level ? getNeighborState(level, levelPos, neighborPos) : blocks.getBlockState(neighborPos);
     }
 
+    /** A cube of sixteen blocks of the ground or of a ship; `corner` is its lowest one in the level. */
+    public record Section(BlockPos corner, LevelChunkSection blocks) {
+        /** Every block of a kind in it. */
+        public void each(Predicate<BlockState> kind, BiConsumer<BlockPos, BlockState> visit) {
+            for (int i = 0; i < 4096; i++) {
+                BlockState state = blocks.getBlockState(i & 15, i >> 8, i >> 4 & 15);
+                if (kind.test(state)) {
+                    visit.accept(corner.offset(i & 15, i >> 8, i >> 4 & 15), state);
+                }
+            }
+        }
+
+        /** What stands beside one of its blocks, as {@link SubLevelAdapter#getNeighborState} says, but mostly without asking whose it is. */
+        public BlockState beside(Level level, BlockPos pos, Direction side) {
+            int x = pos.getX() - corner.getX() + side.getStepX(), y = pos.getY() - corner.getY() + side.getStepY(), z = pos.getZ() - corner.getZ() + side.getStepZ();
+            return ((x | y | z) & ~15) == 0 ? blocks.getBlockState(x, y, z) : getNeighborState(level, pos, pos.relative(side));
+        }
+    }
+
+    /** What of the ground or of one ship lies in a cube; `low` is its lowest corner in the level. */
+    public record Near(BlockPos low, List<Section> sections) {}
+
+    /**
+     * Where a kind of blocks may be found so far around a place in the world, on the ground and aboard every ship as it lies now. It loads nothing
+     * and costs little, for a chunk knows by sections what kinds it has; to go through the blocks is left to who asks.
+     */
+    public static List<Near> near(Level level, Vec3 world, int reach, Predicate<BlockState> kind) {
+        List<Near> found = new ArrayList<>();
+        nearIn(level, world, reach, (x, z) -> isTerrain(level, new BlockPos(x << 4, 0, z << 4)) ? level.getChunkSource().getChunkNow(x, z) : null, kind, found);
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container != null) {
+            for (SubLevel subLevel : container.getAllSubLevels()) {
+                if (!subLevel.isRemoved() && subLevel.boundingBox().toMojang().inflate(reach).contains(world)) {
+                    LevelPlot plot = subLevel.getPlot();
+                    nearIn(level, poseNow(subLevel).transformPositionInverse(world), reach, (x, z) -> plot.getChunk(plot.toLocal(new ChunkPos(x, z))), kind, found);
+                }
+            }
+        }
+        return found;
+    }
+
+    private static void nearIn(Level level, Vec3 middle, int reach, BiFunction<Integer, Integer, LevelChunk> chunks, Predicate<BlockState> kind, List<Near> found) {
+        BlockPos low = BlockPos.containing(middle).offset(-reach, -reach, -reach), high = low.offset(2 * reach, 2 * reach, 2 * reach);
+        List<Section> sections = new ArrayList<>();
+        for (int chunkX = low.getX() >> 4; chunkX <= high.getX() >> 4; chunkX++) {
+            for (int chunkZ = low.getZ() >> 4; chunkZ <= high.getZ() >> 4; chunkZ++) {
+                LevelChunk chunk = chunks.apply(chunkX, chunkZ);
+                for (int y = Math.max(low.getY() >> 4, level.getMinSection()); chunk != null && y <= Math.min(high.getY() >> 4, level.getMaxSection() - 1); y++) {
+                    LevelChunkSection section = chunk.getSection(chunk.getSectionIndexFromSectionY(y));
+                    if (!section.hasOnlyAir() && section.maybeHas(kind)) {
+                        sections.add(new Section(new BlockPos(chunkX << 4, y << 4, chunkZ << 4), section));
+                    }
+                }
+            }
+        }
+        if (!sections.isEmpty()) {
+            found.add(new Near(low, sections));
+        }
+    }
+
     /**
      * World position of a local point: at the current physics pose on the server and the interpolated render pose
      * on the client. Null when the sub-level is no longer loaded.
@@ -259,6 +322,48 @@ public final class SubLevelAdapter {
             return new View(pose.transformPosition(corner), pose.orientation());
         }
         return new View(corner, new Quaterniond());
+    }
+
+    /**
+     * A ship as she is drawn.
+     *
+     * @param self   what she is to the engine: a ship that comes back is another one, even with the same name
+     * @param low    the lowest corner of the chunk sections that hold her where she is stored, and {@code high} the highest block in them
+     * @param aboard from a place in the world to the same place where she is stored, as she stands at the moment it is asked
+     */
+    public record DrawnShip(UUID id, Object self, BlockPos low, BlockPos high, List<LevelChunk> chunks, UnaryOperator<Vec3> aboard) {}
+
+    /** Every ship a client knows, as long as she has blocks. It goes through all their chunks, so not for every frame. Render thread. */
+    public static List<DrawnShip> shipsDrawn(Level level) {
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        List<DrawnShip> ships = new ArrayList<>();
+        if (container == null) {
+            return ships;
+        }
+        for (SubLevel ship : container.getAllSubLevels()) {
+            if (ship.isRemoved()) {
+                continue;
+            }
+            List<LevelChunk> chunks = new ArrayList<>();
+            BlockPos low = null, high = null;
+            for (PlotChunkHolder holder : ship.getPlot().getLoadedChunks()) {
+                LevelChunk chunk = holder.getChunk();
+                for (int i = 0; chunk != null && i < chunk.getSectionsCount(); i++) {
+                    if (!chunk.getSection(i).hasOnlyAir()) {
+                        BlockPos corner = SectionPos.of(chunk.getPos(), chunk.getSectionYFromSectionIndex(i)).origin();
+                        low = low == null ? corner : BlockPos.min(low, corner);
+                        high = high == null ? corner : BlockPos.max(high, corner);
+                    }
+                }
+                if (chunk != null) {
+                    chunks.add(chunk);
+                }
+            }
+            if (low != null) {
+                ships.add(new DrawnShip(ship.getUniqueId(), ship, low, high.offset(15, 15, 15), chunks, place -> poseNow(ship).transformPositionInverse(place)));
+            }
+        }
+        return ships;
     }
 
     /**
