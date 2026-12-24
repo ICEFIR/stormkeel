@@ -12,7 +12,7 @@ public interface ShieldSource {
 
     Maker maker();
 
-    /** Whose craft it is. It decides how the shield looks and nothing else. */
+    /** Whose craft it is, see {@link ShieldPeople}. */
     ShieldPeople people();
 
     /** Whether there is a shield at all, be it broken or without power. */
