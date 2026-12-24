@@ -9,9 +9,10 @@ final class ShieldWave {
     /** Blocks in a second, and how much more for the heaviest. */
     static final float SPEED = 60.0f;
     static final float FASTER = 0.35f;
-    /** Blocks that the lightest runs; the heaviest runs e to the power of {@link #FARTHER} times as far. */
-    static final float LEAST_REACH = 10.0f;
-    static final float FARTHER = 3.4f;
+    /** Blocks that the lightest runs, and how many more the heaviest. An arrow, a gun of 100 mm and one of 800 are three clear steps: 20, 50 and 270. */
+    static final float LEAST_REACH = 4.0f;
+    static final float FARTHER = 285.0f;
+    static final float STEPS = 1.65f;
     static final float LEAST_WIDE = 1.0f;
     static final float WIDER = 5.0f;
     /** Seconds that the last of its light needs. */
@@ -40,9 +41,10 @@ final class ShieldWave {
         return SECOND * (float) smooth(0.5, 0.9, blow);
     }
 
-    /** How much light is left of it after so many blocks, from 1 to 0. */
+    /** How much light is left of it after so many blocks, from 1 to 0. It fades from the start, faster on its way, and dies away softly. */
     static float left(float blow, float away) {
-        return 1.0f - (float) smooth(0.35, 1.0, away / reach(blow));
+        float share = Math.min(1.0f, away / reach(blow));
+        return (float) Math.pow(1.0f - share * share, 1.5);
     }
 
     static float speed(float blow) {
@@ -50,7 +52,7 @@ final class ShieldWave {
     }
 
     static float reach(float blow) {
-        return LEAST_REACH * (float) Math.exp(FARTHER * blow);
+        return LEAST_REACH + FARTHER * (float) Math.pow(blow, STEPS);
     }
 
     static float wide(float blow) {

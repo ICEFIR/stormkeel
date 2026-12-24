@@ -40,10 +40,13 @@ class ShieldWaveTest {
         }
     }
 
-    /** An arrow makes one small ring, a shell of 800 mm a wave over the whole ship; the speed hardly changes. */
+    /** An arrow makes one small ring, a shell of 100 mm one more than twice as wide, one of 800 mm a wave over the whole ship; the speed hardly changes. */
     @Test
     void aHeavierBlowIsBrighterBroaderAndRunsFarther() {
-        assertTrue(ShieldWave.reach(0.19f) < 25.0f && ShieldWave.reach(0.34f) < 40.0f && ShieldWave.reach(0.96f) > 240.0f);
+        float arrow = ShieldWave.reach(0.18f);
+        float middle = ShieldWave.reach(0.33f);
+        assertTrue(arrow < 25.0f && middle > 2.0f * arrow && middle < 60.0f && ShieldWave.reach(0.96f) > 240.0f);
+        assertTrue(middle / ShieldWave.speed(0.33f) > 0.7f, "the ring of a gun of 100 mm can be followed with the eye");
         assertTrue(ShieldWave.speed(1.0f) / ShieldWave.speed(0.0f) < 1.4f);
         float before = 0.0f;
         for (float blow = 0.1f; blow <= 1.0f; blow += 0.1f) {
@@ -54,12 +57,27 @@ class ShieldWaveTest {
         }
     }
 
+    /** It dies away on the shell instead of being cut off: always less light, faster on its way, and nearly none well before its end. */
+    @Test
+    void theRingFadesAsItRuns() {
+        for (float blow : new float[] {0.2f, 0.33f, 0.95f}) {
+            float end = ShieldWave.reach(blow);
+            for (float share = 0.1f; share <= 1.0f; share += 0.1f) {
+                assertTrue(ShieldWave.left(blow, share * end) < ShieldWave.left(blow, (share - 0.1f) * end), share + " of the way");
+            }
+            float early = ShieldWave.left(blow, 0.1f * end) - ShieldWave.left(blow, 0.3f * end);
+            assertTrue(ShieldWave.left(blow, 0.5f * end) - ShieldWave.left(blow, 0.7f * end) > 2.0f * early);
+            assertTrue(ShieldWave.left(blow, 0.95f * end) < 0.05f && ShieldWave.left(blow, end) == 0.0f);
+        }
+    }
+
     /** What the graphics card reckons with. */
     @Test
     void theShaderHasTheSameNumbers() {
         String shader = InstancedLight.text("wave.glsl");
-        Map.of("SPEED", ShieldWave.SPEED, "FASTER", ShieldWave.FASTER, "LEAST_REACH", ShieldWave.LEAST_REACH, "FARTHER", ShieldWave.FARTHER, "LEAST_WIDE", ShieldWave.LEAST_WIDE, "WIDER", ShieldWave.WIDER)
+        Map.of("SPEED", ShieldWave.SPEED, "FASTER", ShieldWave.FASTER, "LEAST_REACH", ShieldWave.LEAST_REACH, "FARTHER", ShieldWave.FARTHER, "STEPS", ShieldWave.STEPS, "LEAST_WIDE", ShieldWave.LEAST_WIDE, "WIDER", ShieldWave.WIDER)
             .forEach((name, value) -> assertTrue(shader.contains("const float " + name + " = " + value + ";"), name + " must be " + value));
+        assertTrue(shader.contains("pow(1.0 - share * share, 1.5)"), "how it fades");
         assertTrue(shader.contains("behind = " + ShieldWave.behind(0.0f) + " + " + (ShieldWave.behind(1.0f) - ShieldWave.behind(0.0f)) + " * blow"), "the second front");
         assertTrue(shader.contains("second = " + ShieldWave.SECOND + " * smoothstep(0.5, 0.9, blow)") && ShieldWave.second(0.5f) == 0.0f && ShieldWave.second(0.9f) == ShieldWave.SECOND);
         assertTrue(InstancedLight.withWave("shield.fsh").startsWith("#version 330 core\n"));
