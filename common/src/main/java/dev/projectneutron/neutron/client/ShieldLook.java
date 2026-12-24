@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -8,7 +9,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
-/** What one shield is doing: it wakes, stands, was hit, grows weak, fades or breaks. How that looks is up to {@link ShieldLight}. */
+/** What one shield is doing: it wakes, stands, was hit, grows weak, fades or breaks. The wave of the blow that broke it runs on after it is gone. How that looks is up to {@link ShieldLight}. */
 final class ShieldLook {
     /** Seconds that fading takes. How long it wakes and breaks is in its {@link ShieldStyle}, and a hit in {@link ShieldWave}. */
     static final float FADES = 1.5f;
@@ -28,6 +29,8 @@ final class ShieldLook {
 
     /** The newest first. */
     private final List<Blow> blows = new ArrayList<>();
+    /** The one that broke it. While it breaks this is the first of them. */
+    private @Nullable Blow last;
     /** What its sheets of light do, if it has any. */
     final SheetLook sheets;
     private Phase phase;
@@ -51,28 +54,33 @@ final class ShieldLook {
             if (stood) {
                 phase = step == 0 ? Phase.FADING : Phase.BREAKING;
                 since = now;
+                if (phase == Phase.BREAKING && last != null && blows.remove(last)) {
+                    blows.addFirst(last);
+                }
             }
             return; // it goes with the look it had
         }
         strength = share(step);
         if (!stood) {
+            last = null;
             phase = Phase.WAKING;
             since = now;
         }
     }
 
     /** Many small ones never take the place of a heavy one that is still seen. */
-    void hit(Vector3f fromMiddle, float heavy, float now) {
+    void hit(Vector3f fromMiddle, float heavy, boolean broke, float now) {
         if (fromMiddle.lengthSquared() > 1.0e-6f) {
             Blow blow = new Blow(fromMiddle.normalize(new Vector3f()), heavy, now);
             if (blows.size() == HITS) {
                 Blow least = Collections.min(blows, Comparator.comparingDouble(other -> other.worth(now)));
-                if (least.worth(now) > blow.worth(now)) {
+                if (!broke && least.worth(now) > blow.worth(now)) {
                     return;
                 }
                 blows.remove(least);
             }
             blows.addFirst(blow);
+            last = broke ? blow : last;
         }
     }
 
@@ -85,10 +93,20 @@ final class ShieldLook {
         float age = now - since;
         if (phase == Phase.WAKING && age >= style.wakes()) {
             phase = Phase.UP;
-        } else if (phase == Phase.FADING && age >= FADES || phase == Phase.BREAKING && age >= style.breaks()) {
+        } else if (phase == Phase.FADING && age >= FADES || phase == Phase.BREAKING && age >= style.breaks() && !stillRuns(now)) {
             phase = Phase.DOWN;
         }
         return phase != Phase.DOWN;
+    }
+
+    /** Whether the wave of the blow that broke it is still to be seen, on its sheets as well. */
+    private boolean stillRuns(float now) {
+        return last != null && now - last.at < ShieldWave.lasts(last.heavy) || sheets.stillRuns(now);
+    }
+
+    /** How bright a sheet is that glows so much. A broken one is there only as long as the wave passes it. */
+    float whole(ShieldStyle style, float glows, float now) {
+        return phase == Phase.BREAKING ? Math.max(whole(style, now), glows) : whole(style, now);
     }
 
     /** From 0 to 1. */

@@ -54,10 +54,10 @@ class ShieldLookTest {
     void theNewestHitsAreSeenButAHeavyOneStays() {
         ShieldLook look = new ShieldLook(FULL, false, 0);
         assertEquals(-1.0f, look.told(0, 0));
-        look.hit(new Vector3f(2, 0, 0), 1.0f, 1);
-        look.hit(new Vector3f(), 1.0f, 1.1f); // from nowhere
+        look.hit(new Vector3f(2, 0, 0), 1.0f, false, 1);
+        look.hit(new Vector3f(), 1.0f, false, 1.1f); // from nowhere
         for (int i = 0; i < 10; i++) {
-            look.hit(new Vector3f(0, 0, 3), 0.2f, 1.2f + 0.02f * i);
+            look.hit(new Vector3f(0, 0, 3), 0.2f, false, 1.2f + 0.02f * i);
         }
         assertEquals(new Vector3f(0, 0, 1), look.towards(0));
         assertEquals(new Vector3f(1, 0, 0), look.towards(ShieldLook.HITS - 1));
@@ -72,25 +72,51 @@ class ShieldLookTest {
     void aHeavyHitIsSeenToItsEnd() {
         ShieldLook look = new ShieldLook(FULL, false, 0);
         float heavy = 0.7f;
-        look.hit(new Vector3f(1, 0, 0), heavy, 1);
+        look.hit(new Vector3f(1, 0, 0), heavy, false, 1);
         for (float now = 1.1f; now < 0.95f + ShieldWave.lasts(heavy); now += 0.05f) {
-            look.hit(new Vector3f(0, 0, 1), 0.4f, now);
+            look.hit(new Vector3f(0, 0, 1), 0.4f, false, now);
             float at = now;
             assertTrue(IntStream.range(0, ShieldLook.HITS).anyMatch(i -> look.towards(i).x() == 1.0f && look.told(i, at) >= 0.0f), "it must still be there at " + now);
         }
         assertEquals(1.0f, look.towards(0).z(), "and the last small one is seen as well");
         for (int i = 0; i < 6; i++) {
-            look.hit(new Vector3f(0, 1, 0), 1.0f, 9 + 0.1f * i);
+            look.hit(new Vector3f(0, 1, 0), 1.0f, false, 9 + 0.1f * i);
         }
         assertEquals(9.5f, 10 - (look.told(0, 10) - 16 * 63), 1.0e-3, "of equal ones the newest stay");
         assertEquals(9.2f, 10 - (look.told(3, 10) - 16 * 63), 1.0e-3);
+    }
+
+    /** An arrow and the shell that breaks it in one tick: it opens where the shell struck, whichever is told first, and the shell's wave runs on to its end. */
+    @Test
+    void theBlowThatBreaksItRunsOnToItsEnd() {
+        for (boolean shellFirst : new boolean[] {true, false}) {
+            ShieldLook look = new ShieldLook(FULL, false, 0);
+            for (int i = 0; i < 6; i++) {
+                boolean shell = shellFirst == (i == 0) && (shellFirst || i == 5);
+                look.hit(shell ? new Vector3f(1, 0, 0) : new Vector3f(0, 0, 1), shell ? 1.0f : 0.2f, shell, 1);
+            }
+            look.strength(BROKEN, 1);
+            assertEquals(new Vector3f(1, 0, 0), look.towards(0), "the first one is the shell's");
+            float end = 1 + ShieldWave.lasts(1.0f);
+            assertTrue(end > 2 + FAE.breaks() && look.isSeen(FAE, end - 0.1f) && look.told(0, end - 0.1f) > 0.0f && !look.stands());
+            assertEquals(0.0f, look.whole(FAE, end - 0.1f), "only the wave is left");
+            assertEquals(0.4f, look.whole(FAE, 0.4f, end - 0.1f), "and a sheet that it passes");
+            assertFalse(look.isSeen(FAE, end + 0.01f));
+        }
+        ShieldLook look = new ShieldLook(FULL, false, 0);
+        look.hit(new Vector3f(1, 0, 0), 1.0f, true, 1);
+        look.strength(BROKEN, 1);
+        look.strength(FULL, 2);
+        look.hit(new Vector3f(0, 0, 1), 0.2f, false, 2);
+        look.strength(BROKEN, 3);
+        assertEquals(new Vector3f(0, 0, 1), look.towards(0), "it has stood again since");
     }
 
     /** Told is only the way from the middle. The ring begins on the shield in that direction. */
     @Test
     void aHitIsShownWhereItWas() {
         ShieldLook look = new ShieldLook(FULL, false, 0);
-        look.hit(new Vector3f(30, 6, 5), 0.5f, 1);
+        look.hit(new Vector3f(30, 6, 5), 0.5f, false, 1);
         ShieldBody oval = new ShieldBody(new Vec3(3, 1, 0), new Vec3(40, 12, 15));
         Dome dome = new Dome(1, 0L, BlockPos.ZERO, oval, 0, ShieldPeople.FAE, FULL);
         Vec3 on = Placed.of(look, dome, new Vec3(0, 0, 90), dome.middle(), new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)).hit(0);

@@ -96,7 +96,7 @@ public final class ShieldSync {
      * @param pushedNow its sheets of light that are not at rest
      */
     public @Nullable NeutronShieldsPayload next(int bytes, IntFunction<@Nullable Dome> now, IntFunction<List<Push>> pushedNow) {
-        hits.sort(Comparator.comparingDouble(Candidate::away).thenComparingDouble(candidate -> -candidate.hit.blow()));
+        hits.sort(Comparator.comparingDouble(Candidate::away).thenComparingDouble(candidate -> -candidate.hit.matters()));
         List<Hit> hitsNow = new ArrayList<>(hits.stream().map(Candidate::hit).toList());
         hits.clear();
         if (!reset && gone.isEmpty() && unplaced.isEmpty() && untold.isEmpty() && hitsNow.isEmpty() && pushes.isEmpty()) {
@@ -134,8 +134,10 @@ public final class ShieldSync {
         tell(told, left, now, false);
         pushes.values().removeIf(push -> !known.containsKey(push.id()));
         List<Push> pushed = new ArrayList<>();
+        Int2ObjectMap<List<Push>> moving = new Int2ObjectOpenHashMap<>();
         for (var it = pushes.values().iterator(); it.hasNext() && left[0] >= NeutronShieldsPayload.PUSH_BYTES && pushed.size() < NeutronShieldsPayload.MAX_HITS; it.remove()) {
-            pushed.add(asItIs(it.next(), pushedNow));
+            Push push = it.next();
+            pushed.add(asItIs(push, moving.computeIfAbsent(push.id(), pushedNow::apply)));
             left[0] -= NeutronShieldsPayload.PUSH_BYTES;
         }
         hitsNow.removeIf(hit -> !known.containsKey(hit.id()) || unplaced.contains(hit.id())); // on its old body it would be seen elsewhere
@@ -147,8 +149,8 @@ public final class ShieldSync {
     }
 
     /** It may have waited here for some ticks. One that is not moved any more is at its place. */
-    private static Push asItIs(Push push, IntFunction<List<Push>> pushedNow) {
-        return pushedNow.apply(push.id()).stream().filter(now -> now.sheet() == push.sheet()).findFirst().orElseGet(() -> Push.of(push.id(), push.sheet(), SheetWay.REST));
+    private static Push asItIs(Push push, List<Push> moving) {
+        return moving.stream().filter(now -> now.sheet() == push.sheet()).findFirst().orElseGet(() -> Push.of(push.id(), push.sheet(), SheetWay.REST));
     }
 
     private void tell(List<Strength> told, int[] left, IntFunction<@Nullable Dome> now, boolean breaksOnly) {

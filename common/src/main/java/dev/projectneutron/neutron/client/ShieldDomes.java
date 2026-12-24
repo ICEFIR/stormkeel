@@ -102,7 +102,7 @@ final class ShieldDomes {
                 shown.look.sheets.hit(hit, body.sheets(), now);
                 ShieldBlows.felt(shown.dome, hit.place(body.sheets()), hit.blow(), now);
             } else {
-                shown.look.hit(new Vector3f(hit.x(), hit.y(), hit.z()), hit.blow(), now);
+                shown.look.hit(new Vector3f(hit.x(), hit.y(), hit.z()), hit.blow(), hit.broke(), now);
                 ShieldBlows.felt(shown.dome, body.towards(new Vec3(hit.x(), hit.y(), hit.z())), hit.blow(), now);
             }
         }
@@ -279,8 +279,10 @@ final class ShieldDomes {
             look.sheets.glide(now);
             for (int i = 0; i < sheets.all().size(); i++) {
                 ShieldSheets.Sheet sheet = sheets.all().get(i);
+                float lit = look.sheets.lit(i, now);
+                float near = look.sheets.near(sheets, i, now);
                 all.add(new SheetLight.Seen(sheet, (float) sheets.fineness(), away.add(turned(look.sheets.middle(sheets, i, now))), turned(sheet.right()), turned(sheet.up()), turned(sheet.out()), style,
-                    look.sheets.lit(i, now), look.sheets.near(sheets, i, now), share * look.whole(style, now)));
+                    lit, near, share * look.whole(style, Math.max(lit, near), now)));
             }
         }
 

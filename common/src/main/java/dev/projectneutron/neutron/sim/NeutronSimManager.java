@@ -679,7 +679,6 @@ public final class NeutronSimManager {
         tickAudioStaging.clear();
         tickVfxStaging.clear();
 
-        shields.stepped();
         int evCount = bridge.lastEventCount();
         for (int i = 0; i < evCount; i++) {
             NativeSimBridge.SimEvent ev = bridge.readEvent(i);
@@ -716,6 +715,9 @@ public final class NeutronSimManager {
             }
         }
 
+        if ((flags & NativeSimBridge.FLAG_COMMANDS_ONLY) == 0) {
+            shields.stepped();
+        }
         if (lastSummary.statusCode() == NativeSimBridge.STATUS_EVENT_OVERFLOW) {
             Neutron.LOGGER.warn("The simulation had more to tell than fits into one answer; what shields decided came first and is whole");
         }

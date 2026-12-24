@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.client;
 
+import dev.projectneutron.neutron.net.NeutronShieldsPayload;
+import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Push;
 import dev.projectneutron.neutron.sim.SheetWay;
@@ -58,6 +60,10 @@ class SheetLookTest {
         assertEquals(way.now().x, away(look, ONE, 10.2f), 1.0e-3, "whether in one step or in several");
         look.push(new Push(7, ONE, 0.0f, 0.0f, way.now().x, 0.0f, true), 10.2f);
         assertEquals(0.0, away(look, ONE, 10.4f), "now it hurries");
+        look.rest();
+        look.push(new Push(7, ONE, 0.0f, 0.0f, 1.2f, 0.0f, false), 15.0f);
+        assertEquals(1.2, away(look, ONE, 15.0f), 1.0e-3, "also the last bit of its way home");
+        assertTrue(away(look, ONE, 15.3f) > 0.3);
         look.push(new Push(7, ONE, 5.0f, 0.0f, 1.0f, 0.0f, true), 20.0f);
         assertEquals(0.0, away(look, ONE, 20.0f), "what is only a little late does not jump");
     }
@@ -76,6 +82,12 @@ class SheetLookTest {
             look.hit(Hit.on(7, body, 20, SHEETS.all().get(20).middle(), 0.3f), SHEETS, 1.1f + 0.05f * i);
         }
         float comes = 1.0f + away / ShieldWave.speed(1.0f);
+        ShieldLook broken = new ShieldLook(32, false, 0.0f);
+        broken.sheets.hit(Hit.on(7, body, ONE, sheet.middle(), 1.0f).breaking(true), SHEETS, 1.0f);
+        broken.strength(NeutronShieldsPayload.STEP_BROKEN, 1.0f);
+        ShieldStyle dwarven = ShieldStyle.of(ShieldPeople.DWARF, 0);
+        float late = comes + ShieldWave.behind(1.0f) / ShieldWave.speed(1.0f) + 0.1f;
+        assertTrue(late > 1.0f + dwarven.breaks() && broken.isSeen(dwarven, late) && broken.whole(dwarven, broken.sheets.near(SHEETS, far, late), late) > 0.2f, "a broken one shows the wave to the far end as well");
         assertEquals(0.0f, look.near(SHEETS, far, comes - 0.02f));
         float first = look.near(SHEETS, far, comes + 0.12f);
         float second = comes + ShieldWave.behind(1.0f) / ShieldWave.speed(1.0f);

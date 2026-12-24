@@ -379,7 +379,7 @@ fn a_sheet_on_its_way_home_comes_quickly_if_it_is_needed() {
     assert!(open > 20, "only {open} of 3000 left one open");
 }
 
-/// Players see the sheets move by themselves between the news, also those that hurry home.
+/// Players see the sheets move by themselves between the news, also those that hurry home. As in a step of the world, the news come first.
 #[test]
 fn who_hears_only_the_news_knows_where_every_sheet_is() {
     let mut r = numbers();
@@ -393,10 +393,6 @@ fn who_hears_only_the_news_knows_where_every_sheet_is() {
             side = -side;
             sheets.call(DVec3::new(side * (45.5 + 5.0 * r()), 0.0, f64::from(BIG.z)) - straight * 4.0, straight);
         }
-        sheets.step();
-        for (now, goal, hurries) in &mut heard {
-            *now = if *hurries { towards(*now, *goal, FAST) } else { homewards(*now) };
-        }
         for push in sheets.pushes.iter_mut().filter(|p| p.is_news()) {
             (push.told, push.told_hurries) = (push.goal, push.hurries());
             heard[usize::from(push.sheet)] = (push.now, push.goal, push.hurries());
@@ -406,6 +402,8 @@ fn who_hears_only_the_news_knows_where_every_sheet_is() {
         for (sheet, (now, ..)) in heard.iter().enumerate() {
             assert_eq!(Vec2::from(*now), sheets.now(sheet), "sheet {sheet} in tick {tick}");
         }
+        sheets.step();
+        heard.iter_mut().for_each(|(now, goal, hurries)| *now = moved(*now, *goal, *hurries));
     }
     assert!(hurried_home > 5 && news < 200_000 / 4, "{hurried_home} of {news}");
 }

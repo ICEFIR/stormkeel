@@ -617,6 +617,32 @@ fn only_a_heavy_shot_makes_a_sheet_come() {
     assert!(w.shields.placed[0].sheets.as_ref().unwrap().pushes.is_empty());
 }
 
+/// The caller moves its own copy after the events of each step of time. Batches that only bring commands come in between and move nothing.
+#[test]
+fn the_caller_knows_where_the_sheets_are_whatever_batches_come() {
+    let mut w = dwarven_ship();
+    let mut heard = std::collections::BTreeMap::new();
+    let (mut most, mut at) = (0.0_f32, GAP_FAR);
+    for n in 0..300 {
+        let commands = if n % 60 < 15 { shot(4, AP, 60.0, &[(SHIP, at, at - Vec3::Z * 7.0)]) } else { vec![] };
+        at = if n % 60 < 15 { at - Vec3::Z * 7.0 } else { GAP_FAR };
+        let time = n % 3 != 1; // the others bring only commands
+        for e in run(&mut w, if time { 0.05 } else { 0.0 }, &commands).iter().filter(|e| e.opcode == EVT_SHIELD_SHEET) {
+            heard.insert(e.primary_u64 as u8, ([e.c, e.d].map(f32::from_bits), [e.a, e.b].map(f32::from_bits), e.primary_u64 & 256 != 0));
+        }
+        if time {
+            heard.values_mut().for_each(|(now, goal, hurries)| *now = crate::shield_sheets::moved(*now, *goal, *hurries));
+        }
+        let sheets = w.shields.placed[0].sheets.as_ref().unwrap();
+        for (sheet, (now, ..)) in &heard {
+            let is = sheets.pushes.iter().find(|p| p.sheet == *sheet).map_or([0.0; 2], |p| p.now);
+            assert_eq!(*now, is, "sheet {sheet} after batch {n}");
+            most = most.max(is[0].abs());
+        }
+    }
+    assert!(most > 2.0, "one had to come");
+}
+
 #[test]
 fn an_arrow_is_stopped_by_a_sheet_in_its_way() {
     let mut w = dwarven_ship();

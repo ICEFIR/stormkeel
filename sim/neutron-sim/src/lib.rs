@@ -140,6 +140,7 @@ pub struct WorldSim {
     facts_scratch: Vec<RawEvent>,
     #[serde(skip)]
     held_shot: Option<Shot>,
+    #[serde(skip)]
     shot_comes_scratch: Vec<(u32, Vec3, Vec3)>,
     #[serde(skip)]
     flight_batch: FlightBatch,

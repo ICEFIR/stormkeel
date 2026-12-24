@@ -27,7 +27,7 @@ final class SheetLook {
     private static final int HITS = 4;
 
     /** Which sheet, where, from the middle of the shield, how heavy, from 0 to 1, and since when. */
-    private record Blow(int sheet, Vec3 place, float heavy, float at) {
+    private record Blow(int sheet, Vec3 place, float heavy, float at, boolean broke) {
         /** Seconds that its own sheet glows. */
         float glows() {
             return 0.7f + 0.6f * heavy;
@@ -59,20 +59,30 @@ final class SheetLook {
             glide(now);
             SheetWay told = push.way();
             Vec2 seen = ways[push.sheet()].now();
-            ways[push.sheet()] = told.now().add(seen.negated()).length() <= LATE ? new SheetWay(seen, told.goal(), told.hurries()) : told;
+            ways[push.sheet()] = goesOn(ways[push.sheet()], told) ? new SheetWay(seen, told.goal(), told.hurries()) : told;
         }
+    }
+
+    /** Who has just come knows nothing of a sheet that already goes home, and must believe what is told. */
+    private static boolean goesOn(SheetWay seen, SheetWay told) {
+        return told.now().add(seen.now().negated()).length() <= LATE && !(seen.isAtRest() && told.goal().equals(Vec2.ZERO));
+    }
+
+    /** Whether the wave of the blow that broke the shield still runs. */
+    boolean stillRuns(float time) {
+        return blows.stream().anyMatch(blow -> blow.broke && time - blow.at < ShieldWave.lasts(blow.heavy));
     }
 
     /** Many small ones never take the place of a heavy one that is still seen. */
     void hit(Hit hit, ShieldSheets sheets, float now) {
         if (blows.size() == HITS) {
             Blow least = Collections.min(blows, Comparator.comparingDouble(blow -> ShieldWave.worth(blow.heavy, now - blow.at)));
-            if (ShieldWave.worth(least.heavy, now - least.at) > ShieldWave.worth(hit.blow(), 0.0f)) {
+            if (!hit.broke() && ShieldWave.worth(least.heavy, now - least.at) > ShieldWave.worth(hit.blow(), 0.0f)) {
                 return;
             }
             blows.remove(least);
         }
-        blows.addFirst(new Blow(hit.sheet(), hit.place(sheets), hit.blow(), now));
+        blows.addFirst(new Blow(hit.sheet(), hit.place(sheets), hit.blow(), now, hit.broke()));
     }
 
     /** Moves all of them to where they are at this time. */

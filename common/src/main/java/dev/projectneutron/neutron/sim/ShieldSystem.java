@@ -301,6 +301,7 @@ final class ShieldSystem {
         freed = 0;
         freedHelpers = 0;
         news.clear();
+        gliding.clear();
         stale.clear();
         shots.clear();
         motionsOf = -1L;
@@ -690,7 +691,7 @@ final class ShieldSystem {
         shield.source.setChanged();
     }
 
-    /** All sheets of light move as Rust has just moved them. Call it with each step, before its events. */
+    /** All sheets of light move as Rust has just moved them: it tells first and moves them then. Call it after the events of each step of time, not of a batch that only brings commands. */
     void stepped() {
         gliding.removeIf(shield -> {
             shield.ways.replaceAll((sheet, way) -> way.after(1.0f));
@@ -699,11 +700,11 @@ final class ShieldSystem {
         });
     }
 
-    /** If there are too many, the lightest is not shown. */
+    /** If there are too many, the lightest is not shown. The one that broke the shield always is. */
     static void show(List<Hit> hits, Hit hit) {
         if (hits.size() == HITS_SHOWN) {
-            Hit least = Collections.min(hits, Comparator.comparingDouble(Hit::blow));
-            if (least.blow() >= hit.blow()) {
+            Hit least = Collections.min(hits, Comparator.comparingDouble(Hit::matters));
+            if (least.matters() >= hit.matters()) {
                 return;
             }
             hits.remove(least);
@@ -714,7 +715,7 @@ final class ShieldSystem {
     private void wasHit(Shield shield, Vec3 point, int flags) {
         shield.hit = true;
         shield.hitAt = point;
-        show(shield.hits, Hit.on(shield.id, shield.body, NativeSimBridge.sheetOf(flags), point.subtract(shield.center).subtract(shield.body.middle()), NativeSimBridge.blowOf(flags)));
+        show(shield.hits, Hit.on(shield.id, shield.body, NativeSimBridge.sheetOf(flags), point.subtract(shield.center).subtract(shield.body.middle()), NativeSimBridge.blowOf(flags)).breaking((flags & NativeSimBridge.SHIELD_BROKE) != 0));
         shield.bounced = (flags & NativeSimBridge.SHIELD_BOUNCED) != 0;
         if (news.add(shield)) {
             shield.source.setChanged(); // also if nobody can see it: the wait begins anew

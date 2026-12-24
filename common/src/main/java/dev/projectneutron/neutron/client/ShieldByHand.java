@@ -20,6 +20,7 @@ final class ShieldByHand {
         float whole = look.broken(shield.style(), now) < 0.0f ? 1.0f : 1.0f - look.broken(shield.style(), now);
         float light = share * look.light(now) * look.woken(shield.style(), now) * whole * (0.5f + 0.5f * look.strength());
         float hitLight = share * whole;
+        float firstLight = look.stands() ? hitLight : share; // the blow that broke it runs on when it is gone
         Matrix4f toCamera = shield.toCamera(pose);
         Vec3 half = shield.body().half();
         Vec3[] hits = new Vec3[ShieldLook.HITS]; // those that still show
@@ -38,7 +39,7 @@ final class ShieldByHand {
                     double dense = light * (shield.style().rest() + shield.style().rim() * ShieldWave.hill(slant / 0.30));
                     for (int hit = 0; hit < hits.length; hit++) {
                         if (hits[hit] != null) { // wider than on the graphics card, as there are fewer places here
-                            dense += hitLight * look.light(hit, place.distanceTo(hits[hit]), 0.07 * shield.body().reach(), now);
+                            dense += (hit == 0 ? firstLight : hitLight) * look.light(hit, place.distanceTo(hits[hit]), 0.07 * shield.body().reach(), now);
                         }
                     }
                     put(out, toCamera, place, shield.style().colour(), dense * 0.5); // both sides are seen

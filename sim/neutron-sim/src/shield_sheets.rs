@@ -392,17 +392,20 @@ impl Sheets {
     /// One tick: quick out, soft back.
     pub fn step(&mut self) {
         for push in &mut self.pushes {
-            if push.waits > 0 {
-                push.now = towards(push.now, push.goal, FAST);
-                push.waits -= 1;
-            }
-            if push.waits == 0 {
+            push.now = moved(push.now, push.goal, push.hurries());
+            push.waits = push.waits.saturating_sub(1);
+            if !push.hurries() {
                 push.goal = REST;
-                push.now = homewards(push.now);
             }
         }
         self.pushes.retain(|p| p.waits > 0 || p.now != REST || p.is_news());
     }
+}
+
+/// Where a sheet is a tick later. The caller moves them by the same rule, see `SheetWay.java`, from what it was told last: first it is
+/// told, then they move.
+pub fn moved(now: [f32; 2], goal: [f32; 2], hurries: bool) -> [f32; 2] {
+    if hurries { towards(now, goal, FAST) } else { homewards(now) }
 }
 
 /// Where a sheet that goes back is a tick later: it slows down towards its place.

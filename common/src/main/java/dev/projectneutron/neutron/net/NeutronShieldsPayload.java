@@ -92,8 +92,10 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         }
     }
 
-    /** The way from the middle of the shield to the hit, along the axes of its ship, about one long. If it has sheets: which, and where on it, see {@link #sheet}. `blow` is how heavy it was, from 0 to 1. */
-    public record Hit(int id, float x, float y, float z, float blow) {
+    /** The way from the middle of the shield to the hit, along the axes of its ship, about one long. If it has sheets: which, and where on it, see {@link #sheet}. `blow` is how heavy it was, from 0 to 1, and `broke` whether the shield broke of it. */
+    public record Hit(int id, float x, float y, float z, float blow, boolean broke) {
+        private static final float BLOWS = 127.0f; // and one bit for the last
+
         /** @param fromMiddle of the shield, on its body; @param number of the sheet that was hit, if it has any */
         public static Hit on(int id, ShieldBody body, int number, Vec3 fromMiddle, float blow) {
             if (body.sheets() == null) {
@@ -101,7 +103,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
             }
             ShieldSheets.Sheet sheet = body.sheets().all().get(number);
             Vec3 from = fromMiddle.subtract(sheet.middle());
-            return new Hit(id, number / 127.0f, rough(Math.clamp(from.dot(sheet.right()) / sheet.width(), -1.0, 1.0)), rough(Math.clamp(from.dot(sheet.up()) / sheet.height(), -1.0, 1.0)), Math.round(blow * 255.0f) / 255.0f);
+            return new Hit(id, number / 127.0f, rough(Math.clamp(from.dot(sheet.right()) / sheet.width(), -1.0, 1.0)), rough(Math.clamp(from.dot(sheet.up()) / sheet.height(), -1.0, 1.0)), Math.round(blow * BLOWS) / BLOWS, false);
         }
 
         /** Which sheet was hit. `y` and `z` are then where on it, in widths and heights from its middle. */
@@ -118,7 +120,16 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         /** @param fromMiddle of any length */
         public static Hit of(int id, Vec3 fromMiddle, float blow) {
             Vec3 way = fromMiddle.normalize();
-            return new Hit(id, rough(way.x), rough(way.y), rough(way.z), Math.round(blow * 255.0f) / 255.0f);
+            return new Hit(id, rough(way.x), rough(way.y), rough(way.z), Math.round(blow * BLOWS) / BLOWS, false);
+        }
+
+        public Hit breaking(boolean itBroke) {
+            return new Hit(id, x, y, z, blow, itBroke);
+        }
+
+        /** Which of too many are left out first: the lightest, and never the one that broke the shield. */
+        public double matters() {
+            return broke ? 2.0 : blow;
         }
 
         /** As it is after its trip: half a degree is enough. */
@@ -168,7 +179,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
             buf.writeByte(Math.round(hit.x * 127.0f));
             buf.writeByte(Math.round(hit.y * 127.0f));
             buf.writeByte(Math.round(hit.z * 127.0f));
-            buf.writeByte(Math.round(hit.blow * 255.0f));
+            buf.writeByte(Math.round(hit.blow * Hit.BLOWS) << 1 | (hit.broke ? 1 : 0));
         }
         buf.writeByte(payload.pushes.size());
         for (Push push : payload.pushes) {
@@ -208,7 +219,9 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         }
         List<Hit> hits = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            hits.add(new Hit(buf.readInt(), buf.readByte() / 127.0f, buf.readByte() / 127.0f, buf.readByte() / 127.0f, buf.readUnsignedByte() / 255.0f));
+            Hit light = new Hit(buf.readInt(), buf.readByte() / 127.0f, buf.readByte() / 127.0f, buf.readByte() / 127.0f, 0.0f, false);
+            int blow = buf.readUnsignedByte();
+            hits.add(new Hit(light.id, light.x, light.y, light.z, (blow >> 1) / Hit.BLOWS, (blow & 1) == 1));
         }
         count = buf.readUnsignedByte();
         if (count > MAX_HITS) {

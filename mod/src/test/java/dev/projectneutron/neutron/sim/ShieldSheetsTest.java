@@ -91,5 +91,11 @@ class ShieldSheetsTest {
             assertEquals(8, hits.size());
             assertEquals(1, hits.stream().filter(hit -> hit.blow() == 1.0f).count(), "at place " + at);
         }
+        List<Hit> hits = new ArrayList<>();
+        ShieldSystem.show(hits, Hit.of(1, new Vec3(0, 1, 0), 0.1f).breaking(true));
+        for (int i = 0; i < 20; i++) {
+            ShieldSystem.show(hits, Hit.of(1, new Vec3(i, 1, 0), 0.9f));
+        }
+        assertEquals(1, hits.stream().filter(Hit::broke).count(), "the one that broke it always is");
     }
 }
