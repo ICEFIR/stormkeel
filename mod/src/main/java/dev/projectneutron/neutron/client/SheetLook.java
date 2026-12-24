@@ -33,6 +33,12 @@ final class SheetLook {
         seenAt = now;
     }
 
+    /** All go back to their places at once: the shield has another body. */
+    void rest() {
+        Arrays.fill(now, Vec2.ZERO);
+        Arrays.fill(goal, Vec2.ZERO);
+    }
+
     void push(Push push, float now) {
         if (push.sheet() < ShieldSheets.COUNT) {
             glide(now);

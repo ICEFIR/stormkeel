@@ -608,7 +608,7 @@ public final class NeutronSimManager {
             told.see(shields.domes(dimension, sync::knows, eye));
         }
         shields.eachNews(dimension, eye, told::changed, told::hit, told::pushed);
-        return told.next(sync.remainingBytes() * 3 / 4, shields::dome);
+        return told.next(sync.remainingBytes() * 3 / 4, shields::dome, shields::pushed);
     }
 
     /** Raised shields in a dimension, on terrain and on the ships that pass the filter, however far off. */

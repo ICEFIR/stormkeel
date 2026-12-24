@@ -47,7 +47,7 @@ class SheetLookTest {
         SheetLook look = new SheetLook(0.0f);
         ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, SHEETS.size());
         ShieldSheets.Sheet sheet = SHEETS.all().get(ONE);
-        Hit hit = Hit.on(7, body, sheet.middle().add(sheet.right().scale(0.25 * sheet.width())).add(sheet.up().scale(-0.25 * sheet.height())));
+        Hit hit = Hit.on(7, body, ONE, sheet.middle().add(sheet.right().scale(0.25 * sheet.width())).add(sheet.up().scale(-0.25 * sheet.height())), 0.5f);
         assertEquals(ONE, hit.sheet());
         assertEquals(0.25, hit.y(), 0.01);
         assertEquals(-0.25, hit.z(), 0.01);

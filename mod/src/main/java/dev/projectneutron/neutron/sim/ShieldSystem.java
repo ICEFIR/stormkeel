@@ -45,6 +45,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -117,8 +118,6 @@ final class ShieldSystem {
         @Nullable ShieldBody body;
         ShieldFit.@Nullable Fit fit;
         boolean isOfSheets;
-        /** How far each sheet of light round her is to be from its place. */
-        final Vec2[] pushes = new Vec2[ShieldSheets.COUNT];
         /** The same as what a shot is asked about. */
         @Nullable Target oval;
         /** From a place aboard, counted from the ship's corner, to the same in its level. */
@@ -129,7 +128,6 @@ final class ShieldSystem {
             this.level = level;
             this.shipId = shipId;
             this.offset = offset;
-            Arrays.fill(pushes, Vec2.ZERO);
         }
 
         boolean isShip() {
@@ -166,7 +164,9 @@ final class ShieldSystem {
         Vec3 hitAt = Vec3.ZERO;
         /** All hits since the last sync, for the eye. */
         final List<Hit> hits = new ArrayList<>();
-        /** The sheets that were told to go somewhere else since then. */
+        /** How far each of its sheets of light is to be from its place; null if it has none. */
+        Vec2 @Nullable [] goals;
+        /** The sheets that were told to go somewhere else since the last sync. */
         final List<Push> pushes = new ArrayList<>();
 
         Shield(int id, ShieldSource source, BlockPos block, ShieldBody body, Space space) {
@@ -618,6 +618,13 @@ final class ShieldSystem {
         }
         ShieldBody body = made.at(made.middle().add(Vec3.atLowerCornerOf(shield.space.offset)).subtract(shield.center));
         if (!body.equals(shield.body)) {
+            if (body.sheets() == null || shield.body.sheets() == null || !body.sheets().equals(shield.body.sheets())) {
+                shield.goals = body.sheets() == null ? null : new Vec2[ShieldSheets.COUNT]; // as in Rust, all of a new body are at rest
+                shield.pushes.clear();
+                if (shield.goals != null) {
+                    Arrays.fill(shield.goals, Vec2.ZERO);
+                }
+            }
             shield.body = body;
             shield.reshaped = true;
             changed.add(shield);
@@ -643,9 +650,9 @@ final class ShieldSystem {
             case NativeSimBridge.EVT_SHIELD_SHEET -> {
                 Shield shield = byId.get(event.tagOrBloc());
                 int sheet = (int) event.primaryU64();
-                if (shield != null && sheet < ShieldSheets.COUNT) {
-                    shield.space.pushes[sheet] = event.shieldSheetPush();
-                    shield.pushes.add(Push.of(shield.id, sheet, shield.space.pushes[sheet]));
+                if (shield != null && shield.goals != null && sheet < ShieldSheets.COUNT) {
+                    shield.goals[sheet] = event.shieldSheetPush();
+                    shield.pushes.add(Push.of(shield.id, sheet, shield.goals[sheet]));
                     news.add(shield);
                 }
             }
@@ -655,7 +662,7 @@ final class ShieldSystem {
                 if (shield != null && (event.shieldFlags() & NativeSimBridge.SHIELD_BY_ROUND) != 0) {
                     wasHit(shield, shield.space.motion == null ? shield.center.add(seen) : ShieldWay.onShip(shield.space.motion, shield.body, shield.center, seen, event.shieldHitTime()), event.shieldFlags());
                 } else if (shield != null && shots.get(event.tagOrBloc()) instanceof Flight flight) {
-                    wasHit(shield, stop(flight, shield, seen, event.shieldHitTime(), event.shieldBounced()), event.shieldFlags());
+                    wasHit(shield, stop(flight, shield, seen, event.shieldHitTime(), event.shieldBounced(), event.shieldSheet()), event.shieldFlags());
                 }
             }
             case NativeSimBridge.EVT_SHIELD_REFUSED -> refuse(event.tagOrBloc(), event.shieldRefusedIsHelper(), event.primaryU64());
@@ -675,7 +682,7 @@ final class ShieldSystem {
         shield.hit = true;
         shield.hitAt = point;
         if (shield.hits.size() < HITS_SHOWN) {
-            shield.hits.add(Hit.on(shield.id, shield.body, point.subtract(shield.center).subtract(shield.body.middle())));
+            shield.hits.add(Hit.on(shield.id, shield.body, NativeSimBridge.sheetOf(flags), point.subtract(shield.center).subtract(shield.body.middle()), NativeSimBridge.blowOf(flags)));
         }
         shield.bounced = (flags & NativeSimBridge.SHIELD_BOUNCED) != 0;
         if (news.add(shield)) {
@@ -746,6 +753,21 @@ final class ShieldSystem {
         return !p.isActive() || waiting.contains(s) ? null : new Dome(
             s.id, s.space.shipId, s.space.aboard(s.block), s.body, p.shieldType(), p.people(), s.placed ? s.step : p.charge().step()
         );
+    }
+
+    /** Where the sheets of light of this shield are to be that are not at rest. */
+    List<Push> pushed(int id) {
+        Vec2[] goals = byId.get(id) instanceof Shield shield ? shield.goals : null;
+        if (goals == null) {
+            return List.of();
+        }
+        List<Push> all = new ArrayList<>();
+        for (int i = 0; i < goals.length; i++) {
+            if (!goals[i].equals(Vec2.ZERO)) {
+                all.add(Push.of(id, i, goals[i]));
+            }
+        }
+        return all;
     }
 
     /** Each shield that looks different since the last sync, once, and where it was hit, with how far that shield is from the eye: below 0 inside. */
@@ -957,9 +979,14 @@ final class ShieldSystem {
         }
     }
 
-    private static double entry(Path path) {
+    private double entry(Path path) {
         ShieldSheets sheets = path.target.body.sheets();
-        return sheets == null ? ShieldWay.entry(path.seen, path.target.body) : ShieldWay.entry(path.seen, (from, to) -> sheets.entry(from, to, path.target.space.pushes));
+        if (sheets == null) {
+            return ShieldWay.entry(path.seen, path.target.body);
+        }
+        // As in Rust, the one with the lowest number holds the shield of a ship.
+        Shield holds = path.target.space.shields.stream().filter(s -> isRoundShip(s) && stands(s) && s.goals != null).min(Comparator.comparingInt(s -> s.id)).orElse(null);
+        return holds == null ? Double.POSITIVE_INFINITY : ShieldWay.entry(path.seen, (from, to) -> sheets.entry(from, to, holds.goals));
     }
 
     /** The way to the first shield that a guarded shot comes to, of those that are up at this moment. */
@@ -1127,7 +1154,7 @@ final class ShieldSystem {
     }
 
     /** Stops the shot or lets it bounce. {@code seen} is where, from the middle of the shield. Returns the place on the ship. */
-    private Vec3 stop(Flight flight, Shield shield, Vec3 seen, float time, boolean bounced) {
+    private Vec3 stop(Flight flight, Shield shield, Vec3 seen, float time, boolean bounced, int sheet) {
         Projectile shot = flight.shot;
         ShipMotion motion = shield.space.motion;
         if (motion == null) {
@@ -1140,7 +1167,7 @@ final class ShieldSystem {
         }
         flight.guards = List.of();
         if (bounced) {
-            Vec3 outward = ShieldWay.inWorld(motion, shield.body, shield.center, seen.add(shield.body.outward(seen)), time).subtract(point);
+            Vec3 outward = ShieldWay.inWorld(motion, shield.body, shield.center, seen.add(shield.body.outward(seen, sheet)), time).subtract(point);
             // Seen from the shield it flies off as light from a mirror; the shield itself may move.
             Vec3 carried = motion.worldAt(onShip, 1.0).subtract(motion.worldAt(onShip, 0.0));
             Vec3 way = shot.getDeltaMovement().subtract(carried);

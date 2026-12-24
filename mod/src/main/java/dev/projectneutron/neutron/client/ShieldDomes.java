@@ -65,10 +65,6 @@ final class ShieldDomes {
 
     private ShieldDomes() {}
 
-    static RenderType byHandType() {
-        return Paint.LIGHT;
-    }
-
     private static float now() {
         return (System.nanoTime() - START) * 1.0e-9f;
     }
@@ -89,6 +85,7 @@ final class ShieldDomes {
                 SHOWN.put(dome.id(), new Shown(dome, new ShieldLook(dome.step(), !payload.reset(), now)));
             } else {
                 shown.dome = dome;
+                shown.look.sheets.rest(); // where they are now is told as well
             }
         }
         for (NeutronShieldsPayload.Hit hit : payload.hits()) {
@@ -148,15 +145,13 @@ final class ShieldDomes {
         }
         float day = Math.clamp((level.getSkyDarken(event.getPartialTick().getGameTimeDeltaPartialTick(false)) - 0.5f) * 2.0f, 0.0f, 1.0f);
         Matrix4f pose = event.getPoseStack().last().pose();
-        List<SheetLight.Seen> sheets = new ArrayList<>();
-        inOrder(seen).stream().filter(shield -> shield.body.sheets() != null).forEach(shield -> shield.addSheets(sheets, now));
         Light light = ShaderPacks.inUse() ? null : light();
         if (light == null) {
-            ShieldByHand.sheets(sheets, pose);
-            seen.removeIf(shield -> shield.body.sheets() != null);
             byHand(seen, pose, now);
             return;
         }
+        List<SheetLight.Seen> sheets = new ArrayList<>();
+        inOrder(seen).stream().filter(shield -> shield.body.sheets() != null).forEach(shield -> shield.addSheets(sheets, 1.0f, now));
         BufferUploader.reset();
         Paint.LIGHT.setupRenderState();
         Matrix4f toScreen = new Matrix4f(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix()).mul(pose);
@@ -226,9 +221,15 @@ final class ShieldDomes {
         seen.sort(Comparator.comparingDouble(shield -> shield.away.lengthSqr()));
         MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         VertexConsumer out = buffers.getBuffer(Paint.LIGHT);
+        List<SheetLight.Seen> sheets = new ArrayList<>();
         for (int i = 0; i < Math.min(seen.size(), MOST_BY_HAND); i++) {
-            ShieldByHand.draw(out, pose, seen.get(i), lightByHand(i), now);
+            if (seen.get(i).body.sheets() != null) {
+                seen.get(i).addSheets(sheets, lightByHand(i), now);
+            } else {
+                ShieldByHand.draw(out, pose, seen.get(i), lightByHand(i), now);
+            }
         }
+        ShieldByHand.sheets(out, sheets, pose);
         buffers.endBatch(Paint.LIGHT);
     }
 
@@ -261,13 +262,14 @@ final class ShieldDomes {
             return x.scale(way.x).add(y.scale(way.y)).add(z.scale(way.z));
         }
 
-        void addSheets(List<SheetLight.Seen> all, float now) {
+        /** @param share of its light */
+        void addSheets(List<SheetLight.Seen> all, float share, float now) {
             ShieldSheets sheets = body.sheets();
             look.sheets.glide(now);
             for (int i = 0; i < sheets.all().size(); i++) {
                 ShieldSheets.Sheet sheet = sheets.all().get(i);
                 all.add(new SheetLight.Seen(sheet, (float) sheets.fineness(), away.add(turned(look.sheets.middle(sheets, i, now))), turned(sheet.right()), turned(sheet.up()), turned(sheet.out()), style,
-                    look.sheets.lit(i, now), look.sheets.near(sheets, i, now), look.whole(style, now)));
+                    look.sheets.lit(i, now), look.sheets.near(sheets, i, now), share * look.whole(style, now)));
             }
         }
 

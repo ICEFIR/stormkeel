@@ -218,9 +218,9 @@ fn a_slanted_sheet_stops_what_goes_through_it() {
             let way = turn * DVec3::new((r() - 0.5) * 3.0, (r() - 0.5) * 3.0, -1.0) * 20.0;
             let within = (0..shape.len()).all(|i| (shape[(i + 1) % shape.len()] - shape[i]).perp_dot(over - shape[i]) >= 0.0);
             let found = sheets.entry(through - way * 0.5, through + way * 0.5);
-            assert_eq!(found.map(|(share, _)| (share - 0.5).abs() < 1e-9), within.then_some(true), "at {over}");
+            assert_eq!(found.map(|(share, ..)| (share - 0.5).abs() < 1e-9), within.then_some(true), "at {over}");
             assert_eq!(sheets.entry(through + way * 0.5, through - way * 0.5), None, "from inside everything goes out");
-            assert_eq!(sheets.away(through + sheet.out * 4.0).is_some_and(|(gap, _)| (gap - 4.0).abs() < 1e-9), within);
+            assert_eq!(sheets.away(through + sheet.out * 4.0).is_some_and(|(gap, ..)| (gap - 4.0).abs() < 1e-9), within);
             stopped += usize::from(within);
         }
         assert!(stopped > 200, "{stopped} prove little");
@@ -264,7 +264,7 @@ fn a_way_is_stopped_where_a_sheet_is_and_nowhere_else() {
     for _ in 0..1500 {
         let mut place = |far: f64| DVec3::new(r() - 0.5, r() - 0.5, r() - 0.5) * 2.0 * far * BIG.as_dvec3();
         let (from, to) = (place(2.0), place(0.8));
-        match (sheets.entry(from, to).map(|(share, _)| share), slowly(&sheets, from, to)) {
+        match (sheets.entry(from, to).map(|(share, ..)| share), slowly(&sheets, from, to)) {
             (Some(a), Some(b)) if (a - b).abs() < 1e-3 => stopped += 1,
             (None, None) => through += 1,
             _ => close += 1, // it passes right at an edge, where the slow steps are too coarse
@@ -353,6 +353,32 @@ fn one_sheet_catches_one_shot_at_a_time() {
     assert_eq!(fly(&mut alone(), &mut [(beside(-1.0), way), (beside(1.0), way)], 30), [true, false]);
 }
 
+/// It goes back slowly, so what it covers at rest may still be open when the next shot arrives.
+#[test]
+fn a_sheet_on_its_way_home_comes_quickly_if_it_is_needed() {
+    let straight = DVec3::new(0.0, 0.0, -SHELL);
+    let from = |x: f64, ticks: f64| DVec3::new(x, 0.0, f64::from(BIG.z)) - straight * ticks;
+    let mut r = numbers();
+    let mut open = 0;
+    for _ in 0..3000 {
+        let mut sheets = Sheets::new(BIG);
+        fly(&mut sheets, &mut [(from((r() - 0.5) * 190.0, 9.5), straight)], 10);
+        while sheets.pushes.iter().any(|p| p.waits > 0) {
+            sheets.step();
+        }
+        if sheets.pushes.is_empty() {
+            continue; // the first one needed nobody
+        }
+        (0..(r() * 4.0) as u32).for_each(|_| sheets.step());
+        // The next shot comes at a place that is covered as soon as all are at home, but not yet.
+        let through = |sheets: &Sheets, at: DVec3| sheets.entry(at, at + straight * 20.0).is_some();
+        let Some(next) = (0..300).map(|_| from((r() - 0.5) * 190.0, 9.5)).find(|&at| through(&Sheets::new(BIG), at) && !through(&sheets, at)) else { continue };
+        open += 1;
+        assert_eq!(fly(&mut sheets, &mut [(next, straight)], 30), [true], "at {next}: {:?}", sheets.pushes);
+    }
+    assert!(open > 20, "only {open} of 3000 left one open");
+}
+
 #[test]
 fn a_shot_that_misses_the_ship_moves_nothing() {
     let mut sheets = Sheets::new(BIG);
@@ -389,8 +415,8 @@ fn a_sheet_follows_when_the_ship_turns() {
 fn an_explosion_is_held_only_right_before_a_sheet() {
     let sheets = Sheets::new(BIG);
     let sheet = round(BIG)[0];
-    let (gap, place) = sheets.away(sheet.middle + sheet.out * 3.0).unwrap();
+    let (gap, place, _) = sheets.away(sheet.middle + sheet.out * 3.0).unwrap();
     assert!((gap - 3.0).abs() < 1e-9 && place.as_dvec3().distance(sheet.middle) < 1e-4);
-    assert_eq!(sheets.away(GAP_AT + DVec3::Z * 3.0).map(|(gap, _)| gap > 20.0), None);
+    assert_eq!(sheets.away(GAP_AT + DVec3::Z * 3.0).map(|(gap, ..)| gap > 20.0), None);
     assert_eq!(sheets.away(DVec3::ZERO), None);
 }

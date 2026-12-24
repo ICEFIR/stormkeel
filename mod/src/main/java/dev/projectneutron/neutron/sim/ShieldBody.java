@@ -61,10 +61,10 @@ public record ShieldBody(Vec3 middle, Vec3 half, boolean isBall, @Nullable Shiel
         return sheets != null ? sheets.holds(place.subtract(middle)) : inHalves(place.subtract(middle)).lengthSqr() <= 1.0;
     }
 
-    /** Straight out from it at a place on it. */
-    Vec3 outward(Vec3 place) {
+    /** Straight out from it at a place on it, or from the sheet with this number if it has any. */
+    Vec3 outward(Vec3 place, int sheet) {
         if (sheets != null) {
-            return sheets.all().get(sheets.at(place.subtract(middle))).out();
+            return sheets.all().get(sheet).out();
         }
         return inHalves(inHalves(place.subtract(middle))).normalize();
     }

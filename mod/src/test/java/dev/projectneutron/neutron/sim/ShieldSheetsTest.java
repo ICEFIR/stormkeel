@@ -49,7 +49,6 @@ class ShieldSheetsTest {
         assertTrue(sheets.isBefore(before) && !sheets.holds(before));
         assertTrue(sheets.isBefore(new Vec3(50, 0, 46.5)), "a sheet may be pushed into the gap");
         assertTrue(sheets.holds(Vec3.ZERO) && !sheets.isBefore(Vec3.ZERO));
-        assertEquals(sheets.all().indexOf(side), sheets.at(side.middle().add(side.right().scale(9.0))));
     }
 
     /** Small ones have finer gaps, and a very flat one as well. */

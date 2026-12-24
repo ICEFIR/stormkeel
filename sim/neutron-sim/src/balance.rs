@@ -592,6 +592,7 @@ impl BalanceConfig {
         check_f32("shield rules.fade_share_per_sec", rules.fade_share_per_sec, 0.0, 1.0)?;
         check_f32("shield rules.max_bonus", rules.max_bonus, 0.0, 10.0)?;
         check_f32("shield rules.ground_reach", rules.ground_reach, 1.0, 128.0)?;
+        check_f32("shield rules.calls_sheet_from", rules.calls_sheet_from, 0.0, 1_000_000.0)?;
         check_f32("shield rules.return_share", rules.return_share, 0.0, 1.0)?;
         let game = &self.shields.minecraft;
         for (name, value, low, high) in [

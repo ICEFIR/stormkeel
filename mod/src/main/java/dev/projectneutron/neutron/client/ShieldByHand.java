@@ -2,8 +2,6 @@ package dev.projectneutron.neutron.client;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.client.ShieldDomes.Placed;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
@@ -53,12 +51,7 @@ final class ShieldByHand {
     }
 
     /** As the shader draws them: a line at the edge that melts inwards, and a rune in the middle of one that is hit. */
-    static void sheets(List<SheetLight.Seen> sheets, Matrix4f pose) {
-        if (sheets.isEmpty()) {
-            return;
-        }
-        MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-        VertexConsumer out = buffers.getBuffer(ShieldDomes.byHandType());
+    static void sheets(VertexConsumer out, List<SheetLight.Seen> sheets, Matrix4f pose) {
         for (SheetLight.Seen seen : sheets) {
             double rune = seen.rune();
             // Those beyond the ship show their backs and stand back.
@@ -93,7 +86,6 @@ final class ShieldByHand {
                 }
             }
         }
-        buffers.endBatch(ShieldDomes.byHandType());
     }
 
     private static void corner(VertexConsumer out, Matrix4f pose, SheetLight.Seen seen, double[] at, double dense) {

@@ -636,6 +636,39 @@ fn the_sheets_belong_to_the_projector_that_holds() {
     assert_eq!((share(&w, 1), share(&w, 2)), (0.0, 500.0 / 600.0));
 }
 
+/// A second ship lies behind the first, and the way of the shot goes on through her gap.
+#[test]
+fn a_shot_that_is_stopped_calls_no_sheet_behind() {
+    let behind = SHIP + 1;
+    for first_stops in [true, false] {
+        let mut w = dwarven_ship();
+        let mut second = placed(2, SHIP, HOME, 0);
+        second[0] = RawCommand::shield_place(2, behind, true, HOME, 0);
+        second.push(RawCommand::shield_oval(2, M, SHEETS));
+        second.push(RawCommand::shield_sheets(2, SHEETS));
+        run(&mut w, 0.0, &second);
+        let way = Vec3::new(0.0, 0.0, -7.0);
+        // Seen from the first it goes through the sheet along her side, or far over her.
+        let seen = if first_stops { Vec3::new(20.5, 0.5, 46.0) } else { Vec3::new(20.5, 300.0, 46.0) };
+        let events = run(&mut w, 0.0, &shot(4, AP, 60.0, &[(behind, GAP_FAR - Vec3::Z * 14.0, GAP_FAR - Vec3::Z * 14.0 + way), (SHIP, seen, seen + way)]));
+        assert_eq!(hits(&events).len(), usize::from(first_stops));
+        assert_eq!(w.shields.placed[1].sheets.as_ref().unwrap().pushes.is_empty(), first_stops);
+    }
+}
+
+/// The caller lights the sheet and turns the arrow away from it, so it must not guess which one it was.
+#[test]
+fn a_hit_says_which_sheet_even_if_that_was_pushed_away() {
+    let mut w = dwarven_ship();
+    let (told, stopped) = fly_at(&mut w, 60.0, GAP_FAR, 20);
+    assert!(stopped);
+    let sheet_of = |events: &[RawEvent]| events.iter().find(|e| e.opcode == EVT_SHIELD_HIT).map(|e| (e.primary_u64 >> 40) as u32 & 255);
+    // A weak one flies through what is an open gap when all are at rest.
+    let (from, to) = (GAP_FAR - Vec3::Z * 60.0, GAP_FAR - Vec3::Z * 80.0);
+    assert_eq!(sheet_of(&run(&mut w, 0.0, &shot(4, AP, 1.0, &[(SHIP, from, to)]))), Some(told[0].0));
+    assert_eq!(sheet_of(&run(&mut dwarven_ship(), 0.0, &shot(4, AP, 1.0, &[(SHIP, from, to)]))), None);
+}
+
 #[test]
 fn a_ship_changes_between_sheets_and_the_oval() {
     let mut w = dwarven_ship();

@@ -164,6 +164,8 @@ pub struct FlightBatch {
     /// The part of the way that the next shields are about.
     part: (f32, f32),
     finds: Vec<Find>,
+    /// Shields that the round comes near, if it flies on: which, where it is then, and how far it flies in a tick.
+    comes: Vec<(u32, Vec3, Vec3)>,
     broken: Vec<(u32, [i32; 3])>,
     order: Vec<(bool, std::cmp::Reverse<u32>, u32)>,
     /// Commands with numbers that were not usable.
@@ -177,6 +179,7 @@ impl FlightBatch {
         self.moving.clear();
         self.targets.clear();
         self.finds.clear();
+        self.comes.clear();
         self.broken.clear();
         (self.middle, self.target, self.launch, self.look, self.refused_numbers, self.cut_guarded) = (None, None, None, None, 0, 0);
     }
@@ -404,8 +407,8 @@ impl FlightBank {
                 } else if let Some(entry) = shields.entry(cmd.tag, from, to) {
                     let share = batch.part.0 + (batch.part.1 - batch.part.0) * entry.share;
                     batch.finds.push(Find { share, what: What::Shield(ShieldEntry { share, ..entry }) });
-                } else if batch.part.1 == 1.0 && let Some(flight) = batch.look.and_then(|look| self.get(look.handle)) {
-                    shields.comes(cmd.tag, to, (to - from) / (1.0 - batch.part.0), flight.damage);
+                } else if batch.part.1 == 1.0 {
+                    batch.comes.push((cmd.tag, to, (to - from) / (1.0 - batch.part.0)));
                 }
             }
             _ => batch.refuse(),
@@ -451,6 +454,7 @@ impl FlightBank {
     /// All finds of one round are known: it flies as far as somebody looked, and meets them by their time.
     fn fly(&mut self, config: &BalanceConfig, batch: &mut FlightBatch, shields: &mut impl Shields) {
         let Some(Look { handle, seen_to, ends }) = batch.look.take() else {
+            batch.comes.clear();
             if !batch.finds.is_empty() {
                 batch.finds.clear();
                 batch.refuse();
@@ -463,10 +467,14 @@ impl FlightBank {
         let slot = self.slots.get_mut(handle.index as usize).filter(|s| s.flies && s.generation == handle.generation && s.flight.told);
         if let Some(slot) = slot {
             slot.flies = meet(&mut slot.flight, handle, &finds, seen_to, ends, config, batch, shields);
+            if slot.flies && seen_to == 1.0 {
+                batch.comes.iter().for_each(|&(number, at, way)| shields.comes(number, at, way, slot.flight.damage));
+            }
             slot.clear_if_over();
         }
         finds.clear();
         batch.finds = finds;
+        batch.comes.clear();
     }
 
     /// The end of a batch.

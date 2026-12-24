@@ -80,13 +80,24 @@ pub struct ShieldEntry {
     pub point: Vec3,
     /// Between the way and the line straight into the body there: 0 is head on.
     pub angle_deg: f32,
+    /// Which sheet of light, if it has any.
+    pub sheet: u8,
+}
+
+/// How heavy a blow is for the eye, from 0 to 255. An arrow is just more than nothing and a shell of 800 mm nearly all; between them it
+/// grows with each doubling, so that small ones can be told apart as well. It does not depend on the shield.
+fn blow(damage: f32, bounced: bool) -> u8 {
+    const LEAST: f32 = 10.0;
+    const MOST: f32 = 2000.0;
+    let damage = if bounced { damage / 4.0 } else { damage };
+    ((damage / LEAST).ln() / (MOST / LEAST).ln() * 255.0).clamp(0.0, 255.0) as u8
 }
 
 /// Marks a hit by one of our own rounds, whose tag is no arrow of the caller's.
 const BY_ROUND: u64 = 8;
 
 /// A shot whose paths are being gathered.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Shot {
     tag: u32,
     kind: DamageKind,
@@ -95,7 +106,9 @@ pub struct Shot {
     /// The part of its way that the next paths are about.
     part: (f32, f32),
     /// When it enters which shield, and where; the earliest found so far.
-    first: Option<(f32, u32, Vec3, f32)>,
+    first: Option<(f32, ShieldEntry)>,
+    /// If nothing stops it: the shields with sheets that it comes near, where it is then, and how far it flies in a tick.
+    comes: Vec<(u32, Vec3, Vec3)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -152,14 +165,14 @@ pub struct Ships(Option<Vec<(u64, u32)>>);
 fn way_in((PlacedShield { id, volume, sheets, .. }, middle): (&PlacedShield, Vec3), from: Vec3, to: Vec3) -> Option<ShieldEntry> {
     let there = middle.as_dvec3();
     let (start, end) = (from.as_dvec3() - there, to.as_dvec3() - there);
-    let (share, outward) = match sheets {
+    let (share, outward, sheet) = match sheets {
         Some(sheets) => sheets.entry(start, end)?,
-        None => shield_oval::entry(volume.half, start, end)?,
+        None => shield_oval::entry(volume.half, start, end).map(|(share, outward)| (share, outward, 0))?,
     };
     let share = share as f32;
     let point = from.lerp(to, share) + (volume.local_center - middle);
     let angle_deg = outward.dot((from - to).normalize_or_zero()).clamp(0.0, 1.0).acos().to_degrees();
-    Some(ShieldEntry { id: *id, share, point, angle_deg })
+    Some(ShieldEntry { id: *id, share, point, angle_deg, sheet })
 }
 
 /// Whole blocks between two blocks. It is worked out in whole numbers, so it is exact wherever they are.
@@ -245,7 +258,7 @@ impl ShieldBank {
                 let (kind, damage, limit) = (u8::try_from(cmd.p0).ok().and_then(DamageKind::from_u8), f32::from_bits(cmd.p1), f32::from_bits(cmd.p3));
                 match kind {
                     Some(kind) if damage.is_finite() && damage >= 0.0 && limit.is_finite() => {
-                        batch.shot = Some(Shot { tag: cmd.tag, kind, damage: (damage * unit(cmd.p2, batch.config)).min(f32::MAX), limit, part: (0.0, 1.0), first: None });
+                        batch.shot = Some(Shot { tag: cmd.tag, kind, damage: (damage * unit(cmd.p2, batch.config)).min(f32::MAX), limit, part: (0.0, 1.0), first: None, comes: Vec::new() });
                     }
                     _ => batch.refuse_numbers(),
                 }
@@ -393,16 +406,15 @@ impl ShieldBank {
             return batch.refuse_numbers();
         }
         let Some(shield) = self.standing(cmd.tag, &mut batch.ships) else { return };
-        let Some(ShieldEntry { id, share, point, angle_deg }) = way_in(shield, from, to) else {
-            if shot.part.1 == 1.0 && shot.limit >= 1.0 {
-                let (way, damage) = ((to - from) / (1.0 - shot.part.0), shot.damage);
-                self.comes(cmd.tag, to - MIDDLE, way, damage, batch);
+        let Some(entry) = way_in(shield, from, to) else {
+            if shot.part.1 == 1.0 && shot.limit >= 1.0 && shield.0.sheets.is_some() && shot.damage >= batch.config.rules.calls_sheet_from {
+                shot.comes.push((cmd.tag, to - MIDDLE, (to - from) / (1.0 - shot.part.0)));
             }
             return;
         };
-        let t = shot.part.0 + (shot.part.1 - shot.part.0) * share;
-        if t <= shot.limit && shot.first.is_none_or(|(best, other, ..)| (t, id) < (best, other)) {
-            shot.first = Some((t, id, point, angle_deg));
+        let t = shot.part.0 + (shot.part.1 - shot.part.0) * entry.share;
+        if t <= shot.limit && shot.first.is_none_or(|(best, other)| (t, entry.id) < (best, other.id)) {
+            shot.first = Some((t, entry));
         }
     }
 
@@ -432,15 +444,18 @@ impl ShieldBank {
     /// The caller takes the hits in the order of the whole flight, stops at the first that absorbs, and sends none twice.
     pub fn take(&mut self, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
         let facts = batch.facts.len();
-        let hit = self.absorb(entry.id, tag, entry.point + MIDDLE, entry.share, kind, entry.angle_deg, damage, batch);
+        let hit = self.absorb(ShieldEntry { point: entry.point + MIDDLE, ..*entry }, tag, kind, damage, batch);
         batch.facts[facts..].iter_mut().for_each(|fact| fact.primary_u64 |= BY_ROUND << 32);
         hit
     }
 
-    /// All paths of the shot are known: the first shield it enters takes it, no other pays.
+    /// All paths of the shot are known: the first shield it enters takes it, no other pays. Only if there is none does a sheet come.
     fn land(&mut self, batch: &mut ShieldBatch) {
-        if let Some(Shot { tag, kind, damage, first: Some((t, id, point, angle)), .. }) = batch.shot.take() {
-            self.absorb(id, tag, point, t, kind, angle, damage, batch);
+        let Some(Shot { tag, kind, damage, first, comes, .. }) = batch.shot.take() else { return };
+        if let Some((share, entry)) = first {
+            self.absorb(ShieldEntry { share, ..entry }, tag, kind, damage, batch);
+        } else {
+            comes.into_iter().for_each(|(number, at, way)| self.comes(number, at, way, damage, batch));
         }
     }
 
@@ -452,24 +467,26 @@ impl ShieldBank {
         }
         let Some((&PlacedShield { id, ref volume, ref sheets, .. }, there)) = self.standing(cmd.tag, &mut batch.ships) else { return };
         let from = (middle - there).as_dvec3();
-        let Some((gap, point)) = sheets.as_ref().map_or_else(|| shield_oval::away(volume.half, from), |s| s.away(from)) else { return };
+        let away = sheets.as_ref().map_or_else(|| shield_oval::away(volume.half, from).map(|(gap, point)| (gap, point, 0)), |s| s.away(from));
+        let Some((gap, point, sheet)) = away else { return };
         let (gap, point) = (gap as f32, volume.local_center + point);
         if gap < reach {
-            self.absorb(id, tag, point, 0.0, DamageKind::ExplosiveHe, 0.0, damage * (1.0 - gap / reach), batch);
+            self.absorb(ShieldEntry { id, share: 0.0, point, angle_deg: 0.0, sheet }, tag, DamageKind::ExplosiveHe, damage * (1.0 - gap / reach), batch);
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn absorb(&mut self, id: u32, tag: u32, point: Vec3, t: f32, kind: DamageKind, angle: f32, damage: f32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
+    /// `at` is seen from the corner of the shield's block.
+    fn absorb(&mut self, at: ShieldEntry, tag: u32, kind: DamageKind, damage: f32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
+        let ShieldEntry { id, share, point, angle_deg, sheet } = at;
         let PlacedShield { volume, .. } = self.get(id)?;
-        let hit = volume.absorb_typed_hit(spec_of(batch.config, volume.field_type), kind, angle.min(89.0), damage);
+        let hit = volume.absorb_typed_hit(spec_of(batch.config, volume.field_type), kind, angle_deg.min(89.0), damage);
         if hit.sanitized {
             batch.refuse_numbers();
         }
         if hit.absorbed {
-            let flags = u64::from(hit.deflected) | u64::from(hit.reflected) << 1 | u64::from(hit.overloaded) << 2;
+            let flags = u64::from(hit.deflected) | u64::from(hit.reflected) << 1 | u64::from(hit.overloaded) << 2 | u64::from(sheet) << 8 | u64::from(blow(damage, hit.deflected)) << 16;
             let [a, b, c] = point.to_array().map(f32::to_bits);
-            batch.facts.push(RawEvent { opcode: EVT_SHIELD_HIT, tag_or_bloc: tag, primary_u64: flags << 32 | u64::from(id), a, b, c, d: t.to_bits() });
+            batch.facts.push(RawEvent { opcode: EVT_SHIELD_HIT, tag_or_bloc: tag, primary_u64: flags << 32 | u64::from(id), a, b, c, d: share.to_bits() });
         }
         Some(hit)
     }

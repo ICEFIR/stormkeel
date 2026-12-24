@@ -39,7 +39,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
     /** Without what its body takes. */
     private static final int DOME_BYTES = 27;
     public static final int STRENGTH_BYTES = 5;
-    public static final int HIT_BYTES = 7;
+    public static final int HIT_BYTES = 8;
     public static final int PUSH_BYTES = 7;
     /** More hits than this in one tick nobody can tell apart; also the most sheets told at once. */
     public static final int MAX_HITS = 64;
@@ -81,17 +81,16 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         }
     }
 
-    /** The way from the middle of the shield to the hit, along the axes of its ship, about one long. If it has sheets: which, and where on it, see {@link #sheet}. */
-    public record Hit(int id, float x, float y, float z) {
-        /** @param fromMiddle of the shield, on its body */
-        public static Hit on(int id, ShieldBody body, Vec3 fromMiddle) {
+    /** The way from the middle of the shield to the hit, along the axes of its ship, about one long. If it has sheets: which, and where on it, see {@link #sheet}. `blow` is how heavy it was, from 0 to 1. */
+    public record Hit(int id, float x, float y, float z, float blow) {
+        /** @param fromMiddle of the shield, on its body; @param number of the sheet that was hit, if it has any */
+        public static Hit on(int id, ShieldBody body, int number, Vec3 fromMiddle, float blow) {
             if (body.sheets() == null) {
-                return of(id, fromMiddle);
+                return of(id, fromMiddle, blow);
             }
-            int number = body.sheets().at(fromMiddle);
             ShieldSheets.Sheet sheet = body.sheets().all().get(number);
             Vec3 from = fromMiddle.subtract(sheet.middle());
-            return new Hit(id, number / 127.0f, rough(Math.clamp(from.dot(sheet.right()) / sheet.width(), -1.0, 1.0)), rough(Math.clamp(from.dot(sheet.up()) / sheet.height(), -1.0, 1.0)));
+            return new Hit(id, number / 127.0f, rough(Math.clamp(from.dot(sheet.right()) / sheet.width(), -1.0, 1.0)), rough(Math.clamp(from.dot(sheet.up()) / sheet.height(), -1.0, 1.0)), Math.round(blow * 255.0f) / 255.0f);
         }
 
         /** Which sheet was hit. `y` and `z` are then where on it, in widths and heights from its middle. */
@@ -100,9 +99,9 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         }
 
         /** @param fromMiddle of any length */
-        public static Hit of(int id, Vec3 fromMiddle) {
+        public static Hit of(int id, Vec3 fromMiddle, float blow) {
             Vec3 way = fromMiddle.normalize();
-            return new Hit(id, rough(way.x), rough(way.y), rough(way.z));
+            return new Hit(id, rough(way.x), rough(way.y), rough(way.z), Math.round(blow * 255.0f) / 255.0f);
         }
 
         /** As it is after its trip: half a degree is enough. */
@@ -152,6 +151,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
             buf.writeByte(Math.round(hit.x * 127.0f));
             buf.writeByte(Math.round(hit.y * 127.0f));
             buf.writeByte(Math.round(hit.z * 127.0f));
+            buf.writeByte(Math.round(hit.blow * 255.0f));
         }
         buf.writeByte(payload.pushes.size());
         for (Push push : payload.pushes) {
@@ -190,7 +190,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         }
         List<Hit> hits = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            hits.add(new Hit(buf.readInt(), buf.readByte() / 127.0f, buf.readByte() / 127.0f, buf.readByte() / 127.0f));
+            hits.add(new Hit(buf.readInt(), buf.readByte() / 127.0f, buf.readByte() / 127.0f, buf.readByte() / 127.0f, buf.readUnsignedByte() / 255.0f));
         }
         count = buf.readUnsignedByte();
         if (count > MAX_HITS) {

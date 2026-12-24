@@ -75,7 +75,7 @@ class ShieldWayTest {
             stopped++;
             assertEquals(share, hit.shieldHitTime(), 1.0e-5);
             Vec3 place = new Vec3(hit.posX() - 0.5, hit.posY() - 0.5, hit.posZ() - 0.5);
-            assertEquals(0.0, sheets.all().get(sheets.at(place)).before(place), 1.0e-3);
+            assertEquals(0.0, sheets.all().get(hit.shieldSheet()).before(place), 1.0e-3);
         }
         assertTrue(stopped > 200 && through > 20, stopped + " and " + through + " prove little");
     }

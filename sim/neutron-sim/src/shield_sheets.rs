@@ -307,28 +307,28 @@ impl Sheets {
         self.push_of(sheet).map_or(Vec2::ZERO, |p| p.now.into())
     }
 
-    /// Where a way comes from outside through a sheet as it is now: its share, and the direction out. Who comes from inside goes
-    /// out freely.
-    pub fn entry(&self, from: DVec3, to: DVec3) -> Option<(f64, Vec3)> {
-        let mut first: Option<(f64, Vec3)> = None;
+    /// Where a way comes from outside through a sheet as it is now: its share, the direction out, and which sheet. Who comes from
+    /// inside goes out freely.
+    pub fn entry(&self, from: DVec3, to: DVec3) -> Option<(f64, Vec3, u8)> {
+        let mut first: Option<(f64, Vec3, u8)> = None;
         for (i, sheet) in self.places.iter().enumerate() {
             let (before, after) = (sheet.before(from), sheet.before(to));
             if before < -ROUNDED || after > 0.0 || after >= before {
                 continue;
             }
             let share = (before / (before - after)).clamp(0.0, 1.0);
-            if first.is_none_or(|(best, _)| share < best) && sheet.holds(self.now(i), sheet.across(from.lerp(to, share))) {
-                first = Some((share, sheet.out.as_vec3()));
+            if first.is_none_or(|(best, ..)| share < best) && sheet.holds(self.now(i), sheet.across(from.lerp(to, share))) {
+                first = Some((share, sheet.out.as_vec3(), i as u8));
             }
         }
         first
     }
 
-    /// How far a place is before the nearest sheet that it is right before, and the place on that one.
-    pub fn away(&self, from: DVec3) -> Option<(f64, Vec3)> {
+    /// How far a place is before the nearest sheet that it is right before, the place on that one, and which it is.
+    pub fn away(&self, from: DVec3) -> Option<(f64, Vec3, u8)> {
         let gaps = self.places.iter().enumerate().filter_map(|(i, sheet)| {
             let gap = sheet.before(from);
-            (gap >= 0.0 && sheet.holds(self.now(i), sheet.across(from))).then(|| (gap, (from - sheet.out * gap).as_vec3()))
+            (gap >= 0.0 && sheet.holds(self.now(i), sheet.across(from))).then(|| (gap, (from - sheet.out * gap).as_vec3(), i as u8))
         });
         gaps.min_by(|a, b| a.0.total_cmp(&b.0))
     }
@@ -351,13 +351,15 @@ impl Sheets {
             let ticks = (before / closing).ceil().max(1.0) as u8;
             let across = sheet.across(at + way * (before / closing));
             let (now, goal, waits) = self.push_of(i).map_or((Vec2::ZERO, Vec2::ZERO, 0), |p| (p.now.into(), if p.waits > 0 { p.goal.into() } else { Vec2::ZERO }, p.waits));
-            let past = |room: f64| sheet.outline.way_to(across - goal.as_dvec2(), room);
-            if past(CONTENT) == DVec2::ZERO {
+            // One that waits is on its way to its goal. One that goes back does so slowly and may not be home in time.
+            let there = if waits > 0 { towards(now.into(), goal.into(), FAST * f32::from(ticks)) } else { (0..ticks).fold(now.into(), |at, _| homewards(at)) };
+            if sheet.outline.way_to(across - Vec2::from(there).as_dvec2(), CONTENT) == DVec2::ZERO {
                 if let Some(push) = self.pushes.iter_mut().find(|p| usize::from(p.sheet) == i && p.waits > 0) {
                     push.waits = push.waits.max(ticks + STAYS);
                 }
                 return;
             }
+            let past = |room: f64| sheet.outline.way_to(across - goal.as_dvec2(), room);
             let more = past(SURE).as_vec2();
             let new = goal + more;
             let in_time = (new - now).length() <= FAST * f32::from(ticks);
@@ -383,16 +385,16 @@ impl Sheets {
             }
             if push.waits == 0 {
                 push.goal = REST;
-                push.now = towards(push.now, REST, back(Vec2::from(push.now).length()));
+                push.now = homewards(push.now);
             }
         }
         self.pushes.retain(|p| p.waits > 0 || p.now != REST || p.told != REST);
     }
 }
 
-/// How far a sheet goes back in a tick: it slows down towards its place.
-fn back(left: f32) -> f32 {
-    (0.12 * left + 0.02).min(SOFT)
+/// Where a sheet that goes back is a tick later: it slows down towards its place.
+fn homewards(now: [f32; 2]) -> [f32; 2] {
+    towards(now, REST, (0.12 * Vec2::from(now).length() + 0.02).min(SOFT))
 }
 
 #[cfg(test)]

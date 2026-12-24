@@ -91,9 +91,10 @@ public final class ShieldSync {
     /**
      * As much as fits into this many bytes; null if there is nothing to say or no room for it.
      *
-     * @param now a shield as it is now, or null if it is no more
+     * @param now       a shield as it is now, or null if it is no more
+     * @param pushedNow its sheets of light that are not at rest
      */
-    public @Nullable NeutronShieldsPayload next(int bytes, IntFunction<@Nullable Dome> now) {
+    public @Nullable NeutronShieldsPayload next(int bytes, IntFunction<@Nullable Dome> now, IntFunction<List<Push>> pushedNow) {
         hits.sort(Comparator.comparingDouble(Candidate::away));
         List<Hit> hitsNow = new ArrayList<>(hits.stream().map(Candidate::hit).toList());
         hits.clear();
@@ -122,6 +123,9 @@ public final class ShieldSync {
             if (dome != null) {
                 placed.add(dome);
                 known.put(dome.id(), dome);
+                // With its place all its sheets are at rest again for the player, so all that are not have to be told.
+                pushes.values().removeIf(push -> push.id() == dome.id());
+                pushedNow.apply(dome.id()).forEach(this::pushed);
                 untold.remove(dome.id());
                 left[0] -= dome.wireBytes();
             }

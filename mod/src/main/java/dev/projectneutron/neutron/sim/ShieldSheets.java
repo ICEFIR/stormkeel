@@ -152,20 +152,6 @@ public final class ShieldSheets {
         return false;
     }
 
-    /** Which one was hit at this place. */
-    public int at(Vec3 place) {
-        int best = 0;
-        double least = Double.POSITIVE_INFINITY;
-        for (int i = 0; i < all.size(); i++) {
-            double away = Math.abs(all.get(i).before(place)) + Math.max(0.0, all.get(i).past(place));
-            if (away < least) {
-                least = away;
-                best = i;
-            }
-        }
-        return best;
-    }
-
     /** After which share of a straight way something comes from outside through one that is pushed so far, or infinity. As in Rust, which decides. */
     public double entry(Vec3 from, Vec3 to, Vec2[] pushes) {
         double first = Double.POSITIVE_INFINITY;

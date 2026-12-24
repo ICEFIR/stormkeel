@@ -82,6 +82,17 @@ public final class NativeSimBridge implements AutoCloseable {
 
     public static final int SHIELD_BOUNCED = 1;
     public static final int SHIELD_BROKE = 4;
+
+    /** Which sheet of light was hit, from the flags of a hit. */
+    static int sheetOf(int flags) {
+        return flags >>> 8 & 0xFF;
+    }
+
+    /** How heavy the blow was, from 0 to 1. */
+    static float blowOf(int flags) {
+        return (flags >>> 16 & 0xFF) / 255.0f;
+    }
+
     /** One of our own rounds hit it, so there is no arrow to stop. */
     public static final int SHIELD_BY_ROUND = 8;
     public static final int MAX_SHIELDS = 4096;
@@ -394,6 +405,11 @@ public final class NativeSimBridge implements AutoCloseable {
 
         public int shieldFlags() {
             return (int) (primaryU64 >>> 32);
+        }
+
+        /** Which sheet of light was hit, if the shield has any. */
+        public int shieldSheet() {
+            return sheetOf(shieldFlags());
         }
 
         public boolean shieldBounced() {
