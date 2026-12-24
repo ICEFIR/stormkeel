@@ -22,6 +22,8 @@ public record CraneShape(int grabs, double near, double far, double side, double
     public static final int MOST = 6;
     /** Between what hangs and what it passes over. */
     static final double GAP = 1;
+    /** Two things that only touch are not in each other's way, and a place at the very end of a reach is still in it. */
+    static final double TOUCH = 1e-6;
     /** Under the jaws there is at least so much room above the deck, so that a load passes over people. */
     static final double PEOPLE = 3;
 
@@ -46,6 +48,17 @@ public record CraneShape(int grabs, double near, double far, double side, double
     /** The greatest y that it reaches. */
     double to(int grab) {
         return side - (grabs - 1 - grab) * apart;
+    }
+
+    /** Whether the crane can stand like this: on its rails, each grab on the beam and none too near to its neighbour. */
+    boolean holds(CraneTrip.Pose pose) {
+        boolean right = pose.grabs().size() == grabs && pose.x() >= near - TOUCH && pose.x() <= far + TOUCH;
+        for (int g = 0; right && g < grabs; g++) {
+            CraneTrip.Hang grab = pose.grabs().get(g);
+            right = grab.y() >= from(g) - TOUCH && grab.y() <= to(g) + TOUCH && grab.z() >= -1000 && grab.z() <= high + TOUCH && grab.shut() >= 0 && grab.shut() <= 1
+                && (g == 0 || grab.y() - pose.grabs().get(g - 1).y() >= apart - TOUCH);
+        }
+        return right;
     }
 
     private static void check(boolean right, String wrong) {

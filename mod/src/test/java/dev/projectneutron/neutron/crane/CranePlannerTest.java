@@ -94,7 +94,7 @@ class CranePlannerTest {
     }
 
     private static Found one(Deck deck, Pose from, double x, int grab, double y, double z) {
-        return CranePlanner.stop(SHAPE, deck.field, from, x, Map.of(grab, new Task(y, z, Work.TAKE)));
+        return CranePlanner.stop(SHAPE, deck.field, deck.field, from, x, Map.of(grab, new Task(y, z, Work.TAKE)));
     }
 
     @Test
@@ -115,10 +115,11 @@ class CranePlannerTest {
                 double x = 8 + chance.nextInt(43);
                 for (int g = 0; g < 3; g++) {
                     if (chance.nextInt(2) == 0) {
-                        tasks.put(g, new Task(-15 + 7 * g + chance.nextInt(17), chance.nextInt(3) == 0 ? -7 : 2 + chance.nextInt(8), Work.values()[1 + chance.nextInt(3)]));
+                        tasks.put(g, new Task(-15 + 7 * g + chance.nextInt(17), chance.nextInt(3) == 0 ? -7 : 2 + chance.nextInt(8),
+                            pose.grabs().get(g).shut() == 0 ? Work.values()[1 + chance.nextInt(3)] : Work.SET));
                     }
                 }
-                Found found = CranePlanner.stop(SHAPE, deck.field, pose, x, tasks);
+                Found found = CranePlanner.stop(SHAPE, deck.field, deck.field, pose, x, tasks);
                 if (found.stop() == null || tasks.isEmpty()) {
                     continue;
                 }
@@ -166,9 +167,9 @@ class CranePlannerTest {
         assertEquals(CranePlanner.COVERED, one(deck, from, 20, 2, 9, 3).wrong());
         assertEquals(CranePlanner.COVERED, one(deck, from, 30, 1, 0, -7).wrong());      // no hatch there
         assertEquals(CranePlanner.TOO_CLOSE,
-            CranePlanner.stop(SHAPE, deck.field, from, 30, Map.of(0, new Task(-2, 3, Work.TAKE), 1, new Task(4, 3, Work.TAKE))).wrong());
+            CranePlanner.stop(SHAPE, deck.field, deck.field, from, 30, Map.of(0, new Task(-2, 3, Work.TAKE), 1, new Task(4, 3, Work.TAKE))).wrong());
         assertEquals(CranePlanner.TOO_CLOSE,
-            CranePlanner.stop(SHAPE, deck.field, from, 30, Map.of(0, new Task(-1, 3, Work.TAKE), 2, new Task(12, 3, Work.TAKE))).wrong());      // no room for the one between
+            CranePlanner.stop(SHAPE, deck.field, deck.field, from, 30, Map.of(0, new Task(-1, 3, Work.TAKE), 2, new Task(12, 3, Work.TAKE))).wrong());      // no room for the one between
         deck.set(14, 0, 24);
         assertEquals(CranePlanner.BLOCKED, one(deck, from, 30, 1, 0, 3).wrong());
         deck.set(14, 0, 0);
@@ -184,6 +185,39 @@ class CranePlannerTest {
         deck.block(20, 24, -2, 2, 9);
         assertEquals(9 + CraneShape.GAP + SHAPE.feet(), one(deck, from, 40, 1, 0, 3).stop().clear());
         assertEquals(CraneShape.PEOPLE + SHAPE.feet(), one(deck, new Pose(8, List.of(new Hang(-15, 26, 0), new Hang(-8, 26, 0), new Hang(13, 26, 0))), 40, 0, -15, 3).stop().clear());
+    }
+
+    @Test
+    void whatIsToBeTakenIsPassedOverToo() {
+        Deck empty = new Deck(), full = new Deck();
+        full.block(30, 35, -1, 1, 4);
+        Pose low = new Pose(8, List.of(new Hang(-7, 26, 0), new Hang(0, 3, 0), new Hang(7, 26, 0)));
+        Stop stop = CranePlanner.stop(SHAPE, full.field, empty.field, low, 32, Map.of(1, new Task(0, 3, Work.TAKE))).stop();
+        assertEquals(4 + CraneShape.GAP + SHAPE.feet(), stop.clear());
+    }
+
+    @Test
+    void whatOnlyRoundingPutsTooNearIsStillAllowed() {
+        Deck deck = new Deck();
+        Pose from = CranePlanner.parked(SHAPE, 8);
+        Found found = CranePlanner.stop(SHAPE, deck.field, deck.field, from, 22, Map.of(0, new Task(-7.1, 3, Work.WAIT), 1, new Task(-.1, 3, Work.WAIT)));
+        assertEquals(-7.1, found.stop().grabs().get(0).y());
+        assertEquals(-.1, found.stop().grabs().get(1).y());
+        clean(deck, trip(from, found.stop()));
+        assertEquals(CranePlanner.TOO_CLOSE,
+            CranePlanner.stop(SHAPE, deck.field, deck.field, from, 22, Map.of(0, new Task(-7.1, 3, Work.WAIT), 1, new Task(-.101, 3, Work.WAIT))).wrong());
+    }
+
+    @Test
+    void itDoesNotStartFromWhereNoCraneCanStand() {
+        Deck deck = new Deck();
+        Hang left = new Hang(-7, 26, 0), middle = new Hang(0, 26, 0), right = new Hang(7, 26, 0);
+        for (Pose wrong : List.of(new Pose(7, List.of(left, middle, right)), new Pose(8, List.of(left, middle)), new Pose(8, List.of(middle, left, right)),
+            new Pose(8, List.of(left, middle, new Hang(6, 26, 0))), new Pose(8, List.of(left, middle, new Hang(7, Double.NaN, 0))))) {
+            assertThrows(IllegalArgumentException.class, () -> one(deck, wrong, 20, 1, 0, 3), wrong.toString());
+            assertThrows(IllegalArgumentException.class, () -> trip(wrong), wrong.toString());
+        }
+        assertThrows(IllegalArgumentException.class, () -> one(deck, new Pose(8, List.of(left, new Hang(0, 26, .5), right)), 20, 1, 0, 3));
     }
 
     @Test

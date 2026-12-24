@@ -42,7 +42,10 @@ public record CraneTrip(CraneShape shape, Pose start, List<Stop> stops) {
 
     public CraneTrip {
         stops = List.copyOf(stops);
-        if (start.grabs.size() != shape.grabs() || stops.stream().anyMatch(stop -> stop.grabs.size() != shape.grabs())) {
+        if (!shape.holds(start)) {
+            throw new IllegalArgumentException("a crane cannot stand like this: " + start);
+        }
+        if (stops.stream().anyMatch(stop -> stop.grabs.size() != shape.grabs())) {
             throw new IllegalArgumentException("not every grab has its place");
         }
     }

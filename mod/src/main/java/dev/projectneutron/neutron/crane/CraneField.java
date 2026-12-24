@@ -5,9 +5,6 @@ package dev.projectneutron.neutron.crane;
  * {@link Double#POSITIVE_INFINITY} closes a column. What lies under something else counts as covered. Outside of it nothing is known, so all is closed.
  */
 public final class CraneField implements CraneGround {
-    /** Two things that only touch are not in each other's way. */
-    private static final double TOUCH = 1e-6;
-
     private final int fromX, fromY, sizeX, sizeY;
     private final double[] tops;
 
@@ -49,10 +46,10 @@ public final class CraneField implements CraneGround {
     }
 
     private static int first(double from) {
-        return (int) Math.floor(from + TOUCH);
+        return (int) Math.floor(from + CraneShape.TOUCH);
     }
 
     private static int last(double to) {
-        return (int) Math.ceil(to - TOUCH) - 1;
+        return (int) Math.ceil(to - CraneShape.TOUCH) - 1;
     }
 }

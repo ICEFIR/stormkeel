@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.crane;
 
 import dev.projectneutron.neutron.crane.CranePlanner.Task;
 import dev.projectneutron.neutron.crane.CraneShells.Shell;
+import dev.projectneutron.neutron.crane.CraneTrip.Hang;
 import dev.projectneutron.neutron.crane.CraneTrip.Pose;
 import dev.projectneutron.neutron.crane.CraneTrip.Stop;
 import dev.projectneutron.neutron.crane.CraneTrip.Work;
@@ -19,7 +20,7 @@ import java.util.TreeSet;
  * One trip that fetches a shell for each of some grabs, each from wherever one lies, and brings all of them to one line behind the guns.
  *
  * <p>The portal stops where it can fill the most grabs at once; of two such places it takes the one it reaches sooner. A grab gets only what
- * lies in its own part of the beam, see {@link CraneShape#from}. So a trip may bring fewer shells than asked for.
+ * lies in its own part of the beam, see {@link CraneShape#from}, and what it can also bring back. So a trip may bring fewer shells than asked for.
  *
  * @param took by grab, the number of the shell it takes
  */
@@ -27,17 +28,30 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
     /** Where the shells go: x and z are the same for all. @param y by grab */
     public record Goal(double x, double z, Map<Integer, Double> y) {}
 
-    /** Null if no shell can be brought to any of them. */
-    public static CraneFetch plan(CraneShape shape, CraneGround field, CraneShells shells, Pose from, Goal goal, String kind) {
+    /** What stays the same during one plan. `mast`: something is too high to pass over, so ways have to be looked at. */
+    private record Job(CraneShape shape, CraneGround field, CraneShells shells, Goal goal, String kind, boolean mast) {}
+
+    /**
+     * Null if there is nothing to bring, or no way to do it.
+     *
+     * @param from    every grab that is to take something must be open. After a break in the middle of a trip the caller sees to that first.
+     * @param holding those that hold a shell already. They take nothing and bring what they have, so each needs a goal.
+     */
+    public static CraneFetch plan(CraneShape shape, CraneGround field, CraneShells shells, Pose from, Set<Integer> holding, Goal goal, String kind) {
+        if (!goal.y.keySet().containsAll(holding)) {
+            throw new IllegalArgumentException("a grab holds something and has no goal: " + holding + " " + goal);
+        }
+        boolean mast = CranePlanner.top(shape, field, shape.near(), shape.far(), -shape.side(), shape.side()) > CranePlanner.passes(shape);
+        Job job = new Job(shape, field, shells, goal, kind, mast);
         List<Stop> stops = new ArrayList<>();
         Map<Integer, Integer> took = new TreeMap<>();
-        Set<Integer> empty = new TreeSet<>(goal.y.keySet());
+        Set<Integer> loaded = new TreeSet<>(holding);
         Pose pose = from;
-        Stop home = null;
-        while (!empty.isEmpty()) {
+        Stop home = loaded.isEmpty() ? null : home(job, field, pose, loaded);
+        while (loaded.size() < goal.y.size()) {
             Next best = null;
-            for (double x : lines(shells, kind, took)) {
-                Next next = next(shape, field, shells, pose, x, kind, empty, took, goal);
+            for (double x : lines(job, took)) {
+                Next next = next(job, pose, x, loaded, took);
                 if (next != null && (best == null || next.took.size() > best.took.size() || next.took.size() == best.took.size() && next.trip.length() < best.trip.length())) {
                     best = next;
                 }
@@ -48,7 +62,7 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
             stops.addAll(best.trip.stops());
             home = best.home;
             took.putAll(best.took);
-            empty.removeAll(best.took.keySet());
+            loaded.addAll(best.took.keySet());
             pose = best.trip.at(best.trip.length());
         }
         if (home == null) {
@@ -62,80 +76,87 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
     private record Next(CraneTrip trip, Map<Integer, Integer> took, Stop home) {}
 
     /** Along the rails, every place at which shells of this kind lie. */
-    private static Set<Double> lines(CraneShells shells, String kind, Map<Integer, Integer> took) {
+    private static Set<Double> lines(Job job, Map<Integer, Integer> took) {
         Set<Double> out = new TreeSet<>();
-        shells.all().stream().filter(shell -> shell.kind().equals(kind) && !took.containsValue(shell.id())).forEach(shell -> out.add(shell.x()));
+        job.shells.all().stream().filter(shell -> shell.kind().equals(job.kind) && !took.containsValue(shell.id())).forEach(shell -> out.add(shell.x()));
         return out;
     }
 
     /** The stop at this x that fills the most grabs. Null if none can be filled there. */
-    private static Next next(CraneShape shape, CraneGround field, CraneShells shells, Pose pose, double x, String kind, Set<Integer> empty, Map<Integer, Integer> took, Goal goal) {
-        List<Shell> line = shells.all().stream().filter(shell -> shell.x() == x && shell.kind().equals(kind) && !took.containsValue(shell.id()))
+    private static Next next(Job job, Pose pose, double x, Set<Integer> loaded, Map<Integer, Integer> took) {
+        List<Shell> line = job.shells.all().stream().filter(shell -> shell.x() == x && shell.kind().equals(job.kind) && !took.containsValue(shell.id()))
             .sorted(Comparator.comparingDouble(Shell::y).thenComparingInt(Shell::id)).toList();
         Map<Integer, List<Shell>> fit = new TreeMap<>();
-        for (int grab : empty) {
-            fit.put(grab, line.stream().filter(shell -> {
-                Set<Integer> gone = new HashSet<>(took.values());
-                gone.add(shell.id());
-                return CranePlanner.hinders(shape, shells.on(field, gone), grab, x, shell.y(), shell.z()) == null;
-            }).toList());
-        }
-        Map<Integer, Shell> most = most(shape, fit, line, goal);
-        Next next = most.isEmpty() ? null : take(shape, field, shells, pose, x, most, took, goal);
-        for (int grab : empty) {        // if a way is blocked, the first that can be had alone
-            for (Shell shell : fit.get(grab)) {
-                next = next == null ? take(shape, field, shells, pose, x, Map.of(grab, shell), took, goal) : next;
+        for (int grab : job.goal.y.keySet()) {
+            if (!loaded.contains(grab)) {
+                fit.put(grab, line.stream().filter(shell -> CranePlanner.hinders(job.shape, without(job, took, List.of(shell)), grab, x, shell.y(), shell.z()) == null).toList());
             }
         }
-        return next;
-    }
-
-    /** Null if the way there is blocked, or the way from there to the goals. */
-    private static Next take(CraneShape shape, CraneGround field, CraneShells shells, Pose pose, double x, Map<Integer, Shell> each, Map<Integer, Integer> took, Goal goal) {
-        Map<Integer, Integer> mine = new HashMap<>(), all = new HashMap<>(took);
-        Map<Integer, Task> tasks = new HashMap<>(), bring = new HashMap<>();
-        each.forEach((grab, shell) -> {
-            mine.put(grab, shell.id());
+        Map<Integer, Shell> most = most(job, pose, x, loaded, took, fit, line);
+        if (most.isEmpty()) {
+            return null;
+        }
+        Map<Integer, Task> tasks = new HashMap<>();
+        Map<Integer, Integer> mine = new HashMap<>();
+        most.forEach((grab, shell) -> {
             tasks.put(grab, new Task(shell.y(), shell.z(), Work.TAKE));
+            mine.put(grab, shell.id());
         });
-        all.putAll(mine);
-        all.keySet().forEach(grab -> bring.put(grab, new Task(goal.y.get(grab), goal.z, Work.WAIT)));
-        CraneGround rest = shells.on(field, all.values());
-        Stop there = CranePlanner.stop(shape, rest, pose, x, tasks).stop();
+        CraneGround rest = without(job, took, most.values());
+        Stop there = CranePlanner.stop(job.shape, without(job, took, List.of()), rest, pose, x, tasks).stop();
         if (there == null) {
             return null;
         }
-        CraneTrip trip = new CraneTrip(shape, pose, List.of(there));
-        Stop home = CranePlanner.stop(shape, rest, trip.at(trip.length()), goal.x, bring).stop();
+        CraneTrip trip = new CraneTrip(job.shape, pose, List.of(there));
+        Set<Integer> all = new TreeSet<>(loaded);
+        all.addAll(mine.keySet());
+        Stop home = home(job, rest, trip.at(trip.length()), all);
         return home == null ? null : new Next(trip, mine, home);
+    }
+
+    private static CraneGround without(Job job, Map<Integer, Integer> took, Iterable<Shell> also) {
+        Set<Integer> gone = new HashSet<>(took.values());
+        also.forEach(shell -> gone.add(shell.id()));
+        return job.shells.on(job.field, gone);
+    }
+
+    private static Stop home(Job job, CraneGround ground, Pose pose, Set<Integer> loaded) {
+        Map<Integer, Task> bring = new HashMap<>();
+        loaded.forEach(grab -> bring.put(grab, new Task(job.goal.y.get(grab), job.goal.z, Work.WAIT)));
+        return CranePlanner.stop(job.shape, ground, ground, pose, job.goal.x, bring).stop();
     }
 
     /**
      * One shell for as many grabs as can take one at the same time. Of all such choices it is the one in which each grab begins its own part of the
      * line: of nine shells the first, fourth and seventh. So the next trips find as many as this one, and no rest is left at the sides. Where there
      * are fewer shells than grabs, it is the one with the shortest ways to the goals.
+     *
+     * <p>What two neighbours in a choice need depends on nothing beyond them, see {@link CranePlanner#room}. So the best choice up to a grab is
+     * the best up to the one before it and one more, and none has to be tried in vain.
      */
-    private static Map<Integer, Shell> most(CraneShape shape, Map<Integer, List<Shell>> fit, List<Shell> line, Goal goal) {
+    private static Map<Integer, Shell> most(Job job, Pose pose, double x, Set<Integer> loaded, Map<Integer, Integer> took, Map<Integer, List<Shell>> fit, List<Shell> line) {
         record Choice(int count, double way, int grab, Shell shell, Choice before) {}
         List<Choice> all = new ArrayList<>();      // every one ends with its last grab
         fit.forEach((grab, shells) -> {
             List<Choice> mine = new ArrayList<>();
             for (Shell shell : shells) {
-                Choice best = null;
+                double way = line.size() < job.shape.grabs() ? Math.abs(shell.y() - job.goal.y.get(grab)) : Math.abs(line.indexOf(shell) - (double) grab * line.size() / job.shape.grabs());
+                Choice best = free(job, pose, x, loaded, took, -1, null, grab, shell) ? new Choice(1, way, grab, shell, null) : null;
                 for (Choice before : all) {
-                    if (shell.y() - before.shell.y() >= (grab - before.grab) * shape.apart()
-                        && (best == null || before.count > best.count || before.count == best.count && before.way < best.way)) {
-                        best = before;
+                    if ((best == null || before.count >= best.count || before.count + 1 == best.count && before.way + way < best.way)
+                        && free(job, pose, x, loaded, took, before.grab, before.shell, grab, shell)) {
+                        best = new Choice(before.count + 1, before.way + way, grab, shell, before);
                     }
                 }
-                double way = line.size() < shape.grabs() ? Math.abs(shell.y() - goal.y.get(grab)) : Math.abs(line.indexOf(shell) - (double) grab * line.size() / shape.grabs());
-                mine.add(new Choice(best == null ? 1 : best.count + 1, best == null ? way : best.way + way, grab, shell, best));
+                if (best != null) {
+                    mine.add(best);
+                }
             }
             all.addAll(mine);
         });
         Choice best = null;
         for (Choice one : all) {
-            if (best == null || one.count > best.count || one.count == best.count && one.way < best.way) {
+            if ((best == null || one.count > best.count || one.count == best.count && one.way < best.way) && free(job, pose, x, loaded, took, one.grab, one.shell, job.shape.grabs(), null)) {
                 best = one;
             }
         }
@@ -144,5 +165,44 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
             out.put(best.grab, best.shell);
         }
         return out;
+    }
+
+    /**
+     * Whether two grabs can take these shells together, with no other one between them that takes something, and whether these two and all between
+     * them have a free way there and from there to the goals. `a` is null for the end of the beam at the lowest y, `b` for the other one.
+     */
+    private static boolean free(Job job, Pose pose, double x, Set<Integer> loaded, Map<Integer, Integer> took, int grabA, Shell a, int grabB, Shell b) {
+        if (a != null && b != null && b.y() - a.y() < (grabB - grabA) * job.shape.apart() - CraneShape.TOUCH) {
+            return false;
+        }
+        if (!job.mast) {
+            return true;
+        }
+        Map<Integer, Double> wishes = new HashMap<>(), goals = new HashMap<>();
+        loaded.forEach(grab -> goals.put(grab, job.goal.y.get(grab)));
+        List<Shell> two = new ArrayList<>();
+        if (a != null) {
+            wishes.put(grabA, a.y());
+            goals.put(grabA, job.goal.y.get(grabA));
+            two.add(a);
+        }
+        if (b != null) {
+            wishes.put(grabB, b.y());
+            goals.put(grabB, job.goal.y.get(grabB));
+            two.add(b);
+        }
+        double[] now = pose.grabs().stream().mapToDouble(Hang::y).toArray(), there = CranePlanner.room(job.shape, now, wishes);
+        double[] home = there == null ? null : CranePlanner.room(job.shape, there, goals);
+        if (home == null) {
+            return false;
+        }
+        CraneGround before = without(job, took, List.of()), after = without(job, took, two);
+        for (int g = Math.max(0, grabA); g <= Math.min(job.shape.grabs() - 1, grabB); g++) {
+            if (CranePlanner.top(job.shape, before, pose.x(), x, now[g], there[g]) > CranePlanner.passes(job.shape)
+                || CranePlanner.top(job.shape, after, x, job.goal.x, there[g], home[g]) > CranePlanner.passes(job.shape)) {
+                return false;
+            }
+        }
+        return true;
     }
 }

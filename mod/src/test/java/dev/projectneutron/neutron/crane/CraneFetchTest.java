@@ -6,15 +6,20 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.projectneutron.neutron.crane.CraneFetch.Goal;
+import dev.projectneutron.neutron.crane.CranePlanner.Task;
 import dev.projectneutron.neutron.crane.CraneShells.Shell;
 import dev.projectneutron.neutron.crane.CraneTrip.Pose;
 import dev.projectneutron.neutron.crane.CraneTrip.Stop;
 import dev.projectneutron.neutron.crane.CraneTrip.Work;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import org.junit.jupiter.api.Test;
 
 /** Shells of 5 by 2 blocks under the invented crane of {@link CranePlannerTest}. */
@@ -27,7 +32,7 @@ class CraneFetchTest {
     private final Pose parked = CranePlanner.parked(SHAPE, 8);
 
     private CraneFetch fetch() {
-        return CraneFetch.plan(SHAPE, field, shells, parked, TRAYS, "iron");
+        return CraneFetch.plan(SHAPE, field, shells, parked, Set.of(), TRAYS, "iron");
     }
 
     /** Nothing is touched, by the boxes of the shells themselves; and every shell is taken where it lies. */
@@ -48,8 +53,9 @@ class CraneFetchTest {
             }
             for (double tick = from; tick <= trip.done(i); tick += .5) {
                 Pose pose = trip.at(tick);
+                boolean there = pose.x() == stop.x() && pose.grabs().stream().map(CraneTrip.Hang::y).toList().equals(stop.grabs().stream().map(CraneTrip.Grab::y).toList());
                 for (Shell shell : shells.all()) {
-                    if (gone.contains(shell.id()) || mine.contains(shell.id())) {
+                    if (gone.contains(shell.id()) || there && mine.contains(shell.id())) {      // on the way there its own shell counts as well
                         continue;
                     }
                     pose.grabs().forEach(grab -> assertTrue(Math.abs(shell.x() - pose.x()) >= SHAPE.longHalf() + 2.5 - 1e-6 || Math.abs(shell.y() - grab.y()) >= SHAPE.wideHalf() + 1 - 1e-6
@@ -95,7 +101,7 @@ class CraneFetchTest {
             shells.put("iron", 32, y, 3);
         }
         for (int trip = 0; trip < 3; trip++) {
-            CraneFetch fetch = CraneFetch.plan(wider, field, shells, parked, TRAYS, "iron");
+            CraneFetch fetch = CraneFetch.plan(wider, field, shells, parked, Set.of(), TRAYS, "iron");
             assertEquals(3, fetch.took().size());
             fetch.took().values().forEach(shells::take);
         }
@@ -106,7 +112,7 @@ class CraneFetchTest {
     void ofTwoLikePlacesItTakesTheOneItReachesSooner() {
         shells.put("iron", 40, 0, 3);
         int near = shells.put("iron", 22, 0, 3);
-        CraneFetch fetch = CraneFetch.plan(SHAPE, field, shells, parked, new Goal(8, 17, Map.of(1, 0.0)), "iron");
+        CraneFetch fetch = CraneFetch.plan(SHAPE, field, shells, parked, Set.of(), new Goal(8, 17, Map.of(1, 0.0)), "iron");
         assertEquals(Map.of(1, near), fetch.took());
     }
 
@@ -130,6 +136,90 @@ class CraneFetchTest {
         CraneFetch fetch = fetch();
         assertEquals(Map.of(0, free), fetch.took());
         clean(fetch);
+    }
+
+    @Test
+    void aThirdOneThatIsBlockedDoesNotSplitTheOthers() {
+        shells.put("iron", 32, -15, 3);
+        shells.put("iron", 32, 0, 3);
+        shells.put("iron", 32, 15, 3);
+        field.set(20, 12, 24);
+        CraneFetch fetch = fetch();
+        assertEquals(Map.of(0, 1, 1, 2), fetch.took());
+        assertEquals(2, fetch.trip().stops().size());
+        clean(fetch);
+    }
+
+    /** Against all choices there are, one by one, on small decks full of masts. */
+    @Test
+    void nobodyFindsMoreForOneStop() {
+        Random chance = new Random(109);
+        int mattered = 0;
+        for (int deck = 0; deck < 400; deck++) {
+            CraneField masts = new CraneField(0, -28, 60, 28);
+            CraneShells row = new CraneShells(2.5, 1);
+            for (int i = chance.nextInt(3); i >= 0; i--) {
+                masts.set(12 + chance.nextInt(14), -17 + chance.nextInt(34), 24);
+            }
+            for (int y = -15 + chance.nextInt(4); y <= 15; y += 4 + chance.nextInt(6)) {
+                row.put("iron", 32, y, 3);
+            }
+            Pose from = CranePlanner.parked(SHAPE, deck % 2 == 0 ? 8 : 45);
+            int most = 0, without = 0;
+            List<Shell> all = new ArrayList<>(row.all());
+            all.add(null);
+            for (Shell a : all) {
+                for (Shell b : all) {
+                    for (Shell c : all) {
+                        Map<Integer, Shell> each = new HashMap<>();
+                        put(each, 0, a);
+                        put(each, 1, b);
+                        put(each, 2, c);
+                        if (new HashSet<>(each.values()).size() == each.size()) {
+                            most = each.size() > most && goes(masts, row, from, each) ? each.size() : most;
+                            without = each.size() > without && goes(field, row, from, each) ? each.size() : without;
+                        }
+                    }
+                }
+            }
+            CraneFetch fetch = CraneFetch.plan(SHAPE, masts, row, from, Set.of(), TRAYS, "iron");
+            assertEquals(most, fetch == null ? 0 : fetch.trip().stops().getFirst().grabs().stream().filter(grab -> grab.work() == Work.TAKE).count(), "deck " + deck);
+            mattered += most > 0 && most < without ? 1 : 0;
+        }
+        assertTrue(mattered > 40, "the masts changed the answer on " + mattered + " decks only");
+    }
+
+    private static void put(Map<Integer, Shell> each, int grab, Shell shell) {
+        if (shell != null) {
+            each.put(grab, shell);
+        }
+    }
+
+    private boolean goes(CraneField masts, CraneShells row, Pose from, Map<Integer, Shell> each) {
+        Map<Integer, Task> take = new HashMap<>(), bring = new HashMap<>();
+        Set<Integer> ids = new HashSet<>();
+        each.forEach((grab, shell) -> {
+            take.put(grab, new Task(shell.y(), shell.z(), Work.TAKE));
+            bring.put(grab, new Task(TRAYS.y().get(grab), TRAYS.z(), Work.WAIT));
+            ids.add(shell.id());
+        });
+        CraneGround rest = row.on(masts, ids);
+        Stop there = CranePlanner.stop(SHAPE, row.on(masts, Set.of()), rest, from, 32, take).stop();
+        return there != null && CranePlanner.stop(SHAPE, rest, rest, new CraneTrip(SHAPE, from, List.of(there)).at(10_000), TRAYS.x(), bring).stop() != null;
+    }
+
+    @Test
+    void afterABreakItBringsWhatItHoldsAndFetchesTheRest() {
+        shells.put("iron", 20, 1, 3);
+        shells.put("iron", 44, -15, 3);
+        Pose broken = new Pose(30, List.of(new CraneTrip.Hang(-10, 9, 0), new CraneTrip.Hang(0, 9, 0), new CraneTrip.Hang(12, 9, 1)));
+        CraneFetch fetch = CraneFetch.plan(SHAPE, field, shells, broken, Set.of(2), TRAYS, "iron");
+        assertEquals(Map.of(0, 2, 1, 1), fetch.took());
+        Pose end = fetch.trip().at(fetch.trip().length());
+        end.grabs().forEach(grab -> assertEquals(1, grab.shut()));
+        assertEquals(8, end.grabs().get(2).y());
+        fetch.took().values().forEach(shells::take);
+        assertEquals(1, CraneFetch.plan(SHAPE, field, shells, broken, Set.of(2), TRAYS, "iron").trip().stops().size());
     }
 
     @Test
@@ -172,5 +262,25 @@ class CraneFetchTest {
         again.load(shells.save());
         assertEquals(List.copyOf(shells.all()), List.copyOf(again.all()));
         assertEquals(4, again.put("iron", 40, 0, 3));
+    }
+
+    @Test
+    void aDamagedFileLosesNoOtherShellAndGivesNoNumberTwice() {
+        shells.put("iron", 20, 0, 3);
+        shells.put("iron", 0, 0, 0);
+        CompoundTag saved = shells.save();
+        saved.getList("shells", Tag.TAG_COMPOUND).getCompound(0).remove("x");
+        saved.getList("shells", Tag.TAG_COMPOUND).getCompound(0).putString("y", "left");
+        saved.getList("shells", Tag.TAG_COMPOUND).getCompound(0).putDouble("z", 0);
+        shells.load(saved);
+        assertEquals(List.of(2), shells.all().stream().map(Shell::id).toList());
+        saved.putInt("next", Integer.MAX_VALUE - 1);
+        shells.load(saved);
+        assertEquals(Integer.MAX_VALUE - 1, shells.put("iron", 20, 0, 3));
+        assertEquals(0, shells.put("iron", 40, 0, 3), "all numbers are given");
+        CraneShells again = new CraneShells(2.5, 1);
+        again.load(shells.save());
+        assertEquals(List.copyOf(shells.all()), List.copyOf(again.all()));
+        assertEquals(0, again.put("iron", 40, 0, 3));
     }
 }

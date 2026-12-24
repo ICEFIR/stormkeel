@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -15,7 +16,6 @@ import net.minecraft.nbt.Tag;
 public final class CraneShells {
     /** More would be a magazine, and that only counts. */
     public static final int MOST = 256;
-    private static final double TOUCH = 1e-6;
 
     /**
      * @param id   its number, never given twice
@@ -40,9 +40,9 @@ public final class CraneShells {
         return Collections.unmodifiableCollection(all.values());
     }
 
-    /** Lies there from now on. Returns its number, or 0 if there is no room for it. What stands on the deck is not asked here. */
+    /** Lies there from now on. Returns its number, or 0 if there is no room for it or all numbers are given. What stands on the deck is not asked here. */
     public int put(String kind, double x, double y, double z) {
-        return add(new Shell(next, kind, x, y, z)) ? next++ : 0;
+        return next < Integer.MAX_VALUE && add(new Shell(next, kind, x, y, z)) ? next++ : 0;
     }
 
     /** Takes it away. Null if it is not there, for example because somebody else was quicker. */
@@ -60,7 +60,7 @@ public final class CraneShells {
     }
 
     private boolean touch(Shell a, Shell b) {
-        return Math.abs(a.x - b.x) < 2 * longHalf - TOUCH && Math.abs(a.y - b.y) < 2 * roundHalf - TOUCH && Math.abs(a.z - b.z) < 2 * roundHalf - TOUCH;
+        return Math.abs(a.x - b.x) < 2 * longHalf - CraneShape.TOUCH && Math.abs(a.y - b.y) < 2 * roundHalf - CraneShape.TOUCH && Math.abs(a.z - b.z) < 2 * roundHalf - CraneShape.TOUCH;
     }
 
     /** The same ground with all shells lying on it but these. */
@@ -68,8 +68,8 @@ public final class CraneShells {
         return (x0, x1, y0, y1) -> {
             double most = ground.top(x0, x1, y0, y1);
             for (Shell shell : all.values()) {
-                if (shell.z + roundHalf > most && shell.x + longHalf > x0 + TOUCH && shell.x - longHalf < x1 - TOUCH && shell.y + roundHalf > y0 + TOUCH
-                    && shell.y - roundHalf < y1 - TOUCH && !without.contains(shell.id)) {
+                if (shell.z + roundHalf > most && shell.x + longHalf > x0 + CraneShape.TOUCH && shell.x - longHalf < x1 - CraneShape.TOUCH && shell.y + roundHalf > y0 + CraneShape.TOUCH
+                    && shell.y - roundHalf < y1 - CraneShape.TOUCH && !without.contains(shell.id)) {
                     most = shell.z + roundHalf;
                 }
             }
@@ -100,6 +100,9 @@ public final class CraneShells {
         next = Math.max(1, from.getInt("next"));
         for (Tag one : from.getList("shells", Tag.TAG_COMPOUND)) {
             CompoundTag tag = (CompoundTag) one;
+            if (!Stream.of("id", "x", "y", "z").allMatch(key -> tag.contains(key, Tag.TAG_ANY_NUMERIC))) {
+                continue;       // read as 0, it would take the place of a real one
+            }
             Shell shell = new Shell(tag.getInt("id"), tag.getString("kind"), tag.getDouble("x"), tag.getDouble("y"), tag.getDouble("z"));
             if (shell.id > 0 && shell.id < Integer.MAX_VALUE && !all.containsKey(shell.id) && add(shell)) {
                 next = Math.max(next, shell.id + 1);
