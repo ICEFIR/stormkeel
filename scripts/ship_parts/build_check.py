@@ -598,8 +598,8 @@ def whole(m: Matter) -> int:
 
 
 def count(ship: Placed) -> tuple[int, int]:
-    """How many blocks of a ship stand, unseen and planned ones too, and how many move. Whoever asks for her limit asks here."""
-    return len(ship.blocks) + len(ship.stills) + ship.planned, sum(len(m.blocks) for m in ship.moving) + sum(len(m.states) for m in ship.machines)
+    """How many blocks of a ship stand, unseen ones, lights and planned ones too, and how many move. Whoever asks for her limit asks here."""
+    return len(ship.blocks) + len(ship.stills) + len(ship.glow) + ship.planned, sum(len(m.blocks) for m in ship.moving) + sum(len(m.states) for m in ship.machines)
 
 
 def check(ship: Placed) -> Report:
@@ -763,7 +763,10 @@ def structure(ship: Placed) -> bytes:
     if taken := [c for c in stills if c in at]:
         raise ValueError(f"the block for the still models at {taken[0]} has no room there: {at[taken[0]][0]}")
     at |= dict.fromkeys(stills, (STILL, STILL, {"facing": "north"}))
-    at = {(x, z, -y - 1): ("minecraft:light", "", {"level": str(level), "waterlogged": "false"}) for (x, y, z), level in ship.glow.items()} | at
+    glow = {(x, z, -y - 1): ("minecraft:light", "", {"level": str(level), "waterlogged": "false"}) for (x, y, z), level in ship.glow.items()}
+    if taken := [c for c in glow if c in at]:
+        raise ValueError(f"a light has no room at {taken[0]}: {at[taken[0]][0]}")
+    at |= glow
     low = [min(c[a] for c in at) for a in range(3)]
     text = lambda s: struct.pack(">H", len(s.encode())) + s.encode()
     named = lambda kind, name, body: bytes([kind]) + text(name) + body

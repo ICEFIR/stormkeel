@@ -174,7 +174,7 @@ def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Shee
     for cube, some in sorted(cubes.items()):
         if len(some) > most["MODELS"] or sum(faces[shape] for shape, _, _ in some) > most["FACES"]:
             raise ValueError(f"round {(CUBE * np.array(cube) + CUBE // 2).tolist()} stand {len(some):,} still models with {sum(faces[shape] for shape, _, _ in some):,} faces; one unseen block takes {most['MODELS']:,} and {most['FACES']:,}")
-        home = _room(full, np.mean([at for _, _, at in some], axis=0))
+        home = _room(full, placed.glow, np.mean([at for _, _, at in some], axis=0))
         full.add(home)
         corner = WORLD @ home - (0, 0, 1)     # the south side of a block is its -y
         stills[home] = [Still(f"neutron:{name}", shape, tuple((WORLD @ at - corner).tolist()), _quaternion(WORLD @ turn @ MODEL.T)) for shape, turn, at in some]
@@ -186,13 +186,13 @@ def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Shee
     return files
 
 
-def _room(full: set[tuple], near: np.ndarray) -> tuple[int, int, int]:
-    """The free cell next to a place that touches a block by a face: a ship takes along only what hangs together."""
+def _room(full: set[tuple], lit: Collection[tuple], near: np.ndarray) -> tuple[int, int, int]:
+    """The free cell next to a place that touches a block by a face: a ship takes along only what hangs together. A light has its cell for itself and carries nothing."""
     middle = np.floor(near).astype(int)
     for r in range(1, 2 * CUBE):
         around = np.array(np.meshgrid(*[np.arange(-r, r + 1)] * 3, indexing="ij")).reshape(3, -1).T
         for off in sorted(around[np.linalg.norm(around, axis=1) <= r].tolist(), key=lambda o: (sum(v * v for v in o), o)):
             cell = tuple((middle + off).tolist())
-            if cell not in full and any(tuple(c) in full for c in (np.array(cell) + np.concatenate([np.eye(3, dtype=int), -np.eye(3, dtype=int)])).tolist()):
+            if cell not in full and cell not in lit and any(tuple(c) in full for c in (np.array(cell) + np.concatenate([np.eye(3, dtype=int), -np.eye(3, dtype=int)])).tolist()):
                 return cell
     raise ValueError(f"no block of the ship is near the still models at {near.round(1).tolist()}")

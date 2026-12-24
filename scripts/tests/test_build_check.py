@@ -558,6 +558,7 @@ class BuildCheck(unittest.TestCase):
         self.one(ship(loose=[("crate", m)]), DRAWN, "crate")
         self.one(ship(wrong=["fin: askew"]), DRAWN, "askew")
         self.one(ship(planned=10, cap=39), "Within the block limit", "40 of 39")
+        self.one(ship(glow={(0, 0, 40 + i): 12 for i in range(10)}, cap=39), "Within the block limit", "40 of 39")   # a light is a block in the game too
 
     def test_every_block_of_the_table_has_a_kind_and_fills_what_is_drawn(self) -> None:
         """A block carries only where the drawing shows it: its boxes and the drawn ones reach the same sides."""
