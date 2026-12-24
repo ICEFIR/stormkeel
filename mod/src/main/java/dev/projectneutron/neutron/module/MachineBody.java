@@ -4,9 +4,11 @@ import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
@@ -35,7 +37,10 @@ final class MachineBody {
     private @Nullable Machine machine;
     private List<Group> groups = List.of();
     private Map<Integer, Double> lastJoints = Map.of(), joints = Map.of();
+    /** By group; null while its part is not there, see {@link Machine#there}. */
     private List<Pose> last = List.of(), now = List.of();
+    /** By group: in which tick it appeared; far back if it was there from the start. */
+    private long[] came = {};
     private List<Turned> solid = List.of();
     private @Nullable AABB around, room;
     private boolean leapt;
@@ -57,6 +62,10 @@ final class MachineBody {
         Pose[] of = new Pose[places.length];
         List<Pose> out = new ArrayList<>(groups.size());
         for (Group group : groups) {
+            if (!machine.there(group.part, joints)) {
+                out.add(null);
+                continue;
+            }
             if (of[group.part] == null) {
                 Matrix4f m = places[group.part];
                 of[group.part] = new Pose(new Vector3d(m.m30(), m.m31(), m.m32()), new Quaterniond().setFromNormalized(m).normalize());
@@ -91,6 +100,8 @@ final class MachineBody {
             around = room = null;
             shown = null;
             now = List.of();
+            came = new long[groups.size()];
+            Arrays.fill(came, Long.MIN_VALUE / 2);
             solid = List.of();
             stepped = false;
         }
@@ -124,6 +135,11 @@ final class MachineBody {
             joints = foot.values(machine, to);
             List<Pose> next = at(joints);
             if (!next.equals(now)) {   // most machines stand still most of the time
+                for (int i = 0; i < now.size(); i++) {
+                    if (now.get(i) == null && next.get(i) != null) {
+                        came[i] = to;
+                    }
+                }
                 now = next;
                 shown = null;
             }
@@ -199,7 +215,10 @@ final class MachineBody {
     private List<Moving> moving(Pose shipFrom, List<Pose> from, Pose shipTo, List<Pose> to) {
         List<Moving> out = new ArrayList<>(groups.size());
         for (int i = 0; i < groups.size(); i++) {
-            out.add(new Moving(groups.get(i).boxes, on(shipFrom, from.get(i)), on(shipTo, to.get(i))));
+            Pose was = from.get(i), is = to.get(i);
+            if (is != null) {
+                out.add(new Moving(groups.get(i).boxes, on(shipFrom, was == null ? is : was), on(shipTo, is), was == null ? 0 : (int) Math.clamp(tick - came[i], 1, Moving.NEW)));
+            }
         }
         return out;
     }
@@ -223,9 +242,14 @@ final class MachineBody {
         return moving(ship, now, ship, now);
     }
 
-    /** Whether nothing of it is solid. */
+    /** Whether nothing of it is solid now. False if it is not known yet where it is. */
     boolean empty() {
-        return groups.isEmpty();
+        return groups.isEmpty() || stepped && now.stream().allMatch(Objects::isNull);
+    }
+
+    /** Whether a part is drawn: as it is in this tick, for between two ticks a joint that jumps would pass by all that others hang on. */
+    boolean shows(Machine of, int part) {
+        return of.there(part, stepped && of == machine ? joints : foot.values(of, foot.getLevel().getGameTime()));
     }
 
     /** As if one joint went to a place at once and nothing else moved. */

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -146,10 +147,13 @@ public final class MachineManners {
                 later.addAll(about.get(i).ahead(ships.get(i), AHEAD));
             }
         }
+        if (Moved.comesInto(parts, person)) {
+            return Trouble.NO_ROOM;
+        }
         Moving with = MachinePeople.rides(one, parts);
         Vec3 moved = Moved.carry(blocks, parts, person, with);
         Vec3 then = moved == null ? null : later.isEmpty() ? Vec3.ZERO : Moved.carry(blocks, later, person.move(moved), with == null ? null : MachineBody.again(later, with));
-        if (moved == null || then == null) {
+        if (moved == null || then == null || Moved.comesInto(later, person.move(moved))) {
             return Trouble.NO_ROOM;
         }
         Vec3 way = moved.add(then);
@@ -162,11 +166,11 @@ public final class MachineManners {
         if (!(body.foot().getLevel() instanceof ServerLevel level) || !body.here()) {
             return false;
         }
-        if (body.room() == null) {
-            return body.empty();
+        if (body.room() == null && !body.empty()) {
+            return false;
         }
-        AABB room = body.kick(body.ship(false), joint, goal).stream().flatMap(part -> part.to().of(part.boxes()).stream()).map(Turned::around).reduce(body.room(), AABB::minmax);
-        return level.getEntitiesOfClass(LivingEntity.class, room.inflate(ABOUT), MachinePeople::counts).stream().allMatch(one -> {
+        AABB room = Stream.concat(Stream.ofNullable(body.room()), body.kick(body.ship(false), joint, goal).stream().flatMap(part -> part.to().of(part.boxes()).stream()).map(Turned::around)).reduce(AABB::minmax).orElse(null);
+        return room == null || level.getEntitiesOfClass(LivingEntity.class, room.inflate(ABOUT), MachinePeople::counts).stream().allMatch(one -> {
             List<MachineBody> about = new ArrayList<>(MachineNear.about(level, one.getBoundingBox()));
             if (!about.contains(body)) {
                 about.add(body);
