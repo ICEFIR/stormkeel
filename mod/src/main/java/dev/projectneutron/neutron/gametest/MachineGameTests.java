@@ -443,7 +443,9 @@ public final class MachineGameTests {
             whenOver(helper, () -> level.getServer().getPlayerList().remove(late[0]));
             late[0].setNoGravity(true);
             late[0].setPos(Vec3.atCenterOf(foot.getBlockPos()).add(0, 12, 0));
-        }).thenExecuteAfter(20, () -> {
+            // The game shows somebody when one of the two gets into another section, and only once their chunk was sent.
+        }).thenExecuteAfter(10, () -> late[0].setPos(late[0].position().add(0, 16, 0))).thenExecuteAfter(20, () -> {
+            helper.assertTrue(helper.getLevel().getEntitiesOfClass(ArmorStand.class, late[0].getBoundingBox().inflate(40)).stream().filter(one -> riders.contains(one.getId()) && MachineRiders.now(one) != null).count() == riders.size(), "all must ride");
             List<Integer> heard = ridersTold(late[0]).stream().map(MachineRiders.One::who).filter(riders::contains).toList();
             helper.assertTrue(new HashSet<>(heard).equals(riders), "of " + riders.size() + " only " + new HashSet<>(heard).size() + " were told");
             helper.assertTrue(heard.size() == riders.size(), "each once, not " + heard.size() + " in all");
