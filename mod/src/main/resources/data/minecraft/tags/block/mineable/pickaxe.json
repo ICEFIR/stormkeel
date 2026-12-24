@@ -186,6 +186,9 @@
     "neutron:dark_bronze_stairs",
     "neutron:dark_bronze_slab",
     "neutron:dark_bronze_upright_slab",
-    "neutron:missile_nest"
+    "neutron:missile_nest",
+    "neutron:heat_glass",
+    "neutron:kindled_heat_glass",
+    "neutron:forge_frame"
   ]
 }
