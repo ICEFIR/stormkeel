@@ -20,6 +20,7 @@ import java.util.List;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -40,10 +41,11 @@ final class NeutronRuntimeTest {
                 new InputStreamReader(in, StandardCharsets.UTF_8)
             ).getAsJsonObject();
 
+            // Beside those that Rust names by their number there are some that only the client plays.
             assertEquals(
-                NeutronSounds.ORDERED_KEYS.size(),
-                soundsJson.size(),
-                "sounds.json key count must exactly match NeutronSounds.ORDERED_KEYS"
+                NeutronSounds.SOUND_EVENTS.getEntries().stream().map(sound -> sound.getId().getPath()).collect(Collectors.toSet()),
+                soundsJson.keySet(),
+                "sounds.json must have every registered sound and no other"
             );
             for (int id = 1; id <= NativeSimBridge.SOUND_ID_MAX; id++) {
                 String key = NeutronSounds.keyForSoundId(id);

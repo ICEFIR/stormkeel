@@ -365,6 +365,8 @@ public final class SubLevelGameTests {
         private final Map<Long, UUID> ships = new HashMap<>();
         private final Set<Long> cuesFrom = new HashSet<>();
         final List<NeutronShieldsPayload.Dome> domes = new ArrayList<>();
+        /** Every place that a sheet of light was told to go to. */
+        final List<NeutronShieldsPayload.Push> pushes = new ArrayList<>();
 
         ClientReplay(GameTestHelper helper, ServerPlayer player) {
             this.helper = helper;
@@ -392,6 +394,7 @@ public final class SubLevelGameTests {
                         }
                         domes.removeIf(dome -> shields.gone().contains(dome.id()) || shields.placed().stream().anyMatch(now -> now.id() == dome.id()));
                         domes.addAll(shields.placed());
+                        pushes.addAll(shields.pushes());
                         shields.placed().forEach(dome -> assertKnown(dome.subLevelId(), "shield"));
                     }
                     case NeutronSimEventsPayload events -> {

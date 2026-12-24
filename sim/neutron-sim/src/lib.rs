@@ -10,6 +10,7 @@ pub mod audio;
 pub mod balance;
 pub mod cannon;
 pub mod carrier;
+pub mod drives;
 pub mod economy;
 pub mod factions;
 pub mod fire_control;
@@ -26,6 +27,7 @@ pub mod relief;
 pub mod shield;
 pub mod shield_bank;
 pub mod shield_oval;
+pub mod shield_sheets;
 pub mod ship_csp;
 pub mod ship_graph;
 pub mod ship_router;
@@ -140,6 +142,8 @@ pub struct WorldSim {
     #[serde(skip)]
     held_shot: Option<Shot>,
     #[serde(skip)]
+    shot_comes_scratch: Vec<(u32, Vec3, Vec3)>,
+    #[serde(skip)]
     flight_batch: FlightBatch,
     #[serde(skip, default = "any_number")]
     event_room: usize,
@@ -154,6 +158,10 @@ struct ShieldsForRounds<'a, 'b> {
 impl Shields for ShieldsForRounds<'_, '_> {
     fn entry(&mut self, number: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
         self.bank.entry(number, from, to, &mut self.batch.ships)
+    }
+
+    fn comes(&mut self, number: u32, at: Vec3, way: Vec3, damage: f32) {
+        self.bank.comes(number, at, way, damage, self.batch);
     }
 
     fn take(&mut self, entry: &ShieldEntry, kind: armor::DamageKind, damage: f32, tag: u32) -> bool {
@@ -175,7 +183,7 @@ fn any_number() -> usize {
 hashed!(WorldSim {
     tick, flights, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
 } leaves out {
-    balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch, facts_scratch, held_shot, flight_batch, event_room,
+    balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch, facts_scratch, held_shot, shot_comes_scratch, flight_batch, event_room,
 } if Self::fits);
 
 fn rules() -> BalanceConfig {
@@ -213,6 +221,7 @@ impl WorldSim {
             events_scratch: Vec::with_capacity(128),
             facts_scratch: Vec::with_capacity(128),
             held_shot: None,
+            shot_comes_scratch: Vec::new(),
             flight_batch: FlightBatch::default(),
             event_room: any_number(),
         }
@@ -255,7 +264,7 @@ impl WorldSim {
         let mut bubble_dehydrate_r = 384.0_f32;
         let mut effect_origin = EffectFrame::default();
         self.facts_scratch.clear();
-        let mut shields = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch, self.held_shot.take());
+        let mut shields = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch, self.held_shot.take(), std::mem::take(&mut self.shot_comes_scratch));
         self.flight_batch.begin();
 
         for cmd in commands {
@@ -1182,7 +1191,7 @@ impl WorldSim {
         // Before time passes: what is told is part of the state the hash covers. Facts and everything else go first.
         self.shields.finish(&mut shields);
         self.flights.finish(&self.balance, &mut self.flight_batch, &mut ShieldsForRounds { bank: &mut self.shields, batch: &mut shields });
-        self.held_shot = shields.held;
+        (self.held_shot, self.shot_comes_scratch) = (shields.held, shields.comes);
         nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(shields.refused_numbers).saturating_add(self.flight_batch.refused_numbers);
         if !commands_only {
             // Ways before looks of shields: a round without one stands still.
@@ -1230,14 +1239,14 @@ impl WorldSim {
     /// time, no hash, nothing else of the world. The facts are in [`Self::last_facts`]. Says whether shields came or went.
     pub fn shield_batch(&mut self, commands: impl Iterator<Item = RawCommand>) -> bool {
         self.facts_scratch.clear();
-        let mut batch = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch, self.held_shot.take());
+        let mut batch = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch, self.held_shot.take(), std::mem::take(&mut self.shot_comes_scratch));
         let mut moved = false;
         for cmd in commands {
             moved |= !matches!(cmd.opcode, abi::CMD_BLAST | abi::CMD_BLAST_AT | abi::CMD_SHOT | abi::CMD_SHOT_PATH);
             self.shields.command(&cmd, &mut batch);
         }
         self.shields.finish(&mut batch);
-        self.held_shot = batch.held;
+        (self.held_shot, self.shot_comes_scratch) = (batch.held, batch.comes);
         moved
     }
 }

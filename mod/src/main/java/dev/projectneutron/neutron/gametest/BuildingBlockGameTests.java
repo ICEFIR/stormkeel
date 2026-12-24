@@ -10,6 +10,9 @@ import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.ForgeFrameBlock;
 import dev.projectneutron.neutron.block.HeatGlassBlock;
+import dev.projectneutron.neutron.block.HeatGlassFloorBlock;
+import dev.projectneutron.neutron.block.HeatGlassLidBlock;
+import dev.projectneutron.neutron.block.HeatGlassPipeBlock;
 import dev.projectneutron.neutron.block.ClockFaceBlock;
 import dev.projectneutron.neutron.block.CogCrestBlock;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
@@ -138,6 +141,10 @@ public final class BuildingBlockGameTests {
         "gold_line",
         "hearth_window_pane",
         "heat_glass",
+        "heat_glass_floor",
+        "heat_glass_lid",
+        "heat_glass_pipe",
+        "heat_glass_riser",
         "honeyglass",
         "honeyglass_pane",
         "kettle",
@@ -227,6 +234,10 @@ public final class BuildingBlockGameTests {
                     : state.hasProperty(SurfaceLine.Half.CORNER) && state.getValue(SurfaceLine.Half.CORNER) ? 2
                     : state.hasProperty(BlockStateProperties.DOWN) && state.getBlock() instanceof SurfaceLine ? (int) SurfaceLine.FACES.values().stream().filter(state::getValue).count() : 1;
                 List<ItemStack> drops = Block.getDrops(state, helper.getLevel(), helper.absolutePos(POS), null, null, pickaxe);
+                if (state.hasProperty(HeatGlassLidBlock.RISER) && state.getValue(HeatGlassLidBlock.RISER) != HeatGlassLidBlock.Riser.NONE) {
+                    helper.assertTrue(drops.size() == 2 && drops.getLast().is(BuildingBlocks.HEAT_GLASS_RISER.asItem()), state + " must drop its riser too, got " + drops);
+                    drops = drops.subList(0, 1);
+                }
                 helper.assertTrue(
                     count == 0 && drops.stream().allMatch(ItemStack::isEmpty) || drops.size() == 1 && drops.getFirst().is(block.asItem()) && drops.getFirst().getCount() == count,
                     state + " must drop itself x" + count + ", got " + drops
@@ -418,6 +429,7 @@ public final class BuildingBlockGameTests {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
                 int wanted = state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
                     : state.hasProperty(ForgeLavaBlock.CRUST) ? Map.of(ForgeLavaBlock.Crust.LAKE, 15, ForgeLavaBlock.Crust.RIM, 10, ForgeLavaBlock.Crust.SET, 3, ForgeLavaBlock.Crust.FURNACE, 15, ForgeLavaBlock.Crust.BLAZE, 15).get(state.getValue(ForgeLavaBlock.CRUST))
+                    : state.hasProperty(HeatGlassPipeBlock.FILLED) ? (state.getValue(HeatGlassPipeBlock.FILLED) ? 12 : 0)
                     : state.hasProperty(GreatClockBlock.PART) ? (state.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0)
                     : state.hasProperty(Fitting.Spire.PART) ? (state.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0)
                     : state.hasProperty(Fitting.Blade.PART) ? Map.of(Fitting.Blade.Part.BUD, 13, Fitting.Blade.Part.FOOT, 14, Fitting.Blade.Part.SHAFT, 12, Fitting.Blade.Part.SHOULDER, 11, Fitting.Blade.Part.TIP, 9).get(state.getValue(Fitting.Blade.PART))
@@ -592,10 +604,59 @@ public final class BuildingBlockGameTests {
         return out.toString();
     }
 
+    /** Glass in a floor cuts its strip into panes as it is laid, again when a block is broken, and turns with a ship. One stands on it as on any block. */
+    @GameTest(template = "empty")
+    public static void glassInAFloorCutsItsStrip(GameTestHelper helper) {
+        Block glass = BuildingBlocks.HEAT_GLASS_FLOOR.get();
+        BlockPos start = new BlockPos(0, 2, 2);
+        helper.setBlock(start.below(), Blocks.STONE);
+        click(helper, glass, start.below(), Direction.UP, new Vec3(0.5, 1, 0.5), 90);
+        for (int i = 0; i < 4; i++) {
+            click(helper, glass, start.east(i), Direction.EAST, new Vec3(1, 0.5, 0.5), NORTHWARD);
+        }
+        helper.assertTrue(strip(helper, start).equals("[-][]"), "five blocks gave " + strip(helper, start));
+        BlockPos second = helper.absolutePos(start.east());
+        BlockState old = helper.getLevel().getBlockState(second);
+        helper.assertTrue(old.isCollisionShapeFullBlock(helper.getLevel(), second) && old.getFriction(helper.getLevel(), second, null) == Blocks.STONE.getFriction(), "one must walk on it");
+        old.onDestroyedByPlayer(helper.getLevel(), second, helper.makeMockPlayer(GameType.CREATIVE), false, old.getFluidState());
+        helper.assertTrue(strip(helper, start).equals("o [-]"), "without its second block it is " + strip(helper, start));
+        BlockState east = glass.defaultBlockState().setValue(HeatGlassFloorBlock.AXIS, Direction.Axis.X).setValue(BlockStateProperties.EAST, true);
+        BlockState turned = east.rotate(helper.getLevel(), second, Rotation.CLOCKWISE_90);
+        helper.assertTrue(turned == glass.defaultBlockState().setValue(BlockStateProperties.SOUTH, true), "turned it is " + turned);
+        helper.succeed();
+    }
+
+    private static String strip(GameTestHelper helper, BlockPos start) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < 5; i++) {
+            BlockState state = helper.getBlockState(start.east(i));
+            boolean glass = state.getBlock() instanceof HeatGlassFloorBlock, west = glass && state.getValue(BlockStateProperties.WEST), east = glass && state.getValue(BlockStateProperties.EAST);
+            out.append(!glass ? ' ' : west ? east ? '-' : ']' : east ? '[' : 'o');
+        }
+        return out.toString();
+    }
+
+    /** Lid and riser share a block, whichever is laid first, and a lid is cut as a floor is. */
+    @GameTest(template = "empty")
+    public static void aLidAndARiserShareABlock(GameTestHelper helper) {
+        Block lid = BuildingBlocks.HEAT_GLASS_LID.get(), riser = BuildingBlocks.HEAT_GLASS_RISER.get();
+        BlockPos one = new BlockPos(1, 2, 2), other = one.east(3);
+        BlockState both = lid.defaultBlockState().setValue(HeatGlassLidBlock.RISER, HeatGlassLidBlock.Riser.SOUTH);
+        for (BlockPos at : List.of(one, other)) {
+            helper.setBlock(at.below(), Blocks.STONE);
+            boolean first = at == one;
+            click(helper, first ? lid : riser, at.below(), Direction.UP, new Vec3(0.5, 1, 0.5), 0);
+            click(helper, first ? riser : lid, at.below(), Direction.UP, new Vec3(0.5, 1, 0.5), 0);
+            helper.assertTrue(helper.getBlockState(at) == both, "lid and riser make " + helper.getBlockState(at));
+            helper.assertTrue(Block.getDrops(both, helper.getLevel(), helper.absolutePos(at), null).size() == 2, "both should drop");
+        }
+        helper.succeed();
+    }
+
     /** Turning round twice or mirroring twice gives back every property of every state. */
     @GameTest(template = "empty")
     public static void forgeWindowsTurnAndComeBack(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.HEAT_GLASS.get(), BuildingBlocks.KINDLED_HEAT_GLASS.get(), BuildingBlocks.FORGE_FRAME.get())) {
+        for (Block block : List.of(BuildingBlocks.HEAT_GLASS.get(), BuildingBlocks.KINDLED_HEAT_GLASS.get(), BuildingBlocks.HEAT_GLASS_FLOOR.get(), BuildingBlocks.HEAT_GLASS_LID.get(), BuildingBlocks.HEAT_GLASS_RISER.get(), BuildingBlocks.FORGE_FRAME.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 UnaryOperator<BlockState> quarter = s -> s.rotate(helper.getLevel(), helper.absolutePos(BlockPos.ZERO), Rotation.CLOCKWISE_90);
                 UnaryOperator<BlockState> half = s -> s.rotate(helper.getLevel(), helper.absolutePos(BlockPos.ZERO), Rotation.CLOCKWISE_180);
@@ -1102,22 +1163,24 @@ public final class BuildingBlockGameTests {
 
     /** State by state the game's chain, along every axis and under water, but as wide as its links. */
     @GameTest(template = "empty")
-    public static void theDarkIronChainIsAChain(GameTestHelper helper) {
-        Block chain = BuildingBlocks.DARK_IRON_CHAIN.get();
-        helper.assertTrue(chain.getStateDefinition().getProperties().equals(Blocks.CHAIN.getStateDefinition().getProperties()), "its states differ from a chain's");
+    public static void theChainsOfThePeoplesAreChains(GameTestHelper helper) {
+        Map<Block, Integer> chains = Map.of(BuildingBlocks.DARK_IRON_CHAIN.get(), 9, BuildingBlocks.STUDDED_STEEL_CHAIN.get(), 9, BuildingBlocks.PEARL_CHAIN.get(), 5, BuildingBlocks.CRYSTAL_CHAIN.get(), 4);
         BlockPos middle = new BlockPos(2, 2, 2), at = helper.absolutePos(middle);
-        for (Direction.Axis axis : Direction.Axis.values()) {
-            for (boolean wet : new boolean[] {false, true}) {
-                BlockState state = chain.defaultBlockState().setValue(BlockStateProperties.AXIS, axis).setValue(BlockStateProperties.WATERLOGGED, wet), thin = Blocks.CHAIN.withPropertiesOf(state);
-                helper.getLevel().setBlock(at, state, Block.UPDATE_CLIENTS);
-                helper.assertTrue(helper.getBlockState(middle) == state && state.getFluidState().equals(thin.getFluidState()) && state.getSoundType() == thin.getSoundType() && state.isSolid() == thin.isSolid(), state + " is not as " + thin);
-                AABB box = state.getShape(helper.getLevel(), at).bounds();
-                for (Direction.Axis way : Direction.Axis.values()) {
-                    helper.assertTrue(box.min(way) == (way == axis ? 0 : 3.5 / 16) && box.max(way) == (way == axis ? 1 : 12.5 / 16), state + " fills " + box);
+        chains.forEach((chain, width) -> {
+            helper.assertTrue(chain.getStateDefinition().getProperties().equals(Blocks.CHAIN.getStateDefinition().getProperties()), "its states differ from a chain's");
+            for (Direction.Axis axis : Direction.Axis.values()) {
+                for (boolean wet : new boolean[] {false, true}) {
+                    BlockState state = chain.defaultBlockState().setValue(BlockStateProperties.AXIS, axis).setValue(BlockStateProperties.WATERLOGGED, wet), thin = Blocks.CHAIN.withPropertiesOf(state);
+                    helper.getLevel().setBlock(at, state, Block.UPDATE_CLIENTS);
+                    helper.assertTrue(helper.getBlockState(middle) == state && state.getFluidState().equals(thin.getFluidState()) && state.getSoundType() == thin.getSoundType() && state.isSolid() == thin.isSolid(), state + " is not as " + thin);
+                    AABB box = state.getShape(helper.getLevel(), at).bounds();
+                    for (Direction.Axis way : Direction.Axis.values()) {
+                        helper.assertTrue(box.min(way) == (way == axis ? 0 : (8 - width / 2.0) / 16) && box.max(way) == (way == axis ? 1 : (8 + width / 2.0) / 16), state + " fills " + box);
+                    }
+                    helper.getLevel().setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                 }
-                helper.getLevel().setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             }
-        }
+        });
         helper.succeed();
     }
 

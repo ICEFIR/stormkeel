@@ -23,14 +23,14 @@ import org.jetbrains.annotations.Nullable;
  * both against one file.
  *
  * An opening is all glass of one kind that touches side by side in one wall. The box round it is cut into as few columns and rows as will
- * do, none wider than four blocks and as even as can be, the longer ones first. So bars run straight through, whatever outline it has.
+ * do, none wider than four blocks and as even as can be. So bars run straight through, whatever outline it has.
  */
 final class ForgeWindow {
     static final int PANE = 4;
     /** So wide and high an opening may be; glass that would make it larger cannot be placed. */
     static final int LONGEST = 64;
     /** Quiet: only clients need to know, and no neighbour changes its shape for it. */
-    private static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+    static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 
     private ForgeWindow() {}
 
@@ -132,6 +132,20 @@ final class ForgeWindow {
                     out.add(beside);
                 }
             }
+        }
+        return out;
+    }
+
+    /** To which sides a block of glass in a floor goes on: back and forth along its strip, and to either side of it. */
+    record Lying(boolean back, boolean forth, boolean up, boolean down) {}
+
+    /** The same rule for glass that lies in a floor, whose strips run to the right. */
+    static Map<Cell, Lying> floor(Set<Cell> cells) {
+        int start = left(cells), length = cells.stream().mapToInt(Cell::x).max().orElseThrow() + 1 - start;
+        Map<Cell, Lying> out = new HashMap<>();
+        for (Cell at : cells) {
+            Cut cut = Cut.of(at.x - start, length);
+            out.put(at, new Lying(cut.inside > 0 && cells.contains(at.to(-1, 0)), !cut.last && cells.contains(at.to(1, 0)), cells.contains(at.to(0, -1)), cells.contains(at.to(0, 1))));
         }
         return out;
     }

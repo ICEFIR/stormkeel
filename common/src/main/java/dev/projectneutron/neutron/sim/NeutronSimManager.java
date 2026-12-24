@@ -607,8 +607,8 @@ public final class NeutronSimManager {
         if (sync.needsShields(dimension, eye) || shields.isStale(dimension)) {
             told.see(shields.domes(dimension, sync::knows, eye));
         }
-        shields.eachNews(dimension, eye, told::changed, told::hit);
-        return told.next(sync.remainingBytes() * 3 / 4, shields::dome);
+        shields.eachNews(dimension, eye, told::changed, told::hit, told::pushed);
+        return told.next(sync.remainingBytes() * 3 / 4, shields::dome, shields::pushed);
     }
 
     /** Raised shields in a dimension, on terrain and on the ships that pass the filter, however far off. */
@@ -715,6 +715,9 @@ public final class NeutronSimManager {
             }
         }
 
+        if ((flags & NativeSimBridge.FLAG_COMMANDS_ONLY) == 0) {
+            shields.stepped();
+        }
         if (lastSummary.statusCode() == NativeSimBridge.STATUS_EVENT_OVERFLOW) {
             Neutron.LOGGER.warn("The simulation had more to tell than fits into one answer; what shields decided came first and is whole");
         }

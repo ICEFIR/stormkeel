@@ -52,6 +52,7 @@ final class LookSwitchTest {
 
     @Test
     void beforeTheSettingsAreReadItIsOff() {
+        assertTrue(LookOption.SPEC.getSpec().contains("ownShader") && LookOption.SPEC.getSpec().contains("shieldShake"), "one file for all that a player can set");
         assertFalse(LookOption.SPEC.isLoaded());
         assertEquals(LookOption.OFF, LookOption.chosen());
     }

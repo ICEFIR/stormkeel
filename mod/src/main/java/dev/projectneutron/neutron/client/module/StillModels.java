@@ -65,7 +65,7 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
         int light(Around around) {
             int block = 0, sky = 0;
             for (BlockPos at : new BlockPos[] {near, middle, far}) {
-                int here = LevelRenderer.getLightColor(around.level, at.offset(around.home));
+                int here = around.light(at.offset(around.home));
                 block = Math.max(block, LightTexture.block(here));
                 sky = Math.max(sky, LightTexture.sky(here));
             }
@@ -133,6 +133,14 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
             Level level = keeper.getLevel();
             BlockPos home = keeper.getBlockPos();
             return new Around(level, home, ShaderPacks.inUse() || SubLevelAdapter.shipAt(level, home) == null ? null : SubLevelAdapter.viewOf(level, home));
+        }
+
+        /**
+         * The light of a block. Beside the chunks of a ship the client has none, and the game says that it is dark in some of those places;
+         * but nothing of her is there that could keep the sky away.
+         */
+        int light(BlockPos at) {
+            return level.getChunkAt(at).isEmpty() ? LightTexture.pack(0, 15) : LevelRenderer.getLightColor(level, at);
         }
 
         /** The light of a place aboard, its sky no brighter than in the world there. */
