@@ -90,6 +90,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -505,6 +507,39 @@ public final class BuildingBlockGameTests {
             Direction right = HeatGlassBlock.right(turned.getValue(HeatGlassBlock.AXIS)), on = turned.getValue(HeatGlassBlock.LEFT) ? right.getOpposite() : right;
             helper.assertTrue(on == turn.rotate(Direction.WEST) && turned.getValue(HeatGlassBlock.LEFT) != turned.getValue(HeatGlassBlock.RIGHT) && turned.getValue(HeatGlassBlock.UP), turn + " gave " + turned);
         }
+        helper.succeed();
+    }
+
+    /** Ships, structures and commands place blocks in steps. Whichever comes first, a window of two panes with its frame looks as it was given. */
+    @GameTest(template = "empty")
+    public static void aForgeWindowIsTheSameInWhateverOrderItIsBuilt(GameTestHelper helper) {
+        int wide = 3, high = 2;   // two panes, one block and two blocks wide, two high
+        Map<BlockPos, BlockState> given = new LinkedHashMap<>();
+        for (int y = 0; y < high + 2; y++) {
+            for (int x = 0; x < wide + 2; x++) {
+                int across = x == 0 ? 1 : x == wide + 1 ? -1 : 0, up = y == 0 ? 1 : y == high + 1 ? -1 : 0;
+                boolean glass = across == 0 && up == 0;
+                BlockState state = glass
+                    ? BuildingBlocks.HEAT_GLASS.get().defaultBlockState().setValue(HeatGlassBlock.LEFT, x == 3).setValue(HeatGlassBlock.RIGHT, x == 2).setValue(HeatGlassBlock.UP, y == 1).setValue(HeatGlassBlock.DOWN, y == 2)
+                    : BuildingBlocks.FORGE_FRAME.get().defaultBlockState().setValue(ForgeFrameBlock.OPENING, Stream.of(ForgeFrameBlock.Opening.values()).filter(o -> o.leadsTo(across, up)).findFirst().orElseThrow())
+                        .setValue(ForgeFrameBlock.PLATE, (across == 0 ? x : y) % 2 == 0 ? ForgeFrameBlock.Plate.SECOND : ForgeFrameBlock.Plate.FIRST);
+                given.put(new BlockPos(x, y + 1, 2), state);
+            }
+        }
+        Comparator<BlockPos> rows = Comparator.<BlockPos>comparingInt(BlockPos::getY).thenComparingInt(BlockPos::getX);
+        Map<String, Comparator<BlockPos>> orders = Map.of("by row", rows, "by column", Comparator.<BlockPos>comparingInt(BlockPos::getX).thenComparingInt(BlockPos::getY),
+            "frame last", Comparator.<BlockPos>comparingInt(pos -> given.get(pos).getBlock() instanceof ForgeFrameBlock ? 1 : 0).thenComparing(rows),
+            "frame first", Comparator.<BlockPos>comparingInt(pos -> given.get(pos).getBlock() instanceof ForgeFrameBlock ? 0 : 1).thenComparing(rows.reversed()));
+        orders.forEach((order, by) -> {
+            given.keySet().forEach(pos -> helper.setBlock(pos, Blocks.AIR));
+            for (BlockPos pos : given.keySet().stream().sorted(by).toList()) {
+                helper.setBlock(pos, Block.updateFromNeighbourShapes(given.get(pos), helper.getLevel(), helper.absolutePos(pos)));
+            }
+            given.forEach((pos, wanted) -> {
+                BlockState built = helper.getBlockState(pos), shown = built.getBlock() instanceof HeatGlassBlock ? HeatGlassBlock.shown(helper.getLevel(), helper.absolutePos(pos), built) : built;
+                helper.assertTrue(built == wanted && shown == wanted, order + ": at " + pos + " it is " + built + ", drawn as " + shown + ", wanted " + wanted);
+            });
+        });
         helper.succeed();
     }
 

@@ -41,11 +41,16 @@ public class ForgeFrameBlock extends Block {
 
         static Opening of(int across, int up) {
             for (Opening opening : values()) {
-                if (opening.across == across && opening.up == up) {
+                if (opening.leadsTo(across, up)) {
                     return opening;
                 }
             }
             throw new IllegalArgumentException(across + ", " + up);
+        }
+
+        /** Whether it opens so many steps to the right and up. */
+        public boolean leadsTo(int across, int up) {
+            return this.across == across && this.up == up;
         }
 
         boolean corner() {
