@@ -403,6 +403,7 @@ public final class ShipTargetGameTests {
             .thenExecute(() -> {
                 helper.assertTrue(hive.getOccupantCount() == 3 && ship.cargo.isEmpty(), "three must be in it");
                 NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, refusal);
+                Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(refusal));
                 try {
                     shoot(ship, new BlockPos(3, 1, 3), new BlockPos(5, 1, 3));
                 } finally {

@@ -28,7 +28,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # An Intel Mac: GitHub has too few ARM ones and cancels a job that got none within 15 minutes, which turned the
+        # run red without a fault (actions/runner-images#15291). ARM Macs are tested before each upload instead.
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

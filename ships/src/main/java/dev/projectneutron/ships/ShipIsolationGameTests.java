@@ -200,6 +200,7 @@ public final class ShipIsolationGameTests {
             }
         };
         NeoForge.EVENT_BUS.addListener(PlayLevelSoundEvent.AtPosition.class, ear);
+        Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(ear));
         helper.startSequence()
             .thenIdle(35) // Both lean by now.
             .thenExecute(() -> {

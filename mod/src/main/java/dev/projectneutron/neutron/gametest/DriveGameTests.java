@@ -11,6 +11,7 @@ import dev.projectneutron.neutron.module.Machines;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -61,7 +62,11 @@ public final class DriveGameTests {
     }
 
     private static MachineFootEntity foot(ServerLevel level, BlockPos deck) {
-        return (MachineFootEntity) level.getBlockEntity(deck.offset(FOOT));
+        if (level.getBlockEntity(deck.offset(FOOT)) instanceof MachineFootEntity foot) {
+            return foot;
+        }
+        long standing = BlockPos.betweenClosedStream(deck, deck.offset(2, 2, 2)).filter(p -> !level.getBlockState(p).isAir()).count();
+        throw new GameTestAssertException("no machine stands on the deck at " + deck + ", where " + standing + " blocks are left; a ship that broke apart lies elsewhere");
     }
 
     /** How a wheel is turned, as everybody sees it: the way of a spoke. */
@@ -89,7 +94,7 @@ public final class DriveGameTests {
         helper.startSequence().thenExecuteAfter(2, () -> {
             ServerSubLevel ship = ModuleGameTests.launchAtRest(helper, dock);
             deck[0] = ship.getPlot().getCenterBlock();
-            helper.assertTrue(foot(level, deck[0]) != null, "the machine must be aboard");
+            foot(level, deck[0]); // it must be aboard
         }).thenExecuteAfter(20, () -> {
             helper.assertTrue(foot(level, deck[0]).clock().idle(), "without redstone nothing turns");
             level.setBlockAndUpdate(deck[0].offset(SIGNAL), FULL);

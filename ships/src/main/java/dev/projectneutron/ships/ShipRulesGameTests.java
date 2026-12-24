@@ -2,6 +2,7 @@ package dev.projectneutron.ships;
 
 import com.mojang.authlib.GameProfile;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
+import dev.projectneutron.neutron.gametest.Awake;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -745,6 +746,7 @@ public final class ShipRulesGameTests {
             }
         };
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent.class, claim);
+        Awake.whenOver(helper, () -> net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(claim));
         Vec3[] stood = new Vec3[1];
         Runnable stays = () -> {
             helper.assertTrue(ShipPlayer.of(player[0]).isHeld() && player[0].isNoGravity() && player[0].isAlive(), "must be kept from falling");
@@ -803,6 +805,7 @@ public final class ShipRulesGameTests {
             }
         };
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent.class, closed);
+        Awake.whenOver(helper, () -> net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(closed));
         helper.startSequence()
             .thenIdle(5)
             .thenExecute(() -> {
@@ -879,7 +882,9 @@ public final class ShipRulesGameTests {
                 players.subList(1, 6).forEach(ShipIsolationGameTests::leave);
                 moody[0] = false;
                 net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent.class, travel);
+                Awake.whenOver(helper, () -> net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(travel));
                 net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent.class, place);
+                Awake.whenOver(helper, () -> net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(place));
                 ServerShips.get().remove(ship);
                 helper.assertTrue(ShipPlayer.of(players.get(0)).isHeld(), "in adventure mode nobody builds");
                 BlockPos.betweenClosed(nowhere.offset(-3, -1, -3), nowhere.offset(3, 3, 3)).forEach(pos ->

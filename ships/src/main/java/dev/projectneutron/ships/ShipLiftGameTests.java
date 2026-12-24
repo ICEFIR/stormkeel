@@ -76,6 +76,7 @@ public final class ShipLiftGameTests {
 
     private static ServerShip deck(GameTestHelper helper, int lane) {
         Vec3 at = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 100, -1600 - 100 * lane);
+        Awake.land(helper, BlockPos.containing(at), 32); // what comes into the world there by mistake must be seen
         ServerShip ship = ServerShips.get().create(helper.getLevel().dimension(), at, SIZE);
         Awake.until(helper, ship.host, ship.chunks()); // A motor that does not run yet would look like one that turns the wrong way.
         for (int x = 0; x < SIZE.getX(); x++) {

@@ -172,7 +172,8 @@ class NetStabilityTest {
         List<NeutronFlightsPayload.End> ends = List.of(new NeutronFlightsPayload.End(NeutronFlightsPayload.id(1023, 2), NeutronFlightsPayload.AT_SHIELD, new Vec3(1.0, 2.0, 3.0)));
         List<NeutronFlightsPayload.Hit> hits = List.of(
             new NeutronFlightsPayload.Hit(NeutronFlightsPayload.BROKE, new Vec3(5.0, 6.0, 7.5), new Vec3(1.0, 0.0, 0.0), 30_000),
-            new NeutronFlightsPayload.Hit(NeutronFlightsPayload.GLANCED, new Vec3(-2.0e7, 6.0, 7.5), new Vec3(0.0, -1.0, 0.0), -1)
+            new NeutronFlightsPayload.Hit(NeutronFlightsPayload.GLANCED, new Vec3(-2.0e7, 6.0, 7.5), new Vec3(0.0, -1.0, 0.0), -1),
+            new NeutronFlightsPayload.Hit(NeutronFlightsPayload.STUCK, new Vec3(9.0, 6.0, 7.5), new Vec3(0.0, 0.0, 1.0), 30_000, Long.MIN_VALUE, new Vec3(-120.25, 3.5, 64.0))
         );
         NeutronFlightsPayload all = new NeutronFlightsPayload(rounds, ends, hits);
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
@@ -185,7 +186,7 @@ class NetStabilityTest {
         assertEquals(ends, some.ends());
         assertEquals(List.of(rounds.get(9), rounds.get(8), rounds.get(7)), some.rounds());
         assertTrue(some.hits().isEmpty(), "hits come last");
-        assertEquals(List.of(hits.get(1)), all.within(all.wireBytes() - NeutronFlightsPayload.HIT_BYTES, new Vec3(-2.1e7, 64.0, 0.0)).hits(), "the nearest hit");
+        assertEquals(List.of(hits.get(1), hits.get(0)), all.within(all.wireBytes() - 1, new Vec3(-2.1e7, 64.0, 0.0)).hits(), "the nearest hits, and not the one aboard, which takes more");
         assertTrue(all.within(0, Vec3.ZERO).isEmpty());
 
         // A full volley hits more blocks than a client takes in one message, however many bytes there are.

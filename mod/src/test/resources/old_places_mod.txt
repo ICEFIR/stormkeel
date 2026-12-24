@@ -16,20 +16,25 @@ SlopeBlock$Pitch.body -> growing Map
 SlopeBlock$Pitch.cover -> growing Map
 
 [3 our own shader] Freed by hand. A failure halfway through can leave a texture or a frame behind (audit, C).
+DrawnPart.growing -> growing Long2ObjectOpenHashMap
+DrawnPart.halves -> growing Long2ObjectOpenHashMap
 GlMapCard.make -> GL33C.glGenTextures
 GlMapCard.make -> MemoryUtil.memCalloc
 GlMapCard.new -> MemoryUtil.memAlloc
-LookCard$Picture.new -> GL33C.glGenFramebuffers
-LookCard$Picture.new -> GlStateManager._genTexture
-LookCard$Pictures.made -> growing List
+LookCard$GlPictureCard.make -> GL33C.glGenFramebuffers
+LookCard$GlPictureCard.make -> GlStateManager._genTexture
 LookCard$Program.attach -> GL33C.glCreateShader
 LookCard$Program.new -> GL33C.glCreateProgram
 LookCard$Program.places -> growing Map
 LookCard.castEach -> GlMapCard.new
 LookCard.new -> GL33C.glGenFramebuffers
 LookCard.new -> GL33C.glGenVertexArrays
+LookStore$Pictures.made -> growing List
 OwnShader.static -> LookCard::new
 ShipMap.filled -> growing LongOpenHashSet
+ShipMap.layers -> growing List
+ShipMap.parts -> growing Map
+ShipMap.partsIn -> growing Long2ObjectOpenHashMap
 ShipMap.unread -> growing ObjectLinkedOpenHashSet
 ShipMaps.maps -> growing Map
 

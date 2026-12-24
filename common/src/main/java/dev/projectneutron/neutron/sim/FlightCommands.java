@@ -5,6 +5,8 @@ import net.minecraft.world.phys.Vec3;
 
 /** Commands about rounds in the air, as in {@code abi.rs}. Whoever queues them has looked for {@link #room()} first. */
 final class FlightCommands {
+    private static final int SHIP_MIDDLE = 40;
+    private static final int SHIP_MOTION = 41;
     private static final int LAUNCH = 42;
     private static final int LAUNCH_FROM = 43;
     private static final int LOOK = 44;
@@ -16,6 +18,8 @@ final class FlightCommands {
     private static final int TARGET_MOTION = 50;
     private static final int IS_MISSILE = 1 << 16;
     private static final int MOST_CLEAR = (1 << 15) - 1;
+    /** What {@link #ship} takes. */
+    static final int FOR_SHIP = 2;
     /** What {@link #launch} takes. */
     static final int FOR_LAUNCH = 2;
     /** What {@link #target} takes. */
@@ -45,6 +49,14 @@ final class FlightCommands {
 
     private void vectors(int opcode, int tag, Vec3 a, Vec3 b) {
         must(opcode, tag, bits(a.x), bits(a.y), bits(a.z), bits(b.x), bits(b.y), bits(b.z));
+    }
+
+    /** How a ship moves in this tick. Must come before the looks that lead through her. */
+    void ship(int space, ShipMotion motion) {
+        Vec3 middle = motion.middle();
+        BlockPos block = BlockPos.containing(middle);
+        must(SHIP_MIDDLE, space, block.getX(), block.getY(), block.getZ(), bits(middle.x - block.getX()), bits(middle.y - block.getY()), bits(middle.z - block.getZ()));
+        vectors(SHIP_MOTION, space, motion.speed(), motion.spin());
     }
 
     void launch(int tag, int space, Vec3 muzzle, Vec3 bore, int gun, int shell) {

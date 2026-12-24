@@ -308,10 +308,12 @@ public final class FlightGameTests {
         }).thenSucceed();
     }
 
-    /** Glass 13 wide and high and 16 deep, 16 blocks before the muzzle: a great shell gets stuck in the middle of it. */
-    private static List<BlockPos> glassBefore(ServerLevel level, BlockPos muzzle) {
+    /** Glass 13 wide and high and 16 deep, 16 blocks before the muzzle: a great shell gets stuck in the middle of it. It goes when the test does. */
+    private static List<BlockPos> glassBefore(GameTestHelper helper, BlockPos muzzle) {
+        ServerLevel level = helper.getLevel();
         BlockPos near = muzzle.offset(16, -6, -6);
         List<BlockPos> wall = BlockPos.betweenClosedStream(near, near.offset(15, 12, 12)).map(BlockPos::immutable).toList();
+        Awake.whenOver(helper, () -> clear(level, wall));
         wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
         return wall;
     }
@@ -334,17 +336,23 @@ public final class FlightGameTests {
             stands -> NeoForge.EVENT_BUS.addListener(swap), // just when it is asked, down to the last block
             stands -> wall.stream().map(ChunkPos::new).distinct().forEach(chunk -> NeutronSimManager.getInstance().onChunkUnload(new ChunkEvent.Unload(level.getChunk(chunk.x, chunk.z))))
         );
+        Awake.whenOver(helper, () -> { // also if it fails, or nobody could break a block in all tests after it
+            NeoForge.EVENT_BUS.unregister(protection);
+            NeoForge.EVENT_BUS.unregister(swap);
+        });
         GameTestSequence steps = ticking(helper, muzzle);
         for (int i = 0; i < changes.size(); i++) {
             int change = i;
             List<BlockPos> stands = new ArrayList<>();
+            int[] waits = new int[1];
             steps.thenExecute(() -> {
                 wall.clear();
-                wall.addAll(glassBefore(level, muzzle));
+                wall.addAll(glassBefore(helper, muzzle));
                 fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null);
             }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> {
                 helper.assertTrue(inTheAir() == 0 && NeutronSimManager.getInstance().isBreakingBlocks(), "its hole must grow");
             }).thenExecute(() -> {
+                waits[0] = NeutronSimManager.getInstance().blocksStillToBreak(); // how many hangs on the place: the edge of a hole is rough
                 changes.get(change).accept(stands);
                 wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).forEach(stands::add);
             }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
@@ -352,7 +360,7 @@ public final class FlightGameTests {
                 NeoForge.EVENT_BUS.unregister(swap);
                 int later = gone(level, stands);
                 wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
-                helper.assertTrue(change == 0 ? later > 50 : later == 0, "change " + change + ": " + later + " blocks went after it");
+                helper.assertTrue(waits[0] > 0 && later == (change == 0 ? waits[0] : 0), "change " + change + ": " + later + " blocks went after it, of " + waits[0] + " that waited");
             });
         }
         steps.thenSucceed();
@@ -386,6 +394,7 @@ public final class FlightGameTests {
             steps.thenExecute(() -> {
                 wall.forEach(at -> level.setBlockAndUpdate(at, GLASS));
                 NeoForge.EVENT_BUS.addListener(swap);
+                Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(swap));
                 fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
             }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
                 NeoForge.EVENT_BUS.unregister(swap);
@@ -406,6 +415,7 @@ public final class FlightGameTests {
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
         List<BlockPos> wall = new ArrayList<>();
         List<Integer> frozen = new ArrayList<>();
+        int[] waits = new int[1];
         // Tests do not run in a frozen game, so this looks for them.
         Consumer<ServerTickEvent.Post> look = event -> {
             if (time.isFrozen()) {
@@ -414,19 +424,24 @@ public final class FlightGameTests {
             }
         };
         ticking(helper, muzzle).thenExecute(() -> {
-            wall.addAll(glassBefore(level, muzzle));
+            wall.addAll(glassBefore(helper, muzzle));
             fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), GREAT_GUN, null);
         }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> {
             helper.assertTrue(inTheAir() == 0 && NeutronSimManager.getInstance().isBreakingBlocks(), "its hole must grow");
         }).thenExecute(() -> {
+            waits[0] = NeutronSimManager.getInstance().blocksStillToBreak();
             NeoForge.EVENT_BUS.addListener(look);
+            Awake.whenOver(helper, () -> {
+                NeoForge.EVENT_BUS.unregister(look);
+                time.setFrozen(false); // nobody else would thaw it, and no test runs in a frozen game
+            });
             time.setFrozen(true);
         }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
             NeoForge.EVENT_BUS.unregister(look);
             int all = gone(level, wall);
             wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
             helper.assertTrue(frozen.size() == 6 && frozen.stream().distinct().count() == 1, "nothing may go in a frozen game: " + frozen);
-            helper.assertTrue(all > frozen.getLast() + 50, "then it must go on: " + frozen + ", " + all);
+            helper.assertTrue(waits[0] > 0 && all == frozen.getLast() + waits[0], "then all that waited must go, " + waits[0] + ": " + frozen + ", " + all);
         }).thenSucceed();
     }
 
@@ -739,6 +754,7 @@ public final class FlightGameTests {
         };
         ticking(helper, muzzle).thenExecute(() -> {
             NeoForge.EVENT_BUS.addListener(protection);
+            Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(protection));
             level.setBlockAndUpdate(wall, GLASS);
             level.setBlockAndUpdate(behind, GLASS);
             fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);

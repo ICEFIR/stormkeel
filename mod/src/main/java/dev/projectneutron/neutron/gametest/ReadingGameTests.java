@@ -515,6 +515,7 @@ public final class ReadingGameTests {
             player.setGameMode(GameType.SURVIVAL);
             player.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 2);
             NeoForge.EVENT_BUS.addListener(claim);
+            Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(claim));
             for (int place : new int[] {0, 1}) {
                 for (ItemStack held : List.of(ItemStack.EMPTY, new ItemStack(Items.BOOK), new ItemStack(Items.DIRT))) {
                     player.setItemInHand(InteractionHand.MAIN_HAND, held.copy());

@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.client.look;
 
+import dev.projectneutron.neutron.client.module.DrawnSolids;
 import dev.projectneutron.neutron.compat.BlocksMark;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import it.unimi.dsi.fastutil.objects.Reference2ByteOpenHashMap;
@@ -14,6 +15,7 @@ import net.minecraft.world.phys.AABB;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** The ships a client knows, as their maps need them. Render thread. */
 final class ShipChunks {
@@ -46,8 +48,12 @@ final class ShipChunks {
         return SubLevelAdapter.shipsDrawn(level).stream().map(ship -> {
             Map<Long, ShipMap.Column> columns = new HashMap<>();
             ship.chunks().forEach(chunk -> columns.put(chunk.getPos().toLong(), new Chunk(chunk, ((BlocksMark) chunk).neutron$shapesMark())));
-            return new ShipMaps.Ship(ship.id(), ship.self(), ship.low(), ship.high(), columns, ship.aboard());
+            return new ShipMaps.Ship(ship.id(), ship.self(), ship.low(), ship.high(), columns, () -> things(ship.chunks()), ship.aboard());
         }).toList();
+    }
+
+    private static List<DrawnThing> things(List<LevelChunk> chunks) {
+        return chunks.stream().flatMap(chunk -> chunk.getBlockEntities().values().stream()).map(DrawnSolids::of).filter(Objects::nonNull).toList();
     }
 
     /** Which of its eight half blocks a block fills and keeps the light from: bit x + 2y + 4z. Glass, bars and plants fill none. */

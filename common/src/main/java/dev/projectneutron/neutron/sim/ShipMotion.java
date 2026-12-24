@@ -30,6 +30,8 @@ final class ShipMotion {
     /** How far it turns, and about which axis as seen from the ship. */
     private final double angle;
     private final Vec3 axis;
+    /** The turn of one tick, along the axes of the world. */
+    private final Vec3 spin;
     private final boolean rests;
 
     ShipMotion(ShipPose before, ShipPose now) {
@@ -40,6 +42,7 @@ final class ShipMotion {
         double sine = along.length();
         angle = 2.0 * Math.atan2(sine, Math.abs(turn.w));
         axis = sine < 1.0e-12 ? Vec3.ZERO : new Vec3(along.x / sine, along.y / sine, along.z / sine);
+        spin = before.directionToWorld(axis.scale(turn.w < 0.0 ? -angle : angle));
         rests = before == STILL && now == STILL;
     }
 
@@ -62,6 +65,26 @@ final class ShipMotion {
 
     Vec3 onShipAt(Vec3 world, double time) {
         return rests ? world : at(time).toHost(world);
+    }
+
+    /** A direction of the ship as it is in the world. */
+    Vec3 worldWay(Vec3 onShip, double time) {
+        return rests ? onShip : at(time).directionToWorld(onShip);
+    }
+
+    /** The place in the world that it turns around, when the tick begins. */
+    Vec3 middle() {
+        return before.position();
+    }
+
+    /** In blocks for a second. */
+    Vec3 speed() {
+        return now.position().subtract(before.position()).scale(20.0);
+    }
+
+    /** In radians for a second, along the axes of the world. */
+    Vec3 spin() {
+        return spin.scale(20.0);
     }
 
     /** Into how many straight pieces the way of this point has to be cut. A chord over the angle a at the distance r is off its arc by r a² / 8. */

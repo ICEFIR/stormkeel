@@ -259,6 +259,11 @@ public final class NeutronSimManager {
         return flights.isBreaking();
     }
 
+    /** How many blocks that rounds have broken still stand and wait for their turn. */
+    public int blocksStillToBreak() {
+        return flights.stillToBreak();
+    }
+
     /** What the search for bodies in the way of rounds did in the last tick. */
     public FlightWork lastFlightWork() {
         return flights.lastWork();
