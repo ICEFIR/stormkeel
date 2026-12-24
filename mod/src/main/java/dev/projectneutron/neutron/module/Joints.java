@@ -33,6 +33,11 @@ public final class Joints {
 
     private final Map<String, Joint> all = new LinkedHashMap<>();   // so no joint can have two entries
 
+    /** All as they are, so many ticks later: the time in between has not been. */
+    void shift(long ticks) {
+        all.replaceAll((name, j) -> new Joint(j.value, j.goal, j.pace, j.since + ticks, j.goes));
+    }
+
     /** Whether any of them has gone on by itself since its last order, so that it may stand elsewhere than the world last heard. */
     boolean moved() {
         return all.values().stream().anyMatch(Joint::goes);
@@ -63,7 +68,7 @@ public final class Joints {
     /** Whether it is on its way at this tick. */
     public boolean goes(String joint, double tick) {
         Joint j = all.get(joint);
-        return j != null && j.goes && j.pace != 0 && (Double.isNaN(j.goal) || j.at(tick) != j.goal);
+        return j != null && j.goes && j.pace != 0 && (Double.isNaN(j.goal) || at(joint, tick) != j.goal);
     }
 
     /** From where it is now to there. Returns whether anything changed, and so has to be told. */
@@ -79,7 +84,7 @@ public final class Joints {
     /** Stays where it is now, and keeps its goal and its pace for {@link #again}. */
     public boolean stop(String joint, long now) {
         Joint j = all.get(joint);
-        return j != null && j.goes && put(joint, new Joint(j.at(now), j.goal, j.pace, now, false));
+        return j != null && j.goes && put(joint, new Joint(at(joint, now), j.goal, j.pace, now, false));
     }
 
     /** Goes on to the goal it had, or without end if it had none. No change if it has no pace. */
