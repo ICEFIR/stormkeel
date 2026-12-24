@@ -270,7 +270,7 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     if m.cube == "net":
         look = {"facing": "north", "form": "heap", "loose": "false"}
     if m.cube == "heat_glass":
-        look = {"axis": "z", "gleam": "0"} | dict.fromkeys(("left", "right", "up", "down"), "false")
+        look = {"axis": "z", "gleam": "0"} | dict.fromkeys(("left", "right", "up", "down", "turned"), "false")
     if m.cube == "forge_frame":
         look = {"axis": "z", "opening": "up", "plate": "first"}
     if m.cube == "sash":

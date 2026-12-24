@@ -486,7 +486,8 @@
         "left": "false",
         "right": "false",
         "up": "false",
-        "down": "false"
+        "down": "false",
+        "turned": "false"
       },
       "light": {
         "": 0
@@ -501,7 +502,8 @@
         "left": "false",
         "right": "false",
         "up": "false",
-        "down": "false"
+        "down": "false",
+        "turned": "false"
       },
       "light": {
         "": 10

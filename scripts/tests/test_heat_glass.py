@@ -1,4 +1,5 @@
 """The sheet of the heat glass closes on itself, and the ship tools lay windows as the game does."""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import heat_glass as hg  # noqa: E402
+from ship_parts import forge_windows  # noqa: E402
 from ship_parts.block_grid import EAST, Blocks  # noqa: E402
 from ship_parts.game_blocks import parse  # noqa: E402
 
@@ -56,6 +58,33 @@ class HeatGlass(unittest.TestCase):
         self.assertEqual({"x"}, {s["axis"] for s in cells.values()})
         self.assertEqual([4, 3], [int(k) for k in np.diff([*(7 - y for y in range(7, 0, -1) if cells[0, y, 1]["left"] == "false"), 7])])
         self.assertEqual("up_right", cells[0, 8, 0]["opening"])
+
+    def test_the_game_is_asked_the_same(self) -> None:
+        """`ForgeWindowTest` holds the Java rule against this file."""
+        self.assertEqual(json.loads(forge_windows.EXAMPLES.read_text()), forge_windows.examples(), "run `python3 scripts/ship_parts/forge_windows.py`")
+
+    def test_the_game_draws_the_same_faces(self) -> None:
+        """`HeatGlassModelTest` holds the client's model against this file."""
+        self.assertEqual(json.loads(hg.FACES.read_text()), hg.face_examples(), "run `python3 scripts/heat_glass.py`")
+        alone = {"gleam": "0", "turned": "false"} | dict.fromkeys(("left", "right", "up", "down"), "false")
+        self.assertEqual([48, 50], [len(hg.elements(alone, kindled)) for kindled in (False, True)])
+
+    def test_a_larger_opening_is_refused(self) -> None:
+        for wide, high in ((65, 1), (1, 65)):
+            with self.assertRaisesRegex(ValueError, "64 blocks"):
+                self.window(wide, high)
+        self.assertEqual(66 * 3, len(self.window(64, 1)))
+
+    def test_the_tools_draw_it(self) -> None:
+        """Whatever its state, the front and the back of a block are covered once by glass, and no face leaves the block."""
+        for ends in range(16):
+            for turned in ("false", "true"):
+                state = {k: str(bool(ends >> i & 1)).lower() for i, k in enumerate(("left", "right", "up", "down"))} | {"gleam": "2", "turned": turned}
+                faces = hg.elements(state, True)
+                for side in ("south", "north"):
+                    glass = [e for e in faces if side in e["faces"] and e["faces"][side]["texture"] == "#glass"]
+                    self.assertEqual(256, sum((e["to"][0] - e["from"][0]) * (e["to"][1] - e["from"][1]) for e in glass))
+                self.assertTrue(all(0 <= v <= 16 for e in faces for f in e["faces"].values() for v in (*e["from"], *e["to"], *f["uv"])))
 
 
 if __name__ == "__main__":
