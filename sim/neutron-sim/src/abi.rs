@@ -8,7 +8,7 @@
 //! layered AA, bounded `<= 200 ms` server lag compensation, GPU VFX, and priority-budgeted spatial
 //! audio (`EVT_AUDIO_EMIT`) with zero per-entity JNI calls (D-002).
 
-pub const ABI_VERSION: u32 = 14;
+pub const ABI_VERSION: u32 = 15;
 
 /// Fixed 32-byte input header placed at the start of the reusable direct `ByteBuffer` each tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -108,9 +108,11 @@ pub const CMD_SHOT_HOLD: u32 = 32;
 pub const CMD_SHIP_MIDDLE: u32 = 40;
 /// Space; speed in blocks per second, turn in radians per second, both along the axes of the world.
 pub const CMD_SHIP_MOTION: u32 = 41;
-/// The caller's number for this launch; space of the gun, block of the muzzle, `gun | shell << 8`, number of the gun.
+/// The caller's number for this launch; space of the gun, block of the muzzle, `gun | shell << 8`, number of the gun. A
+/// missile has its own number instead of the gun's, no shell, [`IS_MISSILE`], and from bit 17 on how many blocks it stays
+/// clear of its ship.
 pub const CMD_LAUNCH: u32 = 42;
-/// Offset of the muzzle, direction of the bore. This one launches.
+/// The target of a missile, for a shell 0; offset of the muzzle, direction of the bore. This one launches.
 pub const CMD_LAUNCH_FROM: u32 = 43;
 /// Slot of a round; generation, share of its way that was looked along, whether nothing is loaded beyond. What was found
 /// there follows, in any order.
@@ -124,8 +126,15 @@ pub const CMD_FOUND_BODY: u32 = 46;
 pub const CMD_FOUND_PART: u32 = 47;
 /// Shield id; the way as seen from its block, from, to.
 pub const CMD_FOUND_SHIELD: u32 = 48;
+/// The caller's number of a target; block, offset: where missiles aim. Its motion follows. Every target that something flies
+/// at comes in every batch, before the looks.
+pub const CMD_TARGET: u32 = 49;
+/// The number; speed in blocks per second.
+pub const CMD_TARGET_MOTION: u32 = 50;
 pub const CMD_FLIGHT_FIRST: u32 = CMD_SHIP_MIDDLE;
-pub const CMD_FLIGHT_LAST: u32 = CMD_FOUND_SHIELD;
+pub const CMD_FLIGHT_LAST: u32 = CMD_TARGET_MOTION;
+/// In [`CMD_LAUNCH`].
+pub const IS_MISSILE: u32 = 1 << 16;
 /// Most rounds in the air at once.
 pub const MAX_FLIGHTS: usize = 1024;
 
@@ -157,7 +166,8 @@ pub const EVT_SHIELD_STATE: u32 = 18;
 /// Id of a shield (`a` = 0) or helper (`a` = 1) there is no room for; how many there can be.
 pub const EVT_SHIELD_REFUSED: u32 = 19;
 
-/// Where a round is: slot; `generation << 32 | slot`; block (3 words), `gun | shell << 8 | still in its own gun << 16`.
+/// Where a round is: slot; `generation << 32 | slot`; block (3 words), `gun | shell << 8 | still in its own gun << 16
+/// | missile << 17 | its motor burns << 18`. A missile has its own number instead of the gun's.
 pub const EVT_FLIGHT: u32 = 40;
 /// Its way in the next tick: slot; offset x and y, z; the way. Comes right behind [`EVT_FLIGHT`], and in the order to look.
 pub const EVT_FLIGHT_WAY: u32 = 41;
@@ -177,6 +187,8 @@ pub const OVER_SHIELD: u32 = 2;
 /// It left the world that is loaded.
 pub const OVER_LOST: u32 = 3;
 pub const OVER_OLD: u32 = 4;
+/// A missile burst there.
+pub const OVER_BURST: u32 = 5;
 
 /// The exact state of every shield, sorted by id, behind a header with their number. The caller keeps it to save blocks.
 pub const MIRROR_HEADER: usize = 8;
@@ -531,6 +543,24 @@ impl RawCommand {
 
     pub fn launch_from(offset: glam::Vec3, bore: glam::Vec3) -> Self {
         Self::with(CMD_LAUNCH_FROM, 0, Self::vectors(offset, bore))
+    }
+
+    /// The launch of a missile; [`Self::launch_from`] with its target follows.
+    pub fn launch_missile(tag: u32, space: u32, block: [i32; 3], missile: u8, clear: u32, owner: u32) -> Self {
+        let [x, y, z] = block.map(|v| v as u32);
+        Self::with(CMD_LAUNCH, tag, [space, x, y, z, u32::from(missile) | IS_MISSILE | clear.min(crate::homing::MOST_CLEAR) << 17, owner])
+    }
+
+    pub fn launch_at(target: u32, offset: glam::Vec3, bore: glam::Vec3) -> Self {
+        Self::with(CMD_LAUNCH_FROM, target, Self::vectors(offset, bore))
+    }
+
+    pub fn target(id: u32, block: [i32; 3], offset: glam::Vec3) -> Self {
+        Self::with(CMD_TARGET, id, Self::words(block, offset))
+    }
+
+    pub fn target_motion(id: u32, vel: glam::Vec3) -> Self {
+        Self::with(CMD_TARGET_MOTION, id, Self::vectors(vel, glam::Vec3::ZERO))
     }
 
     pub fn look(round: crate::handles::SlotHandle, seen_to: f32, ends: bool) -> Self {

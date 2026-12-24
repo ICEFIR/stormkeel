@@ -32,6 +32,8 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -57,20 +59,32 @@ final class ShellRenderer {
         Vec3 before;
         Vec3 at;
         Vec3 speed;
+        final boolean missile;
+        boolean burns;
         /** What the server said, to be shown with the next tick: where it is by then, and how it goes on, if it does. */
         @Nullable Vec3 told;
         @Nullable Vec3 toldSpeed;
+        boolean toldBurns;
         boolean over;
+        int endWhy;
         int waits;
         int ticks;
+        int quietTicks;
+        float lastYaw;
         /** How far it has come, in blocks, one tick ago and now. */
         double flownBefore;
         double flown;
+        final Deque<Vec3> trail;
 
-        Shell(Vec3 at, Vec3 speed) {
+        Shell(Vec3 at, Vec3 speed, boolean missile, boolean burns) {
             this.before = at;
             this.at = at;
             this.speed = speed;
+            this.missile = missile;
+            this.burns = burns;
+            this.toldBurns = burns;
+            this.lastYaw = speed.horizontalDistanceSqr() > 1e-6 ? (float) Math.toDegrees(Math.atan2(speed.x, speed.z)) : 0.0f;
+            this.trail = missile ? new ArrayDeque<>() : null;
         }
     }
 
@@ -100,20 +114,38 @@ final class ShellRenderer {
             if (shell != null) {
                 shell.told = end.at();
                 shell.over = true;
+                shell.endWhy = end.why();
             }
         }
+        Vec3 viewer = viewerEye();
         for (NeutronFlightsPayload.Round round : payload.rounds()) {
+            if (round.isMissile() && ClientMissileTracker.isMissileOutOfRange(round.at(), viewer)) {
+                SHELLS.remove(round.id());
+                continue;
+            }
             Shell shell = SHELLS.get(round.id());
             if (shell == null) {
-                SHELLS.put(round.id(), new Shell(round.at(), round.speed()));
-                if (round.why() == NeutronFlightsPayload.LAUNCHED) {
-                    flash(round.at(), round.speed().normalize());
+                ClientMissileTracker.makeRoom(SHELLS, s -> s.at, viewer);
+                SHELLS.put(round.id(), new Shell(round.at(), round.speed(), round.isMissile(), round.isBurning()));
+                if (round.reason() == NeutronFlightsPayload.LAUNCHED) {
+                    if (round.isMissile()) {
+                        MissileRenderer.coldLaunch(level, round.at(), round.speed());
+                    } else {
+                        flash(round.at(), round.speed().normalize());
+                    }
                 }
             } else {
                 shell.told = round.at();
                 shell.toldSpeed = round.speed();
+                shell.toldBurns = round.isBurning();
+                shell.quietTicks = 0;
             }
         }
+    }
+
+    private static @Nullable Vec3 viewerEye() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player != null ? mc.player.getEyePosition() : null;
     }
 
     private static void forgetOtherWorlds() {
@@ -148,6 +180,9 @@ final class ShellRenderer {
     }
 
     private static boolean move(Shell shell) {
+        if (shell.missile) {
+            return moveMissile(shell);
+        }
         if (shell.told != null) {
             shell.at = shell.told;
             shell.told = null;
@@ -167,6 +202,63 @@ final class ShellRenderer {
         }
         shell.at = to;
         shell.speed = ShellFlight.after(shell.speed);
+        return ++shell.ticks <= MOST_TICKS;
+    }
+
+    private static boolean moveMissile(Shell shell) {
+        Vec3 viewer = viewerEye();
+        if (shell.told != null) {
+            Vec3 base = shell.told;
+            shell.told = null;
+            shell.waits = 0;
+            shell.quietTicks = 0;
+            if (shell.over) {
+                shell.at = base;
+                if (shell.endWhy == NeutronFlightsPayload.BURST) {
+                    MissileRenderer.burst(level, base);
+                }
+                return true;
+            }
+            if (!shell.burns && shell.toldBurns) {
+                MissileRenderer.ignite(level, base, shell.toldSpeed);
+            }
+            shell.burns = shell.toldBurns;
+            shell.speed = shell.toldSpeed;
+            if (shell.speed.horizontalDistanceSqr() > 1e-6) {
+                shell.lastYaw = (float) Math.toDegrees(Math.atan2(shell.speed.x, shell.speed.z));
+            }
+            shell.at = base.add(shell.burns ? shell.speed.scale(0.05) : ShellFlight.way(shell.speed));
+            if (!shell.burns) {
+                shell.speed = ShellFlight.after(shell.speed);
+            }
+            if (ClientMissileTracker.isMissileOutOfRange(shell.at, viewer)) {
+                return false;
+            }
+            MissileRenderer.tick(level, shell.at, shell.speed, shell.burns, shell.trail);
+            return ++shell.ticks <= MOST_TICKS;
+        }
+        if (ClientMissileTracker.isMissileOutOfRange(shell.at, viewer)
+            || ClientMissileTracker.isMissileExpired(++shell.quietTicks)) {
+            return false;
+        }
+        Vec3 to = shell.at.add(shell.burns ? shell.speed.scale(0.05) : ShellFlight.way(shell.speed));
+        if (ClientMissileTracker.isMissileOutOfRange(to, viewer)) {
+            return false;
+        }
+        BlockHitResult hit = shell.ticks == 0 ? null
+            : level.clip(new ClipContext(shell.at, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+        if (hit != null && hit.getType() != HitResult.Type.MISS) {
+            shell.at = hit.getLocation();
+            return ++shell.waits <= MOST_WAIT;
+        }
+        shell.at = to;
+        if (!shell.burns) {
+            shell.speed = ShellFlight.after(shell.speed);
+        }
+        if (shell.speed.horizontalDistanceSqr() > 1e-6) {
+            shell.lastYaw = (float) Math.toDegrees(Math.atan2(shell.speed.x, shell.speed.z));
+        }
+        MissileRenderer.tick(level, shell.at, shell.speed, shell.burns, shell.trail);
         return ++shell.ticks <= MOST_TICKS;
     }
 
@@ -193,6 +285,12 @@ final class ShellRenderer {
         boolean packed = ShaderPacks.inUse();
         for (Shell shell : SHELLS.values()) {
             double flown = shell.flownBefore + (shell.flown - shell.flownBefore) * partial;
+            if (shell.missile) {
+                MissileRenderer.render(
+                    level, pose, buffers, eye, shell.before, shell.at, shell.speed, shell.lastYaw, flown, shell.burns, shell.trail, partial
+                );
+                continue;
+            }
             if (flown < BARREL) {
                 continue; // still in the gun
             }

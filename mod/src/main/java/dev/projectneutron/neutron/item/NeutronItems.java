@@ -85,6 +85,7 @@ public final class NeutronItems {
                 output.accept(VISCOUS_TURBINE.get());
                 output.accept(EMP_TURRET_BASE.get());
                 output.accept(CombatItems.DECK_GUN.get());
+                output.accept(CombatItems.MISSILE_NEST.get());
                 output.accept(CombatItems.ARMOUR_PIERCING_SHELL.get());
                 output.accept(ACCELERATOR_BREECH.get());
                 output.accept(ACCELERATOR_COIL.get());

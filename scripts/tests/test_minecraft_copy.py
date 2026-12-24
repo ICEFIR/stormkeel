@@ -42,6 +42,7 @@ if os.environ.get("STUBBORN"):
 Path("said.tmp").write_text(json.dumps(dict(args=sys.argv[1:], pid=os.getpid())))
 os.rename("said.tmp", "said.json")
 while not (os.path.exists("stop") or "TESTS" in os.environ): time.sleep(0.02)
+if "SAYS" in os.environ: print(os.environ["SAYS"])
 if n := os.environ.get("TESTS"): print(f"[02:14:26] [Server thread/INFO] [minecraft/GameTestServer]: All {n} required tests passed :)")
 sys.exit(int(os.environ.get("CODE", 4)))
 """
@@ -468,6 +469,15 @@ class MinecraftCopyTest(unittest.TestCase):
                 self.assertEqual(run.wait(30), result)
         (self.mod / "src/Tests.java").unlink()  # nothing in the source: still not a success without a test
         self.assertEqual(self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="0", CODE="0").wait(30), 1)
+
+    def test_game_tests_without_memory_end_at_once_and_say_so(self) -> None:
+        for code, ends in ("3", 3), ("0", 1):
+            run = self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="2", CODE=code, SAYS="Terminating due to java.lang.OutOfMemoryError: Java heap space")
+            self.assertEqual(run.wait(30), ends)
+            self.assertIn("had no memory left (Java heap space)", run.stderr.read())
+            self.assertIn("-XX:+ExitOnOutOfMemoryError", json.loads((self.folder(P[1]) / "said.json").read_text())["args"])
+        server = self.start("server", MINECRAFT_PORT=P[2])
+        self.assertNotIn("-XX:+ExitOnOutOfMemoryError", self.said(self.folder(P[2]), server)["args"])
 
     def test_game_tests_refuse_ways_around_the_build_or_the_game(self) -> None:
         for args in (["--gradle=--dry-run"], ["--gradle=-x"], ["--gradle=classes"], ["--jvm=-version"], ["--", "--help"],
