@@ -23,7 +23,7 @@ import java.util.Map;
  */
 final class LookCard implements AutoCloseable {
     /** What the last step is told about this frame. {@code gone}: in blocks, 0 where there is no sky. */
-    record Frame(float wide, float high, float depthA, float depthB, Vector3f sunWay, float low, float night, float open, float gone, float glow, boolean full) {}
+    record Frame(float wide, float high, float depthA, float depthB, Vector3f sunWay, Vector3f upWay, float low, float night, float open, float gone, float glow, boolean full) {}
 
     private static final class Program {
         private static final String[] TEXTURES = {"picture", "depths", "near", "wide"};
@@ -213,6 +213,7 @@ final class LookCard implements AutoCloseable {
         GL33C.glUniform2f(last.at("pixel"), 1.0f / game.width, 1.0f / game.height);
         GL33C.glUniform4f(last.at("lens"), frame.wide, frame.high, frame.depthA, frame.depthB);
         GL33C.glUniform3f(last.at("sunWay"), frame.sunWay.x, frame.sunWay.y, frame.sunWay.z);
+        GL33C.glUniform3f(last.at("upWay"), frame.upWay.x, frame.upWay.y, frame.upWay.z);
         GL33C.glUniform1f(last.at("low"), frame.low);
         GL33C.glUniform1f(last.at("night"), frame.night);
         GL33C.glUniform1f(last.at("open"), frame.open);

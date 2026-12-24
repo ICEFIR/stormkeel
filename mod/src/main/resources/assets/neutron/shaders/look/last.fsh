@@ -7,6 +7,7 @@ uniform sampler2D reached; // 1 where the sun or the moon reaches a surface, 0 i
 uniform vec2 pixel;
 uniform vec4 lens;        // half the width and height one block away, and the two numbers that turn a depth into blocks
 uniform vec3 sunWay;      // seen from the camera; at night it is the moon's
+uniform vec3 upWay;       // straight up in the world, seen from the camera
 uniform float low;        // 1 with the sun at the horizon, 0 high in the sky
 uniform float night;
 uniform float open;       // how much of the sky the watcher's place sees
@@ -46,7 +47,7 @@ void main() {
         seen = inLight(c, full && !sky && open > 0.0 ? turned(here, lit) : lit, texture(reached, at).r, low, night, open, shines(c));
     }
     if (faded > 0.0) {
-        seen = mix(seen, skyOf(c, low, night), faded);   // land that fades into the sky has to fade into this one
+        seen = mix(seen, skyOf(c, low, night, dot(normalize(vec3((at * 2.0 - 1.0) * lens.xy, -1.0)), upWay)), faded);   // land that fades into the sky has to fade into this one
     }
     // Dark things take on little of it, so a black crust beside lava stays black. What shines is bright already and keeps its drawing.
     float takes = mix(0.25, 1.0, smoothstep(0.1, 0.8, max(c.r, max(c.g, c.b)))) * (1.0 - 0.7 * shines(c));

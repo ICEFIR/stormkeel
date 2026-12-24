@@ -13,6 +13,7 @@ import net.minecraft.world.level.material.FogType;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 /** Stormkeel's own shader (D-090): on by default, and it steps aside as soon as a shader pack draws the world. */
 public final class OwnShader {
@@ -48,7 +49,7 @@ public final class OwnShader {
         float dry = 1.0f - 0.8f * level.getRainLevel(partial), seen = sky ? open(level, camera.getBlockPosition()) : 0.0f;
         return new LookCard.Frame(
             1.0f / lens.m00(), 1.0f / lens.m11(), lens.m22(), lens.m32(),
-            event.getModelViewMatrix().transformDirection(hour.way()).normalize(), hour.low() * dry, hour.night(),
+            event.getModelViewMatrix().transformDirection(hour.way()).normalize(), event.getModelViewMatrix().transformDirection(new Vector3f(0.0f, 1.0f, 0.0f)), hour.low() * dry, hour.night(),
             seen * dry, sky ? mc.gameRenderer.getRenderDistance() : 0.0f,
             blind(camera) ? 0.0f : Mth.lerp(seen, 1.0f, hour.glow()), full
         );
