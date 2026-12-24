@@ -1,5 +1,6 @@
 package dev.projectneutron.ships;
 
+import dev.projectneutron.neutron.gametest.Awake;
 import dev.projectneutron.neutron.ship.EngineFault;
 import dev.projectneutron.neutron.ship.EngineWorld;
 import java.util.ArrayList;
@@ -46,7 +47,13 @@ public final class ShipTargetGameTests {
 
     static ServerShip ship(GameTestHelper helper, int lane, Vec3i size) {
         Vec3 at = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 120, -2200 - 120 * lane);
+        loadLand(helper, at, Math.max(size.getX(), size.getZ()) / 2 + 40);
         return ServerShips.get().create(helper.getLevel().dimension(), at, size);
+    }
+
+    /** A ship waits for land that is not loaded yet, and that takes as long as it takes. What counts ticks needs it at once. It goes with the test. */
+    static void loadLand(GameTestHelper helper, Vec3 around, int reach) {
+        Awake.land(helper, BlockPos.containing(around), reach);
     }
 
     static void fill(ServerShip ship, BlockPos from, BlockPos to, Block block) {

@@ -1,5 +1,6 @@
 package dev.projectneutron.ships;
 
+import dev.projectneutron.neutron.ship.Slipway;
 import dev.projectneutron.ships.NeutronShips;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -27,10 +28,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -78,6 +81,7 @@ public final class ServerShips {
 
     Spent spent = new Spent(0, 0, 0, 0, 0);
     private final HullBlocks.Budget readingBudget = new HullBlocks.Budget();
+    final Slipway slipway = new Slipway();
     private final ShipTargets targets = new ShipTargets(this);
     private final MinecraftServer server;
     private ShipHostLevel host;
@@ -96,6 +100,7 @@ public final class ServerShips {
             instance = null;
             if (stopped != null) { // Null if the server never came as far as starting.
                 stopped.fleets.values().forEach(ShipFleet::close);
+                stopped.slipway.close();
             }
         });
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> FlightCommand.register(event.getDispatcher()));
@@ -334,7 +339,7 @@ public final class ServerShips {
     @Nullable
     private String openFleet(ResourceKey<Level> dimension) {
         try {
-            fleets.computeIfAbsent(dimension, world -> new ShipFleet(readingBudget));
+            fleets.computeIfAbsent(dimension, world -> new ShipFleet(readingBudget, slipway, server.getLevel(dimension)));
             return null;
         } catch (LinkageError | IllegalStateException | UnsupportedOperationException missing) { // No library for this machine, or an old one.
             NeutronShips.LOGGER.error("The ship engine cannot start", missing);
@@ -364,6 +369,14 @@ public final class ServerShips {
     boolean push(ServerShip ship, Vec3 hostPoint, Vec3 worldImpulse) {
         ShipFleet fleet = fleets.get(ship.world);
         return fleet != null && fleet.push(ship, hostPoint, worldImpulse);
+    }
+
+    /** Every change of a block, in every level. */
+    public static void blockChanged(ServerLevel level, BlockPos pos, BlockState before, BlockState now) {
+        ShipFleet fleet = instance == null || instance.fleets.isEmpty() ? null : instance.fleets.get(level.dimension());
+        if (fleet != null) {
+            fleet.ground.changed(pos, before, now);
+        }
     }
 
     /** All shots of a tick together, before the engine moves on. Those at a ship that was unloaded since wait until it is back. */
@@ -411,6 +424,14 @@ public final class ServerShips {
         }
         for (ServerShip ship : ships.values()) {
             advance(ship);
+        }
+        if (tick() % 40 == 0) {
+            players.values().stream().filter(player -> player.ridden() != null && fleets.containsKey(player.ridden().world)).forEach(player -> {
+                Component held = fleets.get(player.ridden().world).whatHolds(player.ridden());
+                if (held != null) {
+                    player.player().displayClientMessage(held, true);
+                }
+            });
         }
         long moved = System.nanoTime();
         fleets.values().forEach(this::applyDamage);

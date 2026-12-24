@@ -41,7 +41,7 @@ final class HullBlocks {
         }
 
         private boolean allows(HullBlocks hull) {
-            return left > 0 || hull.most <= SMALL && left > -PER_TICK;
+            return left > 0 || hull.isSmall() && left > -PER_TICK;
         }
     }
 
@@ -110,17 +110,17 @@ final class HullBlocks {
         }
     }
 
-    /**
-     * All is read, and the engine may have it now. It takes all blocks in one go, so a large ship goes in before anything else
-     * is read in a tick, and takes all of that tick.
-     *
-     * @param first whether nothing has been read in this tick yet
-     */
-    boolean isReady(Budget budget, boolean first) {
-        if (!read || !budget.allows(this) || !first && most > Budget.SMALL) {
+    /** So small that the engine can build it within the tick. */
+    boolean isSmall() {
+        return most <= Budget.SMALL;
+    }
+
+    /** For a small one: whether the engine may still have it in this tick. */
+    boolean fits(Budget budget) {
+        if (!budget.allows(this)) {
             return false;
         }
-        budget.left -= Math.min(Budget.PER_TICK, blocks.count() * LIST);
+        budget.left -= blocks.count() * LIST;
         return true;
     }
 

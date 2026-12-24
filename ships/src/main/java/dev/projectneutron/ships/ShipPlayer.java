@@ -12,12 +12,14 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerPlayerGameMode;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
@@ -107,6 +109,10 @@ public final class ShipPlayer {
         useClock(System::nanoTime);
     }
 
+    /** For tests: how often a rider could not be moved along because there was no land. */
+    static int leftBehind;
+    private static final TicketType<ChunkPos> LAND = TicketType.create("neutron_ship_rider", (a, b) -> Long.compare(a.toLong(), b.toLong()), 40);
+
     void useClock(LongSupplier clock) {
         this.clock = clock;
         walkBudget = AT_FIRST * SPEED_LIMIT;
@@ -166,7 +172,7 @@ public final class ShipPlayer {
         refillBudgets(1);
         if (ridden != null) {
             if (canRide(ridden)) {
-                carry();
+                follow();
                 stopHovering();
             } else {
                 endRide();
@@ -619,7 +625,24 @@ public final class ShipPlayer {
         }
     }
 
-    /** Keeps the rider at their spot while the ship moves. */
+    /**
+     * Keeps the rider at their spot while the ship moves. To move an entity, Minecraft makes sure that the land there is loaded,
+     * and the whole server waits for the disk. Ships only fly over land that is, so this should not happen; if it does, the
+     * player follows a little later. Only the ship decides where they are aboard.
+     */
+    private void follow() {
+        Vec3 at = ridden.pose().toWorld(feet);
+        ChunkPos chunk = new ChunkPos(BlockPos.containing(at));
+        var land = player.serverLevel().getChunkSource();
+        if (land.getChunkNow(chunk.x, chunk.z) == null) {
+            land.addRegionTicket(LAND, chunk, 0, chunk);
+            leftBehind++;
+            return;
+        }
+        carry();
+    }
+
+    /** To their spot at once, wherever that is. */
     private void carry() {
         moveTo(ridden.pose().toWorld(feet));
         player.serverLevel().getChunkSource().move(player);
