@@ -22,24 +22,45 @@ import java.util.List;
 public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit> hits) implements CustomPacketPayload {
     /** Of each kind in one message; a client takes no more. A round can hit several blocks in a tick, so there may be more hits than that. */
     public static final int MOST = 1024;
+    /** Maximum distance (in blocks) at which clients track flying rounds and missiles. */
+    public static final double SEEN_FROM = 384.0;
+    /** Periodic server refresh interval (in ticks) for flying missiles so late joiners and re-entries catch up quickly. */
+    public static final int MISSILE_REFRESH_TICKS = 10;
     public static final int HEADER_BYTES = 16;
     public static final int ROUND_BYTES = 41;
     public static final int END_BYTES = 29;
     public static final int HIT_BYTES = 42;
 
-    /** Why a round is told of. */
+    /** Why a round is told of (low nibble of {@link Round#why}). */
     public static final int LAUNCHED = 0;
     public static final int FLIES_ON = 1;
     public static final int BOUNCED = 2;
+    public static final int WHY_MASK = 0x0F;
+    /** High-nibble flags in {@link Round#why}: zero for shells, set for self-steering missiles. */
+    public static final int MISSILE = 1 << 4;
+    public static final int BURNS = 1 << 5;
 
     // Why one ends; as in `abi.rs`.
     public static final int STOPPED = 1;
     public static final int AT_SHIELD = 2;
     public static final int LOST = 3;
     public static final int OLD = 4;
+    public static final int BURST = 5;
 
     /** @param at where it is when the next tick begins, with its speed then */
-    public record Round(int id, int why, Vec3 at, Vec3 speed) {}
+    public record Round(int id, int why, Vec3 at, Vec3 speed) {
+        public int reason() {
+            return why & WHY_MASK;
+        }
+
+        public boolean isMissile() {
+            return (why & MISSILE) != 0;
+        }
+
+        public boolean isBurning() {
+            return (why & BURNS) != 0;
+        }
+    }
 
     public record End(int id, int why, Vec3 at) {}
 

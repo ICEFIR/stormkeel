@@ -34,6 +34,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * The game's side of rounds in the air. Rust flies them and decides what they do ({@code flights.rs}); here somebody looks
@@ -70,15 +72,25 @@ final class FlightSystem {
     private static final double BODY_MARGIN = 0.1;
 
     /** Players this near are told of a round. */
-    private static final double SEEN_FROM = 384.0;
+    private static final double SEEN_FROM = NeutronFlightsPayload.SEEN_FROM;
+    /** Periodic refresh interval for flying missiles (0.5 s) so late joiners, re-entries and missed ends stay bounded. */
+    private static final int MISSILE_REFRESH_TICKS = NeutronFlightsPayload.MISSILE_REFRESH_TICKS;
     private static final int NOTHING_NEW = -1;
     private static final int NOBODY = -1;
     private static final NeutronFlightsPayload NO_NEWS = new NeutronFlightsPayload(List.of(), List.of(), List.of());
 
     private static final class Round {
-        final Launch launch;
+        final ServerLevel level;
+        final Predicate<BlockPos> own;
+        final @Nullable Entity shooter;
+        final Consumer<Launch.Result> after;
         final int space;
+        final boolean missile;
+        final int targetId;
         int generation;
+        boolean burns;
+        int ticksSinceTold;
+        Vec3 lastSpeed = Vec3.ZERO;
         /** Whom it has hit already. */
         final IntSet bodies = new IntOpenHashSet(2);
         /** Why players have to be told of it when its next way is known, or less than 0. */
@@ -90,13 +102,28 @@ final class FlightSystem {
         List<Contact> contacts = List.of();
 
         Round(Launch launch, int space) {
-            this.launch = launch;
+            this.level = launch.level();
+            this.own = launch.own();
+            this.shooter = launch.shooter();
+            this.after = launch.after();
             this.space = space;
+            this.missile = false;
+            this.targetId = 0;
+        }
+
+        Round(MissileLaunch launch, int space, int targetId) {
+            this.level = launch.level();
+            this.own = launch.own();
+            this.shooter = launch.shooter();
+            this.after = launch.after();
+            this.space = space;
+            this.missile = true;
+            this.targetId = targetId;
         }
     }
 
     /** A way as Rust told it. */
-    private record Way(int slot, int generation, Vec3 from, Vec3 to, boolean inGun) {}
+    private record Way(int slot, int generation, Vec3 from, Vec3 to, boolean inGun, boolean missile, boolean burns) {}
 
     private record Find(double share, BlockPos block, BlockState state, Armour armour, boolean own, Vec3 normal, int body) {}
 
@@ -106,6 +133,8 @@ final class FlightSystem {
 
     private final NeutronSimManager manager;
     private final Deque<Launch> waiting = new ArrayDeque<>();
+    private final Deque<MissileLaunch> waitingMissiles = new ArrayDeque<>();
+    private final MissileTargets targets = new MissileTargets();
     /** Launched, but Rust has not said yet what became of them. */
     private final Int2ObjectMap<Round> launched = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectMap<Round> flying = new Int2ObjectOpenHashMap<>();
@@ -142,6 +171,8 @@ final class FlightSystem {
 
     void clear() {
         waiting.clear();
+        waitingMissiles.clear();
+        targets.clear();
         launched.clear();
         flying.clear();
         spaces.clear();
@@ -155,12 +186,22 @@ final class FlightSystem {
 
     /** False, and nothing comes of it, if too many wait already. */
     boolean launch(Launch launch) {
-        return waiting.size() < MOST_WAITING && waiting.add(launch);
+        return waiting.size() + waitingMissiles.size() < MOST_WAITING && waiting.add(launch);
     }
 
     /** The gun is gone or does not want to any more. Nobody is told. */
     void cancel(Launch launch) {
         waiting.removeIf(other -> other == launch);
+    }
+
+    /** False, and nothing comes of it, if too many wait already. */
+    boolean launchMissile(MissileLaunch launch) {
+        return waiting.size() + waitingMissiles.size() < MOST_WAITING && waitingMissiles.add(launch);
+    }
+
+    /** The nest is gone or does not want to fire any more. Nobody is told. */
+    void cancelMissile(MissileLaunch launch) {
+        waitingMissiles.removeIf(other -> other == launch);
     }
 
     int inTheAir() {
@@ -186,10 +227,13 @@ final class FlightSystem {
         waysSearched = 0;
         blocksWalked = 0;
         if (runs) {
-            if (!ways.isEmpty() && bridge.shields().room() < NativeSimBridge.MAX_COMMANDS_PER_TICK / 2) {
+            int neededTargets = targets.count() * FlightCommands.FOR_TARGET;
+            if ((!ways.isEmpty() || !waitingMissiles.isEmpty() || !targets.isEmpty())
+                && bridge.shields().room() < Math.max(NativeSimBridge.MAX_COMMANDS_PER_TICK / 2, neededTargets + KEPT_FOR_LAUNCHES)) {
                 manager.sendFullBatch();
             }
             FlightCommands out = new FlightCommands(bridge.shields());
+            targets.queue(out);
             for (Way way : ways) {
                 boolean looked = out.room() > KEPT_FOR_LAUNCHES && lookedAt() < MOST_LOOKED_AT && look(way, out);
                 Round round = roundOf(way.slot, way.generation);
@@ -207,6 +251,19 @@ final class FlightSystem {
                 int tag = manager.nextTag();
                 launched.put(tag, round);
                 out.launch(tag, round.space, launch.muzzle(), launch.bore(), launch.gun(), launch.shell());
+            }
+            while (!waitingMissiles.isEmpty() && out.room() >= FlightCommands.FOR_MISSILE_LAUNCH) {
+                MissileLaunch launch = waitingMissiles.poll();
+                if (!launch.ready().getAsBoolean() || !MissileTargets.isLoadedAndPresent(launch.level(), launch.target())) {
+                    answered.add(() -> launch.after().accept(Launch.REFUSED));
+                    continue;
+                }
+                int targetId = targets.register(launch.level(), launch.target());
+                Round round = new Round(launch, spaceOf(launch.level()), targetId);
+                int tag = manager.nextTag();
+                launched.put(tag, round);
+                out.target(targetId, Vec3.atCenterOf(launch.target()), Vec3.ZERO);
+                out.launchMissile(tag, round.space, launch.muzzle(), launch.bore(), launch.missile(), launch.clear(), targetId);
             }
         }
         ways.clear();
@@ -259,7 +316,7 @@ final class FlightSystem {
         finds.clear();
         shields.clear();
         seenTo = 1.0;
-        ServerLevel level = round.launch.level();
+        ServerLevel level = round.level;
         LoadedTerrain terrain = new LoadedTerrain(level);
         double end = terrain.look(way.from, way.to, (pos, state, hit, share) -> findBlock(round, terrain, pos, state, hit, share));
         seenTo = Math.min(seenTo, end);
@@ -287,11 +344,11 @@ final class FlightSystem {
     }
 
     private boolean findBlock(Round round, LoadedTerrain terrain, BlockPos block, BlockState state, BlockHitResult hit, double share) {
-        ServerLevel level = round.launch.level();
-        boolean own = round.launch.own().test(block);
+        ServerLevel level = round.level;
+        boolean own = round.own.test(block);
         Armour armour = Armour.of(state, terrain, block);
         if (!own && armour.isBreakable()) {
-            if (BreakPermission.given(level, block, state, round.launch.shooter())) {
+            if (BreakPermission.given(level, block, state, round.shooter)) {
                 allowed.computeIfAbsent(level, l -> new HashMap<>()).put(block, state);
             } else {
                 armour = Armour.NEVER;
@@ -308,7 +365,7 @@ final class FlightSystem {
     /** Finds the first {@link #MOST_FINDS} bodies on the way, those it has not hit yet. They count where they are when the tick begins. */
     private void findBodies(Round round, Way way, ServerLevel level) {
         first.clear();
-        int gunner = way.inGun && round.launch.shooter() != null ? round.launch.shooter().getId() : NOBODY;
+        int gunner = way.inGun && round.shooter != null ? round.shooter.getId() : NOBODY;
         bodies.computeIfAbsent(level, FlightSystem::bodiesOf).look(way.from, way.to, new NearBodies.Visitor() {
             @Override
             public void meets(int id, double share) {
@@ -359,11 +416,28 @@ final class FlightSystem {
                 if (round != null) {
                     round.from = way.from;
                     round.to = way.to;
+                    Vec3 delta = way.to.subtract(way.from);
+                    Vec3 speed = way.burns ? delta.scale(20.0) : ShellFlight.speed(delta);
+                    if (round.missile) {
+                        round.ticksSinceTold++;
+                    }
+                    boolean stateChanged = round.missile && (
+                        round.burns != way.burns
+                            || (way.burns && speed.distanceToSqr(round.lastSpeed) > 0.01)
+                            || round.ticksSinceTold >= MISSILE_REFRESH_TICKS
+                    );
+                    if (round.news < 0 && stateChanged) {
+                        round.news = NeutronFlightsPayload.FLIES_ON;
+                    }
+                    round.burns = way.burns;
+                    round.lastSpeed = speed;
                     if (round.news >= 0) {
+                        int why = round.news | (round.missile ? NeutronFlightsPayload.MISSILE : 0) | (way.burns ? NeutronFlightsPayload.BURNS : 0);
                         newsOf(round).rounds().add(new NeutronFlightsPayload.Round(
-                            NeutronFlightsPayload.id(way.slot, way.generation), round.news, way.from, ShellFlight.speed(way.to.subtract(way.from))
+                            NeutronFlightsPayload.id(way.slot, way.generation), why, way.from, speed
                         ));
                         round.news = NOTHING_NEW;
+                        round.ticksSinceTold = 0;
                     }
                 }
             }
@@ -374,9 +448,11 @@ final class FlightSystem {
                     if (flew) {
                         round.generation = generation;
                         flying.put(slot, round);
+                    } else {
+                        targets.release(round.targetId);
                     }
                     Launch.Result result = new Launch.Result(flew, event.posX(), new Vec3(event.posY(), event.posZ(), Float.intBitsToFloat(event.d())));
-                    answered.add(() -> round.launch.after().accept(result));
+                    answered.add(() -> round.after.accept(result));
                 }
             }
             case NativeSimBridge.EVT_BLOCK_BROKEN -> {
@@ -384,16 +460,16 @@ final class FlightSystem {
                 BlockPos block = new BlockPos(event.a(), event.b(), event.c());
                 if (round != null) {
                     tellHit(round, NeutronFlightsPayload.BROKE, Contact.with(round.contacts, block), round.to.subtract(round.from));
-                    broken.computeIfAbsent(round.launch.level(), l -> new HashSet<>()).add(block);
+                    broken.computeIfAbsent(round.level, l -> new HashSet<>()).add(block);
                     round.news = NeutronFlightsPayload.FLIES_ON; // where the block stood, players let it wait
-                    decided.add(() -> breakBlock(round.launch, block));
+                    decided.add(() -> breakBlock(round.level, round.shooter, block));
                 }
             }
             case NativeSimBridge.EVT_BODY_HIT -> {
                 Round round = roundOf(slot, generation);
                 if (round != null) {
                     round.bodies.add(event.tagOrBloc());
-                    decided.add(() -> hurt(round.launch, event.tagOrBloc(), event.posX()));
+                    decided.add(() -> hurt(round.level, round.shooter, event.tagOrBloc(), event.posX()));
                 }
             }
             case NativeSimBridge.EVT_FLIGHT_BOUNCED -> {
@@ -407,6 +483,7 @@ final class FlightSystem {
                 Round round = roundOf(event.tagOrBloc(), generation);
                 if (round != null) {
                     flying.remove(event.tagOrBloc());
+                    targets.release(round.targetId);
                     if (slot == NeutronFlightsPayload.STOPPED) {
                         tellHit(round, NeutronFlightsPayload.STUCK, contactAt(round, event), round.to.subtract(round.from));
                     }
@@ -422,7 +499,7 @@ final class FlightSystem {
 
     /** The block at which a round was stopped or thrown off, if it was one: a round that is spent ends anywhere. */
     private @Nullable Contact contactAt(Round round, NativeSimBridge.SimEvent event) {
-        return Contact.at(round.contacts, Float.intBitsToFloat(event.d()), broken.getOrDefault(round.launch.level(), Set.of())::contains);
+        return Contact.at(round.contacts, Float.intBitsToFloat(event.d()), broken.getOrDefault(round.level, Set.of())::contains);
     }
 
     private void tellHit(Round round, int how, @Nullable Contact block, Vec3 way) {
@@ -432,7 +509,7 @@ final class FlightSystem {
     }
 
     private NeutronFlightsPayload newsOf(Round round) {
-        return news.computeIfAbsent(round.launch.level().dimension(), d -> new NeutronFlightsPayload(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()));
+        return news.computeIfAbsent(round.level.dimension(), d -> new NeutronFlightsPayload(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()));
     }
 
     /** What happened since {@link #endSync} that somebody at this place can see. */
@@ -455,21 +532,24 @@ final class FlightSystem {
             at.c() + (double) way.posX()
         );
         Vec3 to = from.add(way.posY(), way.posZ(), Float.intBitsToFloat(way.d()));
-        return new Way((int) at.primaryU64(), (int) (at.primaryU64() >>> 32), from, to, (at.d() >> 16 & 1) != 0);
+        return new Way(
+            (int) at.primaryU64(), (int) (at.primaryU64() >>> 32), from, to,
+            (at.d() >> 16 & 1) != 0, (at.d() >> 17 & 1) != 0, (at.d() >> 18 & 1) != 0
+        );
     }
 
     /** Only what stood there when it was asked whether it may be broken: something else may have come in its place since. */
-    private void breakBlock(Launch launch, BlockPos block) {
-        BlockState was = allowed.getOrDefault(launch.level(), Map.of()).get(block);
-        if (was != null && launch.level().getBlockState(block) == was) {
-            launch.level().destroyBlock(block, false, launch.shooter());
+    private void breakBlock(ServerLevel level, @Nullable Entity shooter, BlockPos block) {
+        BlockState was = allowed.getOrDefault(level, Map.of()).get(block);
+        if (was != null && level.getBlockState(block) == was) {
+            level.destroyBlock(block, false, shooter);
         }
     }
 
-    private static void hurt(Launch launch, int id, float damage) {
-        Entity body = launch.level().getEntityOrPart(id);
+    private static void hurt(ServerLevel level, @Nullable Entity shooter, int id, float damage) {
+        Entity body = level.getEntityOrPart(id);
         if (body != null) {
-            body.hurt(new DamageSource(launch.level().registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(SHELL), launch.shooter()), damage);
+            body.hurt(new DamageSource(level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(SHELL), shooter), damage);
         }
     }
 

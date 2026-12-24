@@ -1,0 +1,22 @@
+{
+  "parent": "neutron:block/bare_blue_light_band_5",
+  "display": {
+    "gui": {
+      "rotation": [
+        45,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        4,
+        0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  }
+}

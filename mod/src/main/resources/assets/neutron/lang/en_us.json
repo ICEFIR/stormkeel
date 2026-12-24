@@ -364,5 +364,22 @@
   "block.neutron.dark_iron_stairs": "Dark Iron Stairs",
   "block.neutron.dark_bronze_stairs": "Dark Bronze Stairs",
   "block.neutron.dark_bronze_slab": "Dark Bronze Slab",
-  "block.neutron.dark_bronze_upright_slab": "Dark Bronze Upright Slab"
+  "block.neutron.dark_bronze_upright_slab": "Dark Bronze Upright Slab",
+  "block.neutron.missile_nest": "Missile Nest",
+  "neutron.missile_nest.aiming": "Aiming: keep crouching, look at a block, stand up to lock",
+  "neutron.missile_nest.taken": "Somebody already aims this nest",
+  "neutron.missile_nest.aim_timeout": "Aiming timed out",
+  "neutron.missile_nest.locked": "Target locked at %s, %s, %s",
+  "neutron.missile_nest.no_target_seen": "No block in sight to lock onto",
+  "neutron.missile_nest.target_too_near": "Target is too close to the nest",
+  "neutron.missile_nest.target_too_far": "Target is out of range",
+  "neutron.missile_nest.target_out_of_range": "Locked target is out of range",
+  "neutron.missile_nest.no_target": "No target locked: crouch-use the nest, look at a block, then stand up",
+  "neutron.missile_nest.reloading": "Nest is cycling",
+  "neutron.missile_nest.aboard": "This ground nest does not fire aboard a ship yet",
+  "neutron.missile_nest.refused": "Target unreachable or launch refused",
+  "block.neutron.bare_blue_light_band": "Bare Blue Light Band",
+  "block.neutron.round_rim": "Round Rim",
+  "block.neutron.round_steps": "Round Steps",
+  "block.neutron.round_foot": "Round Foot"
 }
