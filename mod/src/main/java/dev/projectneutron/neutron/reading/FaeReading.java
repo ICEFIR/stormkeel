@@ -1,8 +1,6 @@
 package dev.projectneutron.neutron.reading;
 
 import dev.projectneutron.neutron.Neutron;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import net.minecraft.core.registries.Registries;
@@ -28,7 +26,6 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class FaeReading {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(Neutron.MOD_ID);
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(Neutron.MOD_ID);
-    private static final List<DeferredBlock<? extends Block>> ALL = new ArrayList<>();
 
     public static final DeferredBlock<FaeBookshelfBlock> BOOKSHELF = add("fae_bookshelf", FaeBookshelfBlock::new, SoundType.CHISELED_BOOKSHELF, 1.5f, 0);
     public static final DeferredBlock<FaeBenchBlock> BENCH = add("fae_bench", FaeBenchBlock::new, SoundType.CALCITE, 1, 0);
@@ -64,7 +61,7 @@ public final class FaeReading {
         ResourceKey<?> tab = ResourceKey.create(Registries.CREATIVE_MODE_TAB, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "building"));
         modEventBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey().equals(tab)) {
-                ALL.forEach(event::accept);
+                ITEMS.getEntries().forEach(item -> event.accept(item.get()));
             }
         });
     }
@@ -72,7 +69,6 @@ public final class FaeReading {
     private static <B extends Block> DeferredBlock<B> add(String id, Function<Properties, B> make, SoundType sound, float strength, int light) {
         DeferredBlock<B> block = BLOCKS.register(id, () -> make.apply(Properties.of().mapColor(MapColor.QUARTZ).sound(sound).strength(strength).noOcclusion().lightLevel(state -> light)));
         ITEMS.registerSimpleBlockItem(block);
-        ALL.add(block);
         return block;
     }
 }
