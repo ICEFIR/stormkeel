@@ -52,7 +52,7 @@ FURNITURE: dict[str, Piece] = {
     "neutron:wood_carving": FLAT._replace(states={"carving": ("ship", "names", "tally"), "facing": (*SIDES, "up", "down")} | DRY),
     "neutron:kettle": Piece({"facing": SIDES, "sunk": ("0", "1", "2")} | DRY, (((3, 13), (3, 13), (0, 12)),), "floor", "iron_black", False),
     "neutron:mugs": Piece({"facing": SIDES, "mugs": ("1", "2", "3"), "sunk": ("0", "1", "2")} | DRY, (((1, 15), (1, 15), (0, 7)),), "floor", "hoop", False),
-    "neutron:fae_bookshelf": Piece({"facing": SIDES, "top": ("true", "false"), "closed": NO} | ROW | {f"slot_{n}_occupied": NO for n in range(6)}, ((ALL, (5, 16), ALL),), tile="ceramic"),
+    "neutron:fae_bookshelf": Piece({"facing": SIDES, "top": ("true", "false"), "closed": NO, "used": ("false",)} | ROW | dict.fromkeys(("first", "second"), ("book", "empty", "crystal", "other")), ((ALL, (5, 16), ALL),), tile="ceramic"),
     "neutron:fae_bench": Piece({"facing": SIDES, "book": NO} | ROW | DRY, ((ALL, (0, 14), (0, 8)),), tile="ceramic"),
     "neutron:fae_table": Piece({"facing": SIDES, "book": NO} | ROW, ((ALL, ALL, (12, 15)),), tile="ceramic"),
     "neutron:fae_lectern": Piece({"facing": SIDES, "has_book": NO, "powered": ("false",)}, (((4, 12), (4, 12), (0, 14)), (ALL, (1, 14), (14, 16))), tile="ceramic"),

@@ -27,7 +27,6 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -86,7 +85,6 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -145,7 +143,6 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -204,7 +201,6 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -263,7 +259,6 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -322,7 +317,6 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -381,7 +375,7 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -439,11 +433,32 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_middle_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "false",
+        "right": "false",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_middle_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "false",
+        "right": "false"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_middle_lower_1_slate"
+          "model": "neutron:block/fae_reading/fae_books_middle_lower_1_0"
         },
         {
           "model": "neutron:block/fae_reading/fae_books_middle_lower_1_1"
@@ -497,7 +512,7 @@
         "facing": "north",
         "left": "false",
         "right": "false",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -549,6 +564,28 @@
           "model": "neutron:block/fae_reading/fae_books_middle_lower_2_3"
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "false",
+        "right": "false",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_middle_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "false",
+        "right": "false",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_middle_2"
+      }
     },
     {
       "when": {
@@ -589,7 +626,6 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -648,7 +684,6 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -707,7 +742,6 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -766,7 +800,6 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -825,7 +858,6 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -884,7 +916,6 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -943,7 +974,7 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -1001,11 +1032,32 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_right_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "false",
+        "right": "true",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_right_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "false",
+        "right": "true"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_right_lower_1_slate"
+          "model": "neutron:block/fae_reading/fae_books_right_lower_1_0"
         },
         {
           "model": "neutron:block/fae_reading/fae_books_right_lower_1_1"
@@ -1059,7 +1111,7 @@
         "facing": "north",
         "left": "false",
         "right": "true",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -1111,6 +1163,28 @@
           "model": "neutron:block/fae_reading/fae_books_right_lower_2_3"
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "false",
+        "right": "true",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_right_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "false",
+        "right": "true",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_right_2"
+      }
     },
     {
       "when": {
@@ -1151,7 +1225,6 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -1210,7 +1283,6 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -1269,7 +1341,6 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -1328,7 +1399,6 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -1387,7 +1457,6 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -1446,7 +1515,6 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -1505,7 +1573,7 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -1563,11 +1631,32 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_left_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "true",
+        "right": "false",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_left_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "true",
+        "right": "false"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_left_lower_1_slate"
+          "model": "neutron:block/fae_reading/fae_books_left_lower_1_0"
         },
         {
           "model": "neutron:block/fae_reading/fae_books_left_lower_1_1"
@@ -1621,7 +1710,7 @@
         "facing": "north",
         "left": "true",
         "right": "false",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -1673,6 +1762,28 @@
           "model": "neutron:block/fae_reading/fae_books_left_lower_2_3"
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "true",
+        "right": "false",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_left_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "true",
+        "right": "false",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_left_2"
+      }
     },
     {
       "when": {
@@ -1713,7 +1824,6 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -1772,7 +1882,6 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -1831,7 +1940,6 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -1890,7 +1998,6 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -1949,7 +2056,6 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -2008,7 +2114,6 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -2067,7 +2172,7 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -2125,11 +2230,32 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_alone_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "true",
+        "right": "true",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_alone_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "true",
+        "right": "true"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_alone_lower_1_slate"
+          "model": "neutron:block/fae_reading/fae_books_alone_lower_1_0"
         },
         {
           "model": "neutron:block/fae_reading/fae_books_alone_lower_1_1"
@@ -2183,7 +2309,7 @@
         "facing": "north",
         "left": "true",
         "right": "true",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -2235,6 +2361,28 @@
           "model": "neutron:block/fae_reading/fae_books_alone_lower_2_3"
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "true",
+        "right": "true",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_alone_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "left": "true",
+        "right": "true",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_alone_2"
+      }
     },
     {
       "when": {
@@ -2265,7 +2413,6 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -2340,7 +2487,6 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -2415,7 +2561,6 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -2490,7 +2635,6 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -2565,7 +2709,6 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -2640,7 +2783,6 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -2715,7 +2857,7 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -2789,11 +2931,34 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_middle_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "false",
+        "right": "false",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_middle_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "false",
+        "right": "false"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_middle_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_middle_lower_1_0",
           "y": 90
         },
         {
@@ -2863,7 +3028,7 @@
         "facing": "east",
         "left": "false",
         "right": "false",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -2931,6 +3096,30 @@
           "y": 90
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "false",
+        "right": "false",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_middle_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "false",
+        "right": "false",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_middle_2",
+        "y": 90
+      }
     },
     {
       "when": {
@@ -2974,7 +3163,6 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -3049,7 +3237,6 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -3124,7 +3311,6 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -3199,7 +3385,6 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -3274,7 +3459,6 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -3349,7 +3533,6 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -3424,7 +3607,7 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -3498,11 +3681,34 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_right_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "false",
+        "right": "true",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_right_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "false",
+        "right": "true"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_right_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_right_lower_1_0",
           "y": 90
         },
         {
@@ -3572,7 +3778,7 @@
         "facing": "east",
         "left": "false",
         "right": "true",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -3640,6 +3846,30 @@
           "y": 90
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "false",
+        "right": "true",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_right_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "false",
+        "right": "true",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_right_2",
+        "y": 90
+      }
     },
     {
       "when": {
@@ -3683,7 +3913,6 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -3758,7 +3987,6 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -3833,7 +4061,6 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -3908,7 +4135,6 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -3983,7 +4209,6 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -4058,7 +4283,6 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -4133,7 +4357,7 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -4207,11 +4431,34 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_left_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "true",
+        "right": "false",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_left_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "true",
+        "right": "false"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_left_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_left_lower_1_0",
           "y": 90
         },
         {
@@ -4281,7 +4528,7 @@
         "facing": "east",
         "left": "true",
         "right": "false",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -4349,6 +4596,30 @@
           "y": 90
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "true",
+        "right": "false",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_left_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "true",
+        "right": "false",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_left_2",
+        "y": 90
+      }
     },
     {
       "when": {
@@ -4392,7 +4663,6 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -4467,7 +4737,6 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -4542,7 +4811,6 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -4617,7 +4885,6 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -4692,7 +4959,6 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -4767,7 +5033,6 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -4842,7 +5107,7 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -4916,11 +5181,34 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_alone_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "true",
+        "right": "true",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_alone_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "true",
+        "right": "true"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_alone_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_alone_lower_1_0",
           "y": 90
         },
         {
@@ -4990,7 +5278,7 @@
         "facing": "east",
         "left": "true",
         "right": "true",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -5058,6 +5346,30 @@
           "y": 90
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "true",
+        "right": "true",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_alone_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "left": "true",
+        "right": "true",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_alone_2",
+        "y": 90
+      }
     },
     {
       "when": {
@@ -5088,7 +5400,6 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -5163,7 +5474,6 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -5238,7 +5548,6 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -5313,7 +5622,6 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -5388,7 +5696,6 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -5463,7 +5770,6 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -5538,7 +5844,7 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -5612,11 +5918,34 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_middle_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "false",
+        "right": "false",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_middle_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "false",
+        "right": "false"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_middle_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_middle_lower_1_0",
           "y": 180
         },
         {
@@ -5686,7 +6015,7 @@
         "facing": "south",
         "left": "false",
         "right": "false",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -5754,6 +6083,30 @@
           "y": 180
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "false",
+        "right": "false",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_middle_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "false",
+        "right": "false",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_middle_2",
+        "y": 180
+      }
     },
     {
       "when": {
@@ -5797,7 +6150,6 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -5872,7 +6224,6 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -5947,7 +6298,6 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -6022,7 +6372,6 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -6097,7 +6446,6 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -6172,7 +6520,6 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -6247,7 +6594,7 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -6321,11 +6668,34 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_right_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "false",
+        "right": "true",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_right_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "false",
+        "right": "true"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_right_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_right_lower_1_0",
           "y": 180
         },
         {
@@ -6395,7 +6765,7 @@
         "facing": "south",
         "left": "false",
         "right": "true",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -6463,6 +6833,30 @@
           "y": 180
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "false",
+        "right": "true",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_right_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "false",
+        "right": "true",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_right_2",
+        "y": 180
+      }
     },
     {
       "when": {
@@ -6506,7 +6900,6 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -6581,7 +6974,6 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -6656,7 +7048,6 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -6731,7 +7122,6 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -6806,7 +7196,6 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -6881,7 +7270,6 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -6956,7 +7344,7 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -7030,11 +7418,34 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_left_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "true",
+        "right": "false",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_left_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "true",
+        "right": "false"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_left_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_left_lower_1_0",
           "y": 180
         },
         {
@@ -7104,7 +7515,7 @@
         "facing": "south",
         "left": "true",
         "right": "false",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -7172,6 +7583,30 @@
           "y": 180
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "true",
+        "right": "false",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_left_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "true",
+        "right": "false",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_left_2",
+        "y": 180
+      }
     },
     {
       "when": {
@@ -7215,7 +7650,6 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -7290,7 +7724,6 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -7365,7 +7798,6 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -7440,7 +7872,6 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -7515,7 +7946,6 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -7590,7 +8020,6 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -7665,7 +8094,7 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -7739,11 +8168,34 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_alone_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "true",
+        "right": "true",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_alone_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "true",
+        "right": "true"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_alone_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_alone_lower_1_0",
           "y": 180
         },
         {
@@ -7813,7 +8265,7 @@
         "facing": "south",
         "left": "true",
         "right": "true",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -7881,6 +8333,30 @@
           "y": 180
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "true",
+        "right": "true",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_alone_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "left": "true",
+        "right": "true",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_alone_2",
+        "y": 180
+      }
     },
     {
       "when": {
@@ -7911,7 +8387,6 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -7986,7 +8461,6 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -8061,7 +8535,6 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -8136,7 +8609,6 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -8211,7 +8683,6 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -8286,7 +8757,6 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -8361,7 +8831,7 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -8435,11 +8905,34 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_middle_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "false",
+        "right": "false",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_middle_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "false",
+        "right": "false"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_middle_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_middle_lower_1_0",
           "y": 270
         },
         {
@@ -8509,7 +9002,7 @@
         "facing": "west",
         "left": "false",
         "right": "false",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -8577,6 +9070,30 @@
           "y": 270
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "false",
+        "right": "false",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_middle_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "false",
+        "right": "false",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_middle_2",
+        "y": 270
+      }
     },
     {
       "when": {
@@ -8620,7 +9137,6 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -8695,7 +9211,6 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -8770,7 +9285,6 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -8845,7 +9359,6 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -8920,7 +9433,6 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -8995,7 +9507,6 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -9070,7 +9581,7 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -9144,11 +9655,34 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_right_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "false",
+        "right": "true",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_right_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "false",
+        "right": "true"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_right_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_right_lower_1_0",
           "y": 270
         },
         {
@@ -9218,7 +9752,7 @@
         "facing": "west",
         "left": "false",
         "right": "true",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -9286,6 +9820,30 @@
           "y": 270
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "false",
+        "right": "true",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_right_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "false",
+        "right": "true",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_right_2",
+        "y": 270
+      }
     },
     {
       "when": {
@@ -9329,7 +9887,6 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -9404,7 +9961,6 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -9479,7 +10035,6 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -9554,7 +10109,6 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -9629,7 +10183,6 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -9704,7 +10257,6 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -9779,7 +10331,7 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -9853,11 +10405,34 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_left_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "true",
+        "right": "false",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_left_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "true",
+        "right": "false"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_left_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_left_lower_1_0",
           "y": 270
         },
         {
@@ -9927,7 +10502,7 @@
         "facing": "west",
         "left": "true",
         "right": "false",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -9995,6 +10570,30 @@
           "y": 270
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "true",
+        "right": "false",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_left_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "true",
+        "right": "false",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_left_2",
+        "y": 270
+      }
     },
     {
       "when": {
@@ -10038,7 +10637,6 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -10113,7 +10711,6 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "slot_0_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -10188,7 +10785,6 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -10263,7 +10859,6 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "slot_1_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -10338,7 +10933,6 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "false"
       },
       "apply": [
@@ -10413,7 +11007,6 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "slot_2_occupied": "true",
         "top": "true"
       },
       "apply": [
@@ -10488,7 +11081,7 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "slot_3_occupied": "true"
+        "first": "book"
       },
       "apply": [
         {
@@ -10562,11 +11155,34 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "slot_4_occupied": "true"
+        "first": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_alone_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "true",
+        "right": "true",
+        "first": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_alone_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "true",
+        "right": "true"
       },
       "apply": [
         {
-          "model": "neutron:block/fae_reading/fae_books_alone_lower_1_slate",
+          "model": "neutron:block/fae_reading/fae_books_alone_lower_1_0",
           "y": 270
         },
         {
@@ -10636,7 +11252,7 @@
         "facing": "west",
         "left": "true",
         "right": "true",
-        "slot_5_occupied": "true"
+        "second": "book"
       },
       "apply": [
         {
@@ -10704,6 +11320,30 @@
           "y": 270
         }
       ]
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "true",
+        "right": "true",
+        "second": "crystal"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_slate_alone_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "left": "true",
+        "right": "true",
+        "second": "other"
+      },
+      "apply": {
+        "model": "neutron:block/fae_reading/fae_casket_alone_2",
+        "y": 270
+      }
     }
   ]
 }

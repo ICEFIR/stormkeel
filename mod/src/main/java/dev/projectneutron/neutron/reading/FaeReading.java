@@ -4,15 +4,21 @@ import dev.projectneutron.neutron.Neutron;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour.Properties;
 import net.minecraft.world.level.material.MapColor;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.event.BlockEntityTypeAddBlocksEvent;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -35,13 +41,24 @@ public final class FaeReading {
     public static final DeferredBlock<LayerBlock> PALE_IVORY_LAYER = add("pale_ivory_layer", LayerBlock::new, SoundType.CALCITE, 0.5f, 0);
     public static final DeferredBlock<FaeChandelierBlock> CHANDELIER = add("fae_chandelier", FaeChandelierBlock::new, SoundType.AMETHYST, 0.5f, 15);
 
+    private static final DeferredRegister<BlockEntityType<?>> ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, Neutron.MOD_ID);
+    static final Supplier<BlockEntityType<FaeShelfEntity>> SHELF_ENTITY = ENTITIES.register("fae_bookshelf", () -> BlockEntityType.Builder.of(FaeShelfEntity::new, BOOKSHELF.get()).build(null));
+
+    /** All that a shelf takes. The first two also say how it looks there; anything else shows as a small box. */
+    public static final TagKey<Item> SHELF_THINGS = tag("shelf_things"), SHELF_BOOKS = tag("shelf_books"), SHELF_CRYSTALS = tag("shelf_crystals");
+
     private FaeReading() {}
+
+    private static TagKey<Item> tag(String name) {
+        return ItemTags.create(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, name));
+    }
 
     public static void register(IEventBus modEventBus) {
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
+        ENTITIES.register(modEventBus);
+        modEventBus.addListener((RegisterCapabilitiesEvent event) -> event.registerBlock(Capabilities.ItemHandler.BLOCK, (level, pos, state, entity, side) -> new ShelfItems(level, pos.immutable()), BOOKSHELF.get()));
         modEventBus.addListener((BlockEntityTypeAddBlocksEvent event) -> {
-            event.modify(BlockEntityType.CHISELED_BOOKSHELF, BOOKSHELF.get());
             event.modify(BlockEntityType.LECTERN, LECTERN.get());
         });
         ResourceKey<?> tab = ResourceKey.create(Registries.CREATIVE_MODE_TAB, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "building"));

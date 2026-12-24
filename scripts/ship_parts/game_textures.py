@@ -82,6 +82,7 @@ UNUSUAL: dict[str, dict[str, str]] = {f"minecraft:{k}": {"lit": "true"} for k in
 # States the game has but its files do not name, because they do not change a model or because code draws the block.
 _SIDEWAYS = {"north", "east", "south", "west"}
 UNNAMED = {"_leaves": {"distance": set("1234567"), "persistent": {"true", "false"}}, ":chest": {"facing": _SIDEWAYS}, "_bed": {"facing": _SIDEWAYS, "part": {"head", "foot"}},
+           ":fae_bookshelf": {place: {"empty", "book", "crystal", "other"} for place in ("first", "second")} | {"used": {"true", "false"}},
            "_oak_hanging_sign": {"rotation": {str(k) for k in range(16)}},
            **dict.fromkeys(("_conduit_half", "_band_half"), {way: {"down", "up", "north", "south", "west", "east"} for way in ("face", "side")} | {"corner": {"true", "false"}})}   # the client draws it
 MODELED = ("minecraft:lantern", "minecraft:chain")   # no flat texture fits their outline; they keep the painted colors

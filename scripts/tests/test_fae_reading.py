@@ -62,7 +62,7 @@ class FaeReadingTest(unittest.TestCase):
     def test_no_two_colours_share_a_plane(self) -> None:
         """Else the two flicker through each other."""
         shapes = {f"shelf {left} {right} {top}": reading.shell(left, right, top) for left, right in reading.OPEN for top in (False, True)}
-        shapes |= {f"{draw.__name__} {ends}": draw(*ends) for draw in (reading.bench, reading.table, reading.stair) for ends in reading.OPEN} | {f"lamp {wall}": reading.lamp(wall) for wall in (False, True)} | {"ring": reading.ring(True)}
+        shapes |= {f"{draw.__name__} {ends}": draw(*ends) for draw in (reading.bench, reading.table, reading.stair) for ends in reading.OPEN} | {f"lamp {wall}": reading.lamp(wall) for wall in (False, True)} | {f"casket {ends}": reading.casket(*ends, 0) for ends in reading.OPEN} | {"ring": reading.ring(True)}
         sides = {"left": (0, 0), "right": (0, 1), "down": (1, 0), "up": (1, 1), "front": (2, 0), "back": (2, 1)}
         for name, boxes in shapes.items():
             for a, b in itertools.combinations(boxes, 2):
@@ -75,12 +75,22 @@ class FaeReadingTest(unittest.TestCase):
 
     def test_every_state_of_the_shelf_is_drawn_once(self) -> None:
         parts = reading.files()[f"{ASSETS}/blockstates/fae_bookshelf.json"]["multipart"]
-        self.assertEqual(sum("closed" in p["when"] for p in parts), 4 * 3)
-        ends = [p["when"] for p in parts if not any(k == "closed" or k.startswith("slot") for k in p["when"])]
-        self.assertEqual(len({json.dumps(w, sort_keys=True) for w in ends}), 4 * 4 * 2)
-        for slot in range(6):
-            mine = [p["when"] for p in parts if f"slot_{slot}_occupied" in p["when"]]
-            self.assertEqual(len(mine), 4 * 4 * (2 if slot < 3 else 1))
+        fits = lambda when, state: all(state[k] == v for k, v in when.items())
+        names = lambda part: [use["model"] for use in (part["apply"] if isinstance(part["apply"], list) else [part["apply"]])]
+        sides = ("false", "true")
+        for left, right, top, closed, first, second in itertools.product(sides, sides, sides, sides, *[("empty", "book", "crystal", "other")] * 2):
+            state = dict(facing="north", left=left, right=right, top=top, closed=closed, first=first, second=second, used="false")
+            drawn = [names(p)[0].rpartition("/")[2] for p in parts if fits(p["when"], state)]
+            self.assertEqual(sum(n.startswith("fae_books_") for n in drawn), 4 + (first == "book") + (second == "book"), state)
+            self.assertEqual((sum(n.startswith("fae_slate") for n in drawn), sum(n.startswith("fae_casket") for n in drawn)), tuple((first == kind) + (second == kind) for kind in ("crystal", "other")), state)
+            self.assertEqual(sum(n.startswith("fae_bookshelf") for n in drawn), 1 + (top == closed == "true" and "true" in (left, right)), state)
+            self.assertEqual(len(drawn), len(set(drawn)), state)
+
+    def test_what_lies_in_an_open_place_stays_inside_it(self) -> None:
+        for (left, right), slot, draw in itertools.product(reading.OPEN, reading.PLACES, (reading.slate, reading.casket)):
+            low, high = reading.spans(left, right)[slot % 3]
+            for b in draw(left, right, slot % 3):
+                self.assertTrue(low <= b.x[0] < b.x[1] <= high and 2 <= b.y[0] < b.y[1] < 16 and b.z[1] <= 29, f"{draw.__name__} {slot}: {b}")
 
     def test_the_ring_is_whole_and_open_at_the_floor(self) -> None:
         left, right = (reading.ring(side) for side in (False, True))

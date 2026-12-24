@@ -21,6 +21,7 @@ SPRING, RISE = 10, 18    # of the arch in the uppermost shelf: where it leaves t
 TILT = {"origin": [8, 8, 8], "axis": "x", "angle": -22.5}   # of the lectern's top; the game lays its open book on just this slope
 BOOKS = 6
 NAMES = {"fae_bookshelf": "Fae Bookshelf", "fae_bench": "Fae Bench", "fae_table": "Fae Table", "fae_lectern": "Fae Lectern", "crystal_reading_lamp": "Crystal Reading Lamp", "fae_ring_door": "Fae Ring Door", "fae_stair": "Fae Stair", "fae_chandelier": "Fae Chandelier", "court_ivory_layer": "Court Ivory Layer", "pale_ivory_layer": "Pale Ivory Layer"}
+SHELF_TAGS = {"shelf_books": ["#minecraft:bookshelf_books"], "shelf_crystals": [f"{NS}:resonant_crystal"], "shelf_things": [f"#{NS}:shelf_books", f"#{NS}:shelf_crystals", "minecraft:clock", "minecraft:compass", "minecraft:spyglass"]}   # what one can put on a shelf; other mods add to the last, and to the first two for the look
 LAYERS = {"court_ivory": 16, "pale_ivory": 16}   # of which materials, and how many blocks their picture covers; pale ivory is for ceilings and is not shaded
 OPEN = tuple((left, right) for left in (False, True) for right in (False, True))
 
@@ -264,11 +265,17 @@ def _gem(x: float, y: float, z: float, by: float) -> list[Box]:
     return [Box("crystal", (x - r * by, x + r * by), (y + a * by, y + b * by), (z - r * by, z + r * by), "down") for r, a, b in ((3, 0, 9), (2, 9, 12), (1, 12, 14))]
 
 
-def slate(left: bool, right: bool, row: str, column: int) -> list[Box]:
-    """A place with a slate of light, a slim book at each side of it."""
-    (a, b), foot = spans(left, right)[column], 2 if row == "lower" else 18
-    middle = (a + b) / 2
-    return [Box("crystal", (middle - 2.2, middle + 2.2), (foot, foot + 8), (FRONT + 8, FRONT + 9), leans=True), *(Box("books", x, (foot, foot + high), (FRONT + 6, 29), "back down", ink) for x, high, ink in (((a + 0.3, a + 2.3), 9, 0), ((b - 2.3, b - 0.3), 8, 3)))]
+def slate(left: bool, right: bool, column: int) -> list[Box]:
+    """An open place of the lower row with a crystal: a slate of light that leans in it."""
+    middle = sum(spans(left, right)[column]) / 2
+    return [Box("crystal", (middle - 2.3, middle + 2.3), (2, 10), (FRONT + 8, FRONT + 9.5), leans=True)]
+
+
+def casket(left: bool, right: bool, column: int) -> list[Box]:
+    """An open place with anything else: a small ivory box with a gold lid."""
+    middle = sum(spans(left, right)[column]) / 2
+    across = lambda half: (middle - half, middle + half)
+    return [Box("ivory", across(2.8), (2, 7), (FRONT + 7, FRONT + 14), "up down"), Box("gold", across(3.2), (7, 8.5), (FRONT + 6.6, FRONT + 14.4)), Box("gold", across(0.8), (5, 7), (FRONT + 6.4, FRONT + 7), "up back")]
 
 
 ASIDE = {"middle": (0, 0), "left": (-16, FRONT), "right": (16, FRONT)}   # where a wall lamp hangs: in the middle of its block, or on the pillar at an end of the shelf behind it, which stands back
@@ -349,7 +356,7 @@ def _ends(left: bool, right: bool) -> str:
 
 
 LOOKS = 4    # of the books in one place
-SLATE = 4    # the place that holds a slate of light, in the first of the ways
+PLACES = {3: "first", 5: "second"}   # the two open ones, both in the lower row, where the arch leaves them their full height; the state says what they show
 TURNS = 16   # ways the six places of a shelf go together; the game rolls once for the whole block, so each place lists its looks in another order
 
 
@@ -357,7 +364,7 @@ def models() -> dict[str, Json]:
     out = {f"fae_bookshelf_{_ends(*e)}{'_top' * top}": model(shell(*e, top)) for e in OPEN for top in (False, True)}
     out |= {f"fae_bookshelf_{_ends(*e)}_closed": model(closed(*e)) for e in OPEN if any(e)}
     out |= {f"fae_books_{_ends(*e)}_{row}_{n}_{look}": model(books(*e, row, n, look)) for e in OPEN for row in ROWS for n in range(3) for look in range(LOOKS)}
-    out |= {f"fae_books_{_ends(*e)}_lower_{SLATE % 3}_slate": model(slate(*e, "lower", SLATE % 3)) for e in OPEN}
+    out |= {f"fae_{draw.__name__}_{_ends(*e)}_{slot % 3}": model(draw(*e, slot % 3)) for draw in (slate, casket) for e in OPEN for slot in PLACES}
     out |= {f"{name}_{_ends(*e)}": model(draw(*e)) for name, draw in (("fae_bench", bench), ("fae_table", table), ("fae_stair", stair), ("fae_chandelier", chandelier)) for e in OPEN}
     out |= {f"fae_ring_door_{side}": model(ring(side == "right")) for side in ("left", "right")}
     return out | {"fae_bench_book": model(tome(16)), "fae_table_book": model(tome(29)), "fae_lectern": model(lectern()), "crystal_reading_lamp": model(lamp(False)), **{f"crystal_reading_lamp_wall_{aside}": model(lamp(True, aside)) for aside in ASIDE}}
@@ -379,9 +386,14 @@ def _shelf_state() -> Json:
             parts += [{"when": ends | {"top": _yes(top)}, "apply": _use(f"fae_bookshelf_{_ends(left, right)}{'_top' * top}", y)} for top in (False, True)]
             parts += [] if not (left or right) else [{"when": ends | {"top": "true", "closed": "true"}, "apply": _use(f"fae_bookshelf_{_ends(left, right)}_closed", y)}]
             for slot in range(BOOKS):
-                for row, top in ((("upper", False), ("arch", True)) if slot < 3 else (("lower", None),)):
-                    when = ends | {f"slot_{slot}_occupied": "true"} | ({} if top is None else {"top": _yes(top)})
-                    parts.append({"when": when, "apply": [_use(f"fae_books_{_ends(left, right)}_{row}_{slot % 3}_{"slate" if turn == 0 and slot == SLATE else (turn + slot * (1 + turn // LOOKS)) % LOOKS}", y) for turn in range(TURNS)]})
+                looks = lambda row: [_use(f"fae_books_{_ends(left, right)}_{row}_{slot % 3}_{(turn + slot * (1 + turn // LOOKS)) % LOOKS}", y) for turn in range(TURNS)]
+                if slot < 3:
+                    parts += [{"when": ends | {"top": _yes(top)}, "apply": looks(row)} for row, top in (("upper", False), ("arch", True))]
+                elif slot not in PLACES:
+                    parts.append({"when": ends, "apply": looks("lower")})
+                else:
+                    parts.append({"when": ends | {PLACES[slot]: "book"}, "apply": looks("lower")})
+                    parts += [{"when": ends | {PLACES[slot]: shown}, "apply": _use(f"fae_{name}_{_ends(left, right)}_{slot % 3}", y)} for shown, name in (("crystal", "slate"), ("other", "casket"))]
     return {"multipart": parts}
 
 
@@ -432,6 +444,7 @@ def files() -> dict[str, Json]:
                "fae_ring_door": _shaped(("GGG", "GCG", "G G"), "fae_ring_door", 2, G="minecraft:gold_block", C=f"{NS}:crystal_panel"),
                "fae_chandelier": _shaped((" G ", "GCG", "CNC"), "fae_chandelier", 1, G="minecraft:gold_ingot", N=nugget, C=f"{NS}:crystal_panel"),
                "fae_stair": _shaped(("N I", "NII", "III"), "fae_stair", 4, N=nugget, I=f"{NS}:court_ivory")}
+    out |= {f"{data}/tags/item/{name}.json": {"values": values} for name, values in SHELF_TAGS.items()}
     for of, wide in LAYERS.items():
         name = f"{of}_layer"
         out |= {f"{assets}/models/block/fae_reading/{name}{'_top' * top}.json": _layer(of, wide, top) for top in (False, True)}
