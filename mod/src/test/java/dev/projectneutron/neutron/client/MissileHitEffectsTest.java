@@ -158,7 +158,7 @@ class MissileHitEffectsTest {
         // A Sable ship stored in a plot 20M blocks away, drawn at world (40, 64, 0) rotated 90 deg around Y.
         Vector3d plotCenter = new Vector3d(20_000_000.0, 64.0, 20_000_000.0);
         Pose3d rotatedShip = new Pose3d(
-            new Vector3d(40.0 - plotCenter.x, 0.0, -plotCenter.z),
+            new Vector3d(40.0, 64.0, 0.0),
             new Quaterniond().rotateY(Math.toRadians(90.0)),
             plotCenter,
             new Vector3d(1.0)

@@ -409,8 +409,9 @@ public final class SubLevelAdapter {
         }
         Vec3 rawPoint = hit.getLocation();
         Vec3 rawNormal = Vec3.atLowerCornerOf(hit.getDirection().getNormal());
-        SubLevel ship = SableCompanion.INSTANCE.getContaining(level, hit.getBlockPos());
-        return ship == null ? new WorldHit(rawPoint, rawNormal) : transformHit(poseNow(ship), rawPoint, rawNormal);
+        return SableCompanion.INSTANCE.getContaining(level, hit.getBlockPos()) instanceof SubLevel ship
+            ? transformHit(poseNow(ship), rawPoint, rawNormal)
+            : new WorldHit(rawPoint, rawNormal);
     }
 
     /** Projects a plot-space hit point and block face normal into world space using {@code pose}. */
