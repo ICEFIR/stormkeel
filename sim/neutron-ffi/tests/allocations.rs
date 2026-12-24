@@ -76,6 +76,7 @@ fn a_warm_tick_through_the_bridge_allocates_nothing() {
             &mut input,
             &[3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0, 0.5, 1.0],
         );
+        input.extend_from_slice(&[0; 48]);
     }
     let mut out = vec![0; RESULT_BYTES];
     for _ in 0..50 {
