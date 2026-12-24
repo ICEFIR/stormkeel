@@ -6,6 +6,7 @@
     "neutron:viscous_turbine",
     "neutron:emp_turret_base",
     "neutron:deck_gun",
+    "neutron:missile_nest",
     "neutron:accelerator_breech",
     "neutron:accelerator_coil",
     "neutron:neutron_crystal_block"

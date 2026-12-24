@@ -183,21 +183,6 @@ class FactionBlockTiles(unittest.TestCase):
                     self.assertTrue(not same or name.endswith("_glow") or name in ("hearth_window", "brass_window") and len(same) < len(rim) / 2, f"the edge has a gap at {same[:3]}")
                 self.assertEqual([], [p for p in wall if self._depth(p, wall, near) > 13 * n // 16 and wall[p] != middle[p[1] % n][p[0] % n]][:3], "a mark lies far inside")
 
-    def test_a_plate_of_a_gun_has_one_bolt_in_each_corner_and_a_slope_one_at_each_end(self) -> None:
-        base = fb.GUN_METALS["dark_iron"]
-        glint = fb.rgba(tuple(1.69 * c for c in base))
-        def bolts(wide: int, high: int, bits: int = 15) -> list[tuple[int, int]]:
-            found = []
-            for x in range(wide):
-                for y in range(high):
-                    k = sum(1 << i for i, on in enumerate((y > 0, x < wide - 1, y < high - 1, x > 0)) if on)
-                    px = fb.gun_plate((k & bits) | 0b11110000, base).pixels()
-                    found += [(16 * x + i, 16 * y + j) for j in range(15) for i in range(15) if px[j][i] == px[j][i + 1] == px[j + 1][i] == glint]
-            return found
-        self.assertEqual([(7, 7)], bolts(1, 1))
-        self.assertEqual([(6, 7), (55, 7)], bolts(4, 1))
-        self.assertEqual([(6, 6), (6, 39), (39, 6), (39, 39)], bolts(3, 3))
-
     @staticmethod
     def _depth(p: tuple[int, int], wall: dict[tuple[int, int], object], near: list[tuple[int, int]]) -> int:
         return next(d for d in range(1, 99) if any((p[0] + d * dx, p[1] + d * dy) not in wall for dx, dy in near)) - 1
@@ -366,6 +351,7 @@ class BuildingBlocks(unittest.TestCase):
     def test_fittings_are_closed_solids_within_their_block(self) -> None:
         """Every edge of every solid is walked once each way, so no face is missing or inside out."""
         for name, parts in bb.block_meshes.FITTINGS.items():
+            low = bb.block_meshes.DIP if name in bb.block_meshes.ROUND else 0   # they go down into the water
             for part, mesh in parts.items():
                 for i, solid in enumerate(mesh.solids):
                     with self.subTest(name, part=part, solid=i):
@@ -379,7 +365,7 @@ class BuildingBlocks(unittest.TestCase):
                                 size += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
                         self.assertTrue(all(n == 1 and edges.get((b, a)) == 1 for (a, b), n in edges.items()))
                         self.assertGreater(size, 0)
-                        self.assertTrue(all(-8 <= x <= 8 and 0 <= y <= 16 and -8 <= z <= 8 for face in solid for x, y, z in face.corners))
+                        self.assertTrue(all(-8 <= x <= 8 and low <= y <= 16 and -8 <= z <= 8 for face in solid for x, y, z in face.corners))
 
     def test_the_gun_shell_is_light_along_every_outer_edge(self) -> None:
         """The last column of its textures is the light one, so on each side face it must lie where the face ends away from the axis; and four quarters are one round body."""
@@ -455,7 +441,7 @@ class BuildingBlocks(unittest.TestCase):
         for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
         pond = {name for name, (module, _) in gen.WATER.items() if module == "still_water"}   # a liquid, not a building block: see test_still_water
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE), used)
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""

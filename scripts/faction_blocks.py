@@ -16,6 +16,8 @@ import functools
 import math
 from typing import NamedTuple
 
+import pearl_tile
+
 RGB = tuple[float, float, float]
 RGBA = tuple[int, int, int, int]
 N = 16   # pixels along a side, where a tile does not say otherwise
@@ -759,9 +761,13 @@ def light_band() -> Tile:
 BLUE_BAND = ((0.21, 0.28, 0.39), (0.20, 0.33, 0.47), (0.19, 0.39, 0.55), (0.18, 0.45, 0.62), (0.18, 0.51, 0.69), (0.19, 0.58, 0.76))
 
 
-def blue_light_band(level: int) -> Tile:
+# The gold one: the lamps behind windows of a feast, a little darker than white light, so that it stays gold beside the blue.
+GOLD_BAND = ((0.34, 0.29, 0.22), (0.45, 0.36, 0.22), (0.57, 0.44, 0.23), (0.69, 0.52, 0.24), (0.81, 0.60, 0.26), (0.92, 0.69, 0.30))
+
+
+def colored_light_band(color: tuple[float, float, float]) -> Tile:
     """Even light: no dashes, which would read as the marking of a road."""
-    return Tile(Grid("d").rows(), {"d": rgba(BLUE_BAND[level])})
+    return Tile(Grid("d").rows(), {"d": rgba(color)})
 
 
 def night_blue() -> Tile:
@@ -1241,52 +1247,6 @@ def bolted(joined: int, base) -> Tile:
     return _drawn(px)
 
 
-def gun_plate(joined: int, base) -> Tile:
-    """A heavy plate of an old dwarven gun: a worn rim, a groove cut round it, and a bolt in each corner. A plate one block wide has one bolt at
-    each end, in the middle of its width; the slopes between the flat sides of a barrel are such plates."""
-    tone = lambda k: rgba(tuple(k * c for c in base))
-    rows = _forged_field()
-    out = [[tone({"b": 0.94, "d": 1.07}.get(k, 1.0)) for k in row] for row in rows]
-    for y in range(N):
-        for x in range(N):
-            depth, side = _edge(joined, x, y)
-            along = x if side in ("up", "down") else y
-            if depth == 0:
-                out[y][x] = tone({"up": 1.58 if along in (1, 2, 3, 4, 5, 12) else 1.34, "left": 1.58 if along < 11 else 1.12, "right": 0.80, "down": 0.58}[side])
-            elif depth == 1:
-                out[y][x] = tone({"up": 1.12, "left": 1.0, "right": 1.0, "down": 0.80}[side])
-            elif depth < 5:
-                out[y][x] = tone((1.0, 0.65, 1.27)[depth - 2])
-    ends = lambda low, high: [i for i in ((7,) if not joined >> low & 1 and not joined >> high & 1 else (6,) if not joined >> low & 1 else (7,) if not joined >> high & 1 else ())]
-    for x in ends(3, 1):
-        for y in ends(0, 2):
-            for i, k in enumerate((1.69, 1.69, 1.69, 1.69, 1.30, 0.49, 1.45, 0.45, 0.45)):
-                out[y + i // 3][x + i % 3] = tone(k)
-    return _drawn(out)
-
-
-HALVED = ("dark_iron", "worn_iron")   # gun metals that also come as slabs
-
-
-def gun_edge(base) -> Tile:
-    """The thin sides of half a plate: two strips one above the other, each lit along its upper edge and dark along its lower one."""
-    tone = lambda k: rgba(tuple(k * c for c in base))
-    rows = _forged_field()
-    middle = lambda x, y: {"b": 0.94, "d": 1.07}.get(rows[y][x], 1.0)
-    return _drawn([[tone({0: 1.34, 1: 1.12, 6: 0.80, 7: 0.58}.get(y % 8) or middle(x, y)) for x in range(N)] for y in range(N)])
-
-
-def gun_slope_end(base) -> Tile:
-    """The same plate as a triangle, which closes a slope: its back is on the left, its foot below."""
-    tone = lambda k: rgba(tuple(k * c for c in base))
-    out = [[tone(1.0)] * N for _ in range(N)]
-    for y in range(N):
-        for x in range(N):
-            depth, side = min(((y - x) * 5 // 7, "up"), (x, "left"), (N - 1 - y, "down"))
-            out[y][x] = tone({"up": 1.34, "left": 1.12, "down": 0.58}[side] if depth <= 0 else 0.65 if depth == 3 else 1.0)
-    return _drawn(out)
-
-
 def strake(butt: bool, base, upright: bool = False) -> Tile:
     """One block of a long plank on a hull or a wall. Nothing is joined: its ends are open, and where a plank ends stands a `butt`."""
     inks = _metal_inks(base, (0.58, 0.86, 1.0, 1.08, 1.34))
@@ -1349,7 +1309,6 @@ def cog_crest(row: int, column: int, temper: str = "blue") -> Tile:
 
 
 HOOP_STEEL = tuple(0.82 * c for c in STEEL)
-GUN_METALS = {"dark_iron": (0.208, 0.183, 0.163), "dark_bronze": (0.298, 0.206, 0.118), "worn_iron": (0.252, 0.226, 0.203), "old_bronze": (0.235, 0.165, 0.110)}
 STRAKES = {"brass_strake": BASE["brass"], "dark_brass_strake": BASE["dark_brass"], "steel_strake": tuple(1.06 * c for c in STEEL)}
 
 
@@ -1403,9 +1362,6 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "dark_iron_ladder": dark_iron_ladder,
         "tool_board": tool_board,
         "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)),
-        **{name: (lambda base=base: gun_plate(0, base)) for name, base in GUN_METALS.items()},
-        **{f"{name}_edge": (lambda base=GUN_METALS[name]: gun_edge(base)) for name in HALVED},
-        **{f"{name}_slope_end": (lambda base=base: gun_slope_end(base)) for name, base in GUN_METALS.items()},
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         **{f"chalk_marks_{k}": (lambda k=k: chalk_marks(k)) for k in range(3)},
         **{f"wood_carving_{what}": (lambda what=what: wood_carving(what)) for what in CARVINGS},
@@ -1449,9 +1405,11 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "pearl_ladder": pearl_ladder,
         "white_ceramic": white_ceramic,
         **{f"crystal_panel_{t}": (lambda t=t: crystal_panel_hot(t)) for t in ("amber", "gold")},
+        "pearl_plain": lambda: Tile(Grid("p").rows(), {"p": rgba((0.886, 0.906, 0.961))}),   # as the pearl looks from afar
+        "pearl_tiles_plain": lambda: Tile(Grid("p").rows(), {"p": rgba(pearl_tile.GREY)}),   # and the grey pearl of a floor, without its joints
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")},
         **{f"conduit_{part}_{k}": (lambda k=k, part=part: conduit(k, part == "heart")) for part in ("crystal", "heart") for k in range(4)},
-        **{f"blue_light_band_{k}": (lambda k=k: blue_light_band(k)) for k in range(6)},
+        **{f"{name}_light_band_{k}": (lambda color=color: colored_light_band(color)) for name, band in (("blue", BLUE_BAND), ("gold", GOLD_BAND)) for k, color in enumerate(band)},
         **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
         **{f"gallery_window_{k}{v and '_'}{v}{end}": (lambda k=k, v=v, end=end: gallery_window(k, v, bool(end))) for k in ("white", "blue", "amber") for v in ("", "left", "right", "bright") for end in ("", "_lights")},
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
@@ -1514,7 +1472,6 @@ JOINED: dict[str, Callable[[int], Tile]] = {
     **{f"petal_glass_{t}{end}": (lambda k, t=t, end=end: petal_glass_joined(t, bool(end), k)) for t in PETAL for end in ("", "_glint")},
     **{f"crystal_panel{end}": (lambda k, end=end: crystal_panel_joined(shipped_tile(f"crystal_panel{end}"), k)) for end in ("", "_off", "_amber", "_gold")},
     **{f"forged_steel_{t}": (lambda k, t=t: forged_steel(k, t)) for t in TEMPER},
-    **{name: (lambda k, base=base: gun_plate(k, base)) for name, base in GUN_METALS.items()},
 }
 
 
