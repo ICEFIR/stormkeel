@@ -44,6 +44,7 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -367,10 +368,16 @@ public final class DeepLavaGameTests {
         return laid == InteractionResult.PASS ? lids.use(player.level(), player, InteractionHand.MAIN_HAND).getResult() : laid;
     }
 
+    /** The block or liquid that a player looks at. */
+    private static BlockPos seen(Player player) {
+        Vec3 eye = player.getEyePosition();
+        return player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange())), ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, player)).getBlockPos();
+    }
+
     /** On the ground and aboard: one walks along an open gutter, looks at the lava ahead and lays a lid over it; the lava runs on under them to the end. */
     private static void closesLidByLid(GameTestHelper helper, boolean aboard) {
         ServerLevel level = helper.getLevel();
-        List<BlockPos> cells = way(new BlockPos(2, 40, 2), "eeeeeeee");
+        List<BlockPos> cells = way(new BlockPos(2, aboard ? 3 : 40, 2), "eeeeeeee");   // the ship falls only a little and lies on the ground: one that falls fast is somewhere else by the time of the click
         cut(helper, cells);
         cells.forEach(cell -> helper.setBlock(cell.above(), Blocks.AIR));
         BlockState lid = BuildingBlocks.HEAT_GLASS_LID.get().defaultBlockState();
@@ -384,9 +391,9 @@ public final class DeepLavaGameTests {
         var steps = helper.startSequence().thenExecuteAfter(REST, () -> {
             if (aboard) {
                 BlockPos low = dock.offset(-1, -1, -1), high = dock.offset(cells.size(), 1, 1);
-                body[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).filter(at -> !level.getBlockState(at).isAir()).toList(), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ()));
+                body[0] = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, dock, BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).filter(at -> !level.getBlockState(at).isAir()).toList(), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
             }
-        });
+        }).thenExecuteAfter(2 * REST, () -> {});
         for (int i = 1; i < cells.size(); i++) {
             int step = i;
             steps.thenWaitUntil(() -> {
@@ -396,16 +403,13 @@ public final class DeepLavaGameTests {
                 BlockPos lava = home.get().east(step);
                 Vec3 at = Vec3.atBottomCenterOf(lava).add(0, 0.1, 0);
                 InteractionResult laid = clickLid(player, world.apply(at.add(-1, 2.3, 0)), world.apply(at), step % 2 == 0);
-                helper.assertTrue(laid.consumesAction() && level.getBlockState(lava.above()).is(lid.getBlock()), "over block " + step + " stands " + level.getBlockState(lava.above()) + ", the click gave " + laid);
+                helper.assertTrue(laid.consumesAction() && level.getBlockState(lava.above()).is(lid.getBlock()), "over block " + step + " stands " + level.getBlockState(lava.above()) + ", the click gave " + laid + "; one looked at " + seen(player).subtract(home.get()) + ", seen from there");
                 helper.assertTrue(level.getFluidState(lava).getType() instanceof DeepLava && player.getMainHandItem().getCount() == 20 - step, "one lid, and none into the lava itself");
             });
         }
         steps.thenExecuteAfter(4 * REST, () -> {
             FluidState last = level.getFluidState(home.get().east(cells.size() - 1));
             helper.assertTrue(last.getType() instanceof DeepLava && last.getValue(DeepLava.RUN) == cells.size() - 1, "closed, it is one gutter to its end, not " + last);
-            if (aboard) {   // the ship goes, as another test would take it along
-                BlockPos.betweenClosed(home.get().offset(-1, -1, -1), home.get().offset(cells.size(), 1, 1)).forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
-            }
         }).thenSucceed();
     }
 
@@ -464,6 +468,7 @@ public final class DeepLavaGameTests {
             }
         }
         cut(helper, List.copyOf(all));
+        int turn = 5 * 4 * all.size();   // whoever reaches the limit ends its turn: it looks for itself and its four neighbours, at four sides of every block
         int[] most = new int[1];
         long[] time = {System.nanoTime(), 0};   // when the last tick was, and the longest since the spring was closed
         helper.onEachTick(() -> {
@@ -475,14 +480,14 @@ public final class DeepLavaGameTests {
         });
         helper.startSequence().thenWaitUntil(() -> all.forEach(cell -> lava(helper, cell))).thenExecute(() -> {
             Neutron.LOGGER.info("deep lava, a large field fills: at most {} blocks looked at in a tick, the longest tick took {} ms", most[0], time[1] / 1_000_000);
-            helper.assertTrue(most[0] < 2 * DeepLava.LOOKS, "while it fills a tick looked at " + most[0] + " blocks");
+            helper.assertTrue(most[0] < DeepLava.LOOKS + turn, "while it fills a tick looked at " + most[0] + " blocks");
             most[0] = 0;
             time[1] = 0;
             helper.setBlock(middle, Blocks.STONE);
         }).thenWaitUntil(() -> all.stream().filter(cell -> !cell.equals(middle)).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "it should drain, also at " + cell))).thenExecute(() -> {
             Neutron.LOGGER.info("deep lava, a large field drains: at most {} blocks looked at in a tick, the longest tick took {} ms", most[0], time[1] / 1_000_000);
             helper.assertTrue(most[0] >= DeepLava.LOOKS, "the field should reach the limit, or it proves nothing: " + most[0]);
-            helper.assertTrue(most[0] < 2 * DeepLava.LOOKS, "a tick looked at " + most[0] + " blocks");
+            helper.assertTrue(most[0] < DeepLava.LOOKS + turn, "a tick looked at " + most[0] + " blocks");
         }).thenSucceed();
     }
 

@@ -49,9 +49,9 @@ public abstract class DeepLava extends LavaFluid {
 
     /**
      * So many blocks may the deep lava of one dimension look at in one tick while it follows its gutters; whatever has its turn after that comes first in the
-     * next tick. A hall never comes near it, a very large field only drains more slowly. The block that reaches it still ends its own turn.
+     * next tick. That is about a tenth of the time a tick has. A hall never comes near it, a very large field only drains more slowly. The block that reaches it still ends its own turn.
      */
-    public static final int LOOKS = 32768;
+    public static final int LOOKS = 8192;
     /** Ticks after which lava asks again if a way led into ground that is not loaded. */
     private static final int ASK_AGAIN = 100;
     private static final int NONE = REACH + 1;
