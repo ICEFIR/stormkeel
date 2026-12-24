@@ -110,6 +110,7 @@ class RoomLight(unittest.TestCase):
             "foot",
             "forge_frame",
             "framed",
+            "glimmer",
             "glass_floor",
             "heat",
             "heat_glass",
@@ -131,6 +132,11 @@ class RoomLight(unittest.TestCase):
             if "block" in m.shapes:
                 self.assertEqual("cube" if m.cube in full and not m.clear else "", _family(f"neutron:{m.id}").replace("line", ""), m.id)
                 self.assertEqual(m.cube in full and m.clear, f"neutron:{m.id}" in CLEAR, m.id)
+
+    def test_light_passes_a_window_of_create(self) -> None:
+        wall = {(3, 0, z): "create:dark_oak_window" for z in range(3)}
+        light = spread(corridor() | wall, self.ROOM)
+        self.assertEqual([15 - x for x in range(15)], [light[x, 0, 0] for x in range(15)])
 
     def test_what_is_not_known_is_named_wherever_it_matters(self) -> None:
         far = lambda x: corridor() | {(x, 0, 1): "create:mystery", (x, 0, 0): "neutron:sky_ribbon"}

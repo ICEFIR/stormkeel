@@ -408,5 +408,9 @@
   "block.neutron.crystal_chain": "Crystal Chain",
   "block.neutron.studded_steel_chain": "Studded Steel Chain",
   "neutron.configuration.shieldShake": "Shaking on shield hits",
-  "neutron.configuration.shieldShake.tooltip": "Whether the view shakes for a moment when the shield round you takes a heavy blow. How much follows Minecraft's setting for distortion effects."
+  "neutron.configuration.shieldShake.tooltip": "Whether the view shakes for a moment when the shield round you takes a heavy blow. How much follows Minecraft's setting for distortion effects.",
+  "block.neutron.firelit_holdstone": "Firelit Holdstone",
+  "block.neutron.firelit_holdstone_bricks": "Firelit Holdstone Bricks",
+  "block.neutron.emberlit_holdstone": "Emberlit Holdstone",
+  "block.neutron.emberlit_holdstone_bricks": "Emberlit Holdstone Bricks"
 }
