@@ -342,8 +342,8 @@ def clearglass(joined: int) -> Tile:
 
 
 # A winding by its five steps, off, rising and at the shot: the blue at both edges, and the middle.
-WINDING = (((0.045, 0.08, 0.13), (0.085, 0.135, 0.20)), ((0.035, 0.14, 0.29), (0.08, 0.27, 0.46)), ((0.04, 0.24, 0.52), (0.14, 0.50, 0.80)),
-           ((0.05, 0.34, 0.80), (0.52, 0.86, 1.0)), ((0.06, 0.44, 1.0), (1.0, 1.0, 1.0)))
+WINDING = (((0.082, 0.188, 0.29), (0.184, 0.345, 0.486)), ((0.071, 0.255, 0.447), (0.184, 0.498, 0.741)), ((0.059, 0.345, 0.667), (0.243, 0.69, 0.949)),
+           ((0.059, 0.439, 0.91), (0.541, 0.886, 0.988)), ((0.173, 0.62, 1.0), (0.965, 0.992, 1.0)))
 WIRE = 4   # pixels from one wire to the next
 
 
@@ -355,7 +355,7 @@ def gun_coil_winding(glow: int) -> Tile:
     for x in range(16):
         heat = min(1.0, max(0.0, (x - 5.5) / 6.5))
         heat = heat * heat * (3 - 2 * heat)
-        for row, (cooler, shade) in enumerate(((0.0, 1.0), (0.0, 1.0), (0.12, 0.94), (0.55, 0.70))):   # a round wire, and the gap to the next
+        for row, (cooler, shade) in enumerate(((0.0, 1.0), (0.0, 1.0), (0.12, 0.94), (0.45, 0.70 + 0.04 * glow))):   # a round wire, and the gap to the next, which light fills
             ink = chr(0x100 + 4 * x + row)
             h = heat * (1 - cooler)
             inks[ink] = rgba(tuple(shade * (a + (b - a) * h) for a, b in zip(edge, middle)))
