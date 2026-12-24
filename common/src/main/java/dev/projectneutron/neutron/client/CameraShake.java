@@ -8,7 +8,7 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The blow of a great shot in the view of whoever stands near. It moves the picture alone, never where one aims, and obeys the setting for distortion effects. */
+/** The blow of a great shot in the view of whoever stands near, or behind a shield that is hit. It moves the picture alone, never where one aims, and obeys the setting for distortion effects. */
 final class CameraShake {
     /** Degrees right beside a shot of strength 1, and the blocks after which half of that is left. */
     private static final double MOST = 1.6, HALF = 30.0;
@@ -24,7 +24,10 @@ final class CameraShake {
 
     /** @param late ticks until it arrives, together with the sound */
     static void add(float strength, double distance, int late) {
-        double degrees = degrees(strength, distance);
+        arrives(degrees(strength, distance), late);
+    }
+
+    static void arrives(double degrees, int late) {
         if (degrees > NOTHING) {
             COMING.add(new Blow(ticks + late, degrees));
         }

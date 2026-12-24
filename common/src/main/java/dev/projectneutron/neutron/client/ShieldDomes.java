@@ -77,7 +77,6 @@ final class ShieldDomes {
         float now = now();
         if (payload.reset()) {
             SHOWN.clear();
-            ShieldBlows.forget();
         }
         payload.gone().forEach(SHOWN::remove);
         for (Dome dome : payload.placed()) {
@@ -100,10 +99,10 @@ final class ShieldDomes {
                     continue; // of a body that it does not have any more
                 }
                 shown.look.sheets.hit(hit, body.sheets(), now);
-                ShieldBlows.felt(shown.dome, hit.place(body.sheets()), hit.blow(), now);
+                ShieldBlows.felt(shown.dome, hit.place(body.sheets()), hit.blow());
             } else {
                 shown.look.hit(new Vector3f(hit.x(), hit.y(), hit.z()), hit.blow(), hit.broke(), now);
-                ShieldBlows.felt(shown.dome, body.towards(new Vec3(hit.x(), hit.y(), hit.z())), hit.blow(), now);
+                ShieldBlows.felt(shown.dome, body.towards(new Vec3(hit.x(), hit.y(), hit.z())), hit.blow());
             }
         }
         for (NeutronShieldsPayload.Push push : payload.pushes()) {
@@ -126,7 +125,6 @@ final class ShieldDomes {
 
     static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         SHOWN.clear();
-        ShieldBlows.forget();
     }
 
     static void onRenderLevelStage(RenderLevelStageEvent event) {
