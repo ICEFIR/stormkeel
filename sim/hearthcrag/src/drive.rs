@@ -8,7 +8,7 @@ use glam::{DQuat, DVec3};
 
 use crate::body::{Body, Env, ShipMut};
 use crate::pilot::{Auto, Manner, Pilot, Wish};
-use crate::thrusters::{Envelope, Levers, Order, Seen, Thrusters, Wrench};
+use crate::thrusters::{Envelope, G, Levers, Order, Seen, Thrusters, Wrench};
 use crate::world::TICK;
 
 /// Radians per second at full wheel for a ship that turns faster by 1 rad/s² each second, and metres per second for one
@@ -19,7 +19,12 @@ const MOVES: f64 = 2.4;
 const CRUISES: f64 = 0.5;
 /// How much it matters to stay below a speed that the host allows: more than all but to stay level. Less would let levers at
 /// full ahead creep over it.
-const BOUND: f64 = 1000.0;
+const BOUND: f64 = 1e5;
+/// Most that this pulls, however far she is from it. It has every thruster do all it can already, and to pull harder would
+/// only make it long to find out how.
+const PULLS: f64 = 10.0;
+/// And how much not to be driven along it: enough to throttle the engines instead of holding against them with the jets.
+const ACROSS: f64 = 1.0;
 
 /// Whose control it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -217,7 +222,7 @@ impl Drive {
     /// How fast she goes at full wish, by what she can do.
     fn manner(&self, ship: &Seen, can: &Envelope) -> Manner {
         let mass = ship.mass;
-        let climbs = (can.up / mass - crate::thrusters::G).max(0.1);
+        let climbs = (can.up / mass - G).max(0.1);
         Manner {
             ahead: (CRUISES * can.fastest).max(1.0),
             side: MOVES * (can.side / mass).sqrt().max(0.1),
@@ -235,16 +240,18 @@ impl Drive {
         if self.given.push.dot(own) <= allowed {
             return;
         }
-        let push = ship.rot * order.want.push;
         // By hand nobody wants a push along the ground. While she is held back the levers do not drive her along the edge
         // either, or the side jets would have to make up for it.
-        let push = if order.levers.is_some() {
-            way * allowed + DVec3::Y * push.y
-        } else {
-            push + way * (allowed - push.dot(way))
-        };
+        let mut push = ship.rot * order.want.push;
+        if order.levers.is_some() {
+            push = DVec3::Y * push.y;
+        }
+        push += way * (allowed - push.dot(way));
         order.want.push = ship.rot.conjugate() * push;
-        (order.weights[0], order.weights[2]) = (BOUND, BOUND);
+        // Only the way over the bound matters so much. What she cannot do across it must not cost anything there.
+        order.along = [own.x, own.z];
+        let far = (self.given.push.dot(own) - allowed) / (ship.mass * G);
+        (order.weights[0], order.weights[2]) = (BOUND.min(PULLS / far), ACROSS);
         self.thrusters.take_back();
         self.given = self.thrusters.share_out(*ship, &order);
     }

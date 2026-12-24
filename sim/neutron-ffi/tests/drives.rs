@@ -93,7 +93,7 @@ const GENERATION: usize = 10;
 /// What the tick tells: velocity and turn of the bow of the first ship, and for each that has thrusters the numbers and groups.
 struct Told {
     velocity: [f64; 3],
-    flown: Vec<([f64; 13], u32, Vec<[f32; 8]>)>,
+    flown: Vec<([f64; 13], u32, Vec<[f32; 8]>, u64)>,
 }
 
 fn go_on(world: i64, asked: &[(u64, Asked)], changes: &[u8]) -> Result<Told, Refusal> {
@@ -116,6 +116,7 @@ fn go_on(world: i64, asked: &[(u64, Asked)], changes: &[u8]) -> Result<Told, Ref
         + count(28) * ENDED_BYTES;
     let flown = (0..count(52)).map(|_| {
         let numbers = std::array::from_fn(|i| word(at + 8 + 8 * i));
+        let id = u64::from_le_bytes(out[at..at + 8].try_into().unwrap());
         let (generation, groups) = (half(at + 112), count(at + 116));
         at += FLOWN_BYTES;
         let group = |i: usize| {
@@ -126,7 +127,7 @@ fn go_on(world: i64, asked: &[(u64, Asked)], changes: &[u8]) -> Result<Told, Ref
         };
         let groups: Vec<_> = (0..groups).map(group).collect();
         at += groups.len() * GROUP_BYTES;
-        (numbers, generation, groups)
+        (numbers, generation, groups, id)
     });
     let flown = flown.collect();
     let velocity = std::array::from_fn(|i| word(TICKED_HEADER + 104 + 8 * i));
@@ -374,6 +375,8 @@ fn a_world_takes_so_many_groups_and_tells_them_all() {
     let on = bytes(&vec![1.0; MAX_THRUSTERS], f64::to_le_bytes);
     (1..=2).for_each(|id| power(world, id, &on).unwrap());
     let told = go(world, &[]);
+    assert_eq!(told.flown.len(), 2);
+    assert_eq!([told.flown[0].3, told.flown[1].3], [1, 2]);
     for flown in &told.flown {
         assert_eq!(flown.2.len(), MAX_THRUSTERS);
         let last = flown.2.last().unwrap();

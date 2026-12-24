@@ -23,8 +23,14 @@ const PARTS: i32 = 8;
 const HARDEST: f64 = 3.0;
 /// Share of her lift that a ship uses at most to carry herself.
 const SPARE: f64 = 0.8;
-/// Most steps to find out who does how much.
-const STEPS: usize = 30;
+/// Steps that Newton's method gets to find out who does how much. Mostly it needs two or three. Then the surer way has so
+/// many more, and mostly needs about ten.
+const QUICK: usize = 8;
+const SURE: usize = 30;
+/// Most of both together. Whoever needs them all has not found the answer.
+pub const STEPS: usize = QUICK + SURE;
+/// How much closer to the bounds each step of the surer way aims.
+const TIGHTER: f64 = 0.05;
 /// Share of the weight by which the answer may be off.
 const CLOSE: f64 = 1e-7;
 /// Farthest cell along an axis, far beyond any hull.
@@ -102,6 +108,9 @@ pub struct Order {
     pub want: Wrench,
     /// How much each number of it matters: along, up, across, and the turns about these axes.
     pub weights: [f64; 6],
+    /// The level way, as shares ahead and to starboard, that the first of the weights is about. The third is about the way
+    /// across it.
+    pub along: [f64; 2],
     /// What the thrusters do besides, if a hand is on the levers.
     pub levers: Option<Levers>,
     /// How quickly the thrusters may follow, next to how quickly they can. Below 1 while one hands over to another.
@@ -163,6 +172,10 @@ impl Order {
         Self {
             want: if sound { self.want } else { Wrench::default() },
             weights: self.weights.map(|w| tame(w, 1e-12, 1e12, 1e-12)),
+            along: match DVec3::new(self.along[0], 0.0, self.along[1]).try_normalize() {
+                Some(way) => [way.x, way.z],
+                None => [1.0, 0.0],
+            },
             levers: self.levers.map(Levers::tamed),
             ease: tame(self.ease, 0.0, 1.0, 1.0),
             wheel: finite(self.wheel),
@@ -312,8 +325,10 @@ pub struct Thrusters {
     named: Vec<usize>,
     groups: Vec<Group>,
     rows: Vec<Row>,
-    /// What the last tick found, to begin with.
-    last: [f64; 6],
+    /// What the last tick found, to begin with: the first time it asked, and the second, see [`Thrusters::take_back`].
+    /// What matters is so different in these that one is a bad beginning for the other.
+    last: [[f64; 6]; 2],
+    again: usize,
     given: Wrench,
     /// Newtons of all lift when the ship was built.
     built: f64,
@@ -424,7 +439,8 @@ impl Thrusters {
             of,
             named,
             groups,
-            last: [0.0; 6],
+            last: [[0.0; 6]; 2],
+            again: 0,
             given: Wrench::default(),
             built: 0.0,
             steps: 0,
@@ -804,6 +820,7 @@ impl Thrusters {
     /// Undoes the last [`Thrusters::share_out`], to ask for something else in the same tick.
     pub fn take_back(&mut self) {
         self.groups.iter_mut().for_each(|g| g.now = g.was);
+        self.again = 1;
     }
 
     /// Shares out what is wanted for the next tick, as well as they can within it. Returns what comes of it.
@@ -813,8 +830,17 @@ impl Thrusters {
         self.look(ship, Some(order.ease), order.levers);
         let unit = units(ship);
         let fins = self.fins(ship);
-        let want = std::array::from_fn(|k| (order.want.row()[k] - fins.row()[k]) / unit[k]);
-        self.steps = find(&mut self.rows, want, &order.weights, &mut self.last);
+        let mut want = std::array::from_fn(|k| (order.want.row()[k] - fins.row()[k]) / unit[k]);
+        // Everything is looked at along that way and across it, and `last` is kept on hull axes.
+        let [x, z] = order.along;
+        let turned = |v: &mut [f64; 6]| (v[0], v[2]) = (x * v[0] + z * v[2], x * v[2] - z * v[0]);
+        turned(&mut want);
+        let last = &mut self.last[self.again];
+        turned(last);
+        self.rows.iter_mut().for_each(|r| turned(&mut r.whole));
+        self.steps = find(&mut self.rows, want, &order.weights, last);
+        self.again = 0;
+        (last[0], last[2]) = (x * last[0] - z * last[2], x * last[2] + z * last[0]);
         let (centre, mut given, mut i) = (ship.centre, Wrench::default(), 0);
         for g in &mut self.groups {
             let make = &self.makes[g.make];
@@ -1008,8 +1034,11 @@ fn units(ship: &Seen) -> [f64; 6] {
 /// far the shares are from where they are set, by their cost, add up to the least. Six numbers `y` say it all: what is missing, times its weight. Each
 /// share follows from them alone. Newton's method finds them, usually in a few steps, each as long as is best. `y` is
 /// where it begins and what it finds. Returns the steps it took.
+///
+/// Where many thrusters are at their bounds and the ship is still asked for more, that way has a bend at every bound, and
+/// takes too long. Then [`find_inside`] does it.
 fn find(rows: &mut [Row], want: [f64; 6], weights: &[f64; 6], y: &mut [f64; 6]) -> usize {
-    for step in 0..STEPS {
+    for step in 0..QUICK {
         let mut slope: [f64; 6] = std::array::from_fn(|k| y[k] / weights[k] - want[k]);
         let mut bend = [[0.0; 6]; 6];
         (0..6).for_each(|k| bend[k][k] = 1.0 / weights[k]);
@@ -1063,11 +1092,97 @@ fn find(rows: &mut [Row], want: [f64; 6], weights: &[f64; 6], y: &mut [f64; 6]) 
         }
         (0..6).for_each(|k| y[k] += far * way[k]);
     }
+    QUICK + find_inside(rows, want, weights, y)
+}
+
+/// The same from the inside: every share keeps away from its bounds, by less from step to step, so there are no bends. How
+/// many steps it takes hardly depends on how many are at their bounds in the end.
+fn find_inside(rows: &mut [Row], want: [f64; 6], weights: &[f64; 6], y: &mut [f64; 6]) -> usize {
+    // Those that have no choice only count with what they do.
+    let moves = |r: &Row| r.hi - r.lo > 1e-9;
+    let mut free = 0.0f64;
     for row in rows.iter_mut() {
-        let pull = row.set + (0..6).map(|k| row.whole[k] * y[k]).sum::<f64>() / row.cost;
-        row.share = pull.clamp(row.lo, row.hi);
+        row.share = 0.5 * (row.lo + row.hi);
+        (row.pull, row.along) = (1.0, 1.0);
+        free += if moves(row) { 2.0 } else { 0.0 };
     }
-    STEPS
+    *y = [0.0; 6];
+    for step in 0..SURE {
+        // `pull` and `along` hold how hard the lower and the upper bound push back.
+        let gaps = |r: &Row| (r.share - r.lo, r.hi - r.share);
+        let near: f64 = rows
+            .iter()
+            .filter(|r| moves(r))
+            .map(|r| r.pull * gaps(r).0 + r.along * gaps(r).1)
+            .sum();
+        let near = near / free.max(1.0);
+        let mut miss: [f64; 6] = std::array::from_fn(|k| y[k] / weights[k] - want[k]);
+        let mut off = 0.0f64;
+        for row in rows.iter() {
+            (0..6).for_each(|k| miss[k] += row.whole[k] * row.share);
+            if moves(row) {
+                off = off.max(lean(row, y).abs());
+            }
+        }
+        if near < 1e-4 * CLOSE && off < CLOSE && miss.iter().all(|m| m.abs() < CLOSE) {
+            return step;
+        }
+        let aim = TIGHTER * near;
+        // What each wants to change by itself, and how stiff it is.
+        let own = |r: &Row, y: &[f64; 6]| {
+            let (a, b) = gaps(r);
+            let stiff = r.cost + r.pull / a + r.along / b;
+            let push = -lean(r, y) + (aim / a - r.pull) - (aim / b - r.along);
+            (push, stiff)
+        };
+        let mut bend = [[0.0; 6]; 6];
+        (0..6).for_each(|k| bend[k][k] = 1.0 / weights[k]);
+        let mut slope = miss.map(|m| -m);
+        for row in rows.iter().filter(|r| moves(r)) {
+            let (push, stiff) = own(row, y);
+            for a in 0..6 {
+                let w = row.whole[a] / stiff;
+                slope[a] -= w * push;
+                (0..=a).for_each(|b| bend[a][b] += w * row.whole[b]);
+            }
+        }
+        let way = solve(bend, slope);
+        // All go as far as the first one gets close to a bound.
+        let change = |r: &Row| {
+            let (push, stiff) = own(r, y);
+            let by = (push + (0..6).map(|k| r.whole[k] * way[k]).sum::<f64>()) / stiff;
+            let (a, b) = gaps(r);
+            let low = (aim - r.pull * (a + by)) / a;
+            let high = (aim - r.along * (b - by)) / b;
+            (by, low, high)
+        };
+        let mut far = 1.0f64;
+        for row in rows.iter().filter(|r| moves(r)) {
+            let ((by, low, high), (a, b)) = (change(row), gaps(row));
+            for (has, gets) in [(a, by), (b, -by), (row.pull, low), (row.along, high)] {
+                if gets < 0.0 {
+                    far = far.min(-0.995 * has / gets);
+                }
+            }
+        }
+        for i in 0..rows.len() {
+            if moves(&rows[i]) {
+                let (by, low, high) = change(&rows[i]);
+                let row = &mut rows[i];
+                row.share = (row.share + far * by).clamp(row.lo, row.hi);
+                row.pull += far * low;
+                row.along += far * high;
+            }
+        }
+        (0..6).for_each(|k| y[k] += far * way[k]);
+    }
+    SURE
+}
+
+/// How far a share is from where effort, bounds and what is missing are even.
+fn lean(r: &Row, y: &[f64; 6]) -> f64 {
+    let pull: f64 = (0..6).map(|k| r.whole[k] * y[k]).sum();
+    r.cost * (r.share - r.set) - pull - r.pull + r.along
 }
 
 fn level_of(slope: &[f64; 6], way: &[f64; 6]) -> f64 {

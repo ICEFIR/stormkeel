@@ -8,7 +8,7 @@ use hearthcrag::hull::{Block, Hull};
 use hearthcrag::pilot::{Auto, Manner, Pilot, Wish};
 use hearthcrag::scenery::{self, empty_sky, palette, solid_box};
 use hearthcrag::thrusters::{
-    Aim, Envelope, Levers, Make, Order, Quarter, Thruster, Thrusters, Wrench, carry_out,
+    Aim, Envelope, Levers, Make, Order, Quarter, STEPS, Thruster, Thrusters, Wrench, carry_out,
 };
 use hearthcrag::world::{TICK, World};
 use neutron_sim::handles::SlotHandle;
@@ -399,7 +399,7 @@ fn a_cluster_is_one_thruster() {
         assert_eq!(given, same, "the order they come in does not matter");
         let one = single.share_out(&ship, &order);
         assert!(near(given, one), "{given:?} {one:?}");
-        assert!(cluster.steps < 30, "{} steps", cluster.steps);
+        assert!(cluster.steps < STEPS, "{} steps", cluster.steps);
     }
 }
 
@@ -482,6 +482,7 @@ fn an_envelope_that_shrinks_takes_the_push_along() {
         weights: [1.0; 6],
         levers: None,
         ease: 1.0,
+        along: [1.0, 0.0],
         wheel: DVec3::ZERO,
     };
     let full = only(&[0, 1, 2, 3]).envelope(&ship);
@@ -525,6 +526,7 @@ fn fins_only_ever_take_motion_away() {
         weights: [1.0; 6],
         levers: None,
         ease: 1.0,
+        along: [1.0, 0.0],
         wheel: DVec3::ZERO,
     };
     let side = ship.rot * DVec3::Z;
@@ -591,6 +593,7 @@ fn nonsense_is_forgotten() {
         weights: [1.0; 6],
         levers: None,
         ease: 1.0,
+        along: [1.0, 0.0],
         wheel: DVec3::ZERO,
     };
     let worst = Order {
@@ -606,6 +609,7 @@ fn nonsense_is_forgotten() {
             trim: [nan; 2],
         }),
         ease: nan,
+        along: [nan; 2],
         wheel: DVec3::splat(nan),
     };
     let mut hurt = Thrusters::new(&makes, &all).unwrap();
@@ -767,6 +771,7 @@ fn levers_taken_over_change_nothing() {
             weights: [1e-9; 6],
             levers: Some(levers),
             ease: 1.0,
+            along: [1.0, 0.0],
             wheel: DVec3::ZERO,
         };
         let said = Levers {
@@ -836,11 +841,17 @@ impl Hosted {
         self.world.get(self.ship).unwrap()
     }
 
+    /// Sine of the lean.
+    fn lean(&self) -> f64 {
+        (self.body().rot * DVec3::Y).with_y(0.0).length()
+    }
+
     fn fly(&mut self, seconds: f64, ask: Option<&Ask>) {
         for _ in 0..(seconds / TICK).round() as usize {
             let env = self.world.env;
             let mut ship = self.world.get_mut(self.ship).unwrap();
             self.drive.steer(&mut ship, &env, ask);
+            assert!(self.drive.thrusters.steps < STEPS, "shared out badly");
             self.world.step().unwrap();
         }
     }
@@ -1021,7 +1032,7 @@ fn a_bound_holds_against_every_helm() {
                 most = most.max(s.body().vel.dot(way));
             }
             assert!(
-                (5.0..6.3).contains(&most),
+                (5.0..6.05).contains(&most),
                 "generation {generation}: {most}"
             );
 
@@ -1154,6 +1165,7 @@ fn a_part_that_works_both_ways_may_be_named_either_way() {
                 ..Levers::default()
             }),
             ease: 1.0,
+            along: [1.0, 0.0],
             wheel: DVec3::ZERO,
         };
         for _ in 0..20 {
@@ -1249,5 +1261,86 @@ fn engines_that_swing_hold_the_course() {
                 "{generation}: {bow}"
             );
         }
+    }
+}
+
+/// Where an edge lies across her way, an engine that only pushes ahead is held back all the same, whoever steers.
+#[test]
+fn a_bound_across_holds_without_jets() {
+    for generation in 0..=3 {
+        for side in [1.0, -1.0] {
+            let mut s = Hosted::new();
+            let (mut makes, mut all) = kit(s.body().mass(), 1);
+            all.retain(|t| t.make < 2);
+            all.retain(|t| t.make != 0 || t.at[2] == 1);
+            makes[0].swing = 0.0;
+            all.iter_mut().find(|t| t.make == 0).unwrap().at = [0, 2, 3];
+            s.drive = Drive::new(Thrusters::new(&makes, &all).unwrap());
+            let way = DVec3::new(1.0, 0.0, side).normalize();
+            let mut ask = Ask {
+                generation,
+                bound: Some((way, 0.0)),
+                ..Ask::default()
+            };
+            // The control has woken up before.
+            s.fly(1.5, Some(&ask));
+            (ask.levers.engines, ask.wish.ahead) = ([1.0; 2], 1.0);
+            for _ in 0..400 {
+                s.fly(TICK, Some(&ask));
+                let going = s.body().vel.dot(way);
+                assert!(going < 0.1, "generation {generation}, {side}: {going}");
+            }
+        }
+    }
+}
+
+/// Without jets a control still turns her the way the player wishes, both ways and at every speed.
+#[test]
+fn a_wish_turns_a_ship_without_jets() {
+    for generation in [2, 3] {
+        for way in [1.0, -1.0] {
+            let mut s = Hosted::new();
+            let (makes, mut all) = kit(s.body().mass(), 1);
+            all.retain(|t| t.make != 2);
+            s.drive = Drive::new(Thrusters::new(&makes, &all).unwrap());
+            let mut ask = Ask {
+                generation,
+                ..Ask::default()
+            };
+            ask.wish.ahead = 1.0;
+            s.fly(1.5, Some(&ask));
+            ask.wish.turn = way;
+            s.fly(1.5, Some(&ask));
+            let bow = s.body().rot * DVec3::X;
+            let turned = bow.z.atan2(bow.x) * way;
+            assert!(turned > 0.3, "generation {generation}, {way}: {turned}");
+            assert!(s.lean() < 0.1);
+        }
+    }
+}
+
+/// Held back at an edge with a lift core lost, she keeps her height as well.
+#[test]
+fn a_bound_does_not_cost_the_height() {
+    for people in [People::Human, People::Fae] {
+        let mut s = Hosted::new();
+        let mut ask = Ask {
+            generation: 2,
+            people,
+            ..Ask::default()
+        };
+        ask.wish.ahead = 1.0;
+        s.fly(5.0, Some(&ask));
+        let (_, all) = kit(1.0, 1);
+        let core = all.iter().filter(|t| t.make == 1).nth(1).unwrap().at;
+        s.world.hit(s.ship, &[core]);
+        ask.bound = Some((DVec3::X, 2.0));
+        let height = s.body().pos.y;
+        for i in 0..400 {
+            s.fly(TICK, Some(&ask));
+            let off = s.body().pos.y - height;
+            assert!(off.abs() < 1.5, "{people:?} {i}: {off}");
+        }
+        assert!(s.body().vel.x < 2.1);
     }
 }

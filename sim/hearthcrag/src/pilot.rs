@@ -269,6 +269,7 @@ impl Pilot {
         };
         let lag = |lag: f64| (3.0 * auto.slow * lag).max(3.0 * TICK);
         let says = auto.generation >= 2;
+        let slides = can.side < SLIDES * mass;
         let mut weights = [FREE, HEIGHT, FREE, LEVEL, TURN, LEVEL];
         if auto.generation < self.last {
             self.gentle = can.push_lag.max_element() + 0.5;
@@ -301,9 +302,10 @@ impl Pilot {
         if auto.generation >= 1 && (says || over == 0.0) {
             let wanted = if over != 0.0 {
                 self.course = None;
-                // Not faster than the thrusters can bend her way along with the bow, or she would only skid.
+                // Not faster than the thrusters can bend her way along with the bow, or she would only skid. One
+                // without jets does that anyway, and her fins bend it.
                 let speed = vel.with_y(0.0).length().max(1e-3);
-                let bends = if says {
+                let bends = if says && !slides {
                     auto.strength * can.side / mass / speed
                 } else {
                     f64::MAX
@@ -353,7 +355,6 @@ impl Pilot {
         // Speed over ground.
         if says {
             // A ship without jets drifts to the side when her engines hold the course. To fight that would cost the course.
-            let slides = can.side < SLIDES * mass;
             (weights[0], weights[2]) = (SPEED, if slides { FREE } else { SPEED });
             let resting = wish.ahead == 0.0 && wish.side == 0.0;
             if !resting || auto.generation < 3 {
@@ -406,6 +407,7 @@ impl Pilot {
         Order {
             want,
             weights,
+            along: [1.0, 0.0],
             levers: (!says).then_some(levers),
             ease,
             wheel: -tips * (auto.wheel * mass * env.gravity * ship.radius),

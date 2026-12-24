@@ -13,9 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * The ships of one dimension in Hearthcrag, our ship engine. Whoever opens a world owns it, and only the thread that
@@ -199,11 +197,11 @@ public final class EngineWorld implements AutoCloseable {
     /** Where the numbers of each ship that flies by thrusters begin in {@link #results}. */
     private int[] flownAt = new int[8];
     private int flying;
-    /** Ships that have thrusters. */
-    private final Set<Long> fitted = new HashSet<>();
     /** The ships in the world, by rising id, and which of them have a helm for the next tick. */
     private final long[] ids = new long[MAX_BODIES];
     private final boolean[] steered = new boolean[MAX_BODIES];
+    /** And which of them have thrusters. */
+    private final boolean[] fitted = new boolean[MAX_BODIES];
     private int ships;
     /** Commands for the next tick. */
     private int count;
@@ -1193,8 +1191,10 @@ public final class EngineWorld implements AutoCloseable {
         int at = -1 - find(id);
         System.arraycopy(ids, at, ids, at + 1, ships - at);
         System.arraycopy(steered, at, steered, at + 1, ships - at);
+        System.arraycopy(fitted, at, fitted, at + 1, ships - at);
         ids[at] = id;
         steered[at] = false;
+        fitted[at] = false;
         ships++;
     }
 
@@ -1220,7 +1220,7 @@ public final class EngineWorld implements AutoCloseable {
         ships--;
         System.arraycopy(ids, at + 1, ids, at, ships - at);
         System.arraycopy(steered, at + 1, steered, at, ships - at);
-        fitted.remove(id);
+        System.arraycopy(fitted, at + 1, fitted, at, ships - at);
         dropCommands(id, false);
         for (int i = 0, from = 0; i < batches; i++) {
             if (changes.getLong(from) == id) {
@@ -1466,9 +1466,8 @@ public final class EngineWorld implements AutoCloseable {
         }
         ByteBuffer out = buffer(4 * Math.max(count, 1));
         judge("Thrusters of ship ", id, nativeFit(handle, in, in.capacity(), out, out.capacity()));
-        if (count > 0) {
-            fitted.add(id);
-        } else if (fitted.remove(id)) {
+        fitted[find(id)] = count > 0;
+        if (count == 0) {
             dropCommands(id, true);
         }
         int[] groups = new int[count];
@@ -1516,7 +1515,7 @@ public final class EngineWorld implements AutoCloseable {
             throw new IllegalArgumentException("No control has the generation " + order.generation);
         }
         int ship = known(id);
-        if (!fitted.contains(id)) {
+        if (!fitted[ship]) {
             throw new IllegalArgumentException("This ship has no thrusters: " + id);
         }
         if (steered[ship]) {
@@ -1718,15 +1717,14 @@ public final class EngineWorld implements AutoCloseable {
         for (int i = 0; i < ends; i++, at += ENDED_BYTES) {
             ended.add(results.getLong(at));
         }
-        for (int i = 0; i < ends; i++) {
-            fitted.remove(ended.get(i));
-        }
         flying = results.getInt(52);
+        Arrays.fill(fitted, 0, ships, false);
         if (flying > flownAt.length) {
             flownAt = new int[Math.max(flying, 2 * flownAt.length)];
         }
         for (int i = 0; i < flying; i++) {
             flownAt[i] = at;
+            fitted[find(results.getLong(at))] = true;
             at += FLOWN_BYTES + results.getInt(at + 116) * GROUP_BYTES;
         }
         fallen = fell == 0 ? List.of() : readFallen(fell);
