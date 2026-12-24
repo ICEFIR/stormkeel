@@ -3,6 +3,9 @@ package dev.projectneutron.neutron.block;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.item.NeutronItems;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -32,8 +35,8 @@ import net.minecraft.sounds.SoundEvents;
 
 /**
  * The lava the dwarves lead through their halls. In the open it runs as far as lava does. In a covered gutter it keeps its heat and runs on for
- * `REACH` blocks from its source, or from the foot of a fall: there each block counts its way in `RUN`, one more than the nearest one before it, so
- * nothing feeds itself and all of it drains when the source is gone. It burns whoever touches it but sets nothing around it on fire, and it never
+ * `REACH` blocks from its source, or from the foot of a fall: there each block keeps the length of its shortest way in `RUN`, so it drains when no source is
+ * left, and while there is one nothing blinks. It burns whoever touches it but sets nothing around it on fire, and it never
  * ticks at rest.
  */
 public abstract class DeepLava extends LavaFluid {
@@ -98,7 +101,7 @@ public abstract class DeepLava extends LavaFluid {
         if (!covered && above.getFluidState().getType().isSame(this)) {
             return getFlowing(8, true);
         }
-        int most = 0, run = REACH + 1;
+        int most = 0, open = 0;
         Set<Direction> ways = EnumSet.noneOf(Direction.class);
         for (Direction side : Direction.Plane.HORIZONTAL) {
             BlockState there = SubLevelAdapter.getNeighborState(level, pos, pos.relative(side));
@@ -107,40 +110,65 @@ public abstract class DeepLava extends LavaFluid {
                 FluidState from = there.getFluidState();
                 if (from.getType().isSame(this)) {
                     most = Math.max(most, from.getAmount());
-                    run = Math.min(run, from.isSource() || from.getValue(FALLING) ? 1 : from.getValue(RUN) > 0 ? from.getValue(RUN) + 1 : REACH + 1);
+                    open = Math.max(open, feeds(from) || from.getValue(RUN) > 0 ? 0 : from.getAmount());
                 }
             }
         }
-        if (covered && run <= REACH && narrow(level, pos, ways)) {
-            return getFlowing(run < REACH ? FULL : LAST, false).setValue(RUN, run);
+        if (covered && narrow(level, pos, ways)) {
+            int run = way(level, pos, state);
+            if (run <= REACH) {
+                return getFlowing(run < REACH ? FULL : LAST, false).setValue(RUN, run);
+            }
+            most = open;   // what lies in the gutter beside it has no spring either, or ends here
         }
         int left = most - getDropOff(level);
         return left <= 0 ? Fluids.EMPTY.defaultFluidState() : getFlowing(left, false);
     }
 
+    /** A spring, or the foot of a fall. */
+    private static boolean feeds(FluidState lava) {
+        return lava.isSource() || lava.getValue(FALLING);
+    }
+
     /**
-     * Lava in a gutter whose way in is gone goes at once, and comes back if it has another, longer one. Otherwise neighbours would feed each other until both
-     * have counted to the end of the reach. In a pipe only the lava goes; the game would take the pipe with it.
+     * How many blocks the lava in the gutter comes to get to `pos` by the shortest way, or more than `REACH`. It is followed to what feeds it, block by block, and
+     * not read from the neighbours' own numbers: those would go on feeding each other when a spring is closed.
      */
+    private static int way(Level level, BlockPos pos, BlockState state) {
+        Set<BlockPos> seen = new HashSet<>(Set.of(pos));
+        Map<BlockPos, BlockState> here = Map.of(pos, state);
+        for (int far = 1; far <= REACH && !here.isEmpty(); far++) {
+            Map<BlockPos, BlockState> next = new HashMap<>();
+            for (Map.Entry<BlockPos, BlockState> from : here.entrySet()) {
+                for (Direction side : Direction.Plane.HORIZONTAL) {
+                    BlockPos at = from.getKey().relative(side);
+                    BlockState there = SubLevelAdapter.getNeighborState(level, pos, at);
+                    if (there.getFluidState().getType() instanceof DeepLava && open(level, from.getKey(), from.getValue(), side, there)) {
+                        if (feeds(there.getFluidState())) {
+                            return far;
+                        }
+                        if (there.getFluidState().getValue(RUN) > 0 && seen.add(at)) {
+                            next.put(at, there);
+                        }
+                    }
+                }
+            }
+            here = next;
+        }
+        return REACH + 1;
+    }
+
+    /** In a pipe only the lava goes when it no longer comes from above; the game would take the pipe with it. */
     @Override
     public void tick(Level level, BlockPos pos, FluidState state) {
         BlockState there = level.getBlockState(pos);
         if (!(there.getBlock() instanceof HeatGlassPipeBlock)) {
-            if (cutOff(state, getNewLiquid(level, pos, there))) {
-                level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
-            } else {
-                super.tick(level, pos, state);
-            }
+            super.tick(level, pos, state);
         } else if (getNewLiquid(level, pos, there).isEmpty()) {
             level.setBlock(pos, there.setValue(HeatGlassPipeBlock.FILLED, false), 3);
         } else {
             spread(level, pos, state);
         }
-    }
-
-    /** Whether lava that now has a longer way in was fed by a shorter one, or by a fall. */
-    private static boolean cutOff(FluidState old, FluidState now) {
-        return !old.isSource() && !now.isEmpty() && !now.getValue(FALLING) && now.getValue(RUN) > 0 && (old.getValue(FALLING) || old.getValue(RUN) > 0 && old.getValue(RUN) < now.getValue(RUN));
     }
 
     @Override

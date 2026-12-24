@@ -16,8 +16,10 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -212,6 +214,50 @@ public final class DeepLavaGameTests {
             helper.setBlock(cells.getFirst(), Blocks.STONE);
             helper.setBlock(other, Blocks.STONE);
         }).thenWaitUntil(() -> cells.stream().filter(cell -> !cell.equals(cells.getFirst()) && !cell.equals(other)).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "it should drain, also at " + cell))).thenSucceed();
+    }
+
+    /** Fed by two springs, it stays full everywhere when the nearer one is closed and when it is opened again: every block changes its number once at most, and then all is calm. */
+    @GameTest(template = "empty", batch = "deep_lava_springs", timeoutTicks = 1600)
+    public static void oneOfTwoSpringsIsClosedWithoutABlink(GameTestHelper helper) {
+        List<BlockPos> near = way(new BlockPos(1, 30, 8), "eee"), far = way(near.getLast().north(6), "ssssss"), on = way(near.getLast(), "e".repeat(12));
+        Set<BlockPos> all = new LinkedHashSet<>(near);
+        all.addAll(far);
+        all.addAll(on);
+        List<BlockPos> cells = List.copyOf(all);   // the near spring first
+        cut(helper, cells);
+        helper.setBlock(far.getFirst(), source());
+        Map<BlockPos, BlockState> seen = new HashMap<>();
+        Map<BlockPos, Integer> changes = new HashMap<>();
+        boolean[] counts = {false};
+        int[] tick = {0}, last = {0};
+        helper.onEachTick(() -> {
+            tick[0]++;
+            for (BlockPos cell : counts[0] ? cells.subList(1, cells.size()) : List.<BlockPos>of()) {
+                BlockState now = helper.getBlockState(cell), before = seen.put(cell, now);
+                helper.assertTrue(now.getFluidState().getType() instanceof DeepLava, "it blinks at " + cell);
+                if (before != null && before != now) {
+                    changes.merge(cell, 1, Integer::sum);
+                    last[0] = tick[0];
+                }
+            }
+        });
+        Runnable calm = () -> {
+            changes.forEach((cell, times) -> helper.assertTrue(times == 1, cell + " changed " + times + " times"));
+            helper.assertTrue(!changes.isEmpty() && tick[0] - last[0] > REST, "after " + changes.size() + " changes it should be calm, not still changing " + (tick[0] - last[0]) + " ticks ago");
+            rests(helper, cells);
+            changes.clear();
+        };
+        helper.startSequence().thenWaitUntil(() -> lava(helper, on.getLast())).thenExecuteAfter(REST, () -> {
+            helper.assertTrue(run(helper, near.getLast()) == 3 && run(helper, on.getLast()) == 15, "both count from the near spring");
+            counts[0] = true;
+        }).thenExecuteAfter(2, () -> helper.setBlock(near.getFirst(), Blocks.STONE)).thenExecuteAfter(400, () -> {
+            calm.run();
+            helper.assertTrue(run(helper, near.getLast()) == 6 && run(helper, on.getLast()) == 18 && run(helper, near.get(1)) == 8, "all count from the far spring, not " + helper.getBlockState(on.getLast()));
+            helper.setBlock(near.getFirst(), source());
+        }).thenExecuteAfter(700, () -> {   // lava that rises takes its time, as in the game
+            calm.run();
+            helper.assertTrue(run(helper, near.getLast()) == 3 && run(helper, on.getLast()) == 15, "and again from the near one");
+        }).thenSucceed();
     }
 
     /** On an open floor it covers what the game's own lava covers. */
