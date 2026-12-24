@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import CONTACT, Sweep, absent, check_held, check_motion, pose_from
 from ship_parts.motion import Node, world_matrices
-from ship_parts.sequence import MOST, Follower, Joint, Sequence, curve, followers_of_part, joints_of_part, joints_of_tree, read
+from ship_parts.sequence import MOST, Follower, Joint, Sequence, curve, followers_of_part, joints_of_part, joints_of_tree, read, shown_of_part
 
 PAGE = Path(__file__).resolve().parents[2] / "docs/design/machine-sequences.md"
 JOINTS = {"ladle": Joint(0, 12, False), "chain": Joint(0, 20, False), "breech": Joint(0, 9, False)}
@@ -349,6 +349,36 @@ class FollowerTests(unittest.TestCase):
     def test_from_a_part_file(self) -> None:
         part = {"parts": [{"name": "wheel", "turn": [0, 360]}, {"name": "rod", "slide": [-2, 2]}, {"name": "cog", "turn": [0, 720]}], "geared": {"rod": ["wheel", [[0, 0], [360, 2]]], "cog": ["wheel", -2]}}
         self.assertEqual(followers_of_part(part), {"rod": Follower("wheel", ((0, 0), (360, 2)), Joint(-2, 2, False)), "cog": Follower("wheel", -2, Joint(0, 720, True))})
+
+
+class WhenAPartIsThere(unittest.TestCase):
+    PART = {"parts": [{"name": "base", "parent": None}, {"name": "raw", "parent": "base"}, {"name": "gun", "parent": "base"}, {"name": "half", "parent": "gun"}, {"name": "slab", "parent": "half"}],
+            "shown": {"raw": ["heat", 1, 2], "gun": ["heat", 2], "slab": ["lift", 0, 5]}}
+
+    def test_times_come_from_the_joints(self) -> None:
+        tracks = {"heat": [(0.0, 0.0), (10.0, 0.0), (11.0, 1.0), (30.0, 1.0), (31.0, 2.0), (60.0, 2.0), (62.0, 0.0), (80.0, 0.0)], "lift": [(0.0, 0.0), (40.0, 0.0), (50.0, 10.0), (80.0, 10.0)]}
+        there = shown_of_part(self.PART, tracks)
+        self.assertEqual(set(there), {"raw", "gun", "half", "slab"})
+        for t in np.arange(0, 80, 0.125):
+            heat, lift = (float(np.interp(t, *zip(*tracks[k]))) for k in ("heat", "lift"))
+            gone = {name for name, yes in {"raw": 1 <= heat < 2, "gun": heat >= 2, "half": heat >= 2, "slab": heat >= 2 and lift < 5}.items() if not yes}
+            self.assertEqual(absent(there, float(t)), gone, f"at {t}")
+
+    def test_by_chance_as_a_plain_look_says(self) -> None:
+        chance = np.random.default_rng(3)
+        for _ in range(200):
+            track = [(float(t), float(v)) for t, v in enumerate(chance.integers(0, 5, 12))]
+            low = int(chance.integers(0, 5))
+            span = [low] if chance.random() < 0.3 else [low, low + int(chance.integers(1, 3))]
+            there = shown_of_part({"parts": [{"name": "base", "parent": None}, {"name": "raw", "parent": "base"}], "shown": {"raw": ["heat", *span]}}, {"heat": track})
+            for t in np.arange(0, 11, 0.0625):
+                heat = float(np.interp(t, *zip(*track)))
+                if t == int(t) or min(abs(heat - v) for v in span) > 1e-3:      # between two corners a sum may miss a whole value by a hair
+                    self.assertEqual("raw" not in absent(there, float(t)), low <= heat < (span[1] if len(span) == 2 else np.inf), (track, span, t))
+
+    def test_a_joint_without_a_track_is_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, '"heat"'):
+            shown_of_part(self.PART, {"lift": [(0.0, 0.0)]})
 
 
 def box(*sides) -> BlockMesh:

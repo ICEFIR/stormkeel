@@ -158,6 +158,11 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
 
     /** A mesh made ready to be drawn: its sides, its clear faces, and the middle of the box round it with half that box's size. */
     record Shape(List<Face> solid, List<Side> sides, List<Face> clear, Vector3f middle, Vector3f half) {
+        /** Of those that keep a mesh; the clear ones are written anew for each picture. */
+        int faces() {
+            return solid.size();
+        }
+
         private static Shape of(List<Face> faces) {
             Map<List<Integer>, Side> sides = new LinkedHashMap<>();
             Vector3f low = new Vector3f(Float.MAX_VALUE), high = new Vector3f(-Float.MAX_VALUE);

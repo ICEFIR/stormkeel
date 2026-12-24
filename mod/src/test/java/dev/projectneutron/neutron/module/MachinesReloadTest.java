@@ -104,6 +104,27 @@ class MachinesReloadTest {
         return out;
     }
 
+    /** After a server has stopped nothing of its machines is kept, also after a reload that was refused. The next world begins with its own files. */
+    @Test
+    void aServerThatStopsTakesItsMachinesWithIt() {
+        files.put("machine_drives/crane", "{\"loop\": \"nothing\"}");      // refused when a world is opened, and that is remembered
+        assertTrue(Machines.exchange(check(files), false));
+        MachineGuns.FILES.learn(id("other"), "{");
+        assertTrue(MachineDrive.FILES.refuses(ID) && MachineGuns.FILES.refuses(id("other")));
+        assertFalse(Machines.exchange(check(Map.of("machines/crane", "{")), true));
+        Machines.forgetServer();
+        Machines.Whole now = Machines.inForce();
+        assertEquals(Map.of(), now.files());
+        assertNull(Machines.ofServer(ID));
+        assertNull(Machines.movesOfServer(ID));
+        assertNull(Machines.craneOfServer(ID));
+        assertEquals(ServerFiles.Checked.nothing(), now.guns());
+        assertEquals(ServerFiles.Checked.nothing(), now.drives());
+        files.remove("machine_drives/crane");
+        assertTrue(Machines.exchange(check(files), false));
+        assertNotNull(Machines.craneOfServer(ID));
+    }
+
     @Test
     void aBadSetChangesNothingAtAll() {
         long now = 11;
