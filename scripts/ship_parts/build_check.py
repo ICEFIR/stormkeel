@@ -649,6 +649,8 @@ def check(ship: Placed) -> Report:
         if role(state) == FLUID:
             for axis, way in ((0, -1), (0, 1), (1, -1), (1, 1), (2, -1)):
                 n = everything.get(beside(cell, axis, way))
+                if axis == 2 and n and state.startswith("neutron:deep_lava") and n.startswith("neutron:heat_glass_pipe"):
+                    continue   # a pipe takes the lava that stands on it
                 if n is None or read(n)[0] != read(state)[0] and not patch(n, axis, int(way < 0)).all():
                     spill.append(f"{state} of {owner[cell]} runs out, {spot(cell)}")
                     break

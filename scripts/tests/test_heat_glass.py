@@ -11,7 +11,7 @@ import heat_glass as hg  # noqa: E402
 from ship_parts import forge_windows  # noqa: E402
 from ship_parts.block_grid import EAST, Blocks  # noqa: E402
 from ship_parts.game_blocks import parse  # noqa: E402
-from ship_parts.build_check import patch
+from ship_parts.build_check import misjoined, patch
 
 B, HALF = hg.BLOCK, hg.BLOCK // 2
 
@@ -128,13 +128,49 @@ class HeatGlass(unittest.TestCase):
     def test_a_ship_closes_its_lava_with_them(self) -> None:
         g = Blocks()
         for y in range(3):
-            g.put(0, -y, 1, "heat_glass_lid_north" if y == 2 else "heat_glass_lid")
+            g.put(0, -y, 1, "heat_glass_lid_riser" if y == 2 else "heat_glass_lid")
         for z in range(4):
             g.put(3, 0, z, "heat_glass_pipe")
         states = g.states()
         self.assertTrue(patch(states[0, 0, 1], 2, 0).all() and patch(states[0, -2, 1], 1, 1).all())
         self.assertTrue(all(patch(states[3, 0, 1], axis, side).all() for axis in (0, 1) for side in (0, 1)) and not patch(states[3, 0, 1], 2, 0).all())
         self.assertEqual([("false", "true"), ("true", "true"), ("true", "true"), ("true", "false")], [(s["down"], s["up"]) for s in (parse(states[3, 0, z])[1] for z in range(4))])
+
+
+    def test_lids_pipes_and_lava_are_no_whole_blocks(self) -> None:
+        """Nothing stands on them or is fixed to them, what lies behind them is drawn, and a fence beside a pipe is as the game has it."""
+        for kind in ("heat_glass_lid", "heat_glass_lid_riser", "heat_glass_riser", "heat_glass_pipe", "deep_lava", "deep_lava_gutter"):
+            g = Blocks()
+            g.put(0, 0, 0, kind)
+            self.assertFalse(g.solid((0, 0, 0)) or g.bears((0, 0, 0)) or any(g.firm((0, 0, 0), f) for f in range(4)), kind)
+        for kind in ("heat_glass_lid", "heat_glass_pipe"):
+            faces = {}
+            for beside in (kind, "iron"):
+                g = Blocks()
+                g.put(0, 0, 0, "umber_riv")
+                g.put(0, 0, 1, beside)
+                faces[beside] = sum(len(q) for q in g.mesh(True).quads["neutron:riveted_umber_bronze"])
+            self.assertEqual((6, 5), (faces[kind], faces["iron"]), kind)
+        g = Blocks()
+        g.put(0, 0, 0, "heat_glass_pipe")
+        g.put(1, 0, 0, "fence", "own")
+        self.assertEqual([], misjoined(g.states()))
+        g = Blocks()
+        for x in range(3):
+            g.put(x, 0, 0, "brick", "wall")
+            g.put(x, 0, 1, "heat_glass_lid", facing=EAST)
+        self.assertEqual([], misjoined(g.states()))
+
+
+    def test_a_riser_stands_behind_and_turns_with_its_hall(self) -> None:
+        for kind, says in (("heat_glass_lid_riser", "riser"), ("heat_glass_riser", "facing")):
+            own = Blocks()
+            own.put(0, 0, 0, kind, facing=EAST)
+            for turns, back in enumerate(("west", "south", "east", "north")):
+                g = Blocks()
+                g.place(own, turns=turns)
+                state, = g.states().values()
+                self.assertEqual(back, parse(state)[1][says], (kind, turns))
 
 
 if __name__ == "__main__":
