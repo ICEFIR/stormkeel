@@ -41,7 +41,7 @@ import org.slf4j.Logger;
  * Still models: `assets/<namespace>/still/<file>.obj` and `.mtl`, read as those of machines are. Their faces are written into the chunk
  * sections they lie in, like those of armor plates, so they cost nothing while nothing changes.
  *
- * Aboard a ship nothing is drawn of a section without a block. What reaches into such a one, like a gun barrel before the hull, goes with
+ * Aboard a ship, and anywhere with Sodium, nothing is drawn of a section without a block. What reaches into such a one, like a gun barrel before the hull, goes with
  * the section of its keeper, which is never without one.
  */
 public final class StillModels extends SimplePreparableReloadListener<Map<ResourceLocation, Map<String, List<Face>>>> {
