@@ -342,6 +342,18 @@ class CraneWorkTest {
         }
     }
 
+    @Test
+    void aTripWithoutStopsIsNone() {
+        crane.put("iron", 20, 0, 3);
+        CompoundTag tag = crane.save(0);
+        tag.put("stops", new ListTag());
+        CraneWork read = CraneWork.read(KIND, tag);
+        assertFalse(read.busy() || read.inTrays(0));
+        tag.putString("stops", "none");
+        assertFalse(CraneWork.read(KIND, tag).inTrays(0));
+        assertEquals(Set.of(1), all(read, 0));
+    }
+
     /** Something in a save, but not what says which shells there are: gone, of another kind, or nonsense. */
     private static void damage(CompoundTag tag, Random chance) {
         List<CompoundTag> all = new ArrayList<>();
