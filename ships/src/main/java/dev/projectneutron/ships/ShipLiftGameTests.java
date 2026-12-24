@@ -9,6 +9,7 @@ import com.simibubi.create.content.contraptions.piston.PistonExtensionPoleBlock;
 import com.simibubi.create.content.contraptions.pulley.PulleyBlock;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlock;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
+import dev.projectneutron.neutron.gametest.Awake;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -76,6 +77,7 @@ public final class ShipLiftGameTests {
     private static ServerShip deck(GameTestHelper helper, int lane) {
         Vec3 at = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 100, -1600 - 100 * lane);
         ServerShip ship = ServerShips.get().create(helper.getLevel().dimension(), at, SIZE);
+        Awake.until(helper, ship.host, ship.chunks()); // A motor that does not run yet would look like one that turns the wrong way.
         for (int x = 0; x < SIZE.getX(); x++) {
             for (int z = 0; z < SIZE.getZ(); z++) {
                 ship.host.setBlockAndUpdate(ship.at(x, 0, z), Blocks.STONE.defaultBlockState());

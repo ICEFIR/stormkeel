@@ -42,6 +42,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Intersectiond;
 import org.joml.AxisAngle4d;
@@ -55,7 +56,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.LongConsumer;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /**
@@ -218,6 +222,66 @@ public final class SubLevelAdapter {
      */
     public static BlockState getNeighborState(BlockGetter blocks, BlockPos levelPos, BlockPos neighborPos) {
         return blocks instanceof Level level ? getNeighborState(level, levelPos, neighborPos) : blocks.getBlockState(neighborPos);
+    }
+
+    /** A cube of sixteen blocks of the ground or of a ship; `corner` is its lowest one in the level. */
+    public record Section(BlockPos corner, LevelChunkSection blocks) {
+        /** Every block of a kind in it. */
+        public void each(Predicate<BlockState> kind, BiConsumer<BlockPos, BlockState> visit) {
+            for (int i = 0; i < 4096; i++) {
+                BlockState state = blocks.getBlockState(i & 15, i >> 8, i >> 4 & 15);
+                if (kind.test(state)) {
+                    visit.accept(corner.offset(i & 15, i >> 8, i >> 4 & 15), state);
+                }
+            }
+        }
+
+        /** What stands beside one of its blocks, as {@link SubLevelAdapter#getNeighborState} says, but mostly without asking whose it is. */
+        public BlockState beside(Level level, BlockPos pos, Direction side) {
+            int x = pos.getX() - corner.getX() + side.getStepX(), y = pos.getY() - corner.getY() + side.getStepY(), z = pos.getZ() - corner.getZ() + side.getStepZ();
+            return ((x | y | z) & ~15) == 0 ? blocks.getBlockState(x, y, z) : getNeighborState(level, pos, pos.relative(side));
+        }
+    }
+
+    /** What of the ground or of one ship lies in a cube; `low` is its lowest corner in the level. */
+    public record Near(BlockPos low, List<Section> sections) {}
+
+    /**
+     * Where a kind of blocks may be found so far around a place in the world, on the ground and aboard every ship as it lies now. It loads nothing
+     * and costs little, for a chunk knows by sections what kinds it has; to go through the blocks is left to who asks.
+     */
+    public static List<Near> near(Level level, Vec3 world, int reach, Predicate<BlockState> kind) {
+        List<Near> found = new ArrayList<>();
+        nearIn(level, world, reach, (x, z) -> isTerrain(level, new BlockPos(x << 4, 0, z << 4)) ? level.getChunkSource().getChunkNow(x, z) : null, kind, found);
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container != null) {
+            for (SubLevel subLevel : container.getAllSubLevels()) {
+                if (!subLevel.isRemoved() && subLevel.boundingBox().toMojang().inflate(reach).contains(world)) {
+                    LevelPlot plot = subLevel.getPlot();
+                    nearIn(level, poseNow(subLevel).transformPositionInverse(world), reach, (x, z) -> plot.getChunk(plot.toLocal(new ChunkPos(x, z))), kind, found);
+                }
+            }
+        }
+        return found;
+    }
+
+    private static void nearIn(Level level, Vec3 middle, int reach, BiFunction<Integer, Integer, LevelChunk> chunks, Predicate<BlockState> kind, List<Near> found) {
+        BlockPos low = BlockPos.containing(middle).offset(-reach, -reach, -reach), high = low.offset(2 * reach, 2 * reach, 2 * reach);
+        List<Section> sections = new ArrayList<>();
+        for (int chunkX = low.getX() >> 4; chunkX <= high.getX() >> 4; chunkX++) {
+            for (int chunkZ = low.getZ() >> 4; chunkZ <= high.getZ() >> 4; chunkZ++) {
+                LevelChunk chunk = chunks.apply(chunkX, chunkZ);
+                for (int y = Math.max(low.getY() >> 4, level.getMinSection()); chunk != null && y <= Math.min(high.getY() >> 4, level.getMaxSection() - 1); y++) {
+                    LevelChunkSection section = chunk.getSection(chunk.getSectionIndexFromSectionY(y));
+                    if (!section.hasOnlyAir() && section.maybeHas(kind)) {
+                        sections.add(new Section(new BlockPos(chunkX << 4, y << 4, chunkZ << 4), section));
+                    }
+                }
+            }
+        }
+        if (!sections.isEmpty()) {
+            found.add(new Near(low, sections));
+        }
     }
 
     /**
@@ -482,6 +546,30 @@ public final class SubLevelAdapter {
         }
         SubLevel subLevel = resolve(level, subLevelId);
         return subLevel == null ? null : new Motion(subLevel.logicalPose(), subLevel.lastPose(), Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()));
+    }
+
+    /**
+     * Clips a world-space ray against terrain and Sable ships, returning the hit location and outward face normal in
+     * world coordinates (never raw ship plot coordinates). Returns {@code null} on miss.
+     */
+    public static @Nullable Ships.WorldHit clipWorld(Level level, Vec3 from, Vec3 to) {
+        BlockHitResult hit = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+        if (hit.getType() == HitResult.Type.MISS) {
+            return null;
+        }
+        Vec3 rawPoint = hit.getLocation();
+        Vec3 rawNormal = Vec3.atLowerCornerOf(hit.getDirection().getNormal());
+        return SableCompanion.INSTANCE.getContaining(level, hit.getBlockPos()) instanceof SubLevel ship
+            ? transformHit(poseNow(ship), rawPoint, rawNormal)
+            : new Ships.WorldHit(rawPoint, rawNormal);
+    }
+
+    /** Projects a plot-space hit point and block face normal into world space using {@code pose}. */
+    public static Ships.WorldHit transformHit(Pose3dc pose, Vec3 plotPoint, Vec3 localNormal) {
+        Vec3 worldPoint = pose.transformPosition(plotPoint);
+        Vector3d rot = pose.orientation().transform(new Vector3d(localNormal.x, localNormal.y, localNormal.z));
+        Vec3 worldNormal = new Vec3(rot.x, rot.y, rot.z);
+        return new Ships.WorldHit(worldPoint, worldNormal.lengthSqr() > 1e-8 ? worldNormal.normalize() : localNormal);
     }
 
     /** Where a position in the level is in the world: on a ship if it lies in the ship's plot, else where it says. */

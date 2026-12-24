@@ -5,6 +5,7 @@ import dev.projectneutron.neutron.command.CombatCommands;
 import dev.projectneutron.neutron.item.CombatItems;
 import dev.projectneutron.neutron.net.CombatNetworking;
 import dev.projectneutron.neutron.sim.Armour;
+import dev.projectneutron.neutron.sim.BlockChanges;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sound.NeutronSounds;
 import net.neoforged.bus.api.IEventBus;
@@ -28,6 +29,7 @@ public final class Combat {
         modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(CombatBlocks::registerStress));
 
         NeutronSimManager simManager = NeutronSimManager.getInstance();
+        BlockChanges.listen(simManager::onBlockReplaced);
         NeoForge.EVENT_BUS.addListener(simManager::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStarted);
         NeoForge.EVENT_BUS.addListener(simManager::onServerTickPre);
@@ -39,6 +41,7 @@ public final class Combat {
         NeoForge.EVENT_BUS.addListener(simManager::onEntityTickPost);
         NeoForge.EVENT_BUS.addListener(simManager::onProjectileImpact);
         NeoForge.EVENT_BUS.addListener(simManager::onChunkUnload);
+        NeoForge.EVENT_BUS.addListener(simManager::onLevelUnload);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStopping);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedOut);
