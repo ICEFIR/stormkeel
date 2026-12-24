@@ -109,6 +109,13 @@ class RoomLight(unittest.TestCase):
             self.assertIn((5, 0, 0), floors(over, self.ROOM))
             self.assertEqual([], measure(over.items(), self.ROOM).unknown)
         self.assertEqual(0, beside("minecraft:red_wool"))
+        for state, floor in (("red_canvas_seam_slab[axis=x,type=top,waterlogged=false]", True), ("red_canvas_seam_slab[axis=z,type=double]", True), ("red_canvas_seam_slab[axis=x,type=bottom]", False),
+                             ("red_canvas_seam_slab[axis=x]", False), ("red_canvas_seam_upright_slab[seam=upright,side=double]", True), ("red_canvas_seam_upright_slab[seam=level,side=east]", False)):
+            with self.subTest(state):   # as the game writes them, with the way their seam runs
+                self.assertEqual(11, beside(f"neutron:{state}"))
+                over = corridor() | {(5, 0, -1): f"neutron:{state}"}
+                self.assertEqual(floor, (5, 0, 0) in floors(over, self.ROOM))
+                self.assertEqual([], measure(over.items(), self.ROOM).unknown)
 
     def test_every_full_block_of_ours_is_known(self) -> None:
         """A new full block must stand in the table or among the names. A new kind of block counts as full only if it is entered here."""

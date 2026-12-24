@@ -474,8 +474,8 @@ public final class BuildingBlockGameTests {
         BlockPos at = helper.absolutePos(POS);
         for (String id : cloth) {
             for (BlockState state : named(id).getStateDefinition().getPossibleStates()) {
-                boolean dry = state.getFluidState().isEmpty();
-                helper.assertTrue(state.getLightBlock(helper.getLevel(), at) == (dry ? 0 : 1) && state.propagatesSkylightDown(helper.getLevel(), at) == dry && !state.useShapeForLightOcclusion(), state + " must let light through");
+                boolean dry = !state.hasProperty(BlockStateProperties.WATERLOGGED) || !state.getValue(BlockStateProperties.WATERLOGGED);
+                helper.assertTrue(state.getFluidState().isEmpty() == dry && state.getLightBlock(helper.getLevel(), at) == (dry ? 0 : 1) && state.propagatesSkylightDown(helper.getLevel(), at) == dry && !state.useShapeForLightOcclusion(), state + " must let light through");
                 if (!id.endsWith("slab")) {
                     helper.assertTrue(state.isSolidRender(helper.getLevel(), at) && state.isCollisionShapeFullBlock(helper.getLevel(), at), state + " must stay a whole block");
                 }

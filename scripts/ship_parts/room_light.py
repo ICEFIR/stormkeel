@@ -93,6 +93,9 @@ def _alike(state: str) -> str:
     """The block itself if the material table has it, else one from the table with the same shape; nothing if its name does not tell."""
     plain, bracket, rest = state.partition("[")
     shape = SHAPE.search(plain)
+    if shape and CANVAS.fullmatch(plain):   # a slab lies the same way wherever its seam runs
+        kept = ",".join(p for p in rest.rstrip("]").split(",") if not p.startswith(("axis=", "seam=")))
+        bracket, rest = ("[", kept + "]") if kept else ("", "")
     stand_in = f"neutron:white_ceramic_{shape[0]}{bracket}{rest}" if shape else "neutron:white_ceramic" if plain in OUR_FULL or FULL.fullmatch(plain) else ""
     for s in (state, stand_in):
         try:
