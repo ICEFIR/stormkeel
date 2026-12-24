@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import sys
 import tomllib
 import unittest
@@ -16,6 +17,9 @@ from ship_parts.game_blocks import listed
 
 LIST = "mod/src/main/resources/data/neutron/data_maps/block/armour.json"
 LIGHT = 1
+SHAPE = re.compile(r"_(slab|upright_slab|stairs|wall|slope|steep_slope|shallow_slope|diagonal|pane)$")
+# Our shapes of blocks that are not ours.
+OF_OTHERS = {"neutron:deepslate_tile_upright_slab": "minecraft:deepslate_tiles", "neutron:weathered_copper_shingle_upright_slab": "create:waxed_weathered_copper_shingles"}
 
 
 def of_a_ship() -> list[str]:
@@ -44,12 +48,17 @@ class ArmourOfBlocks(unittest.TestCase):
 
     def test_the_shapes_of_a_block_are_of_one_material(self) -> None:
         for name, entry in self.armour.items():
-            for shape in ("_slab", "_upright_slab", "_stairs", "_wall", "_slope", "_steep_slope", "_shallow_slope", "_diagonal", "_pane"):
-                if name.endswith(shape) and (plain := name.removesuffix(shape)) in self.armour:
-                    self.assertEqual(self.armour[plain], entry, f"{name} and {plain}")
+            if not (shape := SHAPE.search(name)):
+                continue
+            plain = name.removesuffix(shape[0])
+            # The game says `bricks` but `brick_stairs`, `oak_planks` but `oak_slab`, and `quartz_block` but `quartz_slab`.
+            names = (OF_OTHERS.get(name), plain, f"{plain}s", f"{plain}_planks", f"{plain}_block")
+            whole = next((n for n in names if n in self.armour), None)
+            self.assertIsNotNone(whole, f"{name}: enter the block that it is a shape of, too, or say in OF_OTHERS which one that is")
+            self.assertEqual(self.armour[whole], entry, f"{name} and {whole}")
 
     def test_what_the_owner_decided(self) -> None:
-        for name, material in {"neutron:white_ceramic": 4, "neutron:dark_iron": 2, "neutron:steel_strake": 6, "neutron:brass_strake": LIGHT, "neutron:red_canvas": LIGHT, "neutron:holdstone_bricks": 7, "minecraft:tuff": LIGHT}.items():
+        for name, material in {"neutron:white_ceramic": 4, "neutron:dark_iron": 2, "neutron:steel_strake": 6, "neutron:forge_frame": 2, "neutron:cog_crest": 6, "neutron:brass_strake": LIGHT, "neutron:faeglass": LIGHT, "neutron:red_canvas": LIGHT, "neutron:holdstone_bricks": 7, "minecraft:tuff": LIGHT}.items():
             self.assertEqual(material, self.armour[name]["material"], name)
 
 
