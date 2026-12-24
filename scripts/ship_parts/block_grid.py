@@ -16,6 +16,7 @@ import numpy as np
 
 from block_meshes import BLADE, FITTINGS
 from ship_parts.furniture import FURNITURE, fills
+from ship_parts import forge_windows
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
 from ship_parts.forge_lava import LOOKS, Look
@@ -339,7 +340,8 @@ class Blocks:
         """Every placed block as written in a command, with the state that looks the way it is drawn.
 
         Refused when the game has no such block or state."""
-        return {c: real(_state(b, self.links(c))) for c, b in self.cells.items() if b is not AIR}
+        windows = self._windows()   # each once, not anew for every block of it
+        return {c: real(_state(b, windows.get(c, {}) if b.kind in PANES or b.kind == "forge_frame" else self.links(c))) for c, b in self.cells.items() if b is not AIR}
 
     def solid(self, cell: Cell) -> bool:
         """Whether a whole block stands there; a pond is none."""
@@ -402,10 +404,8 @@ class Blocks:
     def links(self, cell: Cell) -> dict[str, str]:
         """What the game itself decides for a block from its neighbours: arms of walls, fences and bars, corners of stairs."""
         b = self._at(cell)
-        if b.kind in PANES:
-            return self._pane(cell, b)
-        if b.kind == "forge_frame":
-            return self._frame(cell, b)
+        if b.kind in PANES or b.kind == "forge_frame":
+            return self._windows().get(cell, {})
         if b.shape == "stairs":
             return {"shape": self._bend(cell, b)}
         if b.shape == "corner":   # a corner that was asked for
@@ -427,38 +427,27 @@ class Blocks:
             up = self._covers(above, None)
         return out | {"up": "true" if up else "false"}
 
-    def _run(self, cell: Cell, way: Cell, alike: Callable[[Block], bool]) -> tuple[int, int]:
-        """The number of a cell in a row of such blocks, and how long the row is. `way` points along it."""
-        count = []
-        for sign in (-1, 1):
-            n = 1
-            while alike(self._at(tuple(c + sign * n * w for c, w in zip(cell, way)))):
-                n += 1
-            count.append(n - 1)
-        return count[0], sum(count) + 1
-
-    def _pane(self, cell: Cell, b: Block) -> dict[str, str]:
-        """Where a pane of heat glass goes on, and its part of a gleam, as when a player lays the whole window: see `HeatGlassBlock.arranged`."""
-        alike = lambda n: n.kind == b.kind and (n.facing - b.facing) % 2 == 0
-        (pane, i, first, last), (row, j, top, foot) = (_cut(*self._run(cell, way, alike)) for way in (_rightward(b), (0, 0, -1)))
-        shines = (3 * pane + 5 * row + pane * row) % 4 == 0 and i + j < 4
-        ends = {"left": first, "right": last, "up": top, "down": foot}
-        return {k: str(not v).lower() for k, v in ends.items()} | {"gleam": str((i + j) * shines)}
-
-    def _frame(self, cell: Cell, b: Block) -> dict[str, str]:
-        """To which side the glass beside a frame lies, or across which corner, and which end of a plate two blocks long this is."""
-        def opening(c: Cell) -> str:
-            glass = lambda i, k: (n := self._at((c[0] + i * right[0], c[1] + i * right[1], c[2] + k))).kind in PANES and (n.facing - b.facing) % 2 == 0
-            return next((name for name, at in _OPENINGS.items() if glass(*at)), "up")
-        right = _rightward(b)
-        side = opening(cell)
-        if "_" in side:
-            return {"opening": side, "plate": "first"}
-        way = right if side in ("up", "down") else (0, 0, -1)
-        n = 0
-        while (at := tuple(c - (n + 1) * w for c, w in zip(cell, way))) in self.cells and self._at(at)[:3] == b[:3] and opening(at) == side:
-            n += 1
-        return {"opening": side, "plate": "second" if n % 2 else "first"}
+    def _windows(self) -> dict[Cell, dict[str, str]]:
+        """What the state of heat glass and of the frames round it says, by the rule in `forge_windows`, as when a player lays the window."""
+        out: dict[Cell, dict[str, str]] = {}
+        def flat(cell: Cell, b: Block) -> tuple[Callable[[forge_windows.At], Cell], Callable[[forge_windows.At], bool]]:
+            """Where a place in the wall of a block is, counted from that block, and whether there is glass."""
+            dx, dy = (0, -1) if b.facing in (EAST, WEST) else (1, 0)   # to the right: east, or south where one looks from west to east
+            at = lambda p: (cell[0] + p[0] * dx, cell[1] + p[0] * dy, cell[2] - p[1])
+            return at, lambda p: (n := self._at(at(p))).kind in PANES and (n.facing - b.facing) % 2 == 0
+        for cell, b in self.cells.items():
+            if b.kind in PANES and cell not in out:
+                at, glass = flat(cell, b)
+                cells = forge_windows.opening((0, 0), lambda p: glass(p) and self._at(at(p)).kind == b.kind)
+                for p, pane in forge_windows.panes(cells).items():
+                    out[at(p)] = {k: str(v).lower() for k, v in pane._asdict().items()}
+                for p in forge_windows.around(cells):
+                    if self._at(at(p)).kind == "forge_frame" and (self._at(at(p)).facing - b.facing) % 2 == 0:
+                        side = forge_windows.way(p, glass)
+                        dx, dy = forge_windows.WAYS[side]
+                        if (p[0] + dx, p[1] + dy) in cells:   # else it belongs to the window on its other side
+                            out[at(p)] = {"opening": side, "plate": forge_windows.plate(p, side, cells)}
+        return out
 
     def _at(self, cell: Cell) -> Block:
         return self.cells.get(cell, AIR)
@@ -533,20 +522,6 @@ class Blocks:
 
 
 PANES = ("heat_glass", "kindled_glass")
-_OPENINGS = {"up": (0, 1), "down": (0, -1), "left": (-1, 0), "right": (1, 0), "up_left": (-1, 1), "up_right": (1, 1), "down_left": (-1, -1), "down_right": (1, -1)}   # steps to the right and up
-
-
-def _rightward(b: Block) -> Cell:
-    """The way to the right along a forge window: east, or south for one that one looks through from west to east."""
-    return (0, -1, 0) if b.facing in (EAST, WEST) else (1, 0, 0)
-
-
-def _cut(at: int, length: int) -> tuple[int, int, bool, bool]:
-    """Cuts a row of glass into as few panes of at most four blocks as will do, the longer ones first: the number of the pane, the place in it, and whether it begins or ends there."""
-    panes = -(-length // 4)
-    starts = [-(-i * length // panes) for i in range(panes + 1)]
-    pane = next(i for i in range(panes) if starts[i] <= at < starts[i + 1])
-    return pane, at - starts[pane], at == starts[pane], at + 1 == starts[pane + 1]
 
 
 COMPASS = ("south", "east", "north", "west")  # game names of SOUTH, EAST, NORTH and WEST

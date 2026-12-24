@@ -139,3 +139,46 @@ def corner() -> np.ndarray:
 def pictures() -> dict[str, np.ndarray]:
     """Every texture of the glass and its frame, by name."""
     return {"heat_glass": glass(), "heat_glass_frame": bars(), "forge_frame_corner": corner(), "forge_frame_side": _iron(BLOCK, 23).clip(0, 255).astype(np.uint8)} | {f"forge_frame_{way}_{plate}": frame(way, plate) for way in WAYS for plate in ("first", "second")}
+
+
+def elements(state: dict[str, str], kindled: bool) -> list[dict[str, object]]:
+    """The faces of a block of glass as boxes without thickness, for pictures made by the tools; `HeatGlassModel.faces` has the same for the game. The front is south."""
+    ends = [state[k] != "true" for k in ("left", "right", "up", "down")]
+    gleam, turned, out = int(state["gleam"]), state["turned"] == "true", []
+
+    def face(side: str, low: tuple[float, ...], high: tuple[float, ...], texture: str, uv: tuple[float, ...], **more: object) -> None:
+        out.append({"from": list(low), "to": list(high), "faces": {side: {"texture": f"#{texture}", "uv": list(uv)}}} | more)
+
+    def flat(low: tuple[float, float], high: tuple[float, float], z: float, texture: str, uv: tuple[float, float, float, float], **more: object) -> None:
+        """The same on the front and the back; on the back it runs from right to left."""
+        u0, v0, u1, v1 = uv
+        face("south", (*low, 16 - z), (*high, 16 - z), texture, uv, **more)
+        face("north", (*low, z), (*high, z), texture, (u1, v0, u0, v1), **more)
+
+    def part(low: tuple[float, float], high: tuple[float, float], column: int, row: int) -> tuple[float, float, float, float]:
+        """Its piece of one of the four pictures on the sheet of the bars."""
+        return 8 * column + low[0] / 2, 8 * row + (16 - high[1]) / 2, 8 * column + high[0] / 2, 8 * row + (16 - low[1]) / 2
+
+    for h in (0, 1):
+        for v in (0, 1):
+            kind = ends[h] + 2 * ends[2 + v]
+            u, row = 4 * gleam + (3 - h if turned else h), 4 * kind + v
+            flat((8 * h, 8 - 8 * v), (8 + 8 * h, 16 - 8 * v), 2.5, "glass", (u + turned, row, u + 1 - turned, row + 1))
+    if kindled:
+        flat((0, 0), (16, 16), 8, "frame", part((0, 0), (16, 16), 1, 1), shade=False)
+    for side, end in enumerate(ends):
+        if end:
+            low, high = [((0, 0), (4, 16)), ((12, 0), (16, 16)), ((0, 12), (16, 16)), ((0, 0), (16, 4))][side]
+            flat(low, high, 0.5, "frame", part(low, high, 0, side // 2))
+            name, axis, at = [("east", 0, 4), ("west", 0, 12), ("down", 1, 12), ("up", 1, 4)][side]
+            box = [[0, 0, 0.5], [16, 16, 15.5]]
+            box[0][axis] = box[1][axis] = at
+            face(name, box[0], box[1], "particle", (0.5, 0, 15.5, 16) if axis == 0 else (0, 0.5, 16, 15.5))
+    wide, high = (5 if ends[i] and ends[i + 1] else 8 for i in (0, 2))
+    for h in (0, 1):
+        for v in (0, 1):
+            if ends[h] and ends[2 + v]:
+                low = (0 if h == 0 else 16 - wide, 16 - high if v == 0 else 0)
+                top = (low[0] + wide, low[1] + high)
+                flat(low, top, 0, "frame", part(low, top, 1, 0))
+    return out
