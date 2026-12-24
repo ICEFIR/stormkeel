@@ -392,5 +392,14 @@
   "block.neutron.heat_glass_lid": "Heat Glass Lid",
   "block.neutron.heat_glass_riser": "Heat Glass Riser",
   "block.neutron.heat_glass_pipe": "Heat Glass Pipe",
-  "block.neutron.dark_iron_chain": "Dark Iron Chain"
+  "block.neutron.dark_iron_chain": "Dark Iron Chain",
+  "neutron.configuration.ownShader": "Stormkeel's own shader",
+  "neutron.configuration.ownShader.tooltip": "Off: the plain game. Light: fuller colours, and a glow round what shines. Full: also the light of the sun on every side. It steps aside by itself while a shader pack is in use.",
+  "neutron.configuration.ownShader.off": "Off",
+  "neutron.configuration.ownShader.light": "Light",
+  "neutron.configuration.ownShader.full": "Full",
+  "neutron.configuration.worldSpeedPercent": "Speed of the living world",
+  "neutron.configuration.worldSpeedPercent.tooltip": "How fast trade, wars and Strain move while somebody is on the server, in percent. 0 switches it off.",
+  "block.neutron.gun_coil": "Gun Coil",
+  "block.neutron.gun_coil_half": "Gun Coil Half"
 }

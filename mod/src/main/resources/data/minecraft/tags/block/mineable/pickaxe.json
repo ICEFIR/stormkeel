@@ -198,6 +198,8 @@
     "neutron:heat_glass_lid",
     "neutron:heat_glass_riser",
     "neutron:heat_glass_pipe",
-    "neutron:dark_iron_chain"
+    "neutron:dark_iron_chain",
+    "neutron:gun_coil",
+    "neutron:gun_coil_half"
   ]
 }
