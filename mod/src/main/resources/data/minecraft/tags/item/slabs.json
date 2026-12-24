@@ -23,6 +23,9 @@
     "neutron:teal_canvas_slab",
     "neutron:ochre_canvas_slab",
     "neutron:pearl_slab",
+    "neutron:dark_iron_slab",
+    "neutron:dark_bronze_slab",
+    "neutron:worn_iron_slab",
     "neutron:pearl_tiles_slab"
   ]
 }

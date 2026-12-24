@@ -87,6 +87,14 @@ public record PictureModel(int blocks, int light, @Nullable BlockModel shape) im
         return Math.floorMod(n.getX() * pos.getX() + n.getY() * pos.getY() + n.getZ() * pos.getZ(), blocks);
     }
 
+    /**
+     * On how many blocks in a row the whole picture lies. A slant is longer than the block it crosses, so it takes fewer: six slopes of 45
+     * degrees for eight blocks. The picture still closes, and is hardly stretched.
+     */
+    static int steps(int blocks, float lean) {
+        return Math.max(1, Math.round(blocks * (float) Math.sqrt(1 - lean * lean)));
+    }
+
     private static final ModelProperty<BlockPos> PLACE = new ModelProperty<>();
 
     /** Another model with the picture laid on by where each corner lies, however the model was turned. */
@@ -120,12 +128,16 @@ public record PictureModel(int blocks, int light, @Nullable BlockModel shape) im
 
         private BakedQuad laid(BakedQuad quad, BlockPos pos) {
             Direction right = right(quad.getDirection()), down = down(quad.getDirection());
-            int column = along(right, pos, blocks), row = along(down, pos, blocks);
             int[] corners = quad.getVertices().clone();
-            for (int at = 0; at < corners.length; at += CORNER) {
-                Vector3f p = new Vector3f(Float.intBitsToFloat(corners[at]), Float.intBitsToFloat(corners[at + 1]), Float.intBitsToFloat(corners[at + 2])).sub(0.5f, 0.5f, 0.5f);
-                corners[at + UV] = Float.floatToRawIntBits(sprite.getU((column + 0.5f + p.dot(right.step())) / blocks));
-                corners[at + UV + 1] = Float.floatToRawIntBits(sprite.getV((row + 0.5f + p.dot(down.step())) / blocks));
+            Vector3f[] at = new Vector3f[corners.length / CORNER];
+            Arrays.setAll(at, i -> new Vector3f(Float.intBitsToFloat(corners[i * CORNER]), Float.intBitsToFloat(corners[i * CORNER + 1]), Float.intBitsToFloat(corners[i * CORNER + 2])));
+            Vector3f normal = new Vector3f(at[2]).sub(at[0]).cross(new Vector3f(at[3]).sub(at[1])).normalize();
+            int columns = steps(blocks, normal.dot(right.step())), rows = steps(blocks, normal.dot(down.step()));
+            int column = along(right, pos, columns), row = along(down, pos, rows);
+            for (int i = 0; i < at.length; i++) {
+                Vector3f p = at[i].sub(0.5f, 0.5f, 0.5f);
+                corners[i * CORNER + UV] = Float.floatToRawIntBits(sprite.getU((column + 0.5f + p.dot(right.step())) / columns));
+                corners[i * CORNER + UV + 1] = Float.floatToRawIntBits(sprite.getV((row + 0.5f + p.dot(down.step())) / rows));
             }
             return new BakedQuad(corners, quad.getTintIndex(), quad.getDirection(), sprite, quad.isShade(), quad.hasAmbientOcclusion());
         }

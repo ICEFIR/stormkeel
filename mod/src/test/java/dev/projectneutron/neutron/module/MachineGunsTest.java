@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -96,10 +97,13 @@ class MachineGunsTest {
         refused("by one mark", gun -> gun.addProperty("fired", "shells in"));
         refused("left needs", gun -> gun.remove("shell"));
         refused("left needs", gun -> gun.addProperty("colour", "red"));
-        refused("the guns of twins", gun -> gun.addProperty("make", "big"));
+        refused("no number of munitions.toml", gun -> gun.addProperty("make", "big"));
         for (double wrong : new double[] {0, 1.9, 256, 257, -1, 1e12}) {      // 257 would come out of its byte as 1
             refused("no number of munitions.toml", gun -> gun.addProperty("make", wrong));
             refused("no number of munitions.toml", gun -> gun.addProperty("shell", wrong));
+        }
+        for (String wrong : List.of("[1]", "\"1\"", "true", "null", "1.00000000000000001", "255.0000000000000000001")) {
+            refused("no number of munitions.toml", gun -> gun.add("make", JsonParser.parseString(wrong)));
         }
     }
 

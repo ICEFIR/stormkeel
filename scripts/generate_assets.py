@@ -427,10 +427,20 @@ def water_files() -> dict[str, bytes]:
 def wide_pictures() -> dict[str, Any]:
     """Pictures that cover many blocks, of which each block shows its part, by texture name."""
     import pearl_tile
-    return {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles()}
+    import plate_metals
+    return {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles()} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS}
 
 
 WIDE = {m.id: m.wide for m in building_blocks.BLOCKS if m.wide}
+RIMS = tuple(f"{m.id}_rim" for m in building_blocks.BLOCKS if m.rim)
+SINGLE = ("dark_iron_tile", "dark_bronze_tile")   # one small plate, for parts that turn: these know no place
+
+
+def metal_pictures() -> dict[str, Any]:
+    """The rims of the forged metals, and their single plates, by texture name."""
+    import plate_metals
+    import plate_rims
+    return {name: plate_rims.sheet(plate_metals.ink(name.removesuffix("_rim"))) for name in RIMS} | {name: plate_metals.tile(name.removesuffix("_tile")) for name in SINGLE}
 
 
 def blocks_across(name: str) -> tuple[int, int]:
@@ -441,7 +451,7 @@ def blocks_across(name: str) -> tuple[int, int]:
     if name in WATER:
         drawn = importlib.import_module(WATER[name][0])
         return drawn.BLOCKS, drawn.BLOCKS * drawn.FRAMES
-    if name in faction_blocks.joined_names():
+    if name in faction_blocks.joined_names() or name in RIMS:
         return 16, 16
     return WIDE.get(name, 1), WIDE.get(name, 1)
 
@@ -460,6 +470,7 @@ def families() -> list[set[str]]:
         whole = set().union(*(of[i] for i in group))
         of |= {i: whole for i in group}
     joined = set(faction_blocks.joined_names())
+    of |= {m.id: of[m.id] | {f"{m.id}_rim"} for m in building_blocks.BLOCKS if m.rim}
     return [family | {f"{t}_joined" for t in family} & joined for family in {id(f): f for f in of.values()}.values()]
 
 
@@ -554,7 +565,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in WIDE)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *RIMS, *SINGLE))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -595,8 +606,10 @@ def write_building_blocks(root: Path) -> None:
         tile_image(tile).save(path)
     for name, data in (lava_files() | water_files()).items():
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
-    for name, picture in wide_pictures().items():
+    for name, picture in (wide_pictures() | metal_pictures()).items():
         _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
+    import plate_rims
+    (base / "assets" / "neutron" / "rim_stamps.json").write_text(json.dumps({"stamps": plate_rims.STAMPS}) + "\n", encoding="utf-8")
     for name, draw in faction_blocks.JOINED.items():
         (base / "assets" / "neutron" / "textures" / "block" / f"{name}_joined.png").write_bytes(joined_file(draw))
     for rel in sorted({*before["tags"], *now["tags"]}):
