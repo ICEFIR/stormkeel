@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.gametest;
 
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
+import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.compat.ShipPose;
 import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -17,12 +18,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -44,6 +47,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.function.Consumer;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import java.util.function.Supplier;
 
 /** Shells against the blocks of ships in the air. */
 @GameTestHolder(Neutron.MOD_ID)
@@ -195,9 +199,14 @@ public final class ShipHitGameTests {
                 fault = seen;
             }
             for (NeutronFlightsPayload.Hit hit : news.hits()) {
-                if (hit.ship() != target.id && hit.ship() == Ships.GROUND
-                    || met.keySet().stream().noneMatch(at -> Vec3.atCenterOf(Ships.get().spotOf(target.now().host(), at).block()).distanceTo(hit.aboard()) < 0.9)) {
+                if (hit.ship() != target.id || met.keySet().stream().noneMatch(at -> Vec3.atCenterOf(Ships.get().spotOf(target.now().host(), at).block()).distanceTo(hit.aboard()) < 0.9)) {
                     fault = "told of a wrong place: " + seen;
+                }
+            }
+            for (BlockPos at : gone) {
+                Vec3 middleAboard = Vec3.atCenterOf(Ships.get().spotOf(target.now().host(), at).block());
+                if (news.hits().stream().noneMatch(hit -> hit.how() == NeutronFlightsPayload.BROKE && middleAboard.distanceTo(hit.aboard()) < 0.9)) {
+                    fault = "nobody was told of " + at + ": " + seen;
                 }
             }
             from = to;
@@ -257,7 +266,7 @@ public final class ShipHitGameTests {
             Ships.Ship ship = target[0].now();
             List<BlockPos> some = List.of(target[0].home.offset(3, 0, 0), target[0].home.offset(0, 2, -1));
             String is = "ship " + ship.id() + ", " + ship.getClass().getSimpleName() + ", host " + ship.host().dimension().location() + ", has them " + some.stream().map(ship::contains).toList() + ", blocks " + some.stream().map(ship.host()::getBlockState).toList();
-            ship.shootAway(some);
+            ship.shootAway(some, at -> true);
             Set<BlockPos> gone = target[0].gone();
             helper.assertTrue(gone.equals(Set.copyOf(some)), is + "; after shootAway gone are " + gone);
         }).thenExecuteAfter(5, () -> {
@@ -268,12 +277,80 @@ public final class ShipHitGameTests {
             target[0].level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
             ((ChestBlockEntity) target[0].level.getBlockEntity(chest)).setItem(5, new ItemStack(Items.DIAMOND, 7));
             Vec3 place = target[0].now().now().toWorld(Vec3.atCenterOf(chest));
-            target[0].now().shootAway(List.of(chest));
+            target[0].now().shootAway(List.of(chest), at -> true);
             List<ItemEntity> fallen = target[0].level.getEntitiesOfClass(ItemEntity.class, new AABB(place, place).inflate(6.0));
             int diamonds = fallen.stream().filter(item -> item.getItem().is(Items.DIAMOND)).mapToInt(item -> item.getItem().getCount()).sum();
             boolean other = fallen.stream().anyMatch(item -> !item.getItem().is(Items.DIAMOND));
             fallen.forEach(ItemEntity::discard);
             helper.assertTrue(target[0].level.getBlockState(chest).isAir() && diamonds == 7 && !other, "seven diamonds must lie at " + place + ", but there is " + fallen);
+        }).thenSucceed();
+    }
+
+    /**
+     * More blocks than may go in a tick, so some are asked about once more in the next. Whoever is asked about one of those puts a full chest
+     * where another one was that has been asked about already and goes in the same tick: nobody has hit the chest, so it stays with all that is in it.
+     */
+    @GameTest(template = "empty", batch = "ship_hit_replaced", timeoutTicks = 600)
+    public static void whatIsPutAboardWhileOthersGoStays(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 160, 0));
+        Target[] target = new Target[1];
+        Set<BlockPos> once = new HashSet<>();
+        BlockPos[] chest = new BlockPos[2];
+        Consumer<BlockEvent.BreakEvent> swap = event -> {
+            BlockPos at = event.getPos().immutable();
+            if (once.add(at) || chest[1] != null) {
+                return;
+            }
+            if (chest[0] == null) {
+                chest[0] = at;
+            } else if (!at.equals(chest[0])) {
+                chest[1] = at;
+                level.setBlockAndUpdate(chest[0], Blocks.CHEST.defaultBlockState());
+                ((ChestBlockEntity) level.getBlockEntity(chest[0])).setItem(3, new ItemStack(Items.DIAMOND, 5));
+            }
+        };
+        ShieldGameTests.ticking(helper, dock, 48).thenExecute(() -> target[0] = new Target(helper, dock, 13, 13, 2)).thenExecuteAfter(3, () -> {
+            NeoForge.EVENT_BUS.addListener(swap);
+            Vec3 middle = target[0].now().now().toWorld(Vec3.atCenterOf(target[0].home));
+            for (int i = 0; i < 576; i++) {
+                manager.launch(new Launch(level, middle.add(i % 24 - 11.5, i / 24 - 11.5, 16.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
+            }
+        }).thenExecuteFor(30, () -> target[0].hold()).thenExecute(() -> {
+            NeoForge.EVENT_BUS.unregister(swap);
+            helper.assertTrue(chest[1] != null, "some must have been asked about twice");
+            helper.assertTrue(level.getBlockEntity(chest[0]) instanceof ChestBlockEntity box && box.getItem(3).getCount() == 5, "the chest must stand there and be full, but there is " + level.getBlockState(chest[0]));
+        }).thenSucceed();
+    }
+
+    /** A plate aboard whose keeper lies in land that is not loaded is a light hull, and no shell loads that land. */
+    @GameTest(template = "empty", batch = "ship_hit_keeper", timeoutTicks = 600)
+    public static void aShellAtAShipLoadsNoKeeper(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 160, 0));
+        BlockPos keeper = dock.north(7000);
+        Supplier<Boolean> loaded = () -> level.getChunkSource().getChunkNow(keeper.getX() >> 4, keeper.getZ() >> 4) != null;
+        Target[] target = new Target[1];
+        BlockPos[] space = new BlockPos[1];
+        ShieldGameTests.ticking(helper, dock, 32).thenExecute(() -> target[0] = new Target(helper, dock, 2, 2, 2, BuildingBlocks.RIVETED_IRON.get())).thenExecuteAfter(3, () -> {
+            helper.assertTrue(!loaded.get(), "the keeper's land may not be loaded yet");
+            space[0] = target[0].home.offset(0, 0, 2);
+            level.setBlock(space[0], NeutronBlocks.MODULE_BODY.get().defaultBlockState(), Block.UPDATE_CLIENTS);
+            BlockEntity body = level.getBlockEntity(space[0]);
+            CompoundTag tag = body.saveWithoutMetadata(level.registryAccess());
+            tag.putLongArray("owners", new long[] {keeper.subtract(space[0]).asLong()});
+            tag.putIntArray("numbers", new int[] {-1});
+            tag.putLongArray("solid", new long[] {-1L});
+            tag.putIntArray("weights", new int[] {4});
+            tag.putLongArray("claimed", new long[] {0L});
+            body.loadWithComponents(tag, level.registryAccess());
+            Vec3 aim = target[0].now().now().toWorld(Vec3.atCenterOf(target[0].home)).add(target[0].way());
+            manager.launch(new Launch(level, aim.add(0.0, 0.0, 8.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
+        }).thenExecuteFor(10, () -> target[0].hold()).thenExecute(() -> {
+            helper.assertTrue(!loaded.get(), "the shell has loaded the keeper's land");
+            helper.assertTrue(target[0].gone().equals(Set.of(space[0])), "the light plate must go, and the iron behind it stand");
         }).thenSucceed();
     }
 

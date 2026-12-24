@@ -7,6 +7,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.Containers;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -19,9 +20,12 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Flying ships as gun and shield see them, whichever engine moves them. The mod that has the ships puts them in once, when it
@@ -112,7 +116,7 @@ public abstract class Ships {
         /** The dimension it flies in. */
         ServerLevel world();
 
-        /** The level that holds its blocks. */
+        /** The level that holds its blocks. Those that it {@link #contains} are loaded. */
         ServerLevel host();
 
         boolean contains(BlockPos hostPos);
@@ -136,22 +140,27 @@ public abstract class Ships {
          * Takes blocks away at once. They drop nothing, but what was in them falls out where the ship is. What the engine cannot take in
          * this tick waits; none is lost. A ship may end with her last block, so nobody uses her after this. Give all that goes in a
          * tick in one call.
+         *
+         * @param still whether one is still to go. It is asked right before, as others that went, or somebody who was told of them, may
+         *              have put another block there
          */
-        default void shootAway(Collection<BlockPos> hostBlocks) {
+        default void shootAway(Collection<BlockPos> hostBlocks, Predicate<BlockPos> still) {
             ServerLevel host = host();
             ShipPose pose = now();
             for (BlockPos pos : hostBlocks) {
                 BlockState state = contains(pos) ? host.getBlockState(pos) : null;
-                if (state == null || state.isAir() || state.getDestroySpeed(host, pos) < 0.0f) {
+                if (state == null || state.isAir() || state.getDestroySpeed(host, pos) < 0.0f || !still.test(pos)) {
                     continue;
                 }
+                List<ItemStack> held = new ArrayList<>();
                 if (host.getBlockEntity(pos) instanceof Container box) {
-                    Vec3 place = pose.toWorld(Vec3.atCenterOf(pos));
                     for (int slot = 0; slot < box.getContainerSize(); slot++) {
-                        Containers.dropItemStack(world(), place.x, place.y, place.z, box.removeItemNoUpdate(slot));
+                        held.add(box.removeItemNoUpdate(slot));
                     }
                 }
                 host.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
+                Vec3 place = pose.toWorld(Vec3.atCenterOf(pos)); // only now: others are told of what falls, and may build there
+                held.forEach(stack -> Containers.dropItemStack(world(), place.x, place.y, place.z, stack));
             }
         }
 

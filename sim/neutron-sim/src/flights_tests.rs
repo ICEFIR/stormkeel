@@ -941,3 +941,21 @@ fn a_full_sky_takes_this_long() {
     times.sort_by(f64::total_cmp);
     println!("{} rounds, 3 commands each: {:.3} ms in the middle, {:.3} at worst", h.bank.count(), times[100], times[199]);
 }
+
+/// A ship that moves and turns: how fast a point of her is at any time in the tick, against where it is a little before and after.
+#[test]
+fn a_point_of_a_ship_that_moves_and_turns_has_its_real_speed() {
+    let ship = Space { middle: DVec3::new(500.0, 80.0, -40.0), vel: Vec3::new(100.0, 0.0, -20.0), spin: Vec3::new(0.3, 2.0, -0.7), ..Space::new(SHIP) };
+    let mut batch = FlightBatch::default();
+    batch.moving.push(Moving { space: SHIP, middle: ship.middle, vel: ship.vel, spin: ship.spin });
+    let aboard = DVec3::new(30.0, -6.0, 45.0);
+    let at = |share: f64| {
+        let (middle, rot) = ship.pose(share);
+        middle + rot * aboard
+    };
+    for share in [0.0, 0.3, 0.8, 1.0] {
+        let real = (at(share + 1e-3) - at(share - 1e-3)) / (2e-3 * f64::from(TICK_SECONDS));
+        let told = batch.speed_at(SHIP, at(share), share as f32).as_dvec3();
+        assert!(told.distance(real) < 0.05, "at {share}: {told} against {real}");
+    }
+}
