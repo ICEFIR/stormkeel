@@ -52,7 +52,9 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
 
     // The shade is lit by the sky alone: blue by day; in the evening rose, and blue where blocks keep the sun off as well.
     // The low sun only brushes a deck, and there it colours little.
-    vec3 day = face(lit, reached, vec3(0.77, 0.84, 0.96), vec3(0.58, 0.65, 0.78), vec3(1.16, 1.09, 0.99));
+    // The game has already darkened a hull's side; what is still bright there is a petal or a pot, and has to stay white.
+    vec3 away = mix(vec3(0.77, 0.84, 0.96), vec3(0.92, 0.94, 0.97), smoothstep(0.62, 0.82, most));
+    vec3 day = face(lit, reached, away, vec3(0.58, 0.65, 0.78), vec3(1.16, 1.09, 0.99));
     vec3 evening = face(lit, reached, vec3(1.09, 1.03, 1.06), vec3(0.72, 0.75, 0.83), mix(vec3(1.25, 1.10, 1.00), vec3(1.95, 1.28, 0.64), lit * lit));
     vec3 moon = face(lit, reached, vec3(1.35, 1.50, 1.38), vec3(1.30, 1.46, 1.36), vec3(2.25, 2.50, 2.05));
     // That much green is there to calm the violet the game paints at night; on grey and brass it would show as green.
@@ -88,11 +90,14 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
     return times(seen, mix(vec3(1.0), mix(light, metal, gold), outside));
 }
 
-vec3 skyOf(vec3 c, float low, float night) {
-    // In the evening it runs from blue through rose to gold; the game's own colours say how far down a place is.
+// `up`: how high the place is, from 1 overhead through 0 at the horizon to -1.
+vec3 skyOf(vec3 c, float low, float night, float up) {
+    // In the evening it runs from blue through rose to gold. The game's own colours say where the sun's side is, but they
+    // change within a narrow band. So the blue pales towards the horizon on every side, with a breath of rose, and meets that band halfway.
     float down = c.r - c.b;
-    vec3 evening = mix(vec3(0.84, 0.96, 1.10), vec3(1.34, 1.01, 1.04), smoothstep(-0.22, 0.03, down));
-    evening = mix(evening, vec3(1.46, 1.06, 0.90), smoothstep(0.0, 0.17, down));
+    vec3 blue = mix(vec3(0.98, 0.99, 1.07), vec3(0.84, 0.96, 1.10), smoothstep(-0.05, 0.5, up));
+    vec3 evening = mix(blue, vec3(1.34, 1.01, 1.04), smoothstep(-0.21, 0.14, down));
+    evening = mix(evening, vec3(1.46, 1.06, 0.90), smoothstep(-0.03, 0.18, down));
     vec3 seen = times(c, mix(vec3(1.0), evening, low));
     float pale = 1.0 - fullness(seen);
     float more = mix(1.5, 0.3, max(low * 0.9, night)) * pale * pale;
