@@ -25,7 +25,7 @@ postcard = { version = "1.1", default-features = false, features = ["alloc"] }
 rayon = "1.10"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
-toml = "0.8"
+toml = "1.2"
 wgpu = "24.0"
 
 # Voxel physics is too slow to test without optimisation; debug assertions stay on.
