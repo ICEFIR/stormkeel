@@ -1,0 +1,394 @@
+{
+  "variants": {
+    "along=x,facing=down,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_east",
+      "x": 180
+    },
+    "along=x,facing=down,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_east",
+      "x": 180
+    },
+    "along=x,facing=down,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_east",
+      "x": 180
+    },
+    "along=x,facing=down,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_east",
+      "x": 180
+    },
+    "along=x,facing=down,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_east",
+      "x": 180
+    },
+    "along=x,facing=east,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north",
+      "x": 90,
+      "y": 90
+    },
+    "along=x,facing=east,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north",
+      "x": 90,
+      "y": 90
+    },
+    "along=x,facing=east,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north",
+      "x": 90,
+      "y": 90
+    },
+    "along=x,facing=east,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north",
+      "x": 90,
+      "y": 90
+    },
+    "along=x,facing=east,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north",
+      "x": 90,
+      "y": 90
+    },
+    "along=x,facing=north,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_east",
+      "x": 90
+    },
+    "along=x,facing=north,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_east",
+      "x": 90
+    },
+    "along=x,facing=north,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_east",
+      "x": 90
+    },
+    "along=x,facing=north,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_east",
+      "x": 90
+    },
+    "along=x,facing=north,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_east",
+      "x": 90
+    },
+    "along=x,facing=south,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_east",
+      "x": 90,
+      "y": 180
+    },
+    "along=x,facing=south,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_east",
+      "x": 90,
+      "y": 180
+    },
+    "along=x,facing=south,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_east",
+      "x": 90,
+      "y": 180
+    },
+    "along=x,facing=south,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_east",
+      "x": 90,
+      "y": 180
+    },
+    "along=x,facing=south,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_east",
+      "x": 90,
+      "y": 180
+    },
+    "along=x,facing=up,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_east"
+    },
+    "along=x,facing=up,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_east"
+    },
+    "along=x,facing=up,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_east"
+    },
+    "along=x,facing=up,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_east"
+    },
+    "along=x,facing=up,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_east"
+    },
+    "along=x,facing=west,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north",
+      "x": 90,
+      "y": 270
+    },
+    "along=x,facing=west,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north",
+      "x": 90,
+      "y": 270
+    },
+    "along=x,facing=west,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north",
+      "x": 90,
+      "y": 270
+    },
+    "along=x,facing=west,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north",
+      "x": 90,
+      "y": 270
+    },
+    "along=x,facing=west,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north",
+      "x": 90,
+      "y": 270
+    },
+    "along=y,facing=down,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north",
+      "x": 180
+    },
+    "along=y,facing=down,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north",
+      "x": 180
+    },
+    "along=y,facing=down,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north",
+      "x": 180
+    },
+    "along=y,facing=down,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north",
+      "x": 180
+    },
+    "along=y,facing=down,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north",
+      "x": 180
+    },
+    "along=y,facing=east,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north",
+      "x": 90,
+      "y": 90
+    },
+    "along=y,facing=east,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north",
+      "x": 90,
+      "y": 90
+    },
+    "along=y,facing=east,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north",
+      "x": 90,
+      "y": 90
+    },
+    "along=y,facing=east,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north",
+      "x": 90,
+      "y": 90
+    },
+    "along=y,facing=east,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north",
+      "x": 90,
+      "y": 90
+    },
+    "along=y,facing=north,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north",
+      "x": 90
+    },
+    "along=y,facing=north,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north",
+      "x": 90
+    },
+    "along=y,facing=north,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north",
+      "x": 90
+    },
+    "along=y,facing=north,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north",
+      "x": 90
+    },
+    "along=y,facing=north,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north",
+      "x": 90
+    },
+    "along=y,facing=south,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north",
+      "x": 90,
+      "y": 180
+    },
+    "along=y,facing=south,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north",
+      "x": 90,
+      "y": 180
+    },
+    "along=y,facing=south,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north",
+      "x": 90,
+      "y": 180
+    },
+    "along=y,facing=south,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north",
+      "x": 90,
+      "y": 180
+    },
+    "along=y,facing=south,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north",
+      "x": 90,
+      "y": 180
+    },
+    "along=y,facing=up,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north"
+    },
+    "along=y,facing=up,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north"
+    },
+    "along=y,facing=up,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north"
+    },
+    "along=y,facing=up,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north"
+    },
+    "along=y,facing=up,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north"
+    },
+    "along=y,facing=west,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north",
+      "x": 90,
+      "y": 270
+    },
+    "along=y,facing=west,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north",
+      "x": 90,
+      "y": 270
+    },
+    "along=y,facing=west,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north",
+      "x": 90,
+      "y": 270
+    },
+    "along=y,facing=west,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north",
+      "x": 90,
+      "y": 270
+    },
+    "along=y,facing=west,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north",
+      "x": 90,
+      "y": 270
+    },
+    "along=z,facing=down,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north",
+      "x": 180
+    },
+    "along=z,facing=down,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north",
+      "x": 180
+    },
+    "along=z,facing=down,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north",
+      "x": 180
+    },
+    "along=z,facing=down,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north",
+      "x": 180
+    },
+    "along=z,facing=down,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north",
+      "x": 180
+    },
+    "along=z,facing=east,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_east",
+      "x": 90,
+      "y": 90
+    },
+    "along=z,facing=east,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_east",
+      "x": 90,
+      "y": 90
+    },
+    "along=z,facing=east,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_east",
+      "x": 90,
+      "y": 90
+    },
+    "along=z,facing=east,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_east",
+      "x": 90,
+      "y": 90
+    },
+    "along=z,facing=east,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_east",
+      "x": 90,
+      "y": 90
+    },
+    "along=z,facing=north,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north",
+      "x": 90
+    },
+    "along=z,facing=north,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north",
+      "x": 90
+    },
+    "along=z,facing=north,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north",
+      "x": 90
+    },
+    "along=z,facing=north,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north",
+      "x": 90
+    },
+    "along=z,facing=north,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north",
+      "x": 90
+    },
+    "along=z,facing=south,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north",
+      "x": 90,
+      "y": 180
+    },
+    "along=z,facing=south,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north",
+      "x": 90,
+      "y": 180
+    },
+    "along=z,facing=south,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north",
+      "x": 90,
+      "y": 180
+    },
+    "along=z,facing=south,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north",
+      "x": 90,
+      "y": 180
+    },
+    "along=z,facing=south,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north",
+      "x": 90,
+      "y": 180
+    },
+    "along=z,facing=up,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_north"
+    },
+    "along=z,facing=up,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_north"
+    },
+    "along=z,facing=up,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_north"
+    },
+    "along=z,facing=up,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_north"
+    },
+    "along=z,facing=up,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_north"
+    },
+    "along=z,facing=west,glow=0": {
+      "model": "neutron:block/gun_coil_half_0_east",
+      "x": 90,
+      "y": 270
+    },
+    "along=z,facing=west,glow=1": {
+      "model": "neutron:block/gun_coil_half_1_east",
+      "x": 90,
+      "y": 270
+    },
+    "along=z,facing=west,glow=2": {
+      "model": "neutron:block/gun_coil_half_2_east",
+      "x": 90,
+      "y": 270
+    },
+    "along=z,facing=west,glow=3": {
+      "model": "neutron:block/gun_coil_half_3_east",
+      "x": 90,
+      "y": 270
+    },
+    "along=z,facing=west,glow=4": {
+      "model": "neutron:block/gun_coil_half_4_east",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

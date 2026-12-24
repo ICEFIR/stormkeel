@@ -13,6 +13,7 @@ import numpy as np
 from ship_parts.block_grid import Blocks
 from ship_parts.build_check import FAMILIES, FLUID, role
 from ship_parts.forge_lava import LIQUID, PLACES, POOL, PX, SHADES, picture
+from ship_parts.room_light import shines
 
 JAVA = Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron"
 
@@ -32,6 +33,17 @@ class DeepLavaTest(unittest.TestCase):
             a, b = top_first(f"{way}_3"), top_first(f"{way}_3", 1 / (PLACES * PX))
             np.testing.assert_array_equal(a[:-1], b[1:])
             np.testing.assert_array_equal(a, top_first(f"{way}_3", 1.0))
+
+    def test_on_a_stair_the_stream_runs_through(self) -> None:
+        """As the game cuts them: a top out of the middle, mirrored against the front; a front from an eighth of a block down. With each step two places on."""
+        low, half = PX // 8, PX // 2
+        whole = np.concatenate([top_first(f"fall_{k}")[:PX, :PX] for k in range(PLACES)] * 2)
+        for t in (0, 5 / (PLACES * PX)):
+            for k in range(PLACES):
+                top = top_first(f"brink_{k}", t)[half:half + PX, half:half + PX][:, ::-1]
+                front = top_first(f"fall_{k}", t)[low:PX, :PX]
+                start = (PX * k - PX + low - round(PLACES * PX * t)) % (PLACES * PX)
+                np.testing.assert_array_equal(whole[start:start + 2 * PX - low], np.concatenate([top, front]))
 
     def test_streams_side_by_side_and_pools_show_no_seam(self) -> None:
         stream = np.concatenate([top_first(f"run_{k}")[:PX] for k in range(0, PLACES)])
@@ -59,6 +71,12 @@ class DeepLavaTest(unittest.TestCase):
         look, block = ((JAVA / name).read_text(encoding="utf-8") for name in ("client/DeepLavaLook.java", "block/DeepLava.java"))
         self.assertEqual((POOL, PLACES), tuple(map(int, re.search(r"POOL = (\d+), PLACES = (\d+)", look).groups())))
         self.assertEqual(int(re.search(r"REACH = (\d+)", block)[1]) + 1, len(FAMILIES["deep_lava"][1]["run"]))
+
+    def test_it_shines_alike_everywhere(self) -> None:
+        light = int(re.search(r"int LIGHT = (\d+)", (JAVA / "block/DeepLava.java").read_text(encoding="utf-8"))[1])
+        for state in ("deep_lava", "deep_lava[level=8]", "heat_glass_pipe[filled=true]"):
+            self.assertEqual(light, shines(f"neutron:{state}"), state)
+        self.assertEqual(0, shines("neutron:heat_glass_pipe"))
 
     def test_a_ship_can_have_it(self) -> None:
         b = Blocks()

@@ -20,6 +20,7 @@ import dev.projectneutron.neutron.block.FishingNetBlock;
 import dev.projectneutron.neutron.block.Fitting;
 import dev.projectneutron.neutron.block.ForgeLavaBlock;
 import dev.projectneutron.neutron.block.ForgeStreamBlock;
+import dev.projectneutron.neutron.block.GunCoilBlock;
 import dev.projectneutron.neutron.block.GalleryWindow;
 import dev.projectneutron.neutron.block.GreatClockBlock;
 import dev.projectneutron.neutron.block.MugsBlock;
@@ -75,6 +76,7 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
@@ -392,6 +394,33 @@ public final class BuildingBlockGameTests {
         return state.getValues().entrySet().stream().collect(Collectors.toMap(e -> e.getKey().getName(), e -> e.getValue().toString().toLowerCase(Locale.ROOT)));
     }
 
+    /** Placed by hand a gun coil looks at the player and its barrel never runs the way it looks; it turns with its ship and comes back. */
+    @GameTest(template = "empty")
+    public static void aGunCoilLiesAcrossItsBarrel(GameTestHelper helper) {
+        for (Block block : List.of(BuildingBlocks.GUN_COIL.get(), BuildingBlocks.GUN_COIL_HALF.get())) {
+            BlockPos floor = new BlockPos(2, 1, 2);
+            helper.setBlock(floor, Blocks.STONE);
+            for (float yaw : new float[] {0, 90, 180, 270}) {
+                helper.setBlock(floor.above(), Blocks.AIR);
+                BlockState laid = click(helper, block, floor, Direction.UP, new Vec3(0.5, 1, 0.5), yaw);
+                helper.assertTrue(laid.is(block) && laid.getValue(GunCoilBlock.FACING).getAxis() != laid.getValue(GunCoilBlock.ALONG), "by hand it is " + laid);
+            }
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                boolean across = state.getValue(GunCoilBlock.FACING).getAxis() != state.getValue(GunCoilBlock.ALONG);
+                BlockState turned = state;
+                for (int i = 0; i < 4; i++) {
+                    turned = turned.rotate(helper.getLevel(), helper.absolutePos(BlockPos.ZERO), Rotation.CLOCKWISE_90);
+                    helper.assertTrue(turned.getValue(GunCoilBlock.FACING).getAxis() != turned.getValue(GunCoilBlock.ALONG) == across, state + " turned is " + turned);
+                }
+                helper.assertTrue(turned == state, state + " does not come back from four turns");
+                for (Mirror mirror : Mirror.values()) {
+                    helper.assertTrue(state.mirror(mirror).mirror(mirror) == state, state + " does not come back from " + mirror);
+                }
+            }
+        }
+        helper.succeed();
+    }
+
     /** The server sets heat, wing tone and crystal light through plain block states; everything else has one fixed level. */
     @GameTest(template = "empty")
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
@@ -400,11 +429,12 @@ public final class BuildingBlockGameTests {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
                 int wanted = state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
                     : state.hasProperty(ForgeLavaBlock.CRUST) ? Map.of(ForgeLavaBlock.Crust.LAKE, 15, ForgeLavaBlock.Crust.RIM, 10, ForgeLavaBlock.Crust.SET, 3, ForgeLavaBlock.Crust.FURNACE, 15, ForgeLavaBlock.Crust.BLAZE, 15).get(state.getValue(ForgeLavaBlock.CRUST))
-                    : state.hasProperty(HeatGlassPipeBlock.FILLED) ? (state.getValue(HeatGlassPipeBlock.FILLED) ? 15 : 0)
+                    : state.hasProperty(HeatGlassPipeBlock.FILLED) ? (state.getValue(HeatGlassPipeBlock.FILLED) ? 12 : 0)
                     : state.hasProperty(GreatClockBlock.PART) ? (state.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0)
                     : state.hasProperty(Fitting.Spire.PART) ? (state.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0)
                     : state.hasProperty(Fitting.Blade.PART) ? Map.of(Fitting.Blade.Part.BUD, 13, Fitting.Blade.Part.FOOT, 14, Fitting.Blade.Part.SHAFT, 12, Fitting.Blade.Part.SHOULDER, 11, Fitting.Blade.Part.TIP, 9).get(state.getValue(Fitting.Blade.PART))
                     : state.hasProperty(LightBandBlock.GLOW) ? 2 * state.getValue(LightBandBlock.GLOW)
+                    : state.hasProperty(GunCoilBlock.GLOW) ? List.of(0, 3, 6, 10, 13).get(state.getValue(GunCoilBlock.GLOW))
                     : state.hasProperty(ConduitBlock.GLOW) ? List.of(0, 3, 6, 10).get(state.getValue(ConduitBlock.GLOW))
                     : state.hasProperty(RuneInlayBlock.GLOW) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
                     : state.hasProperty(BuildingBlocks.HEAT) ? List.of(0, 4, 8, 12).get(state.getValue(BuildingBlocks.HEAT))
@@ -1128,6 +1158,29 @@ public final class BuildingBlockGameTests {
             helper.setBlock(middle.above(), Blocks.AIR);
         });
         helper.setBlock(middle, Blocks.AIR);
+        helper.succeed();
+    }
+
+    /** State by state the game's chain, along every axis and under water, but as wide as its links. */
+    @GameTest(template = "empty")
+    public static void theChainsOfThePeoplesAreChains(GameTestHelper helper) {
+        Map<Block, Integer> chains = Map.of(BuildingBlocks.DARK_IRON_CHAIN.get(), 9, BuildingBlocks.STUDDED_STEEL_CHAIN.get(), 9, BuildingBlocks.PEARL_CHAIN.get(), 5, BuildingBlocks.CRYSTAL_CHAIN.get(), 4);
+        BlockPos middle = new BlockPos(2, 2, 2), at = helper.absolutePos(middle);
+        chains.forEach((chain, width) -> {
+            helper.assertTrue(chain.getStateDefinition().getProperties().equals(Blocks.CHAIN.getStateDefinition().getProperties()), "its states differ from a chain's");
+            for (Direction.Axis axis : Direction.Axis.values()) {
+                for (boolean wet : new boolean[] {false, true}) {
+                    BlockState state = chain.defaultBlockState().setValue(BlockStateProperties.AXIS, axis).setValue(BlockStateProperties.WATERLOGGED, wet), thin = Blocks.CHAIN.withPropertiesOf(state);
+                    helper.getLevel().setBlock(at, state, Block.UPDATE_CLIENTS);
+                    helper.assertTrue(helper.getBlockState(middle) == state && state.getFluidState().equals(thin.getFluidState()) && state.getSoundType() == thin.getSoundType() && state.isSolid() == thin.isSolid(), state + " is not as " + thin);
+                    AABB box = state.getShape(helper.getLevel(), at).bounds();
+                    for (Direction.Axis way : Direction.Axis.values()) {
+                        helper.assertTrue(box.min(way) == (way == axis ? 0 : (8 - width / 2.0) / 16) && box.max(way) == (way == axis ? 1 : (8 + width / 2.0) / 16), state + " fills " + box);
+                    }
+                    helper.getLevel().setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+            }
+        });
         helper.succeed();
     }
 

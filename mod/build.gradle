@@ -57,6 +57,12 @@ repositories {
     }
 }
 
+// Gun and shield, and the simulation behind them. The ship module compiles the same folder, see there for the wall around it.
+sourceSets.main {
+    java.srcDir '../common/src/main/java'
+    resources.srcDir '../common/src/main/resources'
+}
+
 neoForge {
     version = project.neo_version
 
@@ -102,7 +108,7 @@ dependencies {
         version { strictly sable_companion_version }
     }
 
-    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation platform('org.junit:junit-bom:5.14.5')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
