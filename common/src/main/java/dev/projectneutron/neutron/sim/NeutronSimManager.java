@@ -312,6 +312,8 @@ public final class NeutronSimManager {
                 );
             }
         }
+        // What runsNormally says here is still about the tick before: the game looks at it only after this event.
+        boolean runs = !server.tickRateManager().isFrozen() || server.tickRateManager().isSteppingForward();
         bridge.begin();
         try {
             long start = System.nanoTime();
@@ -319,13 +321,13 @@ public final class NeutronSimManager {
             shields.queueChanges(bridge);
             shields.queueShots(bridge, serverTickCounter);
             shields.addWork(System.nanoTime() - start);
-            flights.queue(bridge, server.tickRateManager().runsNormally());
+            flights.queue(bridge, runs);
             stepAndDispatch(server.overworld(), FIXED_TICK_DT, 0);
             shields.endBatch();
         } finally {
             bridge.end();
         }
-        flights.carryOut(server.tickRateManager().runsNormally());
+        flights.carryOut(runs);
     }
 
     /** More than one slab holds. What is queued goes off without passing time, and the order stays. */
