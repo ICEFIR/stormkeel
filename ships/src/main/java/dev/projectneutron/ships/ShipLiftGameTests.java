@@ -111,18 +111,24 @@ public final class ShipLiftGameTests {
             });
     }
 
-    /** The motor's sign that lets the lift go out is Create's business; the first turn finds it. */
+    /**
+     * The motor's sign that lets the lift go out is Create's business. It is found by the first movement: a lift at home can only go
+     * out, so the wrong way moves nothing. How soon it moves is not known, as the land aboard may still be asleep, so both ways
+     * take turns until it does.
+     */
     private static GameTestSequence findWay(GameTestHelper helper, Lift lift) {
+        int[] tried = {-1};
         return helper.startSequence()
             .thenIdle(5)
-            .thenExecute(() -> lift.turn(4))
-            .thenIdle(10)
-            .thenExecute(() -> {
-                if (lift.entity().offset <= 0) {
-                    lift.out = -1;
+            .thenWaitUntil(() -> {
+                boolean moves = lift.entity().offset > 0;
+                if (!moves && ++tried[0] % 20 == 0) {
+                    lift.out = tried[0] % 40 == 0 ? 1 : -1;
+                    lift.turn(4);
                 }
-                lift.turn(-32); // Home, from wherever that was.
+                helper.assertTrue(moves, "the lift moves neither way");
             })
+            .thenExecute(() -> lift.turn(-32)) // Home, from wherever that was.
             .thenIdle(60);
     }
 

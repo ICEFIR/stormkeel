@@ -71,7 +71,7 @@ final class FlightSystem {
     /** A round is thick: it still hits a body so far beside its way. */
     private static final double BODY_MARGIN = 0.1;
 
-    /** Players this near are told of a round. */
+    /** Players this near are told of what a round does; of its launch see {@link NeutronFlightsPayload.Round#concerns}. */
     private static final double SEEN_FROM = NeutronFlightsPayload.SEEN_FROM;
     /** Periodic refresh interval for flying missiles (0.5 s) so late joiners, re-entries and missed ends stay bounded. */
     private static final int MISSILE_REFRESH_TICKS = NeutronFlightsPayload.MISSILE_REFRESH_TICKS;
@@ -86,6 +86,7 @@ final class FlightSystem {
         final Consumer<Launch.Result> after;
         final int space;
         final boolean missile;
+        final int gun;
         final int targetId;
         int generation;
         boolean burns;
@@ -108,6 +109,7 @@ final class FlightSystem {
             this.after = launch.after();
             this.space = space;
             this.missile = false;
+            this.gun = launch.gun();
             this.targetId = 0;
         }
 
@@ -118,6 +120,7 @@ final class FlightSystem {
             this.after = launch.after();
             this.space = space;
             this.missile = true;
+            this.gun = 0;
             this.targetId = targetId;
         }
     }
@@ -434,7 +437,7 @@ final class FlightSystem {
                     if (round.news >= 0) {
                         int why = round.news | (round.missile ? NeutronFlightsPayload.MISSILE : 0) | (way.burns ? NeutronFlightsPayload.BURNS : 0);
                         newsOf(round).rounds().add(new NeutronFlightsPayload.Round(
-                            NeutronFlightsPayload.id(way.slot, way.generation), why, way.from, speed
+                            NeutronFlightsPayload.id(way.slot, way.generation), why, way.from, speed, round.gun
                         ));
                         round.news = NOTHING_NEW;
                         round.ticksSinceTold = 0;
@@ -516,7 +519,7 @@ final class FlightSystem {
     NeutronFlightsPayload newsFor(ResourceKey<Level> dimension, Vec3 eye) {
         NeutronFlightsPayload all = news.get(dimension);
         return all == null ? NO_NEWS : new NeutronFlightsPayload(
-            all.rounds().stream().filter(r -> r.at().closerThan(eye, SEEN_FROM)).toList(), all.ends().stream().filter(e -> e.at().closerThan(eye, 2.0 * SEEN_FROM)).toList(),
+            all.rounds().stream().filter(r -> r.concerns(eye)).toList(), all.ends().stream().filter(e -> e.at().closerThan(eye, 2.0 * SEEN_FROM)).toList(),
             all.hits().stream().filter(h -> h.at().closerThan(eye, SEEN_FROM)).toList()
         );
     }
