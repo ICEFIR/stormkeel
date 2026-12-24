@@ -41,7 +41,8 @@ public final class ClientShip {
     final ShipMesh mesh = new ShipMesh(this);
     private final ClientLevel world;
     private final TreeMap<Long, Moment> moments = new TreeMap<>();
-    private long playTick;
+    /** The server's tick that is shown now, mostly between two of them. */
+    private double playTick;
     private ShipPose previous;
     private ShipPose current;
     private long currentTick;
@@ -73,19 +74,24 @@ public final class ClientShip {
         moments.put(packet.tick(), new Moment(new ShipPose(packet.position(), new Quaterniond(packet.rotation()), current.pivot()), crew));
     }
 
-    /** Plays one tick; skips or waits only when the two clocks have really drifted apart. */
+    /**
+     * Plays on by about one tick. The two clocks never run quite alike, and on a busy machine poses come in bursts. So the
+     * playback goes a little faster or slower to stay as far behind as it should, instead of standing still and jumping.
+     */
     void advance() {
-        long behind = moments.lastKey() - playTick;
+        double behind = moments.lastKey() - playTick;
         if (behind > 20) {
             playTick = moments.lastKey() - PLAYBACK_DELAY;
-        } else if (behind > 0) {
-            playTick += behind > PLAYBACK_DELAY + 2 ? 2 : 1;
+        } else {
+            playTick = Math.min(moments.lastKey(), playTick + 1 + Math.clamp(0.1 * (behind - 1 - PLAYBACK_DELAY), -0.2, 0.2));
         }
         previous = current;
         previousCrew = currentCrew;
-        var entry = moments.floorEntry(playTick);
+        var entry = moments.floorEntry((long) Math.floor(playTick));
         if (entry != null) {
-            current = entry.getValue().pose();
+            var next = moments.higherEntry(entry.getKey());
+            double on = next == null ? 0 : Math.clamp((playTick - entry.getKey()) / (next.getKey() - entry.getKey()), 0, 1);
+            current = on == 0 ? entry.getValue().pose() : ShipPose.lerp(entry.getValue().pose(), next.getValue().pose(), (float) on);
             crewTargets = entry.getValue().crew();
             currentTick = entry.getKey();
             moments.headMap(entry.getKey(), false).clear();

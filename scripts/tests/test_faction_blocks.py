@@ -75,7 +75,7 @@ class FactionBlockTiles(unittest.TestCase):
             spread = (sum((v - mean) ** 2 for v in values) / len(px)) ** 0.5
             with self.subTest(name):  # quartz spreads 2, deepslate bricks 10
                 self.assertTrue(1.5 <= spread <= 11, spread)
-                self.assertLessEqual(len(set(px)), 9)
+                self.assertLessEqual(len(set(px)), 9 * self.tiles[name].size // 16)   # a bevel in twice the pixels has twice the steps
 
     def test_cracks_join_on_every_side(self) -> None:
         rows = fb.ember_plate(2).rows

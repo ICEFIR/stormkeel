@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.client.module;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.projectneutron.neutron.client.ShipLight;
 import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.module.MachineFaces.Face;
 import dev.projectneutron.neutron.client.module.MachineFaces.Shape;
@@ -9,13 +10,14 @@ import dev.projectneutron.neutron.client.module.MachineFaces.Side;
 import dev.projectneutron.neutron.crane.CraneKind;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.IntFunction;
 import java.util.function.Function;
 import java.util.function.ToDoubleFunction;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -26,6 +28,7 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -42,8 +45,12 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
 
     /** What was last seen of the parts of each machine. */
     private static final Map<MachineFootEntity, Seen[]> SEEN = new WeakHashMap<>();
+    /** Under which number each shell of its crane is kept. */
+    private static final Map<MachineFootEntity, Slots> SLOTS = new WeakHashMap<>();
+    /** The light that they are drawn with. */
+    private static final Map<MachineFootEntity, LightBrake> DRAWN = new WeakHashMap<>();
 
-    /** The space the middle of a part was in, and the light found there at that tick. */
+    /** The space aboard that the middle of a part was in, and the light found there at that tick, before the world limits it: a ship that moves takes both along. */
     record Seen(BlockPos at, int light, long tick) {
         boolean holds(BlockPos at, long now) {
             return at.equals(this.at) && now >= tick && now - tick < LIGHT_AGAIN;
@@ -72,18 +79,38 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         double tick = foot.drawnAt(partial);
         Matrix4f[] places = foot.placesDrawn(faces.machine(), partial);
         List<MachineFootEntity.Shown> shells = foot.shellsAt(faces.machine(), places, tick);
-        int things = places.length + faces.machine().things().size(), all = things + shells.size();
-        Seen[] seen = SEEN.compute(foot, (f, was) -> was != null && was.length == all ? was : new Seen[all]);
+        int things = places.length + faces.machine().things().size();
+        Slots slots = SLOTS.computeIfAbsent(foot, f -> new Slots());
+        slots.keep(shells.stream().map(MachineFootEntity.Shown::id).toList());
+        int all = things + (shells.isEmpty() ? 0 : slots.size());
+        Shape shell = shells.isEmpty() ? null : faces.shapeOfThing(shells.getFirst().thing());       // all shells of a crane look alike
+        IntFunction<Shape> shapes = i -> i < things ? shape(faces, i) : shell;
+        Seen[] seen = SEEN.compute(foot, (f, was) -> was == null ? new Seen[all] : was.length < all ? Arrays.copyOf(was, all) : was);
+        LightBrake brake = DRAWN.compute(foot, (f, was) -> LightBrake.of(was, faces, all, i -> shapes.apply(i).faces()));
+        ShipLight.Around around = ShipLight.Around.of(foot.getLevel(), foot.getBlockPos());
+        Matrix4f[] at = Arrays.copyOf(places, brake.parts());
         for (int i = 0; i < places.length; i++) {
-            draw(foot, seen, i, faces.shape(i), places[i], pose, buffers);
+            at[i] = foot.shows(faces.machine(), i) ? places[i] : null;     // what is not there has no place in the picture, and no share in the brake
         }
-        foot.thingsAt(places, tick).forEach((thing, place) -> draw(foot, seen, places.length + thing, faces.shapeOfThing(thing), place, pose, buffers));   // numbered behind the parts
-        for (int i = 0; i < shells.size(); i++) {
-            draw(foot, seen, things + i, faces.shapeOfThing(shells.get(i).thing()), shells.get(i).place(), pose, buffers);
-            if (shells.get(i).next()) {
+        foot.thingsAt(places, tick).forEach((thing, place) -> at[places.length + thing] = place);   // numbered behind the parts
+        shells.forEach(one -> at[things + slots.of(one.id())] = one.place());                         // and the shells behind these
+        int[] lit = new int[at.length];
+        boolean[] drawn = new boolean[at.length];
+        for (int i = 0; i < at.length; i++) {
+            drawn[i] = at[i] != null;
+            lit[i] = drawn[i] ? light(foot, around, seen, i, at[i], shapes.apply(i)) : 0;
+        }
+        brake.apply(lit, drawn, foot.getLevel().getGameTime());
+        for (int i = 0; i < at.length; i++) {
+            if (drawn[i]) {
+                draw(foot, i, shapes.apply(i), at[i], lit[i], pose, buffers);
+            }
+        }
+        for (MachineFootEntity.Shown one : shells) {
+            if (one.next()) {
                 CraneKind kind = foot.crane().kind();
                 pose.pushPose();
-                pose.mulPose(shells.get(i).place());
+                pose.mulPose(one.place());
                 write(rings(kind.shellLong(), kind.shellRound()), n -> 1, LightTexture.FULL_BRIGHT, pose.last(), buffers.getBuffer(RenderType.solid()), MachineRenderer::sprite);
                 pose.popPose();
             }
@@ -125,9 +152,14 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         return new Face(RING, 15, false, new float[] {a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z}, new float[] {0, 0, 1, 0, 1, 1, 0, 1}, normal);
     }
 
-    private static void draw(MachineFootEntity foot, Seen[] seen, int i, Shape shape, Matrix4f place, PoseStack pose, MultiBufferSource buffers) {
+    /** Of a part, or of a thing that it carries. */
+    private static Shape shape(MachineFaces faces, int i) {
+        int parts = faces.machine().parts().size();
+        return i < parts ? faces.shape(i) : faces.shapeOfThing(i - parts);
+    }
+
+    private static void draw(MachineFootEntity foot, int i, Shape shape, Matrix4f place, int lit, PoseStack pose, MultiBufferSource buffers) {
         Matrix3f turn = place.normal(new Matrix3f());
-        int lit = light(foot, seen, i, place, shape);
         pose.pushPose();
         pose.mulPose(place);
         if (!shape.solid().isEmpty()) {
@@ -162,28 +194,26 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         return Math.min(1, n.x * n.x * 0.6f + n.y * n.y * (3 + n.y) / 4 + n.z * n.z * 0.8f);
     }
 
-    private static int light(MachineFootEntity foot, Seen[] seen, int part, Matrix4f place, Shape shape) {
+    private static int light(MachineFootEntity foot, ShipLight.Around around, Seen[] seen, int part, Matrix4f place, Shape shape) {
         Vector3f middle = place.transformPosition(shape.middle(), new Vector3f());
         BlockPos at = BlockPos.containing(middle.x, middle.y, middle.z);
         long now = foot.getLevel().getGameTime();
         if (seen[part] == null || !seen[part].holds(at, now)) {
             seen[part] = new Seen(at, light(foot, middle, shape.half()), now);
         }
-        return seen[part].light;
+        return around.limit(seen[part].light, Vec3.atLowerCornerOf(foot.getBlockPos()).add(middle.x, middle.y, middle.z));
     }
 
     /** The brightest of seven places in and around a part: a single one may lie in shade or in a solid block. They do not turn with it, or its light would flicker. */
     private static int light(MachineFootEntity foot, Vector3f middle, Vector3f half) {
-        int block = 0, sky = 0;
         float far = 0.6f + Math.max(half.x, Math.max(half.y, half.z));
-        BlockPos home = foot.getBlockPos();
+        Vec3 at = Vec3.atLowerCornerOf(foot.getBlockPos()).add(middle.x, middle.y, middle.z);
+        List<BlockPos> places = new ArrayList<>(7);
         for (int k = 0; k < 7; k++) {
             float way = k == 6 ? 0 : k < 3 ? far : -far;
-            int here = LevelRenderer.getLightColor(foot.getLevel(), BlockPos.containing((double) home.getX() + middle.x + (k % 3 == 0 ? way : 0), (double) home.getY() + middle.y + (k % 3 == 1 ? way : 0), (double) home.getZ() + middle.z + (k % 3 == 2 ? way : 0)));
-            block = Math.max(block, LightTexture.block(here));
-            sky = Math.max(sky, LightTexture.sky(here));
+            places.add(BlockPos.containing(at.x + (k % 3 == 0 ? way : 0), at.y + (k % 3 == 1 ? way : 0), at.z + (k % 3 == 2 ? way : 0)));
         }
-        return LightTexture.pack(block, sky);
+        return ShipLight.brightest(foot.getLevel(), places);
     }
 
     /** `brightness`: of a face that does not shine by itself, by the way it looks. */

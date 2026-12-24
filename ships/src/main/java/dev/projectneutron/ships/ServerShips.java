@@ -278,6 +278,7 @@ public final class ServerShips {
         if (ships.get(ship.id) != ship || ship.removal != null) {
             return;
         }
+        ship.helm.release();
         ship.removal = new ShipRemoval(ship, false);
         land(ship);
         registry.setDirty();
@@ -433,6 +434,7 @@ public final class ServerShips {
         dropLoose();
         long loose = System.nanoTime();
         readingBudget.nextTick();
+        ships.values().forEach(ship -> ship.helm.tick());
         for (ShipFleet fleet : fleets.values()) {
             String failure = fleet.step(ships.values(), tick());
             if (failure != null) {

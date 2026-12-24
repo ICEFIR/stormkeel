@@ -80,6 +80,15 @@ public final class MachinePeople {
         MachineNear.set(level, all);
     }
 
+    /** On which of the solid parts of a machine somebody rides. */
+    record On(MachineBody body, int part) {}
+
+    static @Nullable On on(LivingEntity one) {
+        Ride ride = counts(one) ? RIDERS.get(one) : null;
+        int part = ride == null ? -1 : ride.on.index(ride.part);
+        return part < 0 ? null : new On(ride.on, part);
+    }
+
     static boolean counts(LivingEntity one) {
         return !one.isPassenger() && !one.noPhysics && !one.isSpectator() && one.isAlive();
     }
@@ -189,7 +198,7 @@ public final class MachinePeople {
             ships |= !before.equals(now);
             from.add(before);
             to.add(now);
-            add(parts, of, body, body.moving(before, now));
+            add(parts, of, body, Moved.around(body.moving(before, now), person));
         }
         Moving under = MachineBody.under(parts, person);
         if (under == null && onDeck(about, one)) {   // the ship moves them later in this tick; until then all is as it was
@@ -200,7 +209,7 @@ public final class MachinePeople {
             for (MachineBody body : about) {
                 Pose before = shipOf(body, about, one);
                 to.add(before);
-                add(parts, of, body, body.moving(before, before));
+                add(parts, of, body, Moved.around(body.moving(before, before), person));
             }
         }
         Moving with = rides(one, parts);
@@ -256,7 +265,12 @@ public final class MachinePeople {
             return null;
         }
         Vec3 there = part.from().in(one.position());
-        return part.boxes().stream().anyMatch(b -> b.inflate(0.3, 0, 0.3).expandTowards(0, JUMP, 0).contains(there)) ? part : null;
+        return above(part.boxes(), there) ? part : null;
+    }
+
+    /** Whether somebody whose feet are there, as seen from these boxes, may have jumped from them. */
+    static boolean above(List<AABB> boxes, Vec3 there) {
+        return boxes.stream().anyMatch(b -> b.inflate(0.3, 0, 0.3).expandTowards(0, JUMP, 0).contains(there));
     }
 
     /** By how much whoever rides on it turns, in the game's degrees. */
@@ -265,14 +279,10 @@ public final class MachinePeople {
         return (float) Mth.wrapDegrees(Math.toDegrees(Math.atan2(-now.x, now.z) - Math.atan2(-before.x, before.z)));
     }
 
-    /** Whether a part is in the way of somebody who wants to be this high. Only what they would add counts: who stands is not made to crouch. */
+    /** Whether a part is in the way of somebody who wants to be this high, see {@link Moved#over}. */
     public static boolean over(LivingEntity one, float height) {
         AABB person = one.getBoundingBox();
-        if (height <= person.getYsize() || !counts(one)) {
-            return false;
-        }
-        AABB added = new AABB(person.minX, person.maxY, person.minZ, person.maxX, person.minY + height, person.maxZ);
-        return MachineNear.about(one.level(), added).stream().anyMatch(body -> Moved.cuts(body.solid(), added));
+        return Moved.taller(person, height) && counts(one) && MachineNear.about(one.level(), person.setMaxY(person.minY + height)).stream().anyMatch(body -> Moved.over(body.solid(), person, height));
     }
 
     /** How far somebody gets who walks this way. `blocks` says it for blocks alone, for where they are when it is asked. */

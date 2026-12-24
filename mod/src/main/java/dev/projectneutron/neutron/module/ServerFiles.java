@@ -26,14 +26,18 @@ final class ServerFiles<T> {
     }
 
     /** What came of reading all of them. `refused` are the machines that have such a file, but one that cannot be used. */
-    record Checked<T>(Map<ResourceLocation, T> all, Set<ResourceLocation> refused, List<String> faults) {}
+    record Checked<T>(Map<ResourceLocation, T> all, Set<ResourceLocation> refused, List<String> faults) {
+        static <T> Checked<T> nothing() {
+            return new Checked<>(Map.of(), Set.of(), List.of());
+        }
+    }
 
     private static final Logger LOG = LogUtils.getLogger();
 
     private final String folder;
     private final Form<T> form;
     private final T none;
-    private volatile Checked<T> now = new Checked<>(Map.of(), Set.of(), List.of());
+    private volatile Checked<T> now = Checked.nothing();
 
     ServerFiles(String folder, Form<T> form, T none) {
         this.folder = folder;

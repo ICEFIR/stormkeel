@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "generation=1": {
+      "model": "neutron_ships:block/automatic_control_1"
+    },
+    "generation=2": {
+      "model": "neutron_ships:block/automatic_control_2"
+    },
+    "generation=3": {
+      "model": "neutron_ships:block/automatic_control_3"
+    }
+  }
+}
