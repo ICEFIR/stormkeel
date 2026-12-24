@@ -17,6 +17,7 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -34,8 +35,11 @@ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -392,22 +396,106 @@ public final class MachineMovesGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos at = craneAt(helper);
         MachineFootEntity foot = crane(level, at, fullDeck());
-        var player = helper.makeMockServerPlayerInLevel();
-        player.moveTo(Vec3.atCenterOf(at.above(3)));
-        var wire = (EmbeddedChannel) player.connection.getConnection().channel();
-        helper.startSequence().thenExecuteAfter(5, () -> {
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        player.setGameMode(GameType.SPECTATOR);
+        player.teleportTo(at.getX() + 0.5, at.getY() + 3, at.getZ() + 0.5);
+        EmbeddedChannel wire = (EmbeddedChannel) player.connection.getConnection().channel();
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.getChunkSource().chunkMap.getPlayers(new ChunkPos(at), false).contains(player), "the player must be sent the chunk")).thenExecuteAfter(2, () -> {
+            heard(wire, at);
             Machines.learn(CRANE, CRANE_MACHINE, CRANE_MOVES.replace("from rack", "off the deck"));
             MachineRacks.learn(CRANE, "{\"deck\": {\"filled\": \"set down\", \"emptied\": \"taken\"}}");
-            wire.outboundMessages().clear();
             Machines.onDatapackSync(new OnDatapackSyncEvent(level.getServer().getPlayerList(), null));
         }).thenExecuteAfter(3, () -> {
             String late = foot.getUpdateTag(level.registryAccess()).toString();
-            List<String> heard = wire.outboundMessages().stream().flatMap(m -> m instanceof ClientboundBundlePacket many ? StreamSupport.stream(many.subPackets().spliterator(), false) : Stream.of(m))
-                .map(m -> m instanceof ClientboundCustomPayloadPacket own && own.payload() instanceof NeutronMachinesPayload ? "files" : m instanceof ClientboundBlockEntityDataPacket one && one.getPos().equals(at) ? one.getTag().toString() : "").filter(m -> !m.isEmpty()).distinct().toList();
+            List<String> heard = heard(wire, at);
             helper.assertTrue(late.contains("off the deck") && heard.equals(List.of("files", late)), "somebody new hears " + late + ", somebody here " + heard);
             level.getServer().getPlayerList().remove(player);
-            craneAt(helper);
         }).thenSucceed();
+    }
+
+    /** What has gone to a player since the last look: files of machines, and the tag of the foot there. */
+    private static List<String> heard(EmbeddedChannel wire, BlockPos foot) {
+        wire.flushOutbound();
+        return Stream.generate(wire::<Object>readOutbound).takeWhile(Objects::nonNull)
+            .flatMap(m -> m instanceof ClientboundBundlePacket many ? StreamSupport.stream(many.subPackets().spliterator(), false) : Stream.of(m))
+            .map(m -> m instanceof ClientboundCustomPayloadPacket own && own.payload() instanceof NeutronMachinesPayload ? "files" : m instanceof ClientboundBlockEntityDataPacket one && one.getPos().equals(foot) ? one.getTag().toString() : "")
+            .filter(m -> !m.isEmpty()).distinct().toList();
+    }
+
+    private static final ResourceLocation BATTERY = ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "gametest_battery");
+    /** The same crane with a gun, and a house that stands back as long as the gun is loaded. */
+    private static final String BATTERY_MACHINE = CRANE_MACHINE.replace("\"slide\": [-3, 0]}]", """
+        "slide": [-3, 0]},
+          {"name": "house", "parent": "base", "mesh": "base", "hinge": [0, 0, 0], "axis": [0, 0, 1], "slide": [0, 2]},
+          {"name": "barrel", "parent": "base", "mesh": "base", "hinge": [0, 0.5, 0], "axis": [1, 0, 0], "slide": [-2, 0]}],
+         "points": [{"name": "breech", "part": "barrel", "at": [0, 0.5, 0]}, {"name": "muzzle", "part": "barrel", "at": [3, 0.5, 0]}]""");
+    private static final String BATTERY_MOVES = """
+        {"format": 1, "machine": "gametest_battery", "rest": {"arm": 0, "hook": 0, "house": 0, "barrel": 0}, "sequences": {
+          "from rack": {"length": 18, "steps": [{"name": "all", "start": 0, "length": 18, "moves": [
+              {"joint": "arm", "from": 0, "to": 4, "start": 0, "length": 5, "curve": "ease"}, {"joint": "arm", "from": 4, "to": 0, "start": 6, "length": 5, "curve": "ease"},
+              {"joint": "house", "from": 0, "to": 2, "start": 13, "length": 4, "curve": "ease"}],
+              "marks": [{"name": "taken", "at": 6, "node": "hook", "server": true}, {"name": "in", "at": 12, "node": "hook", "server": true}]}],
+            "carried": {"rack shell": [{"by": "base", "at": 0}, {"by": "hook", "at": 5}, {"by": null, "at": 12}]}},
+          "from store": {"length": 18, "steps": [{"name": "all", "start": 0, "length": 18, "moves": [
+              {"joint": "hook", "from": 0, "to": -3, "start": 0, "length": 5, "curve": "ease"}, {"joint": "hook", "from": -3, "to": 0, "start": 6, "length": 5, "curve": "ease"},
+              {"joint": "house", "from": 0, "to": 2, "start": 13, "length": 4, "curve": "ease"}],
+              "marks": [{"name": "in", "at": 12, "node": "hook", "server": true}]}],
+            "carried": {"store shell": [{"by": "base", "at": 0}, {"by": "hook", "at": 5}, {"by": null, "at": 12}]}},
+          "refill": {"length": 20, "steps": [{"name": "all", "start": 0, "length": 20, "moves": [
+              {"joint": "hook", "from": 0, "to": -3, "start": 0, "length": 4, "curve": "ease"}, {"joint": "hook", "from": -3, "to": 0, "start": 4, "length": 4, "curve": "ease"},
+              {"joint": "arm", "from": 0, "to": 4, "start": 8, "length": 4, "curve": "ease"}, {"joint": "arm", "from": 4, "to": 0, "start": 14, "length": 4, "curve": "ease"}],
+              "marks": [{"name": "set down", "at": 13, "node": "hook", "server": true}]}],
+            "carried": {"store shell": [{"by": "base", "at": 0}, {"by": "hook", "at": 4}, {"by": "base", "at": 12}]}},
+          "fire": {"after": "from store", "length": 16, "steps": [{"name": "off", "start": 0, "length": 16, "marks": [{"name": "shot", "at": 2, "node": "barrel", "server": true}], "moves": [
+              {"joint": "barrel", "from": 0, "to": -2, "start": 2, "length": 2, "curve": "brake 2"}, {"joint": "barrel", "from": -2, "to": 0, "start": 4, "length": 8, "curve": "ease"},
+              {"joint": "house", "from": 2, "to": 0, "start": 12, "length": 4, "curve": "ease"}]}]}},
+         "needs": [{"to move": "arm", "joint": "hook", "at": 0}, {"to move": "hook", "joint": "arm", "at": 0}]}""";
+
+    /** The point of a rack: the gun is loaded and the rack full at once, so the second shot comes soon. Refilling begins from "loaded", with the house standing back, and leaves the gun as it is. */
+    @GameTest(template = "empty", batch = "machine_rack_battery", timeoutTicks = 1200)
+    public static void aLoadedBatteryRefillsItsRackAndFiresTwice(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0)), wall = at.east(12);
+        whenOver(helper, () -> List.of(at, wall).forEach(block -> level.setBlockAndUpdate(block, Blocks.AIR.defaultBlockState())));
+        Machines.learn(BATTERY, BATTERY_MACHINE, BATTERY_MOVES);
+        MachineGuns.learn(BATTERY, "{\"only\": {\"make\": 1, \"shell\": 1, \"breech\": \"breech\", \"muzzle\": \"muzzle\", \"loaded\": \"in\", \"fired\": \"shot\"}}");
+        MachineRacks.learn(BATTERY, "{\"deck\": {\"filled\": \"set down\", \"emptied\": \"taken\"}}");
+        MachineOrders.learn(BATTERY, "{\"load\": [\"from rack\", \"from store\"]}");
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
+            level.setBlockAndUpdate(wall, Blocks.BEDROCK.defaultBlockState());
+            foot[0] = foot(level, at, tag -> tag.putString("machine", BATTERY.toString()));
+        }).thenExecuteAfter(2, () -> runs(helper, foot[0], "load", "from store")).thenExecuteAfter(22, () -> {
+            holds(helper, foot[0], true, false, "loaded from the store");
+            runs(helper, foot[0], "refill", "refill");
+            helper.assertFalse(foot[0].start("fire"), "the refill ends first");
+        }).thenExecuteAfter(24, () -> {
+            holds(helper, foot[0], true, true, "loaded, and the rack full");
+            helper.assertFalse(foot[0].start("load"), "it is loaded");
+            runs(helper, foot[0], "fire", "fire");
+        }).thenExecuteAfter(20, () -> {
+            holds(helper, foot[0], false, true, "after the first shot");
+            runs(helper, foot[0], "load", "from rack");
+        }).thenExecuteAfter(22, () -> {
+            holds(helper, foot[0], true, false, "loaded from the rack");
+            runs(helper, foot[0], "fire", "fire");
+        }).thenExecuteAfter(20, () -> {
+            holds(helper, foot[0], false, false, "after the second shot");
+            runs(helper, foot[0], "load", "from store");
+        }).thenSucceed();
+    }
+
+    private static void runs(GameTestHelper helper, MachineFootEntity foot, String order, String sequence) {
+        helper.assertTrue(foot.start(order), order + " must start: " + foot.hinders(order));
+        helper.assertTrue(foot.clock().sequence().equals(sequence), order + " is done by " + foot.clock().sequence() + ", not " + sequence);
+    }
+
+    private static void holds(GameTestHelper helper, MachineFootEntity foot, boolean loaded, boolean full, String when) {
+        helper.assertTrue(foot.clock().idle() && foot.loaded().isEmpty() != loaded && foot.full().isEmpty() != full, when + ": " + foot.clock().sequence() + ", loaded " + foot.loaded() + ", full " + foot.full());
+        Machine of = Machines.get(helper.getLevel(), BATTERY);
+        Matrix4f[] places = foot.placesAt(of, helper.getLevel().getGameTime());
+        float back = new Matrix4f(places[of.part("base")]).invertAffine().mul(places[of.part("house")]).m32();
+        helper.assertTrue(Math.abs(back - (loaded ? 2 : 0)) < 1e-3, when + ": the house stands " + back + " back");
     }
 
     /** What is broken is gone: no shell on the ground, and none in the next machine that stands there. */
