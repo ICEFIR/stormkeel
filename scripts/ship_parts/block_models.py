@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 import numpy as np
 from PIL import Image
 
+from ship_parts import plated
 from ship_parts.dwarven_kit import noise
 from ship_parts.game_textures import SIDES, THIN, GameFiles, _split, _turned, shown_texture
 from ship_parts.panes import STEP, pane_faces
@@ -72,6 +73,7 @@ class Models:
         self.faces = cache(self._faces)
         self.full = cache(self._full)
         self.thin = cache(self._thin)
+        self.plate = cache(self._plate)
 
     def _entries(self, state: str) -> list[list[dict[str, Any]]]:
         """Models a state shows; each is a list of equal choices the game picks from by position."""
@@ -98,6 +100,34 @@ class Models:
             return ""
         model = self._entries(plain)[0][0]["model"]
         return model if self.files._json(space, "models", _split(model)[1]).get("loader") == THIN else ""
+
+    def _plate(self, state: str) -> tuple[int, str, tuple[plated.Side, ...]]:
+        """Over how many blocks the picture of a state runs, the sheet of its rim if it has one, and its sides in the game's axes."""
+        plain, _, _ = state.partition("[")
+        if self.thin(plain) or _split(plain)[1] in ("water", "lava", "still_water") or not (entries := self._entries(state)):
+            return 1, "", ()
+        blocks, rim = self.files.plate(entries[0][0]["model"])
+        return blocks, rim, tuple(plated.side(_game(f.corners)) for f in self.faces(state)) if blocks > 1 or rim else ()
+
+    def _plated(self, cell: Cell, states: dict[Cell, str], shown: list[Face]) -> list[Face]:
+        """The faces of a block with its part of a wide picture, each followed by the rim that lies on it."""
+        blocks, rim, sides = self.plate(states[cell])
+        x, y, z = cell
+
+        def near(step: tuple[int, int, int]) -> tuple[plated.Side, ...] | None:
+            other = states.get((x + step[0], y - step[2], z + step[1]))
+            found = self.plate(other) if other else (1, "", ())
+            return found[2] if found[1] == rim else None
+
+        out = []
+        for f, s, tiles in zip(shown, sides, plated.rims(sides, near) if rim else [[] for _ in shown]):
+            game = _game(f.corners)
+            out.append(f._replace(uv=_up(plated.by_place(s, game, (x, z, -y), blocks))) if blocks > 1 else f)
+            for k, tile in enumerate(tiles):
+                uv = (np.array([plated.flat(s.face, c) for c in game]) + (tile % 16, tile // 16)) / 16
+                away = _blender(game + 0.004 * (k + 1) * np.array(s.normal))   # two in one plane would flicker
+                out.append(f._replace(corners=away, uv=_up(uv), texture=":".join(_split(rim))))
+        return out
 
     def pane(self, state: str, above: str = "", below: str = "") -> list[Face]:
         """Faces of such a pane between the blocks `above` and `below` it."""
@@ -225,6 +255,8 @@ class Models:
                 continue   # buried
             plain = state.partition("[")[0]
             shown = self.pane(state, states.get((x, y, z + 1), ""), states.get((x, y, z - 1), "")) if self.thin(plain) else self.faces(state, int(noise(*cell, 7) * 97))
+            if self.plate(state)[2]:
+                shown = self._plated(cell, states, shown)
             for f in shown:
                 if f.cull:
                     d = AWAY[f.cull]
@@ -245,6 +277,11 @@ def _turn(e: dict[str, Any]) -> np.ndarray:
 
 def _blender(c: np.ndarray) -> np.ndarray:
     return np.stack([c[:, 0], 1 - c[:, 2], c[:, 1]], 1)
+
+
+def _game(c: np.ndarray) -> np.ndarray:
+    """The way back from `_blender`."""
+    return np.stack([c[:, 0], c[:, 2], 1 - c[:, 1]], 1)
 
 
 def _up(uv: np.ndarray) -> np.ndarray:

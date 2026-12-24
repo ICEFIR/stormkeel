@@ -4,6 +4,7 @@ import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonObject;
 import dev.projectneutron.neutron.block.BuildingBlocks.HoneyglassBlock;
 import dev.projectneutron.neutron.block.BuildingBlocks.QuenchglassBlock;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -108,9 +109,9 @@ public record TankModel(int blocks, BlockModel shape) implements IUnbakedGeometr
                 Direction[] ways = {right.getOpposite(), right, down.getOpposite(), down};
                 for (int i = 0; i < 4; i++) {
                     BlockPos next = pos.relative(ways[i]);
-                    BlockState there = level.getBlockState(next);
+                    BlockState there = SubLevelAdapter.getNeighborState(level, pos, next);
                     boolean closed = there.getBlock() instanceof HoneyglassBlock && !there.is(state.getBlock()) || there.isSolidRender(level, next);
-                    edges[side.ordinal()][i] = edge(QuenchglassBlock.together(state, there), QuenchglassBlock.together(state, level.getBlockState(next.relative(side))), closed);
+                    edges[side.ordinal()][i] = edge(QuenchglassBlock.together(state, there), QuenchglassBlock.together(state, SubLevelAdapter.getNeighborState(level, pos, next.relative(side))), closed);
                 }
             }
             return super.getModelData(level, pos, state, data).derive().with(PLACE, new Place(pos.immutable(), edges)).build();

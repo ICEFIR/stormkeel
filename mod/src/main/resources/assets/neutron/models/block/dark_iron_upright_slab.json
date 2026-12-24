@@ -1,73 +1,63 @@
 {
   "parent": "minecraft:block/block",
+  "loader": "neutron:rimmed",
   "textures": {
-    "all": "neutron:block/dark_iron",
-    "edge": "neutron:block/dark_iron_edge",
+    "rim": "neutron:block/dark_iron_rim",
     "particle": "neutron:block/dark_iron"
   },
-  "elements": [
-    {
-      "from": [
-        0,
-        0,
-        0
-      ],
-      "to": [
-        16,
-        16,
-        8
-      ],
-      "faces": {
-        "down": {
-          "texture": "#edge",
-          "cullface": "down",
-          "uv": [
-            16,
-            8,
+  "base": {
+    "parent": "minecraft:block/block",
+    "loader": "neutron:picture",
+    "blocks": 8,
+    "textures": {
+      "all": "neutron:block/dark_iron",
+      "particle": "neutron:block/dark_iron"
+    },
+    "shape": {
+      "parent": "minecraft:block/block",
+      "textures": {
+        "all": "neutron:block/dark_iron",
+        "particle": "neutron:block/dark_iron"
+      },
+      "elements": [
+        {
+          "from": [
+            0,
             0,
             0
-          ]
-        },
-        "up": {
-          "texture": "#edge",
-          "cullface": "up",
-          "uv": [
-            0,
-            0,
+          ],
+          "to": [
             16,
-            8
-          ]
-        },
-        "north": {
-          "texture": "#all",
-          "cullface": "north"
-        },
-        "south": {
-          "texture": "#all"
-        },
-        "west": {
-          "texture": "#edge",
-          "cullface": "west",
-          "uv": [
-            0,
-            0,
             16,
             8
           ],
-          "rotation": 270
-        },
-        "east": {
-          "texture": "#edge",
-          "cullface": "east",
-          "uv": [
-            0,
-            0,
-            16,
-            8
-          ],
-          "rotation": 90
+          "faces": {
+            "down": {
+              "texture": "#all",
+              "cullface": "down"
+            },
+            "up": {
+              "texture": "#all",
+              "cullface": "up"
+            },
+            "north": {
+              "texture": "#all",
+              "cullface": "north"
+            },
+            "south": {
+              "texture": "#all"
+            },
+            "west": {
+              "texture": "#all",
+              "cullface": "west"
+            },
+            "east": {
+              "texture": "#all",
+              "cullface": "east"
+            }
+          }
         }
-      }
+      ]
     }
-  ]
+  }
 }
