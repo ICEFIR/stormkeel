@@ -27,26 +27,21 @@ final class CraneSeat {
     private CompoundTag written = new CompoundTag();
     private @Nullable MachineCrane file;
     private @Nullable CraneWork work;
-    private boolean awake;
     /** Server only: the deck as the last trip was planned over it, and which column is looked at next. */
     private @Nullable CraneField deck;
     private int look;
     private long nothing = Long.MIN_VALUE;
 
-    /** The crane as this file has it; null if there is none. `now` is the time of the machine. */
-    @Nullable CraneWork of(@Nullable MachineCrane is, long now) {
+    /** The crane as this file has it; null if there is none. `now` is the time of the machine, `told`: this is a player's game, which only knows what the server says. */
+    @Nullable CraneWork of(@Nullable MachineCrane is, long now, boolean told) {
         if (is != file) {
-            if (work != null && awake) {
-                work.cut(now);
-                written = work.save(now);
+            if (work != null) {
+                written = told ? work.tell() : work.save(now);
             }
             file = is;
-            work = is == null ? null : CraneWork.read(is.kind(), written);
+            work = is == null ? null : told ? CraneWork.hear(is.kind(), written) : CraneWork.read(is.kind(), written);
             deck = null;
             nothing = Long.MIN_VALUE;
-            if (awake && work != null) {
-                work.wake(now);
-            }
         }
         return work;
     }
@@ -55,19 +50,11 @@ final class CraneSeat {
         written = tag.copy();
         file = null;
         work = null;
-        awake = false;
     }
 
     /** What the world stores. */
     CompoundTag save(long now) {
         return work == null ? written : work.save(now);
-    }
-
-    void wake(long now) {
-        awake = true;
-        if (work != null) {
-            work.wake(now);
-        }
     }
 
     void shift(long ticks) {
@@ -78,9 +65,9 @@ final class CraneSeat {
 
     /** Server only: a tick of the crane. @param traysFree whether nothing of the guns is in the way over the trays. Returns whether anything changed. */
     boolean tick(MachineFootEntity foot, Machine machine, MachineCrane is, long now, boolean traysFree) {
-        CraneWork crane = of(is, now);
+        CraneWork crane = of(is, now, false);
         boolean told = crane.tick(now);
-        if (crane.busy() && (deck == null || !looks(foot, machine, is)) && crane.cut(now)) {      // nobody has looked at the way of a trip that comes from the world
+        if (crane.busy() && !looks(foot, machine, is) && crane.cut(now)) {
             deck = null;
             told = true;
         }

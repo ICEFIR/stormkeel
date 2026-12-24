@@ -19,13 +19,18 @@ public record CraneKind(CraneShape shape, double shellLong, double shellRound, S
     public record Spot(double x, double y, double z) {}
 
     /**
-     * A store below deck. Its next shells lie ready in some places under a hatch, and what the crane sets down there is stowed.
+     * A store below deck, which takes everything. Its next shells lie ready under a hatch, and what the crane sets down there is stowed. Each grab has
+     * its own place there, as it has its own tray, so nobody has to choose one.
      *
-     * @param holds how many it has room for
+     * @param z      how high they lie, `places`: the y of each place, by grab
      */
-    public record Store(List<Spot> ready, int holds) {
+    public record Store(double x, double z, List<Double> places) {
         public Store {
-            ready = List.copyOf(ready);
+            places = List.copyOf(places);
+        }
+
+        Spot place(int grab) {
+            return new Spot(x, places.get(grab), z);
         }
     }
 
@@ -54,12 +59,18 @@ public record CraneKind(CraneShape shape, double shellLong, double shellRound, S
             lie(all, spot, inWay(shape, shellLong, shellRound, x, trays, spot.x, spot.y), shape, "cradle");
         }
         if (store != null) {
-            if (store.ready.isEmpty() || store.holds < 1 || store.holds > CraneShells.MOST || store.ready.stream().anyMatch(spot -> spot.x != store.ready.getFirst().x || spot.z != store.ready.getFirst().z)) {
-                throw new IllegalArgumentException("a store has places in one line across the rails, and room for 1 to " + CraneShells.MOST + " shells");
+            check(store.places.size() == shape.grabs(), "under the hatch there must be a place for each of the " + shape.grabs() + " grabs, not " + store.places.size());
+            for (int g = 0; g < shape.grabs(); g++) {
+                double y = store.places.get(g), before = g == 0 ? Double.NEGATIVE_INFINITY : store.places.get(g - 1);
+                check(y >= shape.from(g) && y <= shape.to(g) && y - before >= Math.max(shape.apart(), shape.wideHalf() + shellRound), "grab " + g + " does not reach its place under the hatch together with the others: y " + store.places);
+                lie(all, store.place(g), inWay(shape, shellLong, shellRound, x, trays, store.x, y), shape, "place of the store");
             }
-            for (Spot spot : store.ready) {
-                lie(all, spot, inWay(shape, shellLong, shellRound, x, trays, spot.x, spot.y), shape, "place of the store");
-            }
+        }
+    }
+
+    private static void check(boolean right, String wrong) {
+        if (!right) {
+            throw new IllegalArgumentException(wrong);
         }
     }
 

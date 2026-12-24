@@ -63,7 +63,6 @@ class MachinesReloadTest {
         Machines.Whole whole = check(files);
         assertEquals(List.of(), whole.faults());
         assertTrue(Machines.exchange(whole, false));
-        seat.wake(0);
         CraneWork crane = work(0);
         crane.put("iron", 12, -4, 1);
         crane.put("iron", 9, 4, 1);
@@ -71,7 +70,7 @@ class MachinesReloadTest {
     }
 
     private CraneWork work(long now) {
-        return seat.of(Machines.craneOfServer(ID), now);
+        return seat.of(Machines.craneOfServer(ID), now, false);
     }
 
     /** Every kind of fault in every kind of file. */

@@ -88,7 +88,7 @@ public final class MachineFootEntity extends BlockEntity {
 
     /** Null if this machine has none. For looking only: the server changes it here, and tells everybody. */
     public @Nullable CraneWork crane() {
-        return level == null ? null : seat.of(craneFile(), run.time(level.getGameTime()));
+        return level == null ? null : seat.of(craneFile(), run.time(level.getGameTime()), level.isClientSide);
     }
 
     /** Whether a joint belongs to the crane, which alone moves it. */
@@ -490,7 +490,6 @@ public final class MachineFootEntity extends BlockEntity {
         spoiled = tag.getBoolean("spoiled");
         if (level != null) {
             run.wake(level.getGameTime());   // written into one that stands already
-            seat.wake(run.time(level.getGameTime()));
         }
         shift.set((float) finite(tag.getFloat("shift_x")), (float) finite(tag.getFloat("shift_y")), (float) finite(tag.getFloat("shift_z")));
     }
@@ -499,7 +498,6 @@ public final class MachineFootEntity extends BlockEntity {
     public void onLoad() {
         super.onLoad();
         run.wake(level.getGameTime());
-        seat.wake(run.time(level.getGameTime()));
         MachineFeet.add(this);
     }
 

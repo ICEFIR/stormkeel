@@ -167,10 +167,9 @@ public record MachineCrane(CraneKind kind, Vector3f zero, Line portal, List<Arm>
                 return null;
             }
             JsonObject store = json.getAsJsonObject("store");
-            List<CraneKind.Spot> ready = new ArrayList<>();
-            double x = number(store, "x"), z = number(store, "at");
-            need(store, "places").getAsJsonArray().forEach(y -> ready.add(new CraneKind.Spot(x, finite(y), z)));
-            return new CraneKind.Store(ready, (int) number(store, "holds"));
+            List<Double> places = new ArrayList<>();
+            need(store, "places").getAsJsonArray().forEach(y -> places.add(finite(y)));
+            return new CraneKind.Store(number(store, "x"), number(store, "at"), places);
         }
 
         /** The joints must carry a grab just as the crane counts: looked at in both corners of its reach, and it may not turn on the way. */

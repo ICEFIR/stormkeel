@@ -41,6 +41,14 @@ public final class CraneShells {
         this.roundHalf = roundHalf;
     }
 
+    /** The same deck once more, to try something on it. */
+    CraneShells copy() {
+        CraneShells out = new CraneShells(longHalf, roundHalf);
+        out.all.putAll(all);
+        out.next = next;
+        return out;
+    }
+
     public Collection<Shell> all() {
         return Collections.unmodifiableCollection(all.values());
     }
@@ -58,11 +66,6 @@ public final class CraneShells {
     /** Lays one down that was taken from here before. It keeps its number. False if there is no room for it, and then it is still in the grab. */
     public boolean lay(Shell shell) {
         return shell.id < next && !all.containsKey(shell.id) && add(shell);
-    }
-
-    /** Whether there is room for one more in this place. */
-    boolean fits(double x, double y, double z) {
-        return all.size() < MOST && all.values().stream().noneMatch(other -> touch(new Shell(0, "", x, y, z), other));
     }
 
     /** A number for a shell that does not lie here; 0 if all are given. */
