@@ -6,6 +6,7 @@ import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import org.joml.Vector3f;
 import org.joml.Vector3i;
 
 import java.nio.ByteBuffer;
@@ -44,6 +45,11 @@ public final class EngineWorld implements AutoCloseable {
     public static final double MAX_LOAD_KG = 1e9;
     public static final double MAX_LOAD_REACH = 1280;
     public static final int MAX_COMMANDS = 1024;
+    /** Thrusters of one ship, and groups of them on all ships of a world. */
+    public static final int MAX_THRUSTERS = 4096;
+    public static final int MAX_GROUPS = 8192;
+    /** The lever for the lift when it is amidships: the ship lifts what she weighed when her thrusters were named. */
+    public static final double AMIDSHIPS = -1;
     public static final int MAX_BLOCKS = 1 << 20;
     public static final int MAX_MATERIALS = 255;
     /** Rough sections in one tick, and all other entries about the ground. */
@@ -68,18 +74,23 @@ public final class EngineWorld implements AutoCloseable {
             + "built: hull u64, blocks u64, fingerprint u64; "
             + "join: abi u32, zero u32, id u64, hull u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64; "
             + "tick: abi u32, commands u32, zero 3u64; "
-            + "command: ship u64, kind u32, zero u32, numbers 10f64; "
-            + "helm: velocity 3f64, facing 4f64, accel f64, turn f64, lift f64; "
-            + "push: point 3f64, impulse 3f64, zero 4f64; "
+            + "command: ship u64, kind u32, zero u32, numbers 16f64; "
+            + "helm: velocity 3f64, facing 4f64, accel f64, turn f64, lift f64, zero 6f64; "
+            + "push: point 3f64, impulse 3f64, zero 10f64; "
+            + "drive: engines 2f64, wheel f64, lift f64, trim 2f64, wish 4f64, generation f64, people f64, way 2f64, most f64, zero f64; "
+            + "fit: abi u32, thrusters u32, ship u64, bow u32, zero u32; "
+            + "thruster: cell 3i32, make u32, way 3i32, zero u32, power f64; "
             + "ground: at 3i32, what u32; "
             + "rough: bits 64u64; "
             + "batch: ship u64, kind u32, sets u32, helm u32, at 3i32, loads u32, ties u32; "
             + "set: at 3i32, material u32; "
             + "load: key u64, kg f64, point 3f64, own 6f64, on 3i32, zero u32; "
-            + "ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, fallen u32, ids u64, dug u32, zero u32; "
+            + "ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, fallen u32, ids u64, dug u32, flown u32; "
             + "refused: batch u32, status u32, ship u64, at 3i32, zero u32; "
             + "split: ship u64, part u64; "
             + "ended: ship u64; "
+            + "flown: ship u64, lift f64, push f64, turn f64, reserve f64, brake f64, after f64, power f64, engines 2f64, wheel f64, lever f64, trim 2f64, generation u32, groups u32; "
+            + "group: number u32, share f32, at 3f32, push 3f32; "
             + "cells: abi u32, sections u32; "
             + "section: at 3i32, zero u32, bits 64u64; "
             + "lost: ship u64, at 3i32, material u32, crushed u32, zero u32; "
@@ -96,7 +107,9 @@ public final class EngineWorld implements AutoCloseable {
     static final int BUILT_BYTES = 24;
     static final int JOIN_BYTES = 128;
     static final int TICK_HEADER = 32;
-    static final int COMMAND_BYTES = 96;
+    static final int COMMAND_BYTES = 144;
+    static final int FIT_HEADER = 24;
+    static final int THRUSTER_BYTES = 40;
     static final int SHIP_BYTES = 168;
     static final int GROUND_BYTES = 16;
     static final int ROUGH_BYTES = 512;
@@ -108,13 +121,16 @@ public final class EngineWorld implements AutoCloseable {
     static final int REFUSED_BYTES = 32;
     static final int SPLIT_BYTES = 16;
     static final int ENDED_BYTES = 8;
+    static final int FLOWN_BYTES = 120;
+    static final int GROUP_BYTES = 32;
     static final int CELLS_HEADER = 8;
     static final int SECTION_BYTES = 528;
     static final int LOST_BYTES = 32;
     static final int DUG_BYTES = 12;
     static final int FALLEN_BYTES = 16;
     static final int RESULT_BYTES =
-        TICKED_HEADER + MAX_BODIES * (SHIP_BYTES + SPLIT_BYTES + ENDED_BYTES) + MAX_BATCHES * REFUSED_BYTES;
+        TICKED_HEADER + MAX_BODIES * (SHIP_BYTES + SPLIT_BYTES + ENDED_BYTES + FLOWN_BYTES) + MAX_GROUPS * GROUP_BYTES
+            + MAX_BATCHES * REFUSED_BYTES;
     static final int RECORDS_HEADER = 16;
     static final int RECORD_BYTES = 208;
 
@@ -131,6 +147,7 @@ public final class EngineWorld implements AutoCloseable {
 
     private static final int HELM = 1;
     private static final int PUSH = 2;
+    private static final int DRIVE = 3;
 
     private static final int NOTHING = 0;
     private static final int BUILD = 1;
@@ -150,7 +167,8 @@ public final class EngineWorld implements AutoCloseable {
     private static final String[] REASONS = {
         "ok", "the caller lays out its buffers differently", "a buffer has the wrong length or cannot be used", "the world is spent",
         "the world is closed", "another thread opened the world", "a number is not finite or out of range",
-        "no such ship", "the id is taken", "more than the engine takes", "unknown command, or a second helm for a ship",
+        "no such ship", "the id is taken", "more than the engine takes",
+        "unknown command, a second helm for a ship, or one for thrusters on a ship without any",
         "there are no blocks", "the box around the blocks is too large", "bad material", "two blocks are in one cell",
         "the blocks are in more than one piece", "the attitude is no rotation, or the place is beyond the world",
         "an entry about the ground makes no sense", "the cell is outside of the box that the ship was built for",
@@ -158,6 +176,7 @@ public final class EngineWorld implements AutoCloseable {
         "the ids do not lie above all that were granted or used before", "a load cannot be on this ship",
         "a tie needs blocks that are there, on one that is there and hangs on none",
         "this hull was never built, joined already or was given back",
+        "a thruster has no such make, points nowhere, or shares its cell",
     };
 
     private final Thread owner = Thread.currentThread();
@@ -174,6 +193,10 @@ public final class EngineWorld implements AutoCloseable {
     /** Somebody is being told what is in {@link #more}, and may ask for something else meanwhile. */
     private boolean telling;
     private final Ships view = new Ships();
+    private final Flown flown = new Flown();
+    /** Where the numbers of each ship that flies by thrusters begin in {@link #results}. */
+    private int[] flownAt = new int[8];
+    private int flying;
     /** The ships in the world, by rising id, and which of them have a helm for the next tick. */
     private final long[] ids = new long[MAX_BODIES];
     private final boolean[] steered = new boolean[MAX_BODIES];
@@ -355,6 +378,12 @@ public final class EngineWorld implements AutoCloseable {
             return fallen;
         }
 
+        /** Those that have thrusters, by rising id. */
+        public Flown flown() {
+            checkThread();
+            return flown;
+        }
+
         /** A copy to keep. */
         public State state(int i) {
             return new State(
@@ -373,6 +402,209 @@ public final class EngineWorld implements AutoCloseable {
 
         private Vector3d vector(int at, Vector3d into) {
             return into.set(results.getDouble(at), results.getDouble(at + 8), results.getDouble(at + 16));
+        }
+    }
+
+    /**
+     * What thrusters and their helm do, for each ship that has any, after the newest tick. It changes with the next one
+     * like {@link Ships}, and takes no memory.
+     */
+    public final class Flown {
+        private Flown() {}
+
+        public int count() {
+            checkThread();
+            return flying;
+        }
+
+        public long id(int i) {
+            return results.getLong(at(i));
+        }
+
+        /** Shares from 0 to 1 of what she can lift, push ahead or astern, and turn that are in use. */
+        public double lift(int i) {
+            return number(i, 0);
+        }
+
+        public double push(int i) {
+            return number(i, 1);
+        }
+
+        public double turn(int i) {
+            return number(i, 2);
+        }
+
+        /** All that she can lift now, next to her weight. Below 1 she sinks. */
+        public double reserve(int i) {
+            return number(i, 3);
+        }
+
+        /**
+         * How hard she could brake along the bound of her order, or without one against the way she goes, in m/s². Plan with
+         * less: to stay level comes first.
+         */
+        public double brake(int i) {
+            return number(i, 4);
+        }
+
+        /** Seconds until she brakes that hard. */
+        public double brakesAfter(int i) {
+            return number(i, 5);
+        }
+
+        /** Kilowatts that thrusters and control take. */
+        public double kilowatts(int i) {
+            return number(i, 6) / 1000;
+        }
+
+        /** Where the levers stand. When a control lets go, they stay where it had them until the order moves one. */
+        public Order levers(int i, Order into) {
+            into.port = number(i, 7);
+            into.starboard = number(i, 8);
+            into.wheel = number(i, 9);
+            into.lift = number(i, 10);
+            into.bowUp = number(i, 11);
+            into.starboardDown = number(i, 12);
+            return into;
+        }
+
+        /** Of the control that flies her now, 0 for none. It wakes later than its power comes and goes later. */
+        public int generation(int i) {
+            return results.getInt(at(i) + 112);
+        }
+
+        /** How many groups of thrusters are left. */
+        public int groups(int i) {
+            return results.getInt(at(i) + 116);
+        }
+
+        /** Number of a group, as {@link EngineWorld#setThrusters} gave it for each thruster. */
+        public int group(int i, int g) {
+            return results.getInt(group(i, g, 0));
+        }
+
+        /** Share of its full push, below 0 if it pushes the other way. */
+        public float share(int i, int g) {
+            return results.getFloat(group(i, g, 4));
+        }
+
+        /** Its middle in ship coordinates, and its push along the axes of the ship in newtons. */
+        public Vector3f middle(int i, int g, Vector3f into) {
+            return vector(group(i, g, 8), into);
+        }
+
+        public Vector3f push(int i, int g, Vector3f into) {
+            return vector(group(i, g, 20), into);
+        }
+
+        private int at(int i) {
+            checkThread();
+            if (i < 0 || i >= flying) {
+                throw new IndexOutOfBoundsException("Ship " + i + " of " + flying + " that fly by thrusters");
+            }
+            return flownAt[i];
+        }
+
+        private Vector3f vector(int at, Vector3f into) {
+            return into.set(results.getFloat(at), results.getFloat(at + 4), results.getFloat(at + 8));
+        }
+
+        private double number(int i, int which) {
+            return results.getDouble(at(i) + 8 + 8 * which);
+        }
+
+        private int group(int i, int g, int field) {
+            int at = at(i);
+            if (g < 0 || g >= results.getInt(at + 116)) {
+                throw new IndexOutOfBoundsException("Group " + g + " of " + results.getInt(at + 116));
+            }
+            return at + FLOWN_BYTES + g * GROUP_BYTES + field;
+        }
+    }
+
+    /** Whose automatic control it is. */
+    public enum People {
+        HUMAN, DWARVEN, FAE
+    }
+
+    /** What is asked of the thrusters of a ship in one tick. Each number goes from -1 to 1. The engine only reads it. */
+    public static final class Order {
+        /** The levers, for a ship without a control or with one of the first generation. Astern is below 0. */
+        public double port;
+        public double starboard;
+        /** To starboard. */
+        public double wheel;
+        /** Share of all lift, from 0 to 1, or {@link #AMIDSHIPS}. */
+        public double lift = AMIDSHIPS;
+        public double bowUp;
+        public double starboardDown;
+        /** The wish, for a control of the second generation or the third. */
+        public double ahead;
+        public double toStarboard;
+        public double climb;
+        public double turnToStarboard;
+        /** Of the control that has power now, from 1 to 3, or 0. */
+        public int generation;
+        public People people = People.HUMAN;
+        private double wayX;
+        private double wayZ;
+        private double most;
+
+        /**
+         * She shall not go faster than that along a level direction in the world, whoever steers and whatever is asked.
+         *
+         * @param most m/s, not below 0
+         */
+        public Order bound(double wayX, double wayZ, double most) {
+            double length = Math.sqrt(wayX * wayX + wayZ * wayZ);
+            if (!(length > 1e-9 && length < 1e9 && most >= 0 && most <= MAX_SPEED)) {
+                throw new IllegalArgumentException("Bad bound: " + wayX + ", " + wayZ + ", " + most);
+            }
+            this.wayX = wayX / length;
+            this.wayZ = wayZ / length;
+            this.most = most;
+            return this;
+        }
+
+        public Order noBound() {
+            wayX = 0;
+            wayZ = 0;
+            most = 0;
+            return this;
+        }
+    }
+
+    /** Which cells of a ship are thrusters, for {@link #setThrusters}. */
+    public static final class Thrusters {
+        private final List<int[]> all = new ArrayList<>();
+        private double[] shares = new double[16];
+
+        /**
+         * @param make  its {@code id} in {@code config/balance/drives.toml}
+         * @param wayX  which way the ship is pushed, along one of her own axes. A lift core pushes up however she lies; it
+         *              needs some direction all the same
+         * @param power share of its power that it gets, from 0 to 1
+         */
+        public Thrusters add(int x, int y, int z, int make, int wayX, int wayY, int wayZ, double power) {
+            if (Math.abs((long) wayX) + Math.abs((long) wayY) + Math.abs((long) wayZ) != 1) {
+                throw new IllegalArgumentException("A thruster pushes along one axis, not " + wayX + ", " + wayY + ", " + wayZ);
+            }
+            if (!(power >= 0 && power <= 1)) {
+                throw new IllegalArgumentException("Power is a share from 0 to 1, not " + power);
+            }
+            if (all.size() == MAX_THRUSTERS) {
+                throw new IllegalStateException("More than " + MAX_THRUSTERS + " thrusters");
+            }
+            if (all.size() == shares.length) {
+                shares = Arrays.copyOf(shares, 2 * shares.length);
+            }
+            shares[all.size()] = power;
+            all.add(new int[] {x, y, z, make, wayX, wayY, wayZ});
+            return this;
+        }
+
+        public int count() {
+            return all.size();
         }
     }
 
@@ -1153,7 +1385,8 @@ public final class EngineWorld implements AutoCloseable {
     }
 
     /**
-     * Steers a ship during the next tick, once per ship. Without this it falls.
+     * Steers a ship during the next tick, once per ship. Without this a ship that has no thrusters falls. Those it has do nothing
+     * meanwhile.
      *
      * @param velocity world velocity to reach, m/s
      * @param facing   attitude to hold
@@ -1191,6 +1424,84 @@ public final class EngineWorld implements AutoCloseable {
         commands.putDouble(vx).putDouble(vy).putDouble(vz);
         commands.putDouble(qx).putDouble(qy).putDouble(qz).putDouble(qw);
         commands.putDouble(maxAccel).putDouble(maxTurn).putDouble(lift);
+        zeros(6);
+        steered[ship] = true;
+        count++;
+    }
+
+    /**
+     * Says which cells of a ship are thrusters, instead of all that was said before; none gives them up. It counts at once,
+     * also right after the ship joined, and in flight: those that stay go on pushing as they did. A thruster whose block is
+     * lost drops out by itself. One that is named where there is no block is left out.
+     *
+     * @param bow which of the ship's own axes her bow lies along: 0 for x, 1 for -z, 2 for -x, 3 for z
+     * @return the number of its group for each thruster, as {@link Flown#group} names it, or -1 for one that is left out
+     */
+    public int[] setThrusters(long id, int bow, Thrusters thrusters) throws EngineFault {
+        check();
+        known(id);
+        if (bow < 0 || bow > 3) {
+            throw new IllegalArgumentException("The bow lies along one of four axes, not " + bow);
+        }
+        int count = thrusters.count();
+        ByteBuffer in = buffer(FIT_HEADER + count * THRUSTER_BYTES);
+        in.putInt(ABI).putInt(count).putLong(id).putInt(bow).putInt(0);
+        for (int i = 0; i < count; i++) {
+            for (int number : thrusters.all.get(i)) {
+                in.putInt(number);
+            }
+            in.putInt(0).putDouble(thrusters.shares[i]);
+        }
+        ByteBuffer out = buffer(4 * Math.max(count, 1));
+        judge("Thrusters of ship ", id, nativeFit(handle, in, in.capacity(), out, out.capacity()));
+        int[] groups = new int[count];
+        out.asIntBuffer().get(groups);
+        return groups;
+    }
+
+    /** Gives the thrusters of a ship their power, a share from 0 to 1 for each that was named, in that order. */
+    public void setPower(long id, double[] shares) throws EngineFault {
+        check();
+        known(id);
+        int bytes = 8 * shares.length;
+        ByteBuffer in = !telling && bytes <= more.capacity() ? more : buffer(bytes);
+        for (int i = 0; i < shares.length; i++) {
+            in.putDouble(8 * i, shares[i]);
+        }
+        judge("Power for ship ", id, nativePower(handle, id, in, bytes));
+    }
+
+    /**
+     * Asks the thrusters of a ship to fly her during the next tick, once per ship and instead of {@link #steer}. Without
+     * either the engines stop, the wheel goes amidships, and a control that has power holds her.
+     */
+    public void order(long id, Order order) {
+        check();
+        lever(order.port);
+        lever(order.starboard);
+        lever(order.wheel);
+        lever(order.bowUp);
+        lever(order.starboardDown);
+        lever(order.ahead);
+        lever(order.toStarboard);
+        lever(order.climb);
+        lever(order.turnToStarboard);
+        if (!(order.lift == AMIDSHIPS || order.lift >= 0 && order.lift <= 1)) {
+            throw new IllegalArgumentException("The lift is a share from 0 to 1 or amidships, not " + order.lift);
+        }
+        if (order.generation < 0 || order.generation > 3) {
+            throw new IllegalArgumentException("No control has the generation " + order.generation);
+        }
+        int ship = known(id);
+        if (steered[ship]) {
+            throw new IllegalArgumentException("There is a helm for this ship already: " + id);
+        }
+        command(id, DRIVE);
+        commands.putDouble(order.port).putDouble(order.starboard).putDouble(order.wheel).putDouble(order.lift);
+        commands.putDouble(order.bowUp).putDouble(order.starboardDown);
+        commands.putDouble(order.ahead).putDouble(order.toStarboard).putDouble(order.climb).putDouble(order.turnToStarboard);
+        commands.putDouble(order.generation).putDouble(order.people.ordinal());
+        commands.putDouble(order.wayX).putDouble(order.wayZ).putDouble(order.most).putDouble(0);
         steered[ship] = true;
         count++;
     }
@@ -1210,7 +1521,7 @@ public final class EngineWorld implements AutoCloseable {
         command(id, PUSH);
         commands.putDouble(px).putDouble(py).putDouble(pz);
         commands.putDouble(ix).putDouble(iy).putDouble(iz);
-        commands.putDouble(0).putDouble(0).putDouble(0).putDouble(0);
+        zeros(10);
         count++;
     }
 
@@ -1222,7 +1533,19 @@ public final class EngineWorld implements AutoCloseable {
         return ship;
     }
 
-    /** Begins a command. Its ten numbers follow, and then it counts. */
+    private static void lever(double says) {
+        if (!(Math.abs(says) <= 1)) {
+            throw new IllegalArgumentException("A lever goes from -1 to 1, not to " + says);
+        }
+    }
+
+    private void zeros(int numbers) {
+        for (int i = 0; i < numbers; i++) {
+            commands.putDouble(0);
+        }
+    }
+
+    /** Begins a command. Its sixteen numbers follow, and then it counts. */
     private void command(long id, int kind) {
         if (count == MAX_COMMANDS) {
             throw new IllegalStateException("More than " + MAX_COMMANDS + " commands in one tick");
@@ -1369,6 +1692,14 @@ public final class EngineWorld implements AutoCloseable {
         for (int i = 0; i < ends; i++, at += ENDED_BYTES) {
             ended.add(results.getLong(at));
         }
+        flying = results.getInt(52);
+        if (flying > flownAt.length) {
+            flownAt = new int[Math.max(flying, 2 * flownAt.length)];
+        }
+        for (int i = 0; i < flying; i++) {
+            flownAt[i] = at;
+            at += FLOWN_BYTES + results.getInt(at + 116) * GROUP_BYTES;
+        }
         fallen = fell == 0 ? List.of() : readFallen(fell);
     }
 
@@ -1385,6 +1716,7 @@ public final class EngineWorld implements AutoCloseable {
 
     private void forgetNews() {
         seen = 0;
+        flying = 0;
         lost = 0;
         dug = 0;
         refused = List.of();
@@ -1514,6 +1846,10 @@ public final class EngineWorld implements AutoCloseable {
     private static native int nativeHullsWaiting();
 
     private static native long nativeJoin(long world, ByteBuffer in, int inLength);
+
+    private static native long nativeFit(long world, ByteBuffer in, int inLength, ByteBuffer out, int outLength);
+
+    private static native long nativePower(long world, long ship, ByteBuffer in, int inLength);
 
     private static native long nativeTick(
         long world, ByteBuffer in, int inLength, ByteBuffer ground, int groundLength, ByteBuffer changes, int changesLength, ByteBuffer out,
