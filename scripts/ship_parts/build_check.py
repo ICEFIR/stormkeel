@@ -17,6 +17,7 @@ import struct
 
 import numpy as np
 
+from block_meshes import PIECES, round_body
 from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
@@ -52,6 +53,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "lantern": (HELD, {"hanging": _OFF} | _DRY),
     "chain": (HELD, {"axis": ("y", "x", "z")} | _DRY),
     "ladder": (HELD, _FLAT | _DRY),
+    "machine_foot": (PARTIAL, _FLAT),
     "fluid": (FLUID, {"level": ("0",)}),
     "still_water": (FLUID, {"axis": ("z", "x"), "look": ("plain", "faint", "glimmer", "bright", "gold")}),   # it would not run out, but a pond without a wall looks like jelly
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
@@ -60,6 +62,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "cut_crystal": (PARTIAL, {"facing": ("up", "down", *SIDES)} | _DRY),
     "crystal_spire": (PARTIAL, {"facing": ("up", "down", *SIDES), "part": ("shaft", "base", "tip")} | _DRY),
     "crystal_blade": (PARTIAL, {"facing": SIDES, "turned": _OFF, "part": ("bud", "foot", "shaft", "shoulder", "tip")} | _DRY),
+    **{name: (PARTIAL, {"facing": SIDES, "mirrored": _OFF, "piece": tuple(map(str, range(len(pieces))))} | _DRY) for name, pieces in PIECES.items()},
     "petal_hinge": (PARTIAL, {"axis": ("y", "x", "z"), "part": ("axle", "drum")} | _DRY),
 }
 CUBES = {   # one a line and sorted, so that two patches with new blocks do not clash
@@ -87,7 +90,7 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "neutron:steel_hoop": {"axis": ("y", "x", "z")},
     "neutron:steel_strake": {"plank": ("run", "butt", "up_run", "up_butt")},
 }
-LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band"), {"glow": tuple("501234")})  # these shine as well
+LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:bare_blue_light_band", "neutron:wide_blue_light_band"), {"color": ("blue", "gold"), "glow": tuple("501234")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
 POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),),
          **{f"blade {part}": ((wide, 0, 16),) for part, wide in (("bud", 10), ("foot", 12), ("shaft", 12), ("shoulder", 10), ("tip", 6))}}
@@ -178,6 +181,8 @@ def boxes(state: str) -> list[np.ndarray]:
     turns, arms = SIDES.index(way) if way in SIDES else 0, [(n, s[k]) for n, k in enumerate(SIDES) if s.get(k, "false") not in ("false", "none")]
     if kin == "cube" or "double" in (s.get("type"), s.get("side")):
         out = [(0, flat, flat, flat)]
+    elif kin == "machine_foot":
+        out = [(0, flat, flat, (0, 4))]
     elif kin == "slab":
         out = [(0, flat, flat, near)]
     elif kin == "upright":
@@ -213,6 +218,8 @@ def boxes(state: str) -> list[np.ndarray]:
     elif kin == "crystal_blade":   # square whichever way it leans
         (wide, a, b), = POSTS[f"blade {s['part']}"]
         out = [(0, *[(8 - wide // 2, 8 + wide // 2)] * 2, (a, b))]
+    elif kin in PIECES:
+        out = [(turns, x, (16 - z[1], 16 - z[0]), (0, high)) for x, z, high in round_body(kin, int(s["piece"]), s["mirrored"] == "true")]
     elif kin == "thing":
         out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, way or "", s.get("axis", ""))]
     elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
@@ -293,6 +300,8 @@ class Placed:
     effects: dict[str, BlockMesh] = field(default_factory=dict)        # fire, smoke and light, by the node that draws it
     planned: int = 0                                                   # floors and walls inside that nobody has placed yet
     cap: int = CAP
+    feet: dict[Cell, tuple[str, tuple[float, float, float]]] = field(default_factory=dict)   # which machine a foot carries, and how far it stands off
+    carried: set[str] = field(default_factory=set)                     # the drawn parts that those machines show
 
 
 @dataclass
@@ -693,6 +702,9 @@ def check(ship: Placed) -> Report:
     return Report(ship.name, faults, notes, +shopping, total, standing, moving, len(ship.machines), ship.planned)
 
 
+FOOT = "neutron:machine_foot"
+
+
 def structure(ship: Placed) -> bytes:
     """The ship at rest as a Minecraft structure file, every state written in full. The game's south is -y here. What stands turned is
     not in it: the game has no place for that but a contraption."""
@@ -706,8 +718,12 @@ def structure(ship: Placed) -> bytes:
     ints = lambda v: many(3, [struct.pack(">i", i) for i in v])
     entry = lambda plain, state: named(8, "Name", text(plain)) + named(10, "Properties", b"".join(named(8, k, text(v)) for k, v in state) + b"\0") + b"\0"
     key = lambda s: (s[0], tuple(s[2].items()))
+    feet = {(x, z, -y - 1): foot for (x, y, z), foot in ship.feet.items()}
+    if lost := [c for c in feet if c not in at or at[c][0] != FOOT]:
+        raise ValueError(f"no foot stands at {lost[0]} to carry {feet[lost[0]][0]}")
+    held = lambda machine, shift: named(10, "nbt", named(8, "id", text(FOOT)) + named(8, "machine", text(machine)) + b"".join(named(5, f"shift_{a}", struct.pack(">f", v)) for a, v in zip("xyz", shift)) + b"\0")
     palette = {k: i for i, k in enumerate(sorted({key(s) for s in at.values()}))}
-    blocks = [named(9, "pos", ints([c[a] - low[a] for a in range(3)])) + named(3, "state", struct.pack(">i", palette[key(s)])) + b"\0" for c, s in sorted(at.items(), key=lambda b: b[0])]
+    blocks = [named(9, "pos", ints([c[a] - low[a] for a in range(3)])) + named(3, "state", struct.pack(">i", palette[key(s)])) + (held(*feet[c]) if c in feet else b"") + b"\0" for c, s in sorted(at.items(), key=lambda b: b[0])]
     root = named(3, "DataVersion", struct.pack(">i", 3955)) + named(9, "size", ints([max(c[a] for c in at) - low[a] + 1 for a in range(3)]))
     root += named(9, "palette", many(10, [entry(*k) for k in palette])) + named(9, "blocks", many(10, blocks)) + named(9, "entities", many(10, []))
     return gzip.compress(named(10, "", root + b"\0"), mtime=0)
