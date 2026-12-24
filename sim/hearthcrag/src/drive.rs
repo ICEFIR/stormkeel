@@ -20,11 +20,11 @@ const CRUISES: f64 = 0.5;
 /// How much it matters to stay below a speed that the host allows: more than all but to stay level. Less would let levers at
 /// full ahead creep over it.
 const BOUND: f64 = 1e5;
-/// Most that this pulls, however far she is from it. It has every thruster do all it can already, and to pull harder would
-/// only make it long to find out how.
+/// Most that this pulls, however far she is from it. It has every thruster do all it can that costs neither height nor level.
 const PULLS: f64 = 10.0;
-/// And how much not to be driven along it: enough to throttle the engines instead of holding against them with the jets.
-const ACROSS: f64 = 1.0;
+/// How much the way along the edge matters meanwhile. That is little, because an engine that can only push both ways at once
+/// must not take her over the edge for it, and enough to throttle the engines instead of holding against them with the jets.
+const ACROSS: f64 = 0.01;
 
 /// Whose control it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -29,6 +29,8 @@ const QUICK: usize = 8;
 const SURE: usize = 30;
 /// Most of both together. Whoever needs them all has not found the answer.
 pub const STEPS: usize = QUICK + SURE;
+/// How hard the bounds push back at its beginning. From too little it takes long to find much.
+const BEGINS: f64 = 30.0;
 /// How much closer to the bounds each step of the surer way aims.
 const TIGHTER: f64 = 0.05;
 /// Share of the weight by which the answer may be off.
@@ -310,6 +312,9 @@ struct Row {
     /// Scratch of [`find`]: the share without bounds, and how it changes along the way it looks.
     pull: f64,
     along: f64,
+    /// Scratch of [`find_inside`]: how far it is from its bounds. Kept by themselves, because the share beside a bound is
+    /// rounded onto it.
+    gaps: [f64; 2],
 }
 
 #[derive(Clone, Debug)]
@@ -332,7 +337,7 @@ pub struct Thrusters {
     given: Wrench,
     /// Newtons of all lift when the ship was built.
     built: f64,
-    /// The steps that took, for measurements.
+    /// The steps that took, the most of all in a tick.
     pub steps: usize,
 }
 
@@ -838,7 +843,12 @@ impl Thrusters {
         let last = &mut self.last[self.again];
         turned(last);
         self.rows.iter_mut().for_each(|r| turned(&mut r.whole));
-        self.steps = find(&mut self.rows, want, &order.weights, last);
+        let steps = find(&mut self.rows, want, &order.weights, last);
+        self.steps = if self.again > 0 {
+            self.steps.max(steps)
+        } else {
+            steps
+        };
         self.again = 0;
         (last[0], last[2]) = (x * last[0] - z * last[2], x * last[2] + z * last[0]);
         let (centre, mut given, mut i) = (ship.centre, Wrench::default(), 0);
@@ -1103,17 +1113,17 @@ fn find_inside(rows: &mut [Row], want: [f64; 6], weights: &[f64; 6], y: &mut [f6
     let mut free = 0.0f64;
     for row in rows.iter_mut() {
         row.share = 0.5 * (row.lo + row.hi);
-        (row.pull, row.along) = (1.0, 1.0);
+        (row.pull, row.along) = (BEGINS, BEGINS);
+        row.gaps = [0.5 * (row.hi - row.lo); 2];
         free += if moves(row) { 2.0 } else { 0.0 };
     }
     *y = [0.0; 6];
     for step in 0..SURE {
         // `pull` and `along` hold how hard the lower and the upper bound push back.
-        let gaps = |r: &Row| (r.share - r.lo, r.hi - r.share);
         let near: f64 = rows
             .iter()
             .filter(|r| moves(r))
-            .map(|r| r.pull * gaps(r).0 + r.along * gaps(r).1)
+            .map(|r| r.pull * r.gaps[0] + r.along * r.gaps[1])
             .sum();
         let near = near / free.max(1.0);
         let mut miss: [f64; 6] = std::array::from_fn(|k| y[k] / weights[k] - want[k]);
@@ -1130,7 +1140,7 @@ fn find_inside(rows: &mut [Row], want: [f64; 6], weights: &[f64; 6], y: &mut [f6
         let aim = TIGHTER * near;
         // What each wants to change by itself, and how stiff it is.
         let own = |r: &Row, y: &[f64; 6]| {
-            let (a, b) = gaps(r);
+            let [a, b] = r.gaps;
             let stiff = r.cost + r.pull / a + r.along / b;
             let push = -lean(r, y) + (aim / a - r.pull) - (aim / b - r.along);
             (push, stiff)
@@ -1147,18 +1157,22 @@ fn find_inside(rows: &mut [Row], want: [f64; 6], weights: &[f64; 6], y: &mut [f6
             }
         }
         let way = solve(bend, slope);
+        if !way.iter().all(|v| v.is_finite()) {
+            // The numbers are at their end. What was found so far is possible and close.
+            break;
+        }
         // All go as far as the first one gets close to a bound.
         let change = |r: &Row| {
             let (push, stiff) = own(r, y);
             let by = (push + (0..6).map(|k| r.whole[k] * way[k]).sum::<f64>()) / stiff;
-            let (a, b) = gaps(r);
+            let [a, b] = r.gaps;
             let low = (aim - r.pull * (a + by)) / a;
             let high = (aim - r.along * (b - by)) / b;
             (by, low, high)
         };
         let mut far = 1.0f64;
         for row in rows.iter().filter(|r| moves(r)) {
-            let ((by, low, high), (a, b)) = (change(row), gaps(row));
+            let ((by, low, high), [a, b]) = (change(row), row.gaps);
             for (has, gets) in [(a, by), (b, -by), (row.pull, low), (row.along, high)] {
                 if gets < 0.0 {
                     far = far.min(-0.995 * has / gets);
@@ -1169,7 +1183,11 @@ fn find_inside(rows: &mut [Row], want: [f64; 6], weights: &[f64; 6], y: &mut [f6
             if moves(&rows[i]) {
                 let (by, low, high) = change(&rows[i]);
                 let row = &mut rows[i];
-                row.share = (row.share + far * by).clamp(row.lo, row.hi);
+                // Nothing gets nearer to 0 than a two hundredth of what it was, so all of these stay above it.
+                row.gaps = [row.gaps[0] + far * by, row.gaps[1] - far * by];
+                let [a, b] = row.gaps;
+                let share = if a < b { row.lo + a } else { row.hi - b };
+                row.share = share.clamp(row.lo, row.hi);
                 row.pull += far * low;
                 row.along += far * high;
             }
@@ -1208,4 +1226,41 @@ fn solve(mut m: [[f64; 6]; 6], mut v: [f64; 6]) -> [f64; 6] {
         v[a] = (v[a] - known) / m[a][a];
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One thruster that is asked for far more than it can, or for less, ends at its bound and with numbers one can go on
+    /// with; so do many at once, of which some have no choice.
+    #[test]
+    fn the_surer_way_ends_at_a_bound_with_sound_numbers() {
+        let row = |push: f64, hi: f64| Row {
+            whole: [push, 0.0, 0.0, 0.0, 0.1 * push, 0.0],
+            cost: EFFORT,
+            hi,
+            ..Row::default()
+        };
+        for weight in [1.0, 1e6, 1e12] {
+            for (asked, at) in [(2.0, 1.0), (-2.0, 0.0), (1e6, 1.0), (1.0, 1.0), (0.0, 0.0)] {
+                for count in [1, 40] {
+                    let mut rows = vec![row(1.0 / count as f64, 1.0); count];
+                    rows.push(row(0.0, 0.0));
+                    let (want, weights) = (
+                        [asked, 0.0, 0.0, 0.0, 0.0, 0.0],
+                        [weight, 1.0, 1.0, 1.0, 1e-9, 1.0],
+                    );
+                    let mut y = [0.0; 6];
+                    find_inside(&mut rows, want, &weights, &mut y);
+                    assert!(y.iter().all(|v| v.is_finite()), "{asked} {weight}: {y:?}");
+                    for r in &rows[..count] {
+                        assert!((0.0..=1.0).contains(&r.share), "{}", r.share);
+                        assert!((r.share - at).abs() < 5e-3, "{asked} {weight}: {}", r.share);
+                    }
+                    assert_eq!(rows[count].share, 0.0);
+                }
+            }
+        }
+    }
 }

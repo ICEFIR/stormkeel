@@ -852,6 +852,8 @@ impl Hosted {
             let mut ship = self.world.get_mut(self.ship).unwrap();
             self.drive.steer(&mut ship, &env, ask);
             assert!(self.drive.thrusters.steps < STEPS, "shared out badly");
+            let given = self.drive.thrusters.given();
+            assert!(given.push.is_finite() && given.turn.is_finite());
             self.world.step().unwrap();
         }
     }
@@ -1268,7 +1270,8 @@ fn engines_that_swing_hold_the_course() {
 #[test]
 fn a_bound_across_holds_without_jets() {
     for generation in 0..=3 {
-        for side in [1.0, -1.0] {
+        // At half a right angle, and nearly along her way.
+        for side in [1.0, -1.0, 50.0, -50.0] {
             let mut s = Hosted::new();
             let (mut makes, mut all) = kit(s.body().mass(), 1);
             all.retain(|t| t.make < 2);
