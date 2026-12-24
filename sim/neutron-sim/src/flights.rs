@@ -103,6 +103,8 @@ hashed!(FlightBank { slots } if Self::fits);
 pub trait Shields {
     /// Where this way comes into the shield or the ship with this number, if it is up, and which shield takes the hit.
     fn entry(&mut self, number: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry>;
+    /// A round that is there at the end of this tick, and flies so far in each, is told to the shield it comes near.
+    fn comes(&mut self, number: u32, at: Vec3, way: Vec3, damage: f32);
     /// The shield takes this hit, if it is still up. Whatever hits it ends there.
     fn take(&mut self, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32) -> bool;
     fn facts(&mut self) -> &mut Vec<RawEvent>;
@@ -162,6 +164,8 @@ pub struct FlightBatch {
     /// The part of the way that the next shields are about.
     part: (f32, f32),
     finds: Vec<Find>,
+    /// Shields that the round comes near, if it flies on: which, where it is then, and how far it flies in a tick.
+    comes: Vec<(u32, Vec3, Vec3)>,
     broken: Vec<(u32, [i32; 3])>,
     order: Vec<(bool, std::cmp::Reverse<u32>, u32)>,
     /// Commands with numbers that were not usable.
@@ -175,6 +179,7 @@ impl FlightBatch {
         self.moving.clear();
         self.targets.clear();
         self.finds.clear();
+        self.comes.clear();
         self.broken.clear();
         (self.middle, self.target, self.launch, self.look, self.refused_numbers, self.cut_guarded) = (None, None, None, None, 0, 0);
     }
@@ -402,6 +407,8 @@ impl FlightBank {
                 } else if let Some(entry) = shields.entry(cmd.tag, from, to) {
                     let share = batch.part.0 + (batch.part.1 - batch.part.0) * entry.share;
                     batch.finds.push(Find { share, what: What::Shield(ShieldEntry { share, ..entry }) });
+                } else if batch.part.1 == 1.0 {
+                    batch.comes.push((cmd.tag, to, (to - from) / (1.0 - batch.part.0)));
                 }
             }
             _ => batch.refuse(),
@@ -447,6 +454,7 @@ impl FlightBank {
     /// All finds of one round are known: it flies as far as somebody looked, and meets them by their time.
     fn fly(&mut self, config: &BalanceConfig, batch: &mut FlightBatch, shields: &mut impl Shields) {
         let Some(Look { handle, seen_to, ends }) = batch.look.take() else {
+            batch.comes.clear();
             if !batch.finds.is_empty() {
                 batch.finds.clear();
                 batch.refuse();
@@ -458,11 +466,17 @@ impl FlightBank {
         finds.sort_unstable_by(|a, b| a.share.total_cmp(&b.share).then_with(|| a.rank().cmp(&b.rank())));
         let slot = self.slots.get_mut(handle.index as usize).filter(|s| s.flies && s.generation == handle.generation && s.flight.told);
         if let Some(slot) = slot {
+            let straight_on = slot.flight.vel_after(1.0);
             slot.flies = meet(&mut slot.flight, handle, &finds, seen_to, ends, config, batch, shields);
+            // What bounced off something flies another way now. It is looked at anew in the next tick.
+            if slot.flies && seen_to == 1.0 && slot.flight.vel == straight_on {
+                batch.comes.iter().for_each(|&(number, at, way)| shields.comes(number, at, way, slot.flight.damage));
+            }
             slot.clear_if_over();
         }
         finds.clear();
         batch.finds = finds;
+        batch.comes.clear();
     }
 
     /// The end of a batch.
