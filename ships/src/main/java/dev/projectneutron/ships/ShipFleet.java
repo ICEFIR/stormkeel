@@ -94,6 +94,9 @@ final class ShipFleet implements AutoCloseable {
         private double wilder;
         /** For how many ticks it has rested before land that is not loaded. */
         private int atEdge;
+        /** What its thrusters did in the last tick, or null if it has none. */
+        @Nullable
+        private ShipDrive drive;
 
         private Flight(ServerShip ship, Course course) {
             this.ship = ship;
@@ -335,6 +338,10 @@ final class ShipFleet implements AutoCloseable {
                 engine.steer(flight.ship.id, vector(wish.velocity()), wish.facing(), MAX_PUSH, MAX_TURN, 1);
                 continue;
             }
+            if (flight.drive != null && flight.course == flight.ship.helm && flight.ship.helm.helmsman() != null) {
+                engine.order(flight.ship.id, bounded(flight, flight.ship.helm.order(flight.drive)));
+                continue;
+            }
             // It must be able to stop before land that is not there. It looks as far as it needs at the speed that it is meant to
             // get, and three seconds more: at its present speed alone, a slow disk would keep a slow ship slow for ever.
             double speed = flight.velocity.length();
@@ -371,6 +378,10 @@ final class ShipFleet implements AutoCloseable {
                 flight.speed = moved.velocity(i, corner).length() + moved.spin(i, corner).length() * flight.reach;
                 flight.calm = flight.speed < STILL ? flight.calm + 1 : 0;
             }
+            EngineWorld.Flown flown = moved.flown();
+            for (int i = 0; i < flown.count(); i++) {
+                flights.get((int) flown.id(i)).drive.read(flown, i);
+            }
             List.copyOf(flights.values()).stream().filter(flight -> flight.resting && flight.calm > CALM_TICKS).forEach(flight -> remove(flight.ship));
         } catch (EngineFault fault) {
             standStill(fault);
@@ -383,6 +394,33 @@ final class ShipFleet implements AutoCloseable {
     private static double fastest(double free, double brake, double late) {
         double way = Math.max(0, free - GAP);
         return Math.sqrt(brake * brake * late * late + 2 * brake * way) - brake * late;
+    }
+
+    /**
+     * A ship that flies by its thrusters has to stop before land that is not there as well, with what it has: four fifths of
+     * what the engine says, because to stay level comes first, and only once the thrusters have come round.
+     */
+    private EngineWorld.Order bounded(Flight flight, EngineWorld.Order order) {
+        Vec3 level = flight.velocity.multiply(1, 0, 1);
+        double speed = level.length();
+        Vec3 asked = flight.ship.helm.wayAsked();
+        Vec3 along = speed < 0.5 ? asked : level;
+        int rested = flight.atEdge;
+        flight.atEdge = 0;
+        if (along.lengthSqr() < 1.0E-6) {
+            return order.noBound();
+        }
+        double brake = 0.8 * flight.drive.brake;
+        double late = 4 * flight.drive.brakesAfter;
+        double soon = Math.max(speed, ShipHelm.AHEAD);
+        double far = brake < 0.1 ? FARTHEST : Math.min(FARTHEST, soon * soon / (2 * brake) + soon * (late + 3) + 32);
+        double free = ground.freeWay(ShipTargets.box(flight.ship, flight.pose), along, soon, far);
+        if (free >= far) {
+            return order.noBound();
+        }
+        double most = fastest(free, brake, late);
+        flight.atEdge = speed < 1 && most < 1 && asked.lengthSqr() > 1.0E-6 ? rested + 1 : 0;
+        return order.bound(along.x, along.z, most);
     }
 
     // --- Parked ships are not in the engine and cost nothing, until something comes that could touch them. ---
@@ -705,6 +743,12 @@ final class ShipFleet implements AutoCloseable {
         return cells;
     }
 
+    /** Null if it does not fly, or not by thrusters. */
+    @Nullable
+    ShipDrive driveOf(ServerShip ship) {
+        return carries(ship) ? flights.get(ship.id).drive : null;
+    }
+
     EngineWorld.State stateOf(ServerShip ship) {
         for (int i = 0; i < newest.count(); i++) {
             if (newest.id(i) == ship.id) {
@@ -773,10 +817,20 @@ final class ShipFleet implements AutoCloseable {
             cells.forEach(cell -> lost.set(cell.getX(), cell.getY(), cell.getZ(), 0));
             engine.damage(ship.id, lost);
         }
+        ShipDrive drive = ShipDrive.of(reading.hull.parts());
+        if (drive != null) {
+            try {
+                engine.setThrusters(ship.id, drive.bow, drive.thrusters);
+            } catch (IllegalArgumentException | IllegalStateException refused) { // It has joined already, so it flies without them.
+                LOGGER.warn("The thrusters of ship {} do nothing: {}", ship.id, refused.getMessage());
+                drive = null;
+            }
+        }
         readings.remove(ship.id);
         boolean resting = reading.course == null;
         Flight flight = new Flight(ship, resting ? Course.fly(Vec3.ZERO, pose.rotation().normalize(new Quaterniond())) : reading.course);
         flight.resting = resting;
+        flight.drive = drive;
         flight.mass = reading.hull.mass();
         flight.heaviest = reading.hull.materials().stream().mapToInt(EngineWorld.Material::kg).max().orElse(0);
         flights.put(ship.id, flight);

@@ -1,0 +1,10 @@
+{
+  "values": [
+    "neutron_ships:thruster",
+    "neutron_ships:lift_core",
+    "neutron_ships:steering_jet",
+    "neutron_ships:fin",
+    "neutron_ships:automatic_control",
+    "neutron_ships:rudder"
+  ]
+}

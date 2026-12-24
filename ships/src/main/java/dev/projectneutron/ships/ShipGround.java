@@ -472,6 +472,11 @@ final class ShipGround {
         return (at.getY() & 15) << 8 | (at.getZ() & 15) << 4 | at.getX() & 15;
     }
 
+    /** For tests: how many blocks the ships have crushed in this tick. */
+    int dugNow() {
+        return dug.size();
+    }
+
     /** For tests: whether the engine has been told that nothing breaks this block. */
     boolean isHard(BlockPos at) {
         Cells cells = sent.get(SectionPos.asLong(at));

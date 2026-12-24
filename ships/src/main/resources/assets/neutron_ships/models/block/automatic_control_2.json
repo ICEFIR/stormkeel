@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "side": "minecraft:block/cut_copper",
+    "top": "minecraft:block/copper_bulb_lit",
+    "bottom": "minecraft:block/copper_block"
+  }
+}

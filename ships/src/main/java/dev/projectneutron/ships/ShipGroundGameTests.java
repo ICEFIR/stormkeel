@@ -280,9 +280,12 @@ public final class ShipGroundGameTests {
         ServerShip ship = above(helper, middle, 10, Blocks.IRON_BLOCK);
         launch(helper, ship, Course.fly(Vec3.ZERO, new Quaterniond()));
         boolean[] done = new boolean[1];
+        int[] together = new int[1];
+        ShipGround ground = ServerShips.get().fleet(ship.world).ground;
         Consumer<BlockEvent.NeighborNotifyEvent> mod = event -> {
             if (!done[0] && event.getLevel() == level && floor.contains(event.getPos()) && event.getState().isAir()) {
                 done[0] = true;
+                together[0] = ground.dugNow();
                 floor.stream().filter(pos -> !pos.equals(event.getPos())).forEach(pos -> level.setBlockAndUpdate(pos, Blocks.BEDROCK.defaultBlockState()));
             }
         };
@@ -294,6 +297,7 @@ public final class ShipGroundGameTests {
             .thenWaitUntil(() -> helper.assertTrue(done[0], "it must crush some planks"))
             .thenIdle(20)
             .thenExecute(() -> {
+                helper.assertTrue(together[0] > 1, "this proves nothing if only one block breaks at a time");
                 long bedrock = floor.stream().filter(pos -> level.getBlockState(pos).is(Blocks.BEDROCK)).count();
                 helper.assertTrue(bedrock == floor.size() - 1, "bedrock never breaks, but " + (floor.size() - 1 - bedrock) + " blocks are gone");
                 ServerShips.get().remove(ship);
