@@ -23,6 +23,7 @@ public final class Combat {
         CombatBlocks.register(modEventBus);
         CombatItems.register(modEventBus);
         NeutronSounds.register(modEventBus);
+        NeutronParticles.register(modEventBus);
         modEventBus.addListener(Armour::register);
         modEventBus.addListener(CombatNetworking::registerPayloads);
         modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(CombatBlocks::registerStress));

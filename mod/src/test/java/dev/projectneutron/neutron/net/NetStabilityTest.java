@@ -167,7 +167,7 @@ class NetStabilityTest {
     void flightsRoundTripAndEndsGoFirst() {
         List<NeutronFlightsPayload.Round> rounds = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
-            rounds.add(new NeutronFlightsPayload.Round(NeutronFlightsPayload.id(i, 70_000), i % 3, new Vec3(-2.0e7 - 10.0 * i, 64.25, 0.1), new Vec3(130.0, -1.5, 0.25)));
+            rounds.add(new NeutronFlightsPayload.Round(NeutronFlightsPayload.id(i, 70_000), i % 3, new Vec3(-2.0e7 - 10.0 * i, 64.25, 0.1), new Vec3(130.0, -1.5, 0.25), 25 * i));
         }
         List<NeutronFlightsPayload.End> ends = List.of(new NeutronFlightsPayload.End(NeutronFlightsPayload.id(1023, 2), NeutronFlightsPayload.AT_SHIELD, new Vec3(1.0, 2.0, 3.0)));
         List<NeutronFlightsPayload.Hit> hits = List.of(

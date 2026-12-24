@@ -282,12 +282,12 @@ impl Flight {
 }
 
 /// What a gun of this make does with one round: speed, and the push that the gun gets, in newton seconds.
-fn fire(gun: &GunSpec) -> Option<(f32, f32)> {
+fn fire(gun: &GunSpec, rules: &FlightRules) -> Option<(f32, f32)> {
     let mut cannon = ModularCannon::new(0, CannonKind::NavalBigCannon, gun.barrel_length, 0).with_barrels(1).with_caliber(gun.caliber()?);
     cannon.charge = 1.0;
     cannon.load_ammo(AmmoKind::StandardAp);
     let shot = cannon.fire()?;
-    Some((gun.muzzle_speed, shot.recoil_impulse_ns))
+    Some((gun.muzzle_speed, shot.recoil_impulse_ns * rules.recoil))
 }
 
 /// A shell and the push on its gun, if the table has both. Its place and direction are still open.
@@ -295,7 +295,7 @@ fn shell(what: u32, config: &BalanceConfig) -> Option<(Flight, f32)> {
     let [gun_id, shell_id, ..] = what.to_le_bytes();
     let gun = config.munitions.gun.iter().find(|g| g.id == gun_id)?;
     let shell = config.find_shell_by_id(shell_id)?;
-    let (muzzle_speed, push) = fire(gun)?;
+    let (muzzle_speed, push) = fire(gun, &config.munitions.flight)?;
     let penetration = gun.penetration * shell.penetration_mult;
     Some((Flight { gun: gun_id, shell: shell_id, penetration, damage: gun.damage, muzzle_speed, hull: gun.shell_hull, ..Flight::default() }, push))
 }

@@ -10,6 +10,7 @@ pub mod audio;
 pub mod balance;
 pub mod cannon;
 pub mod carrier;
+pub mod drives;
 pub mod economy;
 pub mod factions;
 pub mod fire_control;

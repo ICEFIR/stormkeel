@@ -346,6 +346,23 @@ fn every_gun_has_a_speed_of_its_own() {
     assert!(great.0 > 10.0 * small.0 && great.1 > 3 * small.1, "{seen:?}");
 }
 
+/// The factor of the table counts, and three shots of the great gun push a great ship so that one feels it: from half a
+/// block to two within ten seconds.
+#[test]
+fn the_blow_of_a_gun_is_felt() {
+    let push = |recoil: Option<f32>| {
+        let mut h = Host::new();
+        let rules = &mut h.config.munitions.flight;
+        rules.recoil = recoil.unwrap_or(rules.recoil);
+        h.launches.push(RawCommand::launch(5, GROUND, [0, 0, 0], 2, AP, 1));
+        h.launches.push(RawCommand::launch_from(Vec3::splat(0.5), Vec3::X));
+        f32::from_bits(h.tick()[0].a)
+    };
+    assert_eq!((push(Some(0.0)), push(Some(20.0))), (0.0, 20.0 * push(Some(1.0))));
+    let moved = 3.0 * push(None) / 148.0e6 * 10.0;
+    assert!((0.5..2.0).contains(&moved), "{moved}");
+}
+
 /// Two walls of light hull break, the third stops it; steel and what is in no table stop it at once.
 #[test]
 fn armour_stops_it_or_breaks() {
