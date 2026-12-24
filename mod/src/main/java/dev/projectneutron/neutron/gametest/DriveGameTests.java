@@ -168,6 +168,9 @@ public final class DriveGameTests {
         BlockPos[] deck = new BlockPos[1];
         ArmorStand one = new ArmorStand(EntityType.ARMOR_STAND, level);
         double[] at = new double[2];
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        // The ship may still settle, and nobody takes along who hangs in the air. So they are kept where they are aboard, before the ram.
+        Runnable aboard = () -> one.setPos(MachineGameTests.world(foot[0], new Vec3(Math.max(0.6, slid(level, deck[0]) + 0.25), 12.5, 0)));
         helper.startSequence().thenExecuteAfter(2, () -> {
             deck[0] = ModuleGameTests.launch(helper, dock).getPlot().getCenterBlock();
             BlockPos low = dock.offset(-2, -1, -2), high = dock.offset(4, -1, 4);     // the ship rests on this
@@ -177,14 +180,15 @@ public final class DriveGameTests {
             one.setNoGravity(true);
             one.setPos(MachineGameTests.world(foot(level, deck[0]), new Vec3(0.6, 12.5, 0)));
             level.addFreshEntity(one);
+            foot[0] = foot(level, deck[0]);
             whenOver(helper, one::discard);
             level.setBlockAndUpdate(deck[0].offset(SIGNAL), FULL);
-        }).thenExecuteAfter(160, () -> {
+        }).thenExecuteFor(160, aboard).thenExecute(() -> {
             at[0] = slid(level, deck[0]);
-            helper.assertTrue(foot(level, deck[0]).waiting() && at[0] > 0.6 && at[0] < 0.8, "it must wait before them, not be at " + at[0]);
+            helper.assertTrue(foot(level, deck[0]).waiting() && at[0] > 0.6 && at[0] < 0.8, "it must wait before them, not be at " + at[0] + "; they are at " + one.position() + ", the foot is at " + MachineGameTests.world(foot[0], Vec3.ZERO) + ", waits " + foot[0].waiting());
             turns(helper, deck[0], 1, "while it waits");
             level.setBlockAndUpdate(deck[0].offset(SIGNAL), HALF);
-        }).thenExecuteAfter(60, () -> {
+        }).thenExecuteFor(60, aboard).thenExecute(() -> {
             turns(helper, deck[0], 0.5, "while it waits, with half of the drive");
             helper.assertTrue(Math.abs(slid(level, deck[0]) - at[0]) < 1e-3, "it must stay at " + at[0] + ", not go to " + slid(level, deck[0]));
             one.discard();
