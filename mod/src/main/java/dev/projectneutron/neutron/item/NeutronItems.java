@@ -7,6 +7,7 @@ import dev.projectneutron.neutron.module.ModulePartBlock;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -74,6 +75,11 @@ public final class NeutronItems {
         () -> new StillWaterBucketItem(new Item.Properties().stacksTo(1).craftRemainder(Items.BUCKET))
     );
 
+    public static final DeferredItem<BucketItem> DEEP_LAVA_BUCKET = ITEMS.register(
+        "deep_lava_bucket",
+        () -> new BucketItem(NeutronBlocks.DEEP_LAVA_FLUID.get(), new Item.Properties().stacksTo(1).craftRemainder(Items.BUCKET))
+    );
+
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> NEUTRON_TAB = CREATIVE_TABS.register(
         "neutron",
         () -> CreativeModeTab.builder()
@@ -112,6 +118,7 @@ public final class NeutronItems {
             .displayItems((params, output) -> {
                 BuildingBlocks.all().forEach(block -> output.accept(block.get()));
                 output.accept(STILL_WATER_BUCKET.get());
+                output.accept(DEEP_LAVA_BUCKET.get());
             })
             .build()
     );
