@@ -9,6 +9,7 @@ import static dev.projectneutron.neutron.gametest.ModuleGameTests.side;
 import static dev.projectneutron.neutron.gametest.ModuleGameTests.wing;
 
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.sim.ShieldBody;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -37,6 +38,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class WardGameTests {
     private static final float RADIUS = ShieldTuning.SHIPPED.radius(ShieldSource.Maker.FIORWING);
+    private static final int START = 13;   // blocks beside the foot, where an arrow starts
 
     private WardGameTests() {}
 
@@ -55,12 +57,24 @@ public final class WardGameTests {
         foot.loadCustomOnly(tag, foot.getLevel().registryAccess());
     }
 
+    private static Vec3 middle(ServerLevel level, ModuleFootEntity foot) {
+        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, foot.getBlockPos());
+        return SubLevelAdapter.toWorldPos(level, anchor.subLevelId(), Vec3.atCenterOf(anchor.localPos()));
+    }
+
+    /** An arrow stands still in a chunk that does not tick yet, so all it flies through must. */
+    private static void wayTicks(GameTestHelper helper, ModuleFootEntity foot, Rotation turned, int before) {
+        for (int x = START; x >= -START; x--) {
+            BlockPos at = BlockPos.containing(middle(helper.getLevel(), foot).add(Vec3.atLowerCornerOf(new BlockPos(x, 0, before).rotate(turned))));
+            helper.assertTrue(helper.getLevel().isPositionEntityTicking(at), "the arrow's way must tick at " + at);
+        }
+    }
+
     /** Shoots an arrow past the front of the wing, so many blocks before the foot, and says where the foot then was. */
     private static Vec3 shoot(GameTestHelper helper, ModuleFootEntity foot, Rotation turned, int before, Arrow[] arrow) {
         ServerLevel level = helper.getLevel();
-        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, foot.getBlockPos());
-        Vec3 middle = SubLevelAdapter.toWorldPos(level, anchor.subLevelId(), Vec3.atCenterOf(anchor.localPos()));
-        Vec3 from = middle.add(Vec3.atLowerCornerOf(new BlockPos(13, 0, before).rotate(turned)));
+        Vec3 middle = middle(level, foot);
+        Vec3 from = middle.add(Vec3.atLowerCornerOf(new BlockPos(START, 0, before).rotate(turned)));
         arrow[0] = new Arrow(level, from.x, from.y, from.z, new ItemStack(Items.ARROW), null);
         arrow[0].pickup = AbstractArrow.Pickup.DISALLOWED;
         arrow[0].setNoGravity(true);
@@ -76,7 +90,7 @@ public final class WardGameTests {
         Arrow[] arrow = new Arrow[1];
         Vec3[] middle = new Vec3[1];
         float[] before = new float[1];
-        steps.thenExecuteAfter(2, () -> {
+        steps.thenWaitUntil(() -> wayTicks(helper, foot[0], turned, ahead)).thenExecuteAfter(2, () -> {
             before[0] = foot[0].chargeNow().share();
             middle[0] = shoot(helper, foot[0], turned, ahead, arrow);
         }).thenExecuteAfter(12, () -> {
@@ -100,7 +114,7 @@ public final class WardGameTests {
             helper.assertTrue(foot[0].isActive() && foot[0].chargeNow().share() < 0.5f, "a new shield must charge first, it has " + foot[0].chargeNow().share());
             charge(foot[0], 0.5f);
             helper.assertTrue(NeutronSimManager.getInstance().shieldDomes(level.dimension(), ship -> true).stream()
-                .anyMatch(dome -> dome.block().equals(at) && dome.people() == ShieldPeople.FAE && dome.radius() == RADIUS), "players must be told of a shield of the fae as wide as a wing's");
+                .anyMatch(dome -> dome.block().equals(at) && dome.people() == ShieldPeople.FAE && dome.body().equals(ShieldBody.ball(RADIUS))), "players must be told of a shield of the fae as wide as a wing's");
         });
         shot(helper, steps, foot, Rotation.NONE, 5, true, "shut");
         shot(helper, steps, foot, Rotation.NONE, 8, true, "where only the wider shield of a wing reaches");
@@ -181,7 +195,7 @@ public final class WardGameTests {
         ModuleFootEntity foot = wing(helper, at, 8);
         float[] kept = new float[1];
         Arrow[] arrow = new Arrow[1];
-        helper.startSequence().thenWaitUntil(() -> at(helper, foot, 0, "grown")).thenExecute(() -> charge(foot, 0.5f)).thenExecuteAfter(2, () -> {
+        helper.startSequence().thenWaitUntil(() -> at(helper, foot, 0, "grown")).thenWaitUntil(() -> wayTicks(helper, foot, Rotation.NONE, 5)).thenExecute(() -> charge(foot, 0.5f)).thenExecuteAfter(2, () -> {
             helper.assertTrue(Math.abs(foot.chargeNow().share() - 0.5f) < 0.02f, "it must have the strength that was written, not " + foot.chargeNow().share());
             blast(level, at);
         }).thenExecuteAfter(2, () -> {

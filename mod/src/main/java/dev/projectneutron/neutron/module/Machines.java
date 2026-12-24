@@ -12,10 +12,12 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.PreparableReloadListener;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
@@ -46,6 +48,11 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     private static volatile Map<ResourceLocation, Files> files = Map.of();
     private static volatile Known server = Known.NOTHING, client = Known.NOTHING;
 
+    /** All that read files of machines, in the order in which they must be added: the others ask this one. */
+    public static List<PreparableReloadListener> listeners() {
+        return List.of(new Machines(), MachineGuns.FILES, MachineDrive.FILES);
+    }
+
     /** Asked anew each time, never kept: after a reload it is another one. */
     public static @Nullable Machine get(Level level, @Nullable ResourceLocation id) {
         return id == null ? null : (level.isClientSide ? client : server).machines.get(id);
@@ -59,6 +66,19 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     /** What the server has told this client. */
     public static Map<ResourceLocation, Machine> ofClient() {
         return client.machines;
+    }
+
+    static @Nullable Machine ofServer(ResourceLocation id) {
+        return server.machines.get(id);
+    }
+
+    static @Nullable MachineMoves movesOfServer(ResourceLocation id) {
+        return server.moves.get(id);
+    }
+
+    /** What the server has told this client that they do by themselves. */
+    public static Map<ResourceLocation, MachineMoves> movesOfClient() {
+        return client.moves;
     }
 
     @Override

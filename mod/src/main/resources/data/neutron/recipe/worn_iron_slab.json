@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:worn_iron"
+    }
+  },
+  "result": {
+    "id": "neutron:worn_iron_slab",
+    "count": 6
+  }
+}

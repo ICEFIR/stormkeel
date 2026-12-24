@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.block;
 
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.module.DriveControlBlock;
+import dev.projectneutron.neutron.module.DriveControlEntity;
 import dev.projectneutron.neutron.module.MachineFootBlock;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
@@ -8,6 +10,8 @@ import dev.projectneutron.neutron.module.ModuleBodyEntity;
 import dev.projectneutron.neutron.module.ModuleFootBlock;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.ModulePartBlock;
+import dev.projectneutron.neutron.module.StillModelBlock;
+import dev.projectneutron.neutron.module.StillModelEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -77,6 +81,11 @@ public final class NeutronBlocks {
         () -> new MachineFootBlock(CombatBlocks.metalProps(MapColor.GOLD, 4.0f, 10.0f).pushReaction(PushReaction.BLOCK))
     );
 
+    public static final DeferredBlock<DriveControlBlock> DRIVE_CONTROL = BLOCKS.register(
+        "drive_control",
+        () -> new DriveControlBlock(CombatBlocks.metalProps(MapColor.GOLD, 4.0f, 10.0f))
+    );
+
     public static final DeferredBlock<ModulePartBlock> FIORWING_ROW = BLOCKS.register(
         "fiorwing_row",
         () -> new ModulePartBlock(ceramicProps())
@@ -90,6 +99,11 @@ public final class NeutronBlocks {
     public static final DeferredBlock<ModuleBodyBlock> MODULE_BODY = BLOCKS.register(
         "module_body",
         () -> new ModuleBodyBlock(ceramicProps().dynamicShape().noLootTable().pushReaction(PushReaction.BLOCK))
+    );
+
+    public static final DeferredBlock<StillModelBlock> STILL_MODEL = BLOCKS.register(
+        "still_model",
+        () -> new StillModelBlock(BlockBehaviour.Properties.of().noCollission().noOcclusion().noLootTable().strength(-1, 3600000).pushReaction(PushReaction.BLOCK))
     );
 
     private static final DeferredRegister<FluidType> FLUID_TYPES = DeferredRegister.create(NeoForgeRegistries.Keys.FLUID_TYPES, Neutron.MOD_ID);
@@ -124,10 +138,22 @@ public final class NeutronBlocks {
             () -> BlockEntityType.Builder.of(MachineFootEntity::new, MACHINE_FOOT.get()).build(null)
         );
 
+    public static final Supplier<BlockEntityType<DriveControlEntity>> DRIVE_CONTROL_ENTITY =
+        BLOCK_ENTITIES.register(
+            "drive_control",
+            () -> BlockEntityType.Builder.of(DriveControlEntity::new, DRIVE_CONTROL.get()).build(null)
+        );
+
     public static final Supplier<BlockEntityType<ModuleBodyEntity>> MODULE_BODY_ENTITY =
         BLOCK_ENTITIES.register(
             "module_body",
             () -> BlockEntityType.Builder.of(ModuleBodyEntity::new, MODULE_BODY.get()).build(null)
+        );
+
+    public static final Supplier<BlockEntityType<StillModelEntity>> STILL_MODEL_ENTITY =
+        BLOCK_ENTITIES.register(
+            "still_model",
+            () -> BlockEntityType.Builder.of(StillModelEntity::new, STILL_MODEL.get()).build(null)
         );
 
     private NeutronBlocks() {}

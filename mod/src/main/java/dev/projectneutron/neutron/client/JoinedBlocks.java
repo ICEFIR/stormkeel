@@ -44,9 +44,9 @@ import org.jetbrains.annotations.Nullable;
  * Panes, windows and narrow bands that show one large piece instead of a grid of single ones, drawn with Create's connected textures.
  *
  * Only the client's picture of a block changes; the world stores nothing about it, so nothing can go wrong when a ship is
- * assembled or turned. A side runs on only into the same block in the same state. The materials whole hulls are made of stay
- * single: joined, they made the client build a chunk section more than twice as long after each broken block, and a ship in
- * battle loses blocks all the time.
+ * assembled or turned. A side runs on only into the same block in the same state. The materials whole hulls are made of never
+ * join this way: it took the client more than three times as long to work out the faces of a chunk section, and a ship in battle loses blocks
+ * all the time. Such plates lie by the block's place and get their rim from `RimModel`, which takes about half as long again as plain ones.
  *
  * Create keeps these classes outside its `api` package. After an update of Create, check that this compiles, and look at
  * large panes from all six sides: whether Create still turns `getUpDirection` and `getRightDirection` around as noted there.
@@ -69,10 +69,6 @@ final class JoinedBlocks {
         steel.register("bolted_steel");
         for (String metal : List.of("forged_brass", "forged_bronze", "forged_dark_brass")) {
             new Joined(metal).register(metal);
-        }
-        for (String metal : BuildingBlocks.GUN_METALS) {
-            new Joined(metal).register(metal);
-            new Slope(metal).register(metal + "_slope");
         }
         for (String hoop : List.of("steel_hoop", "brass_hoop")) {
             new Hoop(hoop).register(hoop);
@@ -278,49 +274,6 @@ final class JoinedBlocks {
             Direction.Axis axis = state.getValue(RotatedPillarBlock.AXIS);
             BlockPos step = otherPos.subtract(pos);
             return step.distManhattan(BlockPos.ZERO) != Math.abs(step.get(axis)) || other == state;
-        }
-    }
-
-    /** The slanted side of a slope runs on to the left and the right, into slopes of the same turn. Its other sides stand alone. */
-    static class Slope extends Joined {
-        Slope(String texture) {
-            super(texture);
-        }
-
-        /**
-         * Create's copy of a joined side always asks for smooth light. The game works that out for a block's six directions only, so on the
-         * slant it comes out as a dark step from one block to the next.
-         */
-        @Override
-        Joined register(String block) {
-            CreateClient.MODEL_SWAPPER.getCustomBlockModels().register(id(block), model -> new CTModel(model, this) {
-                @Override
-                public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource random, ModelData data, @Nullable RenderType layer) {
-                    List<BakedQuad> quads = super.getQuads(state, side, random, data, layer);
-                    return state == null || quads.isEmpty() ? quads : quads.stream().map(q -> q.getDirection() == EvenSlopeBlock.slant(state) ? evenlyLit(q) : q).toList();
-                }
-            });
-            return this;
-        }
-
-        private static BakedQuad evenlyLit(BakedQuad quad) {
-            return new BakedQuad(quad.getVertices(), quad.getTintIndex(), quad.getDirection(), quad.getSprite(), quad.isShade(), false);
-        }
-
-        /** Whatever stands before a slant never closes it. */
-        @Override
-        public boolean buildContextForOccludedDirections() {
-            return true;
-        }
-
-        @Override
-        public CTContext buildContext(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face, ContextRequirement requirement) {
-            CTContext near = new CTContext();
-            if (face == EvenSlopeBlock.slant(state)) {
-                near.right = EvenSlopeBlock.runsOn(level, pos, state, true);
-                near.left = EvenSlopeBlock.runsOn(level, pos, state, false);
-            }
-            return near;
         }
     }
 

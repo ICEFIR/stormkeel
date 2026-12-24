@@ -142,6 +142,8 @@ class MachineTest {
         refused("from a least to a most", json -> part(json, 1).add("turn", JsonParser.parseString("[5, -5]")));
         refused("follows itself", json -> json.getAsJsonObject("geared").add("wheel", JsonParser.parseString("[\"needle\", 1]")));
         refused("do not rise", json -> json.getAsJsonObject("geared").add("head", JsonParser.parseString("[\"wheel\", [[0, 0], [0, 1]]]")));
+        refused("rod points along the axis it turns about", json -> part(json, 3).getAsJsonObject("aim").add("axis", JsonParser.parseString("[0.110431526, 0, 0.993883735]")));
+        refused("the axis of rod is not one block long", json -> part(json, 3).getAsJsonObject("aim").add("axis", JsonParser.parseString("[2, 0, 0]")));
         refused("rod points at what rides on it", json -> part(json, 3).getAsJsonObject("aim").addProperty("part", "rod"));
         refused("points at what rides on it", json -> {   // each at a place beside the other's hinge
             json.getAsJsonArray("parts").add(JsonParser.parseString("{'name': 'back', 'parent': 'wheel', 'mesh': 'rod', 'hinge': [1, 4, 2], 'aim': {'part': 'rod', 'at': [1, 5, -7]}}"));

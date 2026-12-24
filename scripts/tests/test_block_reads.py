@@ -1,9 +1,9 @@
-"""Blocks look at their neighbours only through the sub-level adapter (D-019): next to a ship's edge may lie another ship."""
+"""Blocks and their models look at their neighbours only through the sub-level adapter (D-019): next to a ship's edge may lie another ship."""
 from pathlib import Path
 import re
 import unittest
 
-BLOCKS = Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron/block"
+CODE = Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron"
 READ = re.compile(r"::\s*(?:getBlockState|getBlockEntity|getFluidState|isEmptyBlock)\b|(?<!SubLevelAdapter)\s*\.\s*(?:getBlockState|getBlockEntity|getFluidState|isEmptyBlock)\s*\(\s*(?!\)|(?:pos|state|context\.getClickedPos\(\))\s*[,)])")
 
 
@@ -14,9 +14,9 @@ def raw_reads(java: str) -> list[int]:
 
 class BlockReads(unittest.TestCase):
     def test_neighbours_are_read_through_the_adapter(self) -> None:
-        files = sorted(BLOCKS.rglob("*.java"))
-        self.assertTrue(files)
-        self.assertEqual([], [f"{file.relative_to(BLOCKS)}:{line}: use SubLevelAdapter.getNeighborState" for file in files for line in raw_reads(file.read_text())])
+        files = sorted((CODE / "block").rglob("*.java")) + sorted((CODE / "client").rglob("*Model.java"))
+        self.assertTrue({"block", "client"} <= {file.relative_to(CODE).parts[0] for file in files})
+        self.assertEqual([], [f"{file.relative_to(CODE)}:{line}: use SubLevelAdapter.getNeighborState" for file in files for line in raw_reads(file.read_text())])
 
     def test_the_check_finds_a_raw_read(self) -> None:
         for raw in ("level.getBlockState(pos.relative(face))", "context.getLevel().getBlockState(context.getClickedPos().relative(face))", "level\n    .getBlockState(space)", "level.getBlockEntity(other)", "spaces.map(level::getBlockState)"):

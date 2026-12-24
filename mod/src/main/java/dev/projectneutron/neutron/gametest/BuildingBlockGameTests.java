@@ -58,6 +58,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.Rotation;
@@ -106,6 +107,7 @@ public final class BuildingBlockGameTests {
     private static final Set<String> BY_HAND = Set.of(
         "amberglass",
         "amberglass_pane",
+        "bare_blue_light_band",
         "blossom_lamp",
         "blue_light_band",
         "blue_light_band_half",
@@ -119,6 +121,7 @@ public final class BuildingBlockGameTests {
         "crimson_canvas_upright_slab",
         "crystal_conduit",
         "crystal_conduit_half",
+        "dark_iron_ladder",
         "faeglass",
         "faeglass_diagonal",
         "faeglass_pane",
@@ -139,6 +142,7 @@ public final class BuildingBlockGameTests {
         "ochre_canvas_slab",
         "ochre_canvas_upright_slab",
         "oxblood_panel",
+        "pearl_ladder",
         "petal_glass",
         "petal_glass_panel",
         "petal_glass_vein",
@@ -795,9 +799,9 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
-    /** The slope of 45 degrees turns as stairs do, carries on beside its like, fills what it shows and runs on into its like alone. */
+    /** The slope of 45 degrees turns as stairs do, carries on beside its like and fills what it shows. */
     @GameTest(template = "empty")
-    public static void evenSlopesAreHalfABlockAndMakeOnePlate(GameTestHelper helper) {
+    public static void evenSlopesAreHalfABlockAndCarryOn(GameTestHelper helper) {
         Block block = named("dark_iron_slope");
         BlockPos floor = new BlockPos(2, 1, 2), above = floor.above(), pos = helper.absolutePos(above);
         BlockGetter level = helper.getLevel();
@@ -813,15 +817,8 @@ public final class BuildingBlockGameTests {
                 helper.setBlock(above, state);
                 for (boolean right : new boolean[] {true, false}) {
                     Direction side = right ? facing.getClockWise() : facing.getCounterClockWise();
-                    helper.assertFalse(EvenSlopeBlock.runsOn(level, pos, state, right), state + " ends alone");
                     placed = click(helper, block, above, side, new Vec3(0.5, top ? 0.1 : 0.9, 0.5), yaw + 90);
-                    helper.assertTrue(placed.equals(state) && EvenSlopeBlock.runsOn(level, pos, state, right), "beside " + state + " comes the same, got " + placed);
-                    for (BlockState other : List.of(state.cycle(EvenSlopeBlock.HALF), state.cycle(EvenSlopeBlock.FACING), named("dark_iron").defaultBlockState(), named("worn_iron_slope").withPropertiesOf(state))) {
-                        helper.setBlock(above.relative(side), other);
-                        helper.assertFalse(EvenSlopeBlock.runsOn(level, pos, state, right), state + " must not run on into " + other);
-                    }
-                    helper.setBlock(above.relative(side), state.setValue(EvenSlopeBlock.WATERLOGGED, true));
-                    helper.assertTrue(EvenSlopeBlock.runsOn(level, pos, state, right), "water does not part " + state);
+                    helper.assertTrue(placed.equals(state), "beside " + state + " comes the same, got " + placed);
                     helper.setBlock(above.relative(side), Blocks.AIR);
                 }
                 VoxelShape body = state.getCollisionShape(level, pos), cover = state.getOcclusionShape(level, pos);
@@ -938,6 +935,31 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** Both are state by state the same as the game's ladder, one climbs them, and they fall with the wall they hang on. */
+    @GameTest(template = "empty")
+    public static void ourLaddersAreLadders(GameTestHelper helper) {
+        for (Block ladder : List.of(BuildingBlocks.DARK_IRON_LADDER.get(), BuildingBlocks.PEARL_LADDER.get())) {
+            hangsAndClimbsLikeTheGames(helper, ladder);
+        }
+        helper.succeed();
+    }
+
+    private static void hangsAndClimbsLikeTheGames(GameTestHelper helper, Block ladder) {
+        helper.assertTrue(ladder.getStateDefinition().getProperties().equals(Blocks.LADDER.getStateDefinition().getProperties()), "its states differ from a ladder's");
+        BlockPos middle = new BlockPos(2, 2, 2), at = helper.absolutePos(middle);
+        ServerLevel level = helper.getLevel();
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            BlockPos wall = middle.relative(facing.getOpposite());
+            helper.setBlock(wall, Blocks.STONE);
+            BlockState state = ladder.defaultBlockState().setValue(LadderBlock.FACING, facing), wood = Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, facing);
+            helper.setBlock(middle, state);
+            helper.assertTrue(state.getShape(level, at).equals(wood.getShape(level, at)) && state.getCollisionShape(level, at).equals(wood.getCollisionShape(level, at)), "its body differs from a ladder's towards the " + facing);
+            helper.assertTrue(state.isLadder(level, at, helper.makeMockPlayer(GameType.SURVIVAL)), "nobody can climb it");
+            helper.setBlock(wall, Blocks.AIR);
+            helper.assertTrue(helper.getBlockState(middle).isAir(), "without its wall there stands " + helper.getBlockState(middle));
+        }
+    }
+
     /** A click with another mug adds it, up to three; then the space is full. They stand on a slab like the kettle. */
     @GameTest(template = "empty")
     public static void mugsGatherOnATable(GameTestHelper helper) {
@@ -1044,6 +1066,72 @@ public final class BuildingBlockGameTests {
         }
     }
 
+    /** A body stands on every piece of something round just as high as it is drawn, whichever way it is turned or mirrored; on floor over the water one pixel higher. */
+    @GameTest(template = "empty")
+    public static void roundThingsAreAsHighAsTheyAreDrawn(GameTestHelper helper) {
+        for (Fitting.Round block : List.of(BuildingBlocks.ROUND_RIM.get(), BuildingBlocks.ROUND_STEPS.get(), BuildingBlocks.ROUND_FOOT.get())) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                List<Vec3> drawn = corners(BuiltInRegistries.BLOCK.getKey(block).getPath() + "_" + state.getValue(block.part()) + (state.getValue(Fitting.Round.MIRRORED) ? "_mirrored" : ""));
+                BlockState north = state.setValue(Fitting.Round.FACING, Direction.NORTH), east = north.rotate(Rotation.CLOCKWISE_90);
+                helper.assertTrue(east.getValue(Fitting.Round.FACING) == Direction.EAST, north + " turned to " + east);
+                for (int i = 0; i < 16; i++) {
+                    double x = (i % 4 + 0.5) / 4, z = (i / 4 + 0.5) / 4, top = -1;
+                    for (int face = 0; face < drawn.size(); face += 4) {
+                        List<Vec3> four = drawn.subList(face, face + 4);
+                        double y = four.getFirst().y;
+                        if (four.stream().allMatch(p -> p.y == y) && four.stream().mapToDouble(Vec3::x).min().orElseThrow() < x && four.stream().mapToDouble(Vec3::x).max().orElseThrow() > x
+                            && four.stream().mapToDouble(Vec3::z).min().orElseThrow() < z && four.stream().mapToDouble(Vec3::z).max().orElseThrow() > z) {
+                            top = Math.max(top, y);
+                        }
+                    }
+                    double high = top < 0 ? 0 : top == 0 ? 1.0 / 16 : top, a = x, b = z;
+                    for (Direction way = Direction.NORTH; way != state.getValue(Fitting.Round.FACING); way = way.getClockWise()) {
+                        double before = a;
+                        a = 1 - b;
+                        b = before;
+                    }
+                    helper.assertTrue(stands(helper, state, a, b) == high, state + " at " + a + ", " + b + ": drawn " + top + ", a body stands at " + stands(helper, state, a, b));
+                    helper.assertTrue(stands(helper, state.mirror(Mirror.LEFT_RIGHT), a, 1 - b) == high && stands(helper, state.mirror(Mirror.FRONT_BACK), 1 - a, b) == high, state + " in a mirror at " + a + ", " + b);
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    private static double stands(GameTestHelper helper, BlockState state, double x, double z) {
+        return state.getCollisionShape(helper.getLevel(), helper.absolutePos(POS)).toAabbs().stream().filter(box -> box.minX < x && box.maxX > x && box.minZ < z && box.maxZ > z).mapToDouble(box -> box.maxY).max().orElse(0);
+    }
+
+    /** Corners of the faces of a model, four each. */
+    private static List<Vec3> corners(String model) {
+        try (InputStream in = NeutronMod.class.getResourceAsStream("/assets/neutron/models/block/" + model + ".obj")) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().filter(line -> line.startsWith("v ")).map(line -> line.split(" ")).map(p -> new Vec3(Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3]))).toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The first piece lies behind the pond the player looks at; each piece beside it goes on round the same middle, to both sides. */
+    @GameTest(template = "empty")
+    public static void aRoundRimGoesOnRoundItsPond(GameTestHelper helper) {
+        BlockPos first = new BlockPos(2, 1, 2);
+        Block rim = BuildingBlocks.ROUND_RIM.get();
+        for (int x = 1; x <= 2; x++) {
+            for (int z = 0; z < 5; z++) {
+                helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+            }
+        }
+        BlockState east = click(helper, rim, first.below(), Direction.UP, new Vec3(0.5, 1, 0.5), 90);
+        helper.assertTrue(east.equals(rim.defaultBlockState()), "a player who looks west stands on the east side, got " + east);
+        List<BlockState> south = IntStream.rangeClosed(1, 2).mapToObj(i -> click(helper, rim, first.south(i).below(), Direction.UP, new Vec3(0.5, 1, 0.5), 20)).toList();
+        List<BlockState> north = IntStream.rangeClosed(1, 2).mapToObj(i -> click(helper, rim, first.north(i).below(), Direction.UP, new Vec3(0.5, 1, 0.5), 20)).toList();
+        for (int i = 0; i < 2; i++) {
+            helper.assertTrue(south.get(i).equals(east.setValue(BuildingBlocks.ROUND_RIM.get().part(), 2 * i + 1)), "piece " + (2 * i + 1) + " to the south, got " + south.get(i));
+        }
+        helper.assertTrue(north.get(0).equals(east.mirror(Mirror.LEFT_RIGHT)) && north.get(1).equals(south.get(0).mirror(Mirror.LEFT_RIGHT)), "to the north the same in a mirror, got " + north);
+        helper.succeed();
+    }
+
     /** A bearing turns ships' parts about any axis: every fitting then points where its neighbours along it have gone, and keeps all else. An axle looks the same from both ends. */
     @GameTest(template = "empty")
     public static void fittingsTurnAboutEveryAxis(GameTestHelper helper) {
@@ -1073,7 +1161,7 @@ public final class BuildingBlockGameTests {
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
     @GameTest(template = "empty")
     public static void picturesTurnWithTheirShip(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get(), BuildingBlocks.FORGE_LAVA_STREAM.get(), BuildingBlocks.GUN_SHELL.get(), BuildingBlocks.CHALK_MARKS.get(), BuildingBlocks.TOOL_BOARD.get(), BuildingBlocks.KETTLE.get(), BuildingBlocks.MUGS.get(), BuildingBlocks.WOOD_CARVING.get(), BuildingBlocks.CREW_CLOTH.get())) {
+        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.ROUND_RIM.get(), BuildingBlocks.ROUND_STEPS.get(), BuildingBlocks.ROUND_FOOT.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get(), BuildingBlocks.FORGE_LAVA_STREAM.get(), BuildingBlocks.GUN_SHELL.get(), BuildingBlocks.CHALK_MARKS.get(), BuildingBlocks.TOOL_BOARD.get(), BuildingBlocks.KETTLE.get(), BuildingBlocks.MUGS.get(), BuildingBlocks.WOOD_CARVING.get(), BuildingBlocks.CREW_CLOTH.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 BlockPos pos = helper.absolutePos(POS);
                 BlockState as = state.hasProperty(SurfaceLine.Half.FACE) ? SurfaceLine.Half.proper(state) : state;

@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "neutron:lunarel_crown"
+    }
+  ],
+  "result": {
+    "id": "neutron:lunarel_petals",
+    "count": 8
+  }
+}

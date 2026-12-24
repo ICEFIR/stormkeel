@@ -14,6 +14,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ship_parts import forged
+from ship_parts.block_grid import KINDS
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.koldrun_works import gear_train
 from ship_parts.motion import Node
@@ -149,6 +150,14 @@ def behind(x: float, z: float) -> list[tuple[int, int]]:
     return out
 
 
+def stand(x: float, z: float) -> tuple[int, int]:
+    """The hidden block of the wall in which the foot of the machine stands, clear of both axles, which end on whole blocks."""
+    clear = lambda i, k: all(max(i - x - p["at"][0], x + p["at"][0] - i - 1, k - z - p["at"][1], z + p["at"][1] - k - 1) >= AXLE * PIXEL for p in places())
+    if not (free := [c for c in behind(x, z) if clear(*c)]):
+        raise ValueError(f"cog bay: with the large wheel at {(x, z)} its bearing hides no block of the wall beside the axle; stand it nearer the middle of a block")
+    return free[0]
+
+
 # --- Drawings ----------------------------------------------------------------------------------------------
 
 def _plane(blocks: int, fine: int) -> tuple[np.ndarray, np.ndarray]:
@@ -206,7 +215,7 @@ def glow() -> np.ndarray:
     return np.dstack([*(np.full(r.shape, c) for c in WARM), alpha]).round().astype(np.uint8)
 
 
-SMOOTH = {("forged_steel", "soot"): "cog_iron", ("forged_brass", ""): "cog_brass", ("forged_dark_brass", ""): "cog_dark_brass"}   # metal that goes on to all sides
+SMOOTH = {("forged_steel", "soot"): "cog_iron", ("forged_steel", "plain"): "smooth_steel", ("forged_brass", ""): "cog_brass", ("forged_dark_brass", ""): "cog_dark_brass"}   # metal that goes on to all sides
 
 
 def _metal(kind: str, look: str = "") -> np.ndarray:
@@ -258,9 +267,22 @@ class _Own:
         return False
 
 
+def smooth(kind: str, look: str = "") -> Look:
+    """A forged metal without the frame that a single block of it has."""
+    return Look(f"neutron:{kind}" + (f"[temper={look}]" if look else ""), tile=f"neutron:block/{SMOOTH[kind, look]}")
+
+
+def still_looks() -> dict[str, Look]:
+    """What the small parts of a Solaric ship wear as still models: the metals of her hull, which go on over a part as they do over many
+    blocks. The tile of a whole block, squeezed onto a rod or a pipe, makes a busy grid. The tips of teeth are whole blocks and keep theirs."""
+    brass, dark, steel = smooth("forged_brass"), smooth("forged_dark_brass"), smooth("forged_steel", "plain")
+    metal = {"plate": brass, "bright": brass, "aged": dark, "forged_dark_brass": dark, "steel": steel, "forged_steel plain": steel}
+    lit = {"amber": 15, "lantern": 15}
+    return {k: Look(v.cube or v.other, lit.get(k, 0)) for k, v in KINDS.items() if v.cube or v.other} | {"oak_dk": Look("minecraft:dark_oak_planks")} | metal
+
+
 def machine(mirrored: bool = False) -> PartModel:
     """The pair as the game loads it; the small wheel follows the large one."""
-    smooth = lambda kind, look="": Look(f"neutron:{kind}" + (f"[temper={look}]" if look else ""), tile=f"neutron:block/{SMOOTH[kind, look]}")
     looks: dict[str, Look | Sheet] = {"iron": smooth("forged_steel", "soot"), "brass": smooth("forged_brass")}
     meshes = {"cog bearings": bearings("iron", "brass")}
     for w, p in zip(WHEELS, places()):
@@ -274,6 +296,11 @@ def machine(mirrored: bool = False) -> PartModel:
     large, small = (n.name for n in all_[1:])
     return part_model("cog_pair_mirrored" if mirrored else "cog_pair", all_, ROOT, meshes, looks, _Own(), {n.travel: (-180.0, 180.0) for n in all_[1:]},
                       mirrored=mirrored, untouched=[n.name for n in all_], geared={small: (large, ratio())})
+
+
+def across() -> dict[str, int]:
+    """How many blocks each drawing is wide."""
+    return dict.fromkeys(SMOOTH.values(), 1) | {f"cog_{w.name.replace(' ', '_')}": w.size for w in WHEELS} | {"hall_glow": GLOW}
 
 
 @lru_cache

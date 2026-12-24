@@ -8,7 +8,7 @@
 //! layered AA, bounded `<= 200 ms` server lag compensation, GPU VFX, and priority-budgeted spatial
 //! audio (`EVT_AUDIO_EMIT`) with zero per-entity JNI calls (D-002).
 
-pub const ABI_VERSION: u32 = 14;
+pub const ABI_VERSION: u32 = 16;
 
 /// Fixed 32-byte input header placed at the start of the reusable direct `ByteBuffer` each tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,26 +91,31 @@ pub const CMD_SHIELD_HELPER: u32 = 26;
 /// Opens a shot: tag; kind of damage, damage, unit, share of the way after which something else stops it. The paths that
 /// follow are the same flight as seen from each shield it may meet. The first shield it enters takes all of it.
 pub const CMD_SHOT: u32 = 27;
-/// Shield id; from, to.
+/// Shield id, as seen from its block; or the number of a ship, as seen from the middle of the oval round her; from, to. Shields and
+/// spaces share one row of numbers. Of the projectors of a ship the first that stands takes the hit.
 pub const CMD_SHOT_PATH: u32 = 28;
 /// Opens an explosion: tag; reach, damage in its middle, unit.
 pub const CMD_BLAST: u32 = 29;
-/// Shield id; middle of the explosion.
+/// Shield id or number of a ship, as for a path; middle of the explosion.
 pub const CMD_BLAST_AT: u32 = 30;
 /// The paths after this one are only a part of the shot's flight: from this share of the way to that. A shield that turns
 /// with its ship moves on an arc, which is sent as a few straight pieces.
 pub const CMD_SHOT_PART: u32 = 31;
 /// The last command of a batch: more paths of the open shot come in the next one, and only then does it land.
 pub const CMD_SHOT_HOLD: u32 = 32;
+/// Shield id; middle, half its length along each axis: a smooth oval. Without it a shield is the ball of its maker.
+pub const CMD_SHIELD_OVAL: u32 = 33;
 // Whatever was fired and flies, see `flights.rs`. A batch first says how ships move, then what was found on each way, then
 // what is launched. A place in the world is a block (3 words) and an offset from its corner, so it is exact everywhere.
 /// Space; block, offset: the middle that the ship turns around. Its motion follows.
 pub const CMD_SHIP_MIDDLE: u32 = 40;
 /// Space; speed in blocks per second, turn in radians per second, both along the axes of the world.
 pub const CMD_SHIP_MOTION: u32 = 41;
-/// The caller's number for this launch; space of the gun, block of the muzzle, `gun | shell << 8`, number of the gun.
+/// The caller's number for this launch; space of the gun, block of the muzzle, `gun | shell << 8`, number of the gun. A
+/// missile has its own number instead of the gun's, no shell, [`IS_MISSILE`], and from bit 17 on how many blocks it stays
+/// clear of its ship.
 pub const CMD_LAUNCH: u32 = 42;
-/// Offset of the muzzle, direction of the bore. This one launches.
+/// The target of a missile, for a shell 0; offset of the muzzle, direction of the bore. This one launches.
 pub const CMD_LAUNCH_FROM: u32 = 43;
 /// Slot of a round; generation, share of its way that was looked along, whether nothing is loaded beyond. What was found
 /// there follows, in any order.
@@ -122,10 +127,17 @@ pub const CMD_FOUND_BLOCK: u32 = 45;
 pub const CMD_FOUND_BODY: u32 = 46;
 /// The shields after this one see only a part of the way: from this share to that.
 pub const CMD_FOUND_PART: u32 = 47;
-/// Shield id; the way as seen from its block, from, to.
+/// Shield id or number of a ship, as for a path; the way from, to, counted from the middle of the block or oval.
 pub const CMD_FOUND_SHIELD: u32 = 48;
+/// The caller's number of a target; block, offset: where missiles aim. Its motion follows. Every target that something flies
+/// at comes in every batch, before the looks.
+pub const CMD_TARGET: u32 = 49;
+/// The number; speed in blocks per second.
+pub const CMD_TARGET_MOTION: u32 = 50;
 pub const CMD_FLIGHT_FIRST: u32 = CMD_SHIP_MIDDLE;
-pub const CMD_FLIGHT_LAST: u32 = CMD_FOUND_SHIELD;
+pub const CMD_FLIGHT_LAST: u32 = CMD_TARGET_MOTION;
+/// In [`CMD_LAUNCH`].
+pub const IS_MISSILE: u32 = 1 << 16;
 /// Most rounds in the air at once.
 pub const MAX_FLIGHTS: usize = 1024;
 
@@ -157,7 +169,8 @@ pub const EVT_SHIELD_STATE: u32 = 18;
 /// Id of a shield (`a` = 0) or helper (`a` = 1) there is no room for; how many there can be.
 pub const EVT_SHIELD_REFUSED: u32 = 19;
 
-/// Where a round is: slot; `generation << 32 | slot`; block (3 words), `gun | shell << 8 | still in its own gun << 16`.
+/// Where a round is: slot; `generation << 32 | slot`; block (3 words), `gun | shell << 8 | still in its own gun << 16
+/// | missile << 17 | its motor burns << 18`. A missile has its own number instead of the gun's.
 pub const EVT_FLIGHT: u32 = 40;
 /// Its way in the next tick: slot; offset x and y, z; the way. Comes right behind [`EVT_FLIGHT`], and in the order to look.
 pub const EVT_FLIGHT_WAY: u32 = 41;
@@ -177,6 +190,8 @@ pub const OVER_SHIELD: u32 = 2;
 /// It left the world that is loaded.
 pub const OVER_LOST: u32 = 3;
 pub const OVER_OLD: u32 = 4;
+/// A missile burst there.
+pub const OVER_BURST: u32 = 5;
 
 /// The exact state of every shield, sorted by id, behind a header with their number. The caller keeps it to save blocks.
 pub const MIRROR_HEADER: usize = 8;
@@ -533,6 +548,24 @@ impl RawCommand {
         Self::with(CMD_LAUNCH_FROM, 0, Self::vectors(offset, bore))
     }
 
+    /// The launch of a missile; [`Self::launch_from`] with its target follows.
+    pub fn launch_missile(tag: u32, space: u32, block: [i32; 3], missile: u8, clear: u32, owner: u32) -> Self {
+        let [x, y, z] = block.map(|v| v as u32);
+        Self::with(CMD_LAUNCH, tag, [space, x, y, z, u32::from(missile) | IS_MISSILE | clear.min(crate::homing::MOST_CLEAR) << 17, owner])
+    }
+
+    pub fn launch_at(target: u32, offset: glam::Vec3, bore: glam::Vec3) -> Self {
+        Self::with(CMD_LAUNCH_FROM, target, Self::vectors(offset, bore))
+    }
+
+    pub fn target(id: u32, block: [i32; 3], offset: glam::Vec3) -> Self {
+        Self::with(CMD_TARGET, id, Self::words(block, offset))
+    }
+
+    pub fn target_motion(id: u32, vel: glam::Vec3) -> Self {
+        Self::with(CMD_TARGET_MOTION, id, Self::vectors(vel, glam::Vec3::ZERO))
+    }
+
     pub fn look(round: crate::handles::SlotHandle, seen_to: f32, ends: bool) -> Self {
         Self::with(CMD_LOOK, round.index, [round.generation, seen_to.to_bits(), u32::from(ends), 0, 0, 0])
     }
@@ -553,6 +586,10 @@ impl RawCommand {
 
     pub fn found_shield(id: u32, from: glam::Vec3, to: glam::Vec3) -> Self {
         Self::with(CMD_FOUND_SHIELD, id, Self::vectors(from, to))
+    }
+
+    pub fn shield_oval(id: u32, middle: glam::Vec3, half: glam::Vec3) -> Self {
+        Self::with(CMD_SHIELD_OVAL, id, Self::vectors(middle, half))
     }
 
     pub fn shot_part(from: f32, to: f32) -> Self {

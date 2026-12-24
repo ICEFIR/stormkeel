@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections.abc import Callable
 import functools
 import hashlib
 import importlib
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import building_blocks
+import fae_cherry
 import fae_decor
 import fae_flora
 import faction_blocks
@@ -314,11 +316,7 @@ def build_textures() -> dict[str, Any]:
 
 def tile_image(tile: faction_blocks.Tile) -> Any:
     Image, _ = _pil()
-    img = Image.new("RGBA", (tile.size, tile.size))
-    for y, row in enumerate(tile.pixels()):
-        for x, color in enumerate(row):
-            img.putpixel((x, y), color)
-    return img
+    return Image.frombytes("RGBA", (tile.size, tile.size), bytes(v for row in tile.pixels() for color in row for v in color))
 
 
 def sheet_image(tiles: list[faction_blocks.Tile]) -> Any:
@@ -331,6 +329,14 @@ def sheet_image(tiles: list[faction_blocks.Tile]) -> Any:
     for i, tile in enumerate(tiles):
         img.paste(tile_image(tile), (size * (i % 16), size * (i // 16)))
     return img
+
+
+@functools.cache
+def joined_file(draw: Callable[[int], faction_blocks.Tile]) -> bytes:
+    """The picture of a block that joins, as a file. Drawing its 256 tiles takes long, so it is done once."""
+    file = io.BytesIO()
+    sheet_image([draw(k) for k in range(256)]).save(file, "PNG")
+    return file.getvalue()
 
 
 def write_tiling_sheet(out_path: Path) -> None:
@@ -422,7 +428,8 @@ def water_files() -> dict[str, bytes]:
 def wide_pictures() -> dict[str, Any]:
     """Pictures that cover many blocks, of which each block shows its part, by texture name."""
     import pearl_tile
-    return {"pearl": pearl_tile.picture()}
+    import plate_metals
+    return {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles()} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS}
 
 
 def texts() -> dict[str, str]:
@@ -431,6 +438,15 @@ def texts() -> dict[str, str]:
 
 
 WIDE = {m.id: m.wide for m in building_blocks.BLOCKS if m.wide}
+RIMS = tuple(f"{m.id}_rim" for m in building_blocks.BLOCKS if m.rim)
+SINGLE = ("dark_iron_tile", "dark_bronze_tile")   # one small plate, for parts that turn: these know no place
+
+
+def metal_pictures() -> dict[str, Any]:
+    """The rims of the forged metals, and their single plates, by texture name."""
+    import plate_metals
+    import plate_rims
+    return {name: plate_rims.sheet(plate_metals.ink(name.removesuffix("_rim"))) for name in RIMS} | {name: plate_metals.tile(name.removesuffix("_tile")) for name in SINGLE}
 
 
 def blocks_across(name: str) -> tuple[int, int]:
@@ -441,7 +457,7 @@ def blocks_across(name: str) -> tuple[int, int]:
     if name in WATER:
         drawn = importlib.import_module(WATER[name][0])
         return drawn.BLOCKS, drawn.BLOCKS * drawn.FRAMES
-    if name in faction_blocks.joined_names():
+    if name in faction_blocks.joined_names() or name in RIMS:
         return 16, 16
     wide = (WIDE | solaric_cogs.across()).get(name, 1)
     return wide, wide
@@ -461,6 +477,7 @@ def families() -> list[set[str]]:
         whole = set().union(*(of[i] for i in group))
         of |= {i: whole for i in group}
     joined = set(faction_blocks.joined_names())
+    of |= {m.id: of[m.id] | {f"{m.id}_rim"} for m in building_blocks.BLOCKS if m.rim}
     return [family | {f"{t}_joined" for t in family} & joined for family in {id(f): f for f in of.values()}.values()]
 
 
@@ -555,7 +572,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *solaric_cogs.across()))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE, *RIMS, *SINGLE, *solaric_cogs.across()))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -597,10 +614,12 @@ def write_building_blocks(root: Path) -> None:
         tile_image(tile).save(path)
     for name, data in (lava_files() | water_files()).items():
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
-    for name, picture in (wide_pictures() | solaric_cogs.pictures()).items():
+    for name, picture in (wide_pictures() | metal_pictures() | solaric_cogs.pictures()).items():
         _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
-    for name, tiles in faction_blocks.joined_sheets().items():
-        sheet_image(tiles).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png")
+    import plate_rims
+    (base / "assets" / "neutron" / "rim_stamps.json").write_text(json.dumps({"stamps": plate_rims.STAMPS}) + "\n", encoding="utf-8")
+    for name, draw in faction_blocks.JOINED.items():
+        (base / "assets" / "neutron" / "textures" / "block" / f"{name}_joined.png").write_bytes(joined_file(draw))
     for rel in sorted({*before["tags"], *now["tags"]}):
         path, ours = base / rel, now["tags"].get(rel, [])
         found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
@@ -1161,6 +1180,7 @@ def generate_all(root: Path) -> None:
     write_building_blocks(root)
     fae_flora.write(root)
     fae_decor.write(root)
+    fae_cherry.write(root)
 
     write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
     write_isometric_models_preview(models, textures, root / "docs" / "assets" / "concept" / "models-3d-preview.png")
@@ -1214,6 +1234,7 @@ def check_all(root: Path) -> list[str]:
     errors += check_building_blocks(root)
     errors += fae_flora.check(root)
     errors += fae_decor.check(root)
+    errors += fae_cherry.check(root)
 
     # 4. Verify every Blockbench mockup parses cleanly with valid cube elements and texture refs
     bb_files = sorted(bb_dir.glob("*.bbmodel")) if bb_dir.is_dir() else []

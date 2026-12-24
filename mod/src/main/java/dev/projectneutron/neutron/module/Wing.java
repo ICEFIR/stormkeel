@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -256,6 +257,11 @@ public final class Wing {
 
     private List<AABB> creatures() {
         return site.creatures(foot, new AABB(foot).inflate(WingShape.REACH + MOST_ROWS + 2));
+    }
+
+    /** Boxes round its blades as they lie when it is shut. */
+    void shut(Consumer<AABB> visit) {
+        blades(pose, 0.0).forEach(blade -> visit.accept(blade.around()));
     }
 
     private List<Turned> blades(Pose pose, double opened) {

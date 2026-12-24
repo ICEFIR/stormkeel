@@ -82,21 +82,25 @@ GROUNDS: dict[str, tuple[str, ...]] = {"fae_soil": ("pearl", "white_ceramic", "g
 
 # --- Pictures ------------------------------------------------------------------------------------------
 
-# Five steps from shadow to light.
+# Five steps from shadow to light. Greens run from a cool shade to a sunlit yellow green; each kind of plant has its own.
+GREENS = ("leaf", "fern", "moss", "deep")   # flowers, hedges and trees; ferns; moss and what fills pots; vines and leaves on water
 RAMPS: dict[str, tuple[str, ...]] = {
-    "leaf": ("355A58", "456F6A", "56877D", "669A8E", "7FB0A3"),
-    "pearl": ("CDC2CB", "DDD5D9", "E9E3E1", "F4F1EA", "FCFAF5"),
-    "rose": ("BE6C88", "D88BA2", "E8A5B7", "F1BCCA", "FADCE4"),
-    "blush": ("DB90A7", "EBAEBF", "F3C9D3", "F8E4E6", "FDF6F3"),
-    "blue": ("62B6CE", "7FCDE2", "9FE0F0", "BFEDF8", "E2F9FD"),
-    "dusk": ("4E4A7C", "675F96", "8878AC", "A98FBE", "CFB2D0"),
-    "frost": ("355A58", "4F7F79", "6A9C93", "9BC4BA", "CFE6DF"),
-    "lilac": ("9079BC", "AA94D0", "C0ABE0", "D2C2EC", "EBE2F8"),
-    "pale_gold": ("C79F4C", "DDBB68", "EBCD7E", "F4DD9C", "FBF0CC"),
-    "crimson": ("6A1423", "851B2B", "9E2232", "B22F3E", "C9474F"),
+    "leaf": ("15452E", "216937", "328F35", "5FB244", "A5D65A"),
+    "fern": ("1E5934", "2D8035", "4AA63C", "7BC74C", "C0E66A"),
+    "moss": ("1A4524", "2A6325", "4C8530", "79A63D", "B0C754"),
+    "deep": ("0F382A", "185433", "247336", "389636", "73BD4B"),
+    "frost": ("235C3F", "358545", "52B247", "88D15E", "C9ED80"),
+    "pearl": ("CBC8D6", "E6E4EA", "F4F3F3", "FCFBF7", "FFFFFC"),
+    "rose": ("D13A78", "E85A93", "F583B0", "FCB0CD", "FFE0EB"),
+    "blush": ("E878A2", "F5A5C2", "FCCBDB", "FEE6EE", "FFF9FA"),
+    "blue": ("229AD4", "43B9EB", "74D5F9", "ACEBFF", "E2FAFF"),
+    "dusk": ("43369A", "5F48B6", "8560CB", "B280D8", "E0B4EA"),
+    "lilac": ("7549C8", "9769E1", "B690F2", "D3BBFA", "F1E8FF"),
+    "pale_gold": ("E0941A", "F3B731", "FBD259", "FFE58C", "FFF6CE"),
+    "crimson": ("6E0A20", "980F2C", "BE1A3A", "D8324C", "EE6272"),
     "gold": ("9C7634", "BF9647", "D9B25F", "E8C97E", "F6E2A8"),
-    "sky": ("86ABDD", "9FC2EA", "B8D7F4", "D0E6FA", "EAF5FD"),
-    "crystal": ("4FAED0", "6FCBE6", "8EE3F5", "B4F0FB", "E4FCFF"),
+    "sky": ("477FDF", "6AA1F1", "97C3FC", "C4E0FF", "ECF6FF"),
+    "crystal": ("30A6D6", "50C9EE", "7CE3FA", "ACF2FF", "E4FCFF"),
     "dull": ("7C9AB8", "90AFCB", "A6C3DB", "BDD5E6", "D6E6F0"),
     "heart": ("EFA94A", "F8C262", "FFD67C", "FFE49C", "FFF0C2"),
     "bark": ("B3A9AE", "C9C0C2", "DAD3D1", "E8E3DD", "F3F0EA"),
@@ -136,7 +140,10 @@ class Canvas:
             row = [x for x in range(16) if abs(x + 0.5 - middle) <= half]
             for x in row:
                 edge = x in (row[0], row[-1])
-                step = 3 - (t > 0.45) - (t > 0.8) + (t < 0.2) + shade - (x == row[-1] and len(row) > 2) + (x == row[0] and len(row) > 2)
+                if ramp in GREENS:   # sunlit at the tip, full in the middle, cool in the shade
+                    step = 4 - (t > 0.2) - (t > 0.45) - (t > 0.75) + min(0, shade) * (t > 0.2) - (x == row[-1] and len(row) > 2)
+                else:   # as light falls through a petal: strong at its rim, bright towards the heart
+                    step = 1 + (t > 0.18) + (t > 0.45) + (t > 0.7) - (edge and len(row) > 2) + max(0, shade)
                 color = _ink(ramp, max(0, step))
                 if rim and y == max(0, round(tip[1])):
                     color = _ink("gold", 3 if x == row[0] else 2)
@@ -215,7 +222,7 @@ def pad(size: float) -> list[list[Pixel]]:
             if far > size or b > 0.6 and abs(a - 1) <= b * 0.42:
                 continue
             vein = abs(math.sin(4 * math.atan2(b, a))) < 0.16 and far > 1.5
-            g[y][x] = _ink("leaf", 3 if far > size - 1.1 or vein else 1 if far < 2.5 else 2)
+            g[y][x] = _ink("deep", (4 if far > size - 1.1 else 3) if far > size - 1.1 or vein else 1 if far < 2.5 else 2)
     return g
 
 
@@ -223,21 +230,21 @@ def climb() -> list[list[Pixel]]:
     """Leaves on both sides of the climber's stem; it repeats upwards."""
     c = Canvas()
     for tip, foot in (((14.6, 0.5), (8.5, 6)), ((1.4, 8.5), (7.5, 14))):
-        c.blade("leaf", tip, foot, 4, -1)
+        c.blade("deep", tip, foot, 4, -1)
         way = 1 if tip[0] > 8 else -1
-        c.dots("leaf", 3, *((round(foot[0] - 0.5 + way * i), round(foot[1]) - 1 - i) for i in range(1, 5)))
+        c.dots("deep", 3, *((round(foot[0] - 0.5 + way * i), round(foot[1]) - 1 - i) for i in range(1, 5)))
     return c.g
 
 
 def foliage(ramp: str = "") -> list[list[Pixel]]:
     """Small pointed leaves over dark ones, with clear gaps between them; it tiles. With a colour, blossoms are painted among them."""
     g: list[list[Pixel]] = [[None] * 16 for _ in range(16)]
-    leaf = ((0, 0, 3), (1, 0, 2), (2, 0, 2), (1, 1, 2), (2, 1, 1), (3, 1, 1), (2, 2, 0))   # one leaf: where, and its step
+    leaf = ((0, 0, 4), (1, 0, 3), (2, 0, 2), (1, 1, 2), (2, 1, 1), (3, 1, 1), (2, 2, 0))   # one leaf: where, and its step
     for k, (x, y) in enumerate((4 * i + 2 * (j % 2) + (j * 3 + i) % 2, 2 * j + (i * 5 + j) % 2) for j in range(8) for i in range(4)):
         if k in (5, 18, 27):
             continue   # a gap
         for a, b, step in leaf:
-            g[(y + b) % 16][(x + (a if k % 3 else 3 - a)) % 16] = _ink("leaf", step)
+            g[(y + b) % 16][(x + (a if k % 3 else 3 - a)) % 16] = _ink("leaf", step - (k % 4 == 1))
     for x, y in ((3, 4), (11, 10), (12, 2), (5, 13), (8, 7)) if ramp else ():
         for a, b, name, step in ((0, -1, ramp, 4), (-1, 0, ramp, 3), (1, 0, ramp, 3), (0, 1, ramp, 2), (0, 0, "heart", 2)):
             g[(y + b) % 16][(x + a) % 16] = _ink(name, step)
@@ -252,11 +259,28 @@ def spray() -> list[list[Pixel]]:
     return c.g
 
 
+def drape() -> list[list[Pixel]]:
+    """What trails over an edge: four winding strands of small leaves, 16 wide and up to 15 long, with air between them and bright tips."""
+    c = Canvas()
+    for k, (x, long) in enumerate(((2, 9), (6, 14), (10, 6), (13, 12))):
+        for y in range(long):
+            at = x + (0, 0, 1, 1, 0, -1, -1, 0)[(y + 3 * k) % 8] * (y > 1)
+            light = (y > long * 0.45) + (y > long - 3)
+            c.g[y][at] = _ink("leaf", 1 + light)
+            if y % 2 == k % 2 and y < long - 1:
+                way = 1 if (y // 2 + k) % 2 else -1
+                for a, b, step in ((way, 0, 2), (2 * way, 0, 3), (way, 1, 1), (-way, 1, 2)):
+                    if 0 <= at + a < 16 and c.g[y + b][at + a] is None:
+                        c.g[y + b][at + a] = _ink("leaf", min(4, step + (light > 0)))
+        c.g[long][at] = _ink("leaf", 4)
+    return c.g
+
+
 def fronds() -> list[list[Pixel]]:
     """Five slim blades with frosted tips, 16 wide and 15 high."""
     c = Canvas()
     for tip, wide, shade in (((1, 6), 2.4, -1), ((15, 6), 2.4, -1), ((4.2, 2), 2.6, 0), ((11.8, 2), 2.6, 0), ((8, 0), 3, 0)):
-        c.blade("leaf", tip, (8 + (tip[0] - 8) * 0.12, 15), wide, shade)
+        c.blade("fern", tip, (8 + (tip[0] - 8) * 0.12, 15), wide, shade)
         for y in range(int(tip[1]), int(tip[1]) + 4):   # only the tips are frosted
             for x in range(16):
                 if c.g[y][x] and abs(x + 0.5 - tip[0]) < 2:
@@ -285,7 +309,7 @@ def twigs() -> list[list[Pixel]]:
     """Small leaves along a hanging strand."""
     c = Canvas()
     for y, way in ((1, 1), (5, -1), (9, 1), (12, -1)):
-        c.blade("leaf", (8 + 4.5 * way, y), (8 + 0.5 * way, y + 4), 2.6, 0)
+        c.blade("deep", (8 + 4.5 * way, y), (8 + 0.5 * way, y + 4), 2.6, 0)
     return c.g
 
 
@@ -318,7 +342,7 @@ def _mat(d: int, c: int, x: int) -> tuple[str, int]:
             return "pearl", 3
         if (d, x) == (y0, x0):
             return "heart", 2
-    return "leaf", (2, 1, 2, 3, 1, 2, 2, 1)[(x * 3 + d * 5 + x * d // 4) % 8]
+    return "moss", (1, 2, 3, 4, 2, 3, 1, 2)[(x * 3 + d * 5 + x * d // 4) % 8]
 
 
 def _hedge(d: int, c: int, x: int) -> tuple[str, int]:
@@ -351,7 +375,7 @@ def _bark_end(d: int, c: int, x: int) -> tuple[str, int]:
 def _bush(d: int, c: int, x: int) -> tuple[str, int]:
     """Short dashes of leaf that tile, flat steps and no noise."""
     k = (x + (d // 2 % 2) * 2 + d // 4 * 3) % 5
-    return "leaf", (1 if d % 2 else 2) if k < 2 else 3 if k == 2 and d % 2 == 0 else 2 if k < 4 else 1
+    return "leaf", (0 if d % 2 else 2) if k < 2 else 4 if k == 2 and d % 4 == 0 else 3 if k == 2 and d % 2 == 0 else 2 if k < 4 else 1
 
 
 PICTURES: dict[str, Callable[[int, int, int], tuple[str, int]]] = {
@@ -360,9 +384,15 @@ PICTURES: dict[str, Callable[[int, int, int], tuple[str, int]]] = {
 }
 
 
+def in_green(picture: list[list[Pixel]], ramp: str) -> list[list[Pixel]]:
+    """The same leaves in another green."""
+    other = {_ink("leaf", k): _ink(ramp, k) for k in range(5)}
+    return [[other.get(c, c) if c else None for c in row] for row in picture]
+
+
 def pictures() -> dict[str, list[list[Pixel]]]:
     out = {name: _picture(ink) for name, ink in PICTURES.items()}
-    out |= {"leaves": leaf_fan(), "calyx": leaf_fan(True), "blades": leaf_blades(), "cross": leaf_cross(), "pad": pad(7.9), "pad_small": pad(5.6), "climb": climb(), "twigs": twigs(), "foliage": foliage(), "spray": spray(), "fronds": fronds(), "swag": swag()}
+    out |= {"leaves": leaf_fan(), "calyx": leaf_fan(True), "blades": leaf_blades(), "cross": leaf_cross(), "pad": pad(7.9), "pad_small": pad(5.6), "climb": climb(), "twigs": twigs(), "vines": in_green(foliage(), "deep"), "strands": in_green(drape(), "deep"), "foliage": foliage(), "spray": spray(), "fronds": fronds(), "drape": drape(), "tuft": in_green(spray(), "moss"), "swag": swag()}
     for name, (ramp, rim, _) in COLOURS.items():
         out |= {f"petals_{name}": fan(ramp, rim), f"petals_in_{name}": fan(ramp, rim, 7), f"small_{name}": small(ramp, rim), f"blossoms_{name}": foliage(ramp), f"cup_{name}": _picture(_cup_skin(ramp)),
                 f"lamp_{name}": _picture(_lamp("crystal" if name == "blue" else ramp))}
@@ -560,6 +590,16 @@ def _petals(at: Point, out: float, long: float, wide: float = 14, **more: Any) -
     return sheets(at, out, wide, long, ("petals", left, 0), ("petals_in", left, 0), **more)
 
 
+def _skirt(out: float = 1.5, long: float = 9) -> list[Part]:
+    """Leaves at the foot that reach the edge of the block, so that rows close."""
+    return sheets((8, 0, 8), out, 14, long, ("leaves", 1, 0), lies=True, lean=22.5)
+
+
+def _hung(half: float, top: float, long: float, wide: float = 16, turns: tuple[int, ...] = (0, 1, 2, 3), skin: str = "drape") -> list[Part]:
+    """Strands that trail straight down from an edge; every side shows another part of the picture."""
+    return [Sheet((8, top - long, 8), half, wide, long, (skin, (16 - wide) * (k % 2), 0), (skin, (16 - wide) * (k % 2), 0), quarter=k) for k in turns]
+
+
 def _cup(x: float, z: float, y: float) -> list[Part]:
     return [*sheets((x, y, z), 1.2, 8, 8, ("small", 0, 0), ("small", 8, 0), lean=22.5), up((x - 0.8, x + 0.8), (y + 1, y + 4.6), (z - 0.8, z + 0.8), "heart")]
 
@@ -567,7 +607,7 @@ def _cup(x: float, z: float, y: float) -> list[Part]:
 def low() -> list[Part]:
     """Three cups over a rosette: four leaves rise to the sides, four lie to the corners."""
     lying = Sheet((8, 0.6, 8), -8, 16, 16, ("cross", 0, 0), ("cross", 0, 0), lies=True)
-    return [lying, *sheets((8, 0.4, 8), 0, 14, 11, ("leaves", 1, 0), lies=True, lean=22.5), *_cup(4.5, 10.5, 1), *_cup(11.8, 10.8, 2), *_cup(8, 4.4, 4)]
+    return [lying, *sheets((8, 0.4, 8), 0, 14, 11, ("leaves", 1, 0), lies=True, lean=22.5), *_cup(4.5, 10.5, 1), *_cup(11.8, 10.8, 2), *_cup(8, 4.4, 4), *sheets((8, 0.2, 8), 3.4, 12, 7, ("leaves", 2, 0), diagonal=True)]
 
 
 def _stalk(top: float) -> list[Part]:
@@ -577,24 +617,25 @@ def _stalk(top: float) -> list[Part]:
 
 
 def tall() -> list[Part]:
-    return [*_stalk(18), *sheets((8, 17, 8), 1.5, 6, 6, ("leaves", 5, 0), lean=45), up((5, 11), (18, 19), (5, 11), "gold"),
+    return [*_skirt(), *_stalk(18), *sheets((8, 17, 8), 1.5, 6, 6, ("leaves", 5, 0), lean=45), up((5, 11), (18, 19), (5, 11), "gold"),
             *_petals((8, 18, 8), 2.6, 13, lean=22.5), *_petals((8, 18, 8), 3.4, 9, 6, diagonal=True), up((7, 9), (19, 27), (7, 9), "heart")]
 
 
 def queen() -> list[Part]:
     """Calmer than the others: broad petals in two even rings, the inner one closer and more upright, and a collar of gold."""
-    return [*_stalk(17), up((6, 10), (15, 16), (6, 10), "gold"), *sheets((8, 16, 8), 1.5, 6, 6, ("leaves", 5, 0), lean=45), up((5, 11), (18, 19), (5, 11), "gold"),
+    return [*_skirt(), *_stalk(17), up((6, 10), (15, 16), (6, 10), "gold"), *sheets((8, 16, 8), 1.5, 6, 6, ("leaves", 5, 0), lean=45), up((5, 11), (18, 19), (5, 11), "gold"),
             *_petals((8, 18, 8), 3, 13, 12, lean=22.5), *_petals((8, 18, 8), 3.6, 11, 6, diagonal=True), up((7, 9), (19, 27), (7, 9), "heart")]
 
 
 def lily(form: str) -> list[Part]:
     leaf = lambda skin: Sheet((8, 0.4, 8), -8, 16, 16, (skin, 0, 0), (skin, 0, 0), lies=True)
+    young = Sheet((13.4, 0.2, 12.8), -5.6, 11.2, 11.2, ("pad_small", 2.4, 2.4), ("pad_small", 2.4, 2.4), lies=True)   # a second leaf beside the old one
     if form == "pad":
-        return [leaf("pad")]
+        return [leaf("pad"), young]
     if form == "bud":
-        return [leaf("pad_small"), up((7, 9), (0, 7), (7, 9), "stem"), *sheets((8, 6, 8), 3.1, 6, 6, ("leaves", 5, 0)), up((5.5, 10.5), (5, 6), (5.5, 10.5), "stem"),
+        return [leaf("pad_small"), young, up((7, 9), (0, 7), (7, 9), "stem"), *sheets((8, 6, 8), 3.1, 6, 6, ("leaves", 5, 0)), up((5.5, 10.5), (5, 6), (5.5, 10.5), "stem"),
                 *sheets((8, 6, 8), 3, 4, 9, ("petals", 3, 0), lean=-22.5), *sheets((8, 6, 8), 2.4, 4, 7, ("petals", 3, 0), diagonal=True)]
-    return [leaf("pad"), *_petals((8, 0.8, 8), 1, 9, lies=True, lean=22.5), *_petals((8, 0.8, 8), 2.4, 9, 12, lean=45), *_petals((8, 0.8, 8), 2.8, 6, 6, diagonal=True), up((7, 9), (0.5, 7), (7, 9), "heart")]
+    return [leaf("pad"), young, *_petals((8, 0.8, 8), 1, 9, lies=True, lean=22.5), *_petals((8, 0.8, 8), 2.4, 9, 12, lean=45), *_petals((8, 0.8, 8), 2.8, 6, 6, diagonal=True), up((7, 9), (0.5, 7), (7, 9), "heart")]
 
 
 def _star(x: float, y: float) -> list[Part]:
@@ -602,12 +643,17 @@ def _star(x: float, y: float) -> list[Part]:
     return [Sheet((x, y - 4, 13.8), 0, 8, 8, ("small", 0, 8), ("small", 0, 8)), up((x - 1, x + 1), (y - 1, y + 1), (13, 14.4), "heart")]
 
 
+def turned_out(b: Part) -> Part:
+    """Nearer to who looks at the wall."""
+    return b._replace(at=(*b.at[:2], b.at[2] - 0.8)) if isinstance(b, Sheet) else b._replace(lo=(*b.lo[:2], b.lo[2] - 0.8), hi=(*b.hi[:2], b.hi[2] - 0.8))
+
+
 def climber(top: bool) -> list[Part]:
-    """Grows on the south side of its space, on the wall behind."""
-    leaves = Sheet((8, 0, 15.2), 0, 16, 16, ("climb", 0, 0), ("climb", 0, 0))
-    if top:
-        return [up((7, 9), (0, 11), (15, 16), "stem"), leaves, *_star(8, 11)]
-    return [up((7, 9), (0, 16), (15, 16), "stem"), leaves, *_star(4, 4), *_star(12, 12)]
+    """Grows on the south side of its space, on the wall behind: a full coat of leaves, strands before it, and the flowers before both."""
+    high = 12 if top else 16
+    coat = [Sheet((8, 0, 15.8), 0, 16, high, ("vines", 0, 0), ("vines", 0, 0)), Sheet((8, 0, 14.9), 0, 16, high, ("strands", 0, 16 - high), ("strands", 0, 16 - high))]
+    flowers = _star(8, 11) if top else [*_star(4, 4), *_star(12, 12)]
+    return [up((7, 9), (0, high), (15, 16), "stem"), *coat, Sheet((8, 0, 15.2), 0, 16, 16, ("climb", 0, 0), ("climb", 0, 0)), *(turned_out(b) for b in flowers)]
 
 
 def lantern(tip: bool) -> list[Part]:
@@ -640,37 +686,45 @@ def raised(parts: list[Part], by: float) -> list[Part]:
 def _blossom(x: float, y: float, z: float) -> list[Part]:
     """An open blossom lying on the leaves, with its heart."""
     look = ("small", 9, 9)
-    return [Sheet((x, y + 0.3, z), -2.5, 5, 5, look, look, lies=True), up((x - 0.5, x + 0.5), (y, y + 1.2), (z - 0.5, z + 0.5), "heart")]
+    return [Sheet((x, y + 0.5, z), -2.5, 5, 5, look, look, lies=True), up((x - 0.5, x + 0.5), (y, y + 1.5), (z - 0.5, z + 0.5), "heart")]
 
 
 def _rim_blossom(out: float, y: float, along: float, quarter: int) -> list[Part]:
     """A blossom on the edge of a crown, looking outwards; `along` moves it sideways."""
     look = ("small", 9, 9)
-    heart = up((7.5 + along, 8.5 + along), (y + 2, y + 3), (8 - out - 1.2, 8 - out), "heart")
-    return [Sheet((8 + along, y, 8), out + 0.3, 5, 5, look, look), heart] if quarter == 0 else [turned(b, quarter) for b in _rim_blossom(out, y, along, 0)]
+    heart = up((7.5 + along, 8.5 + along), (y + 2, y + 3), (8 - out - 1.5, 8 - out), "heart")
+    return [Sheet((8 + along, y, 8), out + 0.5, 5, 5, look, look), heart] if quarter == 0 else [turned(b, quarter) for b in _rim_blossom(out, y, along, 0)]
 
 
-def _heap(x: tuple[float, float], h: tuple[float, float], z: tuple[float, float], skin: str = "foliage", by: float = 1.7) -> list[Part]:
+def _heap(x: tuple[float, float], h: tuple[float, float], z: tuple[float, float], skin: str = "foliage", by: float = 1.5) -> list[Part]:
     """A heap of leaves without sharp corners: a broad low box with a narrower, higher one through it."""
     return [_wood(x, (h[0] + by, h[1] - by), z, skin), _wood((x[0] + by, x[1] - by), h, (z[0] + by, z[1] - by), skin)]
 
 
+SHIFT, SHIFTS_ASIDE, SHIFTS_UP = 0.0625, (0, 1, 2, 3, 4, 5, 6, 7), (0, 4, 7, 5, 2, 6, 1, 3)   # pixels, and steps for each class of places; the same in `CrownModel.java`
+SHIFT_ALL = 0.2   # of a step more for all, because the wood in a crown stays on the grid; it keeps boxes and sheets of leaves equally far from it
+
+
 def crown(size: str, place: str = "") -> list[Part]:
     """A cloud of leaves: uneven heaps that lie into each other and reach far over the block, so that neighbouring crowns close into one.
+
+    All upright and level parts lie on a grid of half pixels: the mod draws the leaves of each crown up to eight steps of `SHIFT` off their place, so that those of neighbours never share a plane.
 
     It hangs in the middle of its block, `raised` half a block higher, or sits on the trunk below it. The game turns each one by its place, so no two neighbours look alike.
     """
     lie = lambda x, y, z: _blossom(x, y, z)
     edge = lambda out, y, along, k: turned(Sheet((8 + along, y, 8), out, 16, 7, ("spray", 0, 0), ("spray", 0, 0), lean=45), k)
     if size == "large":
-        parts = [_wood((0.3, 15.7), (3.4, 13), (0.3, 15.7), "bush"),   # dark and dense inside, so that nobody looks through the gaps
-                 *_heap((-3, 13), (2, 11), (-1, 14.5), "blossoms"), *_heap((4, 20), (4, 13.5), (2.5, 18)), *_heap((-1, 11.5), (5, 15), (5, 20.5), "blossoms"), *_heap((2, 17.5), (3, 12.5), (-4.5, 9), "blossoms"),
-                 *_heap((3, 14.5), (9, 17.5), (1.5, 13), "blossoms"), *_heap((6.5, 12), (15, 19.5), (4.5, 10), by=1.2),
-                 edge(11, 4, 1, 0), edge(11.5, 6, -2, 1), edge(12, 5, 2, 2), edge(11, 3, -1, 3),
+        parts = [_wood((-0.5, 15.5), (4, 12), (0, 15.5), "bush"),   # dark and dense inside, so that nobody looks through the gaps
+                 *_heap((-2.5, 13), (1.5, 10.5), (-1, 14.5), "blossoms"), *_heap((4, 20), (4.5, 13), (3.5, 18)), *_heap((-1.5, 12), (5, 15), (4.5, 20.5), "blossoms"), *_heap((3, 17.5), (2, 12.5), (-4, 9), "blossoms"),
+                 *_heap((3.5, 15), (10, 17.5), (1.5, 13), "blossoms"), *_heap((6.5, 12), (15, 19.5), (5, 10.5), by=1),
+                 edge(11, 4, 1, 0), edge(12, 6, -2, 1), edge(12, 5, 2, 2), edge(11, 3, -1, 3),
                  *lie(4.5, 17.5, 9.5), *lie(12.5, 13.5, 15), *lie(1, 15, 16.5), *_rim_blossom(12.5, 6, 3, 0), *_rim_blossom(12, 8, -3, 1), *_rim_blossom(12.5, 9, -4, 2), *_rim_blossom(11, 5, 2, 3)]
     else:
-        parts = [_wood((2, 14), (4.4, 12), (2, 14), "bush"), *_heap((-1, 11.5), (3, 11), (1, 13), "blossoms"), *_heap((5, 16.5), (5, 12.5), (3.5, 16), "blossoms"), *_heap((3, 13.5), (4, 13.5), (-1.5, 9)), *_heap((4.5, 12.5), (10, 16), (4, 11.5), "blossoms"),
-                 edge(8.5, 4, 1, 0), edge(8, 5, 0, 1), edge(8, 4, -1, 2), edge(8.5, 4, 1, 3), *lie(9, 16, 7.5), *lie(13.5, 12.5, 13), *_rim_blossom(9.5, 6, 2, 0), *_rim_blossom(9, 6, -1, 3)]
+        parts = [_wood((2.5, 14.5), (3.5, 13), (2.5, 14), "bush"), *_heap((-0.5, 11), (3, 11), (0.5, 13), "blossoms"), *_heap((5.5, 16.5), (5, 11.5), (3.5, 15), "blossoms"), *_heap((2, 13.5), (4, 13.5), (-1.5, 9)), *_heap((4.5, 12.5), (10, 16), (4, 11.5), "blossoms"),
+                 edge(9, 4, 1, 0), edge(8, 5, 0, 1), edge(8, 4, -1, 2), edge(9, 5, 1, 3), *lie(9, 16, 7.5), *lie(13.5, 12.5, 13), *_rim_blossom(9.5, 6, 2, 0), *_rim_blossom(9, 6, -1, 3)]
+    half = 11 if size == "large" else 8   # tips hang from the lower edge
+    parts += [b for k in range(4) for b in _hung(half - k % 2, 5 + k % 3, (11, 9, 13, 10)[k], turns=(k,))]
     return raised(parts, {"": 0, "raised": 8, "seated": -4}[place])
 
 
@@ -698,10 +752,10 @@ def bell() -> list[Part]:
         square = lambda r: ((x - r, x + r), (z - r, z + r))
         (cx, cz), (bx, bz), (lx, lz) = square(cap), square(body), square(lip)
         return [*([up(cx, (y - 1, y), cz, "cup", y + 2)] if wide > 2.5 else []), up(bx, (y - 4, y - 1), bz, "cup", y), up(lx, (y - 5, y - 4), lz, "cup"), up((x - lip - 0.4, x + lip + 0.4), (y - 5.5, y - 5), (z - lip - 0.4, z + lip + 0.4), "heart")]
-    blades, thin, drop = ("blades", 0, 6), (7.4, 8.6), (7.5, 8.5)   # what hangs is a hair thinner than what it hangs from
+    blades, thin, drop = ("blades", 2, 6), (7.4, 8.6), (7.5, 8.5)   # what hangs is a hair thinner than what it hangs from
     return [up((5, 7), (0, 20), (7, 9), "stem"), up((6, 9), (20, 21.5), (7.2, 8.8), "stem"), up((8, 13), (21, 22.4), (7.3, 8.7), "stem"), up((12.5, 13.5), (17, 21.5), drop, "stem"),
             up((2, 5), (16.5, 17.7), thin, "stem"), up((1.5, 2.5), (13.4, 17), drop, "stem"), up((7, 9.4), (15.5, 16.7), thin, "stem"), up((8.7, 9.7), (11.4, 16), drop, "stem"),
-            *(Sheet((6, 0, 8), 0, 16, 10, blades, blades, quarter=k) for k in (0, 1)), *hung(13, 17, 8, 2.8), *hung(2, 14.5, 8, 2.1), *hung(9.2, 12.5, 8, 2.1)]
+            *(Sheet((6, 0, 8), 0, 12, 10, blades, blades, quarter=k) for k in (0, 1)), *hung(13, 17, 8, 2.8), *hung(2, 14.5, 8, 2.1), *hung(9.2, 12.5, 8, 2.1), *_skirt(1, 8)]
 
 
 def spire() -> list[Part]:
@@ -710,19 +764,22 @@ def spire() -> list[Part]:
     for k, (y, long) in enumerate(((6, 0), (9.5, 2), (13, 1), (16.5, 3), (20, 0), (23, 2))):
         stars += [Sheet((8, y - 3, 8), 1.6, 8, 8, star, star, lean=22.5, quarter=long), turned(Box((7.3, y + 0.4, 3.9), (8.7, y + 1.8, 5.2), "heart", y + 2), long)]
     blades = ("blades", 0, 0)
-    return [up((7, 9), (0, 26), (7, 9), "stem"), *(Sheet((8, 0, 8), 0, 16, 16, blades, blades, quarter=k) for k in (0, 1)), *stars,
+    return [up((7, 9), (0, 26), (7, 9), "stem"), *(Sheet((8, 0, 8), 0, 16, 16, blades, blades, quarter=k) for k in (0, 1)), *stars, *_skirt(1, 9),
             up((6.4, 9.6), (25, 27), (6.4, 9.6), "stem"), up((6.7, 9.3), (27, 29), (6.7, 9.3), "cup", 31), up((7.4, 8.6), (29, 31), (7.4, 8.6), "cup")]
 
 
 def fern() -> list[Part]:
     """Fans of slim frosted blades, no flower."""
     blade = ("fronds", 0, 0)
-    return [*(Sheet((8, 0, 8), 0, 16, 15, blade, blade, quarter=k) for k in (0, 1)), *sheets((8, 0, 8), 0.8, 16, 14, blade, lean=45), *sheets((8, 0, 8), 1.2, 6, 13, ("fronds", 5, 0), diagonal=True)]
+    return [*(Sheet((8, 0, 8), 0, 16, 15, blade, blade, quarter=k) for k in (0, 1)), *sheets((8, 0, 8), 0.8, 16, 14, blade, lean=45), *sheets((8, 0, 8), 1.2, 6, 13, ("fronds", 5, 0), diagonal=True), *sheets((8, 0, 8), 0.4, 16, 13, blade, lies=True, lean=22.5)]
 
 
 def mat() -> list[Part]:
-    hearts = [up((x + 0.1, x + 0.9), (1, 1.3), (z + 0.1, z + 0.9), "heart") for z, x in ((3, 4), (6, 12), (11, 7), (13, 14), (14, 2))]
-    return [Box((0, 0, 0), (16, 1, 16), "mat", 0, "all"), *hearts]
+    """Moss in cushions, with small white stars."""
+    hearts = [up((x + 0.1, x + 0.9), (y, y + 0.3), (z + 0.1, z + 0.9), "heart") for z, x, y in ((3, 4, 1), (5.4, 12, 2.5), (11, 6, 2.1), (13, 14, 1), (14, 2, 1))]
+    heap = lambda x, h, z: Box((x[0], 0.5, z[0]), (x[1], h, z[1]), "mat", 0, "all")
+    tufts = [Sheet((4.5, 0.9, 3.6), 0, 5, 3, ("tuft", 3, 0), ("tuft", 3, 0), quarter=k) for k in (0, 1)]
+    return [Box((0, 0, 0), (16, 1, 16), "mat", 0, "all"), heap((1.2, 7.4), 2.1, (6.4, 13)), heap((8.6, 14.8), 2.5, (1, 6.6)), heap((9.4, 14), 1.8, (8.4, 14.6)), *hearts, *tufts]
 
 
 def reed(more: float = 0) -> list[Part]:
@@ -738,9 +795,11 @@ def reed(more: float = 0) -> list[Part]:
 
 
 def orb() -> list[Part]:
-    """A bush clipped to a ball, with a blossom on every side."""
+    """A bush clipped to a ball: heaps of leaves over a dark middle, tufts that round its corners off, and a blossom on every side."""
     leaf = lambda x, y, z: _wood(x, y, z, "bush")
-    body = [leaf((2, 14), (2, 14), (2, 14)), leaf((4, 12), (0, 16), (4, 12)), leaf((0, 16), (4.1, 11.9), (4.1, 11.9)), leaf((4.1, 11.9), (4, 12), (0, 16)), leaf((1, 15), (3, 13), (3.1, 12.9)), leaf((3.1, 12.9), (3.1, 12.9), (1, 15)), leaf((3, 13), (1, 15), (3, 13))]
+    heap = lambda x, y, z: _wood(x, y, z, "foliage")
+    body = [leaf((2.4, 13.6), (2.4, 13.6), (2.4, 13.6)), heap((4, 12), (0, 16), (4, 12)), heap((0, 16), (4.1, 11.9), (4.1, 11.9)), heap((4.1, 11.9), (4, 12), (0, 16)), heap((1, 15), (3, 13), (3.1, 12.9)), heap((3.1, 12.9), (3.1, 12.9), (1, 15)), heap((3, 13), (1, 15), (3, 13))]
+    body += sheets((8, 4, 8), 6.6, 9, 7, ("spray", 3, 0), diagonal=True) + sheets((8, 9.6, 8), 5.2, 9, 7, ("spray", 6, 0), diagonal=True) + sheets((8, 0, 8), 4.6, 12, 6, ("spray", 1, 0), lean=45)
     return [*body, *(b for k in range(4) for b in _rim_blossom(8, (5.5, 4.4, 6.4, 5)[k], (1, -1, 1.4, -0.6)[k], k)), *_blossom(8.4, 16, 7.6),
             *(b for k in range(4) for b in _rim_blossom(6, (10, 0.6, 9.8, 1.3)[k], (-3.4, 3.4, 3.2, -3.2)[k], k))]
 

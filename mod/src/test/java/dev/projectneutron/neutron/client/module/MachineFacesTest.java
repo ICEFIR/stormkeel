@@ -8,6 +8,7 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFootEntity;
+import dev.projectneutron.neutron.module.MachineMoves;
 import dev.projectneutron.neutron.module.MachinePose;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -44,11 +45,11 @@ class MachineFacesTest {
     }
 
     private static MachineFaces read(String id, String json, String obj, String mtl) {
-        return MachineFaces.of(Machine.read(id, JsonParser.parseString(json).getAsJsonObject()), obj, mtl);
+        return MachineFaces.of(Machine.read(id, JsonParser.parseString(json).getAsJsonObject()), null, obj, mtl);
     }
 
     private static MachineFaces engine() throws IOException {
-        return MachineFaces.of(engine(text("engine.json")), text("engine.obj"), text("engine.mtl"));
+        return MachineFaces.of(engine(text("engine.json")), null, text("engine.obj"), text("engine.mtl"));
     }
 
     private static double area(MachineFaces faces, String part) {
@@ -78,6 +79,14 @@ class MachineFacesTest {
         assertTrue(faces.of(faces.machine().part("needle")).stream().allMatch(f -> f.light() == 15 && !f.clear()));
         assertTrue(faces.of(faces.machine().part("tap")).stream().allMatch(MachineFaces.Face::clear));
         assertTrue(faces.of(0).stream().noneMatch(f -> f.clear() || f.light() > 0));
+    }
+
+    /** Still models have no list of clear materials beside their mesh, so the material says it. */
+    @Test
+    void aMaterialCanSayThatOneSeesThroughIt() {
+        var skins = MachineFaces.skins("newmtl a\nd 0\nKa 0 0 0\nmap_Kd x:y\nnewmtl b\nKa 1 1 1\nmap_Kd x:y\n", java.util.List.of());
+        assertTrue(skins.get("a").clear() && !skins.get("b").clear());
+        assertTrue(skins.get("b").light() == 15);
     }
 
     /** Turned in any way, all faces of a side are equally bright, so one number is enough for them. */
@@ -205,14 +214,14 @@ class MachineFacesTest {
         for (String name : List.of("good", "bad_texture", "no_mesh")) {
             machines.put(ResourceLocation.fromNamespaceAndPath("made", name), engine(text("engine.json")));
         }
-        assertEquals(Set.of(ResourceLocation.parse("made:good")), MachineModels.join(machines, new MachineModels().prepare(packs, InactiveProfiler.INSTANCE)).keySet());
+        assertEquals(Set.of(ResourceLocation.parse("made:good")), MachineModels.join(machines, Map.of(), new MachineModels().prepare(packs, InactiveProfiler.INSTANCE)).keySet());
     }
 
     @Test
     void aMissingMeshIsNamed() throws IOException {
         String json = text("engine.json").replace("\"mesh\": \"rod\"", "\"mesh\": \"stick\""), obj = text("engine.obj"), mtl = text("engine.mtl");
-        assertTrue(assertThrows(JsonParseException.class, () -> MachineFaces.of(engine(json), obj, mtl)).getMessage().contains("no mesh stick for rod"));
-        assertThrows(JsonParseException.class, () -> MachineFaces.of(engine(text("engine.json")), obj.replace("f 1/", "f 99999/"), mtl));
+        assertTrue(assertThrows(JsonParseException.class, () -> MachineFaces.of(engine(json), null, obj, mtl)).getMessage().contains("no mesh stick for rod"));
+        assertThrows(JsonParseException.class, () -> MachineFaces.of(engine(text("engine.json")), null, obj.replace("f 1/", "f 99999/"), mtl));
     }
 
     private static Machine engine(String json) {
@@ -225,13 +234,24 @@ class MachineFacesTest {
         ResourceLocation id = ResourceLocation.parse("neutron:engine");
         var machines = Map.of(id, engine(text("engine.json")));
         var look = new MachineModels.Files(text("engine.obj"), text("engine.mtl"));
-        assertTrue(MachineModels.join(Map.of(), Map.of(id, look)).isEmpty() && MachineModels.join(machines, Map.of()).isEmpty(), "one half is not enough");
-        MachineFaces first = MachineModels.join(machines, Map.of(id, look)).get(id), again = MachineModels.join(machines, Map.of(id, look)).get(id);
+        assertTrue(MachineModels.join(Map.of(), Map.of(), Map.of(id, look)).isEmpty() && MachineModels.join(machines, Map.of(), Map.of()).isEmpty(), "one half is not enough");
+        MachineFaces first = MachineModels.join(machines, Map.of(), Map.of(id, look)).get(id), again = MachineModels.join(machines, Map.of(), Map.of(id, look)).get(id);
         assertTrue(first != null && first.shape(0) != again.shape(0), "faces made anew are others, so that nobody keeps the old ones");
         for (String bad : new String[] {look.obj().replace("o rod", "o stick"), look.obj().replace("f 1/", "f 99999/"), "f 1/1 2/2 3/3", ""}) {
-            assertTrue(MachineModels.join(machines, Map.of(id, new MachineModels.Files(bad, look.mtl()))).isEmpty(), "an older pack");
+            assertTrue(MachineModels.join(machines, Map.of(), Map.of(id, new MachineModels.Files(bad, look.mtl()))).isEmpty(), "an older pack");
         }
-        assertTrue(MachineModels.join(machines, Map.of(id, new MachineModels.Files(look.obj(), ""))).isEmpty(), "without its materials");
-        assertTrue(MachineModels.join(machines, Map.of(id, new MachineModels.Files(look.obj(), look.mtl().replace("map_Kd ", "map_Kd No Name:")))).isEmpty(), "a texture name that is none");
+        assertTrue(MachineModels.join(machines, Map.of(), Map.of(id, new MachineModels.Files(look.obj(), ""))).isEmpty(), "without its materials");
+        assertTrue(MachineModels.join(machines, Map.of(), Map.of(id, new MachineModels.Files(look.obj(), look.mtl().replace("map_Kd ", "map_Kd No Name:")))).isEmpty(), "a texture name that is none");
+    }
+
+    /** The box in which a machine is drawn must hold what it carries too, or a shell far out would vanish at the edge of the view. */
+    @Test
+    void whatAPartCarriesIsInReach() throws IOException {
+        Machine machine = engine(text("engine.json").replace("\"at\": [-0.625, 3.0, -7.25]", "\"at\": [-0.625, 300.0, -7.25]"));
+        MachineMoves moves = MachineMoves.read(machine, JsonParser.parseString(text("engine.moves.json")).getAsJsonObject());
+        assertTrue(MachineFaces.of(machine, null, text("engine.obj"), text("engine.mtl")).reach() < 50);
+        assertTrue(MachineFaces.of(machine, moves, text("engine.obj"), text("engine.mtl")).reach() > 300);
+        String without = text("engine.obj").replace("o egg", "o nest");
+        assertTrue(assertThrows(JsonParseException.class, () -> MachineFaces.of(machine, null, without, text("engine.mtl"))).getMessage().contains("no mesh egg for egg"));
     }
 }

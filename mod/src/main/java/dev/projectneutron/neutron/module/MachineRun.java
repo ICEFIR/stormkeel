@@ -1,12 +1,14 @@
 package dev.projectneutron.neutron.module;
 
-import dev.projectneutron.neutron.module.MachineMoves.Mark;
+import dev.projectneutron.neutron.module.MachineClock.Fired;
+import dev.projectneutron.neutron.module.MachineMoves.Hold;
 import dev.projectneutron.neutron.module.MachineMoves.Need;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import org.jetbrains.annotations.Nullable;
@@ -25,6 +27,8 @@ public final class MachineRun {
     private MachineClock clock = MachineClock.IDLE;
     /** The file that the running sequence was last played from. */
     private @Nullable MachineMoves played;
+    /** The loop that runs because the drive of the ship wants it, empty if none does. Another one that somebody started is none of the drive's business. */
+    private String driven = "";
     /** The clock comes from the world and has not been ticked yet. */
     private boolean saved;
 
@@ -67,23 +71,28 @@ public final class MachineRun {
     public Map<Integer, Double> at(Machine machine, @Nullable MachineMoves moves, double tick) {
         Map<Integer, Double> out = new HashMap<>();
         if (moves != null) {
-            put(machine, moves.rest(), out);
+            out.putAll(MachineMoves.joints(machine, moves.rest()));
         }
         out.putAll(joints.at(machine, tick));
         MachineMoves file = file(moves);
         if (file != null) {
-            put(machine, clock.moves(file, tick), out);
+            out.putAll(MachineMoves.joints(machine, clock.moves(file, tick)));
         }
         return out;
     }
 
-    private static void put(Machine machine, Map<String, Double> values, Map<Integer, Double> out) {
-        values.forEach((joint, value) -> {
-            int part = machine.part(joint);
-            if (part >= 0 && Joints.leads(machine, part)) {
-                out.put(part, value);
-            }
-        });
+    /** The same for the moment of a mark, which may lie before the end of the tick in which it fires. */
+    Map<Integer, Double> at(Machine machine, @Nullable MachineMoves moves, Fired fired, long now) {
+        Map<Integer, Double> out = at(machine, moves, now);
+        out.putAll(MachineMoves.joints(machine, fired.at()));
+        return out;
+    }
+
+    /** What the machine carries, by the index of the thing, and who holds it. Nothing once the sequence is over: then the game knows what became of it.
+     * Nothing either in the moment after a reload in which an older file goes on: its numbers belong to another list of parts and things. */
+    public Map<Integer, Hold> carries(@Nullable MachineMoves moves, double tick) {
+        MachineMoves file = file(moves);
+        return file == null || file != moves ? Map.of() : clock.carries(file, tick);
     }
 
     /** Whether anything has gone on by itself since its last order, and so may stand elsewhere than the world last heard. It stays so after an arrival. */
@@ -133,6 +142,11 @@ public final class MachineRun {
 
     /** Takes the joints that the sequence moves. No change if anything {@link #hinders} it. */
     public boolean start(MachineMoves moves, String name, long now) {
+        return start(moves, name, null, now);
+    }
+
+    /** @param who starts it, see {@link MachineClock#who} */
+    public boolean start(MachineMoves moves, String name, @Nullable UUID who, long now) {
         if (hinders(moves, name, now) != null) {
             return false;
         }
@@ -140,7 +154,7 @@ public final class MachineRun {
         MachineClock.conditions(moves, moves.sequences().get(name)).forEach(need -> stay.add(need.joint()));
         stay.removeAll(clock.holds(moves));
         stay.forEach(joint -> joints.rest(joint, at(moves, joint, now), now));
-        clock = clock.start(moves, name, now);
+        clock = clock.start(moves, name, who, now);
         played = moves;
         saved = false;
         return true;
@@ -173,8 +187,47 @@ public final class MachineRun {
         return true;
     }
 
+    /**
+     * Keeps the loop that runs with the drive of the ship at its pace. At 0 it stands where it is, for it can begin only at its beginning. If another
+     * loop is named, or none any more, the old one is left where it stands. To be called every tick, before {@link #tick}.
+     *
+     * @param loop one that begins at rest, see {@link MachineDrive}; null if nothing here runs with the drive
+     */
+    boolean follow(@Nullable MachineMoves moves, @Nullable String loop, double pace, long now) {
+        if (!clock.sequence().equals(driven)) {
+            driven = "";      // it is over, or its file has changed
+        }
+        if (moves == null) {
+            return false;
+        }
+        boolean told = !driven.isEmpty() && !driven.equals(loop) && leave(moves, now);
+        if (loop == null) {
+            return told;
+        }
+        if (clock.idle() && pace > 0) {
+            told |= start(moves, loop, now) || home(moves, moves.sequences().get(loop), now);
+        }
+        if (clock.sequence().equals(loop)) {
+            driven = loop;
+            told |= pace(moves, pace, now);
+        }
+        return told;
+    }
+
+    /** Sends the joints of a sequence to where it begins, within five seconds. One that nothing has moved yet is there. */
+    private boolean home(MachineMoves moves, MachineMoves.Sequence s, long now) {
+        boolean told = false;
+        for (String joint : s.moves().keySet()) {
+            double from = joints.at(joint, now), to = s.start().get(joint);
+            if (joints.has(joint) && !joints.goes(joint, now) && from != to) {
+                told |= to(moves, joint, to, Math.abs(to - from) / 100, now);
+            }
+        }
+        return told;
+    }
+
     /** @param fires marks that change the game now */
-    public record Ticked(List<Mark> fires, boolean told) {}
+    public record Ticked(List<Fired> fires, boolean told) {}
 
     public Ticked tick(@Nullable MachineMoves moves, long now) {
         if (clock.idle()) {
@@ -226,6 +279,9 @@ public final class MachineRun {
         if (clock.run() > 0) {      // also while nothing runs, or the runs would be counted anew
             tag.put("clock", clock.save(file, now));
         }
+        if (!driven.isEmpty()) {
+            tag.putString("driven", driven);
+        }
         return tag;
     }
 
@@ -234,6 +290,7 @@ public final class MachineRun {
         joints.load(tag.getList("joints", Tag.TAG_COMPOUND));
         clock = tag.contains("clock") ? MachineClock.read(tag.getCompound("clock")) : MachineClock.IDLE;
         saved = !tag.getCompound("clock").contains("since");
+        driven = tag.getString("driven");
     }
 
     void wake(long now) {
