@@ -2458,6 +2458,8 @@
    "neutron:crystal_panel_upright_slab",
    "neutron:petal_glass",
    "neutron:petal_glass_panel",
+   "neutron:pearl_chain",
+   "neutron:crystal_chain",
    "neutron:faeglass",
    "neutron:faeglass_pane",
    "neutron:faeglass_steep_slope",
@@ -2521,6 +2523,7 @@
    "neutron:brass_window_pane",
    "neutron:brass_sash_window",
    "neutron:lantern_glass",
+   "neutron:studded_steel_chain",
    "neutron:cream_plaster",
    "neutron:cream_plaster_upright_slab",
    "neutron:deepslate_tile_upright_slab",
@@ -2529,10 +2532,7 @@
    "neutron:gun_coil",
    "neutron:gun_coil_half",
    "neutron:clock_face",
-   "neutron:great_clock_face",
-   "neutron:pearl_chain",
-   "neutron:crystal_chain",
-   "neutron:studded_steel_chain"
+   "neutron:great_clock_face"
   ],
   "data/minecraft/tags/block/mineable/axe.json": [
    "neutron:tool_board",
