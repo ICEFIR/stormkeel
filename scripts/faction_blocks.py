@@ -330,12 +330,15 @@ def amberglass(joined: int, framed: bool = True, inks: dict[str, tuple[RGB, floa
     return Tile(g.rows(), {"c": rgba(BASE["umber_bronze"])} | {k: rgba(color, alpha) for k, (color, alpha) in inks.items()})
 
 
-# Hardly any colour of its own: a touch of warmth, and just inside the frame the pale line of a thick edge.
-CLEAR_PANE = {"p": ((1.0, 0.90, 0.72), 0.07), "r": ((1.0, 0.95, 0.85), 0.13), "q": ((1.0, 0.97, 0.90), 0.20), "o": ((1.0, 0.93, 0.80), 0.36)}
-
-
 def clearglass(joined: int) -> Tile:
-    return amberglass(joined, inks=CLEAR_PANE)
+    """Glass one looks through as through nothing: no colour, only the thin bronze rim of the whole window, and in its upper left corner a faint stroke of light."""
+    g = Grid("-", 32)
+    for y in range(32):
+        for x in range(32):
+            depth = _edge(255 if joined == 16 else joined, x, y, 32)[0]
+            stroke = not joined & 0b1001 and abs(x - y) <= 13 and x + y in (30, 31, 32, 36)
+            g.dots("c" if depth == 0 else "b" if depth == 1 else "r" if stroke else "-", (x, y))
+    return Tile(g.rows(), {"b": rgba(BASE["bronze_dark"]), "c": rgba(BASE["umber_bronze"]), "r": rgba((1.0, 0.97, 0.92), 0.12), "-": (255, 255, 255, 0)})
 
 
 LANTERN_PANE = {"p": ((1.0, 0.72, 0.36), 0.09), "r": ((1.0, 0.82, 0.52), 0.15), "q": ((1.0, 0.90, 0.68), 0.22), "o": ((1.0, 0.66, 0.28), 0.38)}
