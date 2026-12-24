@@ -4,7 +4,6 @@ import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.sim.NeutronWorldSavedData;
-import dev.ryanhcode.sable.companion.math.BoundingBox3ic;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -256,7 +255,7 @@ public final class SubLevelAdapter {
     /**
      * A ship as she is drawn in this frame.
      *
-     * @param low    her lowest block where she is stored, and {@code high} her highest
+     * @param low    the lowest corner of the chunk sections that hold her where she is stored, and {@code high} the highest block in them
      * @param aboard from a place in the world to the same place where she is stored
      */
     public record DrawnShip(UUID id, BlockPos low, BlockPos high, List<LevelChunk> chunks, UnaryOperator<Vec3> aboard) {}
@@ -269,15 +268,28 @@ public final class SubLevelAdapter {
             return ships;
         }
         for (SubLevel ship : container.getAllSubLevels()) {
-            BoundingBox3ic box = ship.getPlot().getBoundingBox();
-            if (ship.isRemoved() || box == null || box.maxX() < box.minX() || box.maxY() < box.minY() || box.maxZ() < box.minZ()) {
+            if (ship.isRemoved()) {
                 continue;
             }
-            Pose3dc pose = poseNow(ship);
-            ships.add(new DrawnShip(
-                ship.getUniqueId(), new BlockPos(box.minX(), box.minY(), box.minZ()), new BlockPos(box.maxX(), box.maxY(), box.maxZ()),
-                ship.getPlot().getLoadedChunks().stream().map(PlotChunkHolder::getChunk).toList(), pose::transformPositionInverse
-            ));
+            List<LevelChunk> chunks = new ArrayList<>();
+            BlockPos low = null, high = null;
+            for (PlotChunkHolder holder : ship.getPlot().getLoadedChunks()) {
+                LevelChunk chunk = holder.getChunk();
+                for (int i = 0; chunk != null && i < chunk.getSectionsCount(); i++) {
+                    if (!chunk.getSection(i).hasOnlyAir()) {
+                        BlockPos corner = SectionPos.of(chunk.getPos(), chunk.getSectionYFromSectionIndex(i)).origin();
+                        low = low == null ? corner : BlockPos.min(low, corner);
+                        high = high == null ? corner : BlockPos.max(high, corner);
+                    }
+                }
+                if (chunk != null) {
+                    chunks.add(chunk);
+                }
+            }
+            if (low != null) {
+                Pose3dc pose = poseNow(ship);
+                ships.add(new DrawnShip(ship.getUniqueId(), low, high.offset(15, 15, 15), chunks, pose::transformPositionInverse));
+            }
         }
         return ships;
     }
