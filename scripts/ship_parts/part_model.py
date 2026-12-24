@@ -266,10 +266,11 @@ def _on_sheet(poly: np.ndarray, sheet: Sheet, name: str) -> Face:
     return Face(sheet.texture, sheet.light, poly, np.clip(uv, 0, 1))
 
 
-def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Textures, way: np.ndarray = np.eye(3)) -> list[Face]:
+def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Textures, way: np.ndarray = np.eye(3), upright: np.ndarray = np.eye(3)) -> list[Face]:
     """All faces of a mesh in whole tiles, in the game's axes. A material that names a block needs no entry in `looks`. `way` is how the
-    mesh will be turned or mirrored in the model, in the ship's axes: a drawing on a whole face stands upright there."""
-    way = np.asarray(way, float)[np.ix_(GAME, GAME)]
+    mesh will be turned or mirrored in the model, in the ship's axes: a drawing on a whole face stands upright there. The tiles lie square
+    to the mesh as the turn `upright` sets it, so that on a leaning part they lean along."""
+    way, back = (np.asarray(m, float)[np.ix_(GAME, GAME)] for m in (way, upright))
     if lost := [m for m in mesh.materials() if m not in looks and ":" not in m]:
         raise KeyError(f"no block of the game is named for {', '.join(map(repr, lost))}")
     out = []
@@ -282,7 +283,7 @@ def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Texture
         for group in mesh.faces(m):
             for poly in group[..., GAME]:
                 for flat in _flat(poly):
-                    out += _spread(flat, sides, look, way) if look.spot else _cut(flat, sides, look.light)
+                    out += _spread(flat, sides, look, way) if look.spot else [f._replace(corners=f.corners @ back) for f in _cut(flat @ back.T, sides, look.light)]
     return out
 
 
@@ -460,7 +461,7 @@ def _short(name: str, root: str) -> str:
 def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str, BlockMesh | Blocks], looks: Mapping[str, Look | Sheet], textures: Textures, travel: Travel,
                boxes: Mapping[str, Sequence[Span]] | None = None, points: Mapping[str, tuple[str, Sequence[float]]] | None = None, mirrored: bool = False, most: int = MOST_FACES,
                untouched: Collection[str] = (), geared: Mapping[str, tuple[str, float | Sequence[tuple[float, float]]]] | None = None,
-               things: Mapping[str, BlockMesh | Blocks] | None = None) -> PartModel:
+               things: Mapping[str, BlockMesh | Blocks] | None = None, upright: Mapping[str, np.ndarray] | None = None) -> PartModel:
     """The node `root` with everything on it as one model, its origin where that node stands.
 
     A mesh may also be a grid of placed blocks, which then looks as those blocks do in the game. Nodes that do not move are drawn as
@@ -471,7 +472,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
     one it follows, in the values of the nodes: times a number, or by corners (value there, value here). `points` give a node and a
     place on its mesh. `things` are what the parts carry for a time, each as a mesh that lies in the ship where the thing first appears,
     as `Sequence.loads` takes it. A model comes out as if its root were not mirrored, because a model that is its own mirror image serves both
-    sides; `mirrored` keeps the mirror image."""
+    sides; `mirrored` keeps the mirror image. `upright` gives for a mesh that leans the turn that sets it square to its tiles."""
     if not re.fullmatch("[a-z0-9_]+", name):
         raise ValueError(f"the game takes no file called {name!r}: only small letters, digits and _")
     by = _checked(nodes, root, travel)
@@ -548,7 +549,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         opaque: list[np.ndarray] = []
         for m in (m for m in mine if carrier(m) == n.name and m.mesh):
             flip = np.linalg.det(here[m.name][:3, :3]) < 0
-            for f in _tiled(drawn[m.mesh], looks, textures, here[m.name][:3, :3]):
+            for f in _tiled(drawn[m.mesh], looks, textures, here[m.name][:3, :3], (upright or {}).get(m.mesh, np.eye(3))):
                 c = on(m, f.corners[:, np.argsort(GAME)])[:, GAME]
                 faces.append(f._replace(corners=c[::-1] if flip else c, uv=f.uv[::-1] if flip else f.uv))
             solids += [on(m, s)[..., GAME] for s in drawn[m.mesh].solids]
