@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.compat.ShaderPacks;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.ShellFlight;
 import net.minecraft.client.Minecraft;
@@ -12,6 +13,8 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
@@ -46,6 +49,9 @@ final class ShellRenderer {
     private static final int MOST_WAIT = 40;
     private static final int MOST_TICKS = 1200;
     private static final float TRAIL = 5.0f;
+    /** Half its width where it begins. */
+    private static final float WIDE = 0.14f;
+    private static final ResourceLocation WHITE = ResourceLocation.fromNamespaceAndPath("neoforge", "white");
 
     private static final class Shell {
         Vec3 before;
@@ -184,6 +190,7 @@ final class ShellRenderer {
         Vec3 eye = event.getCamera().getPosition();
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
         PoseStack pose = event.getPoseStack();
+        boolean packed = ShaderPacks.inUse();
         for (Shell shell : SHELLS.values()) {
             double flown = shell.flownBefore + (shell.flown - shell.flownBefore) * partial;
             if (flown < BARREL) {
@@ -197,7 +204,12 @@ final class ShellRenderer {
             pose.mulPose(Axis.YP.rotationDegrees(yaw));
             pose.mulPose(Axis.XP.rotationDegrees(-up));
             if (shell.waits == 0) {
-                trail(buffers.getBuffer(RenderType.lightning()), pose.last().pose(), (float) Math.min(TRAIL, flown - BARREL));
+                float length = (float) Math.min(TRAIL, flown - BARREL);
+                if (packed) {
+                    solidTrail(buffers.getBuffer(RenderType.solid()), pose.last(), length, mc.getTextureAtlas(TextureAtlas.LOCATION_BLOCKS).apply(WHITE));
+                } else {
+                    trail(buffers.getBuffer(RenderType.lightning()), pose.last().pose(), length);
+                }
             }
             pose.translate(-0.5f, -0.5f, -0.5f);
             mc.getBlockRenderer().getModelRenderer().renderModel(
@@ -212,8 +224,7 @@ final class ShellRenderer {
 
     /** A glow behind it that gets thinner and fades: four sides, square like everything here. */
     private static void trail(VertexConsumer out, Matrix4f pose, float length) {
-        float wide = 0.14f;
-        float[][] corners = {{-wide, -wide}, {wide, -wide}, {wide, wide}, {-wide, wide}};
+        float[][] corners = corners();
         for (int i = 0; i < 4; i++) {
             float[] a = corners[i];
             float[] b = corners[(i + 1) % 4];
@@ -222,5 +233,24 @@ final class ShellRenderer {
             out.addVertex(pose, b[0] * 0.2f, b[1] * 0.2f, -0.3f - length).setColor(1.0f, 0.3f, 0.05f, 0.0f);
             out.addVertex(pose, a[0] * 0.2f, a[1] * 0.2f, -0.3f - length).setColor(1.0f, 0.3f, 0.05f, 0.0f);
         }
+    }
+
+    /** The same under a shader pack, as some draw a layer that adds light black: a plain bright surface. It cannot fade, so it gets very thin. */
+    private static void solidTrail(VertexConsumer out, PoseStack.Pose pose, float length, TextureAtlasSprite white) {
+        float[][] corners = corners();
+        for (int i = 0; i < 4; i++) {
+            float[] a = corners[i];
+            float[] b = corners[(i + 1) % 4];
+            float outX = (a[0] + b[0]) / (2 * WIDE), outY = (a[1] + b[1]) / (2 * WIDE);
+            float[][] face = {{a[0], a[1], -0.3f}, {b[0], b[1], -0.3f}, {b[0] * 0.08f, b[1] * 0.08f, -0.3f - length}, {a[0] * 0.08f, a[1] * 0.08f, -0.3f - length}};
+            for (int c = 0; c < 4; c++) {
+                out.addVertex(pose, face[c][0], face[c][1], face[c][2]).setColor(1.0f, c < 2 ? 0.72f : 0.3f, c < 2 ? 0.3f : 0.05f, 1.0f).setUv(white.getU(c == 0 || c == 3 ? 0 : 1), white.getV(c < 2 ? 0 : 1))
+                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(pose, outX, outY, 0);
+            }
+        }
+    }
+
+    private static float[][] corners() {
+        return new float[][] {{-WIDE, -WIDE}, {WIDE, -WIDE}, {WIDE, WIDE}, {-WIDE, WIDE}};
     }
 }

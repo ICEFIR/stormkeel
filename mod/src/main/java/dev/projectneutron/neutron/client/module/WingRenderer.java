@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.module.WingPattern.Stuff;
+import dev.projectneutron.neutron.compat.ShaderPacks;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.Wing;
 import dev.projectneutron.neutron.module.WingShape;
@@ -140,8 +141,8 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
             Look look = new Look(foot.wing().heard(), foot.wing().out(), foot.wing().pose(), opened, pieces.stream().map(Piece::light).toList());
             KeptFaces.draw(foot, 0, look, pose, buffers, 1, (at, out) -> faces(pieces, opened, false, at, out));
         }
-        if (near) {   // each frame, also at rest: shader packs show a kept copy of this layer far too bright
-            faces(pieces, opened, true, pose, buffers.getBuffer(RenderType.eyes(TextureAtlas.LOCATION_BLOCKS)));   // adds light; shader packs let this layer glow
+        if (near && !ShaderPacks.inUse()) {   // some packs draw a layer that adds light black, and the pane beneath is bright by itself
+            faces(pieces, opened, true, pose, buffers.getBuffer(RenderType.eyes(TextureAtlas.LOCATION_BLOCKS)));   // adds light
         }
         if (foot.wing().stuck() != null) {
             float beat = 0.5f + 0.5f * Mth.sin((foot.getLevel().getGameTime() % 1000 + partial) * 0.6f);
