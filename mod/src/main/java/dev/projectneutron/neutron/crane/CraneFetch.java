@@ -81,7 +81,7 @@ public record CraneFetch(CraneTrip trip, Map<Integer, Integer> took) {
     }
 
     private static void check(CraneShape shape, Pose from, Set<Integer> holding, Goal goal) {
-        boolean right = shape.holds(from) && goal.x >= shape.near() && goal.x <= shape.far() && goal.z >= -1000 && goal.z <= shape.high() && goal.y.keySet().containsAll(holding);
+        boolean right = shape.holds(from) && goal.x >= shape.near() && goal.x <= shape.far() && goal.z >= shape.low() && goal.z <= shape.high() && goal.y.keySet().containsAll(holding);
         for (Map.Entry<Integer, Double> one : goal.y.entrySet()) {
             int grab = one.getKey();
             right = right && grab >= 0 && grab < shape.grabs() && one.getValue() >= shape.from(grab) && one.getValue() <= shape.to(grab)

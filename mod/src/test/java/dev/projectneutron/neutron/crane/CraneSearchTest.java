@@ -72,7 +72,7 @@ class CraneSearchTest {
     private static Case make(Random chance) {
         int grabs = 1 + chance.nextInt(4);
         double apart = grabs == 4 ? 7 : 7 + chance.nextInt(3), side = 15 + chance.nextInt(2);
-        CraneShape shape = new CraneShape(grabs, 8, 50, side, apart, 26, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13);
+        CraneShape shape = new CraneShape(grabs, 8, 50, side, apart, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13);
         double[][] columns = new double[LONG][2 * WIDE];
         for (int i = chance.nextInt(7); i > 0; i--) {
             block(columns, 5 + chance.nextInt(48), -17 + chance.nextInt(34), 1 + chance.nextInt(4), .5 * (1 + chance.nextInt(chance.nextInt(3) == 0 ? 46 : 12)));
@@ -320,7 +320,7 @@ class CraneSearchTest {
         return a1 > b0 + EPS && b1 > a0 + EPS;
     }
 
-    private static double highest(double[][] columns, Collection<Shell> shells, double x0, double x1, double y0, double y1) {
+    static double highest(double[][] columns, Collection<Shell> shells, double x0, double x1, double y0, double y1) {
         double top = -1000;
         for (int x = 0; x < LONG; x++) {
             for (int y = -WIDE; y < WIDE; y++) {

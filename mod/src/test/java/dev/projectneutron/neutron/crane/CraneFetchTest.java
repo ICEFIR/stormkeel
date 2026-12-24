@@ -93,7 +93,7 @@ class CraneFetchTest {
 
     @Test
     void aFullLineIsClearedWithoutARest() {
-        CraneShape wider = new CraneShape(3, 8, 50, 16, 7, 26, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13);
+        CraneShape wider = new CraneShape(3, 8, 50, 16, 7, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13);
         for (int y = -16; y <= 16; y += 4) {
             shells.put("iron", 32, y, 3);
         }

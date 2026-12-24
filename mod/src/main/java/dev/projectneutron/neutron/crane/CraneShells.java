@@ -50,6 +50,11 @@ public final class CraneShells {
         return next < Integer.MAX_VALUE && add(new Shell(next, kind, x, y, z)) ? next++ : 0;
     }
 
+    /** Lays one down that was taken from here before. It keeps its number. False if there is no room for it, and then it is still in the grab. */
+    public boolean lay(Shell shell) {
+        return shell.id < next && !all.containsKey(shell.id) && add(shell);
+    }
+
     /** Takes it away. Null if it is not there, for example because somebody else was quicker. */
     public Shell take(int id) {
         return all.remove(id);
@@ -78,6 +83,11 @@ public final class CraneShells {
             }
         }
         return most;
+    }
+
+    /** These numbers are given already, to shells that hang in a grab or lie in a tray. */
+    void given(Collection<Integer> ids) {
+        ids.forEach(id -> next = Math.max(next, id == Integer.MAX_VALUE ? id : id + 1));
     }
 
     public CompoundTag save() {
