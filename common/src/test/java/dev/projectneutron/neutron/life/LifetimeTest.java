@@ -3,7 +3,6 @@ package dev.projectneutron.neutron.life;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
@@ -222,9 +221,7 @@ class LifetimeTest {
     }
 
     @Test
-    void onlyTheThreadThatEndsAScopeMayAskForIt() throws ReflectiveOperationException, InterruptedException {
-        Field owner = Scope.class.getDeclaredField("owner");
-        owner.setAccessible(true);
+    void onlyTheThreadThatEndsAScopeMayAskForIt() throws InterruptedException {
         Scope.RESOURCES.belongsHere();
         try {
             List<Class<?>> thrown = new ArrayList<>();
@@ -235,8 +232,27 @@ class LifetimeTest {
             assertEquals(List.of(), Scope.RESOURCES.get().left());
         } finally {
             Scope.RESOURCES.end();
-            owner.set(Scope.RESOURCES, null); // other tests may run on another thread
+            Scope.RESOURCES.belongsToNobody();
         }
+    }
+
+    /** Each server of a player who plays alone has a thread of its own, and reads its settings before it says that it starts. */
+    @Test
+    void theNextServerMayAskOnItsOwnThread() throws InterruptedException {
+        List<Throwable> thrown = new ArrayList<>();
+        for (int server = 0; server < 32; server++) {
+            Thread thread = new Thread(() -> {
+                keep(Scope.SERVER.get(), "settings");
+                Scope.SERVER.belongsHere();
+                Scope.SERVER.end();
+                Scope.SERVER.belongsToNobody();
+            });
+            thread.setUncaughtExceptionHandler((of, e) -> thrown.add(e));
+            thread.start();
+            thread.join();
+        }
+        assertEquals(List.of(), thrown);
+        assertEquals(32, freed.size());
     }
 
     @Test

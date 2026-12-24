@@ -35,6 +35,11 @@ public enum Scope implements Supplier<Lifetime> {
         owner = Thread.currentThread();
     }
 
+    /** That thread is about to end. The next one says so itself, and until then whoever asks first may. */
+    void belongsToNobody() {
+        owner = null;
+    }
+
     /** @throws IllegalStateException on any other thread than its own, before anything is made for it */
     @Override
     public synchronized Lifetime get() {

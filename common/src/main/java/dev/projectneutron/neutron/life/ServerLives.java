@@ -54,6 +54,7 @@ public final class ServerLives {
         });
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ServerStoppedEvent event) -> {
             ends(Scope.SERVER::end);
+            Scope.SERVER.belongsToNobody();
             if (FMLEnvironment.dist.isDedicatedServer()) {
                 ends(Scope.GAME::end);
             }
