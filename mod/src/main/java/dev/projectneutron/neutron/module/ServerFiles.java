@@ -7,7 +7,9 @@ import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import net.minecraft.resources.FileToIdConverter;
@@ -35,6 +37,7 @@ final class ServerFiles<T> extends SimplePreparableReloadListener<Map<ResourceLo
     private final Form<T> form;
     private final T none;
     private volatile Map<ResourceLocation, T> all = Map.of();
+    private volatile Set<ResourceLocation> refused = Set.of();
 
     ServerFiles(String folder, Form<T> form, T none) {
         this.folder = folder;
@@ -51,11 +54,29 @@ final class ServerFiles<T> extends SimplePreparableReloadListener<Map<ResourceLo
         return machine == null ? none : all.getOrDefault(machine, none);
     }
 
+    /** Whether this machine has such a file, but one that cannot be used. That is not the same as having none. */
+    boolean refuses(@Nullable ResourceLocation machine) {
+        return machine != null && refused.contains(machine);
+    }
+
     /** One more until the next reload, for tests; its machine must be known. */
     void learn(ResourceLocation id, String json) {
         Map<ResourceLocation, T> more = new HashMap<>(all);
-        more.put(id, read(id, json));
+        Set<ResourceLocation> bad = new HashSet<>(refused);
+        more.remove(id);
+        bad.remove(id);
+        take(id, json, more, bad);
         all = Map.copyOf(more);
+        refused = Set.copyOf(bad);
+    }
+
+    private void take(ResourceLocation id, String json, Map<ResourceLocation, T> known, Set<ResourceLocation> bad) {
+        try {
+            known.put(id, read(id, json));
+        } catch (JsonParseException e) {
+            LOG.error("{} of {} cannot be used: {}", folder, id, e.getMessage());
+            bad.add(id);
+        }
     }
 
     private T read(ResourceLocation id, String json) {
@@ -88,17 +109,13 @@ final class ServerFiles<T> extends SimplePreparableReloadListener<Map<ResourceLo
         return out;
     }
 
-    /** A machine whose file is no good keeps its moves and is here without the rest. */
+    /** A machine whose file is no good keeps its moves, and it is remembered that the file was refused. */
     @Override
     protected void apply(Map<ResourceLocation, String> read, ResourceManager from, ProfilerFiller profiler) {
         Map<ResourceLocation, T> known = new HashMap<>();
-        read.forEach((id, json) -> {
-            try {
-                known.put(id, read(id, json));
-            } catch (JsonParseException e) {
-                LOG.error("{} of {} cannot be used: {}", folder, id, e.getMessage());
-            }
-        });
+        Set<ResourceLocation> bad = new HashSet<>();
+        read.forEach((id, json) -> take(id, json, known, bad));
         all = Map.copyOf(known);
+        refused = Set.copyOf(bad);
     }
 }

@@ -121,6 +121,11 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
      * @param held    joints that no goal can move while it runs: what it moves, what its moves need, and what a sequence that waits for it holds
      */
     public record Sequence(String name, int length, boolean loop, List<Step> steps, Map<String, List<Move>> moves, List<Mark> marks, Map<String, List<Ride>> carried, Map<String, Double> start, Set<String> held) {
+        /** Whether it has a mark of this name that also changes the game. */
+        public boolean tells(String mark) {
+            return marks.stream().anyMatch(m -> m.server && m.name.equals(mark));
+        }
+
         /** The value of every joint that the file knows or holds, for {@link MachinePose}; a joint that is missing is free. In a loop the clock runs on over the rounds. */
         public Map<String, Double> pose(double clock) {
             return values(own(clock));
@@ -230,7 +235,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
     }
 
     /** Blocks, or parts of a turn, by which a thing may lie elsewhere right after a handover. */
-    private static final float STILL = 2e-3f;
+    static final float STILL = 2e-3f;
 
     /**
      * At each handover a thing stays where it is, and the next part takes it along from there. How it then lies on that part is worked out here,

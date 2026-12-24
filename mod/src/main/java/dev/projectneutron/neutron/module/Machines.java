@@ -50,7 +50,7 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     /** All that read files of machines, in the order in which they must be added: the others ask this one. */
     public static List<PreparableReloadListener> listeners() {
-        return List.of(new Machines(), MachineGuns.FILES, MachineDrive.FILES);
+        return List.of(new Machines(), MachineGuns.FILES, MachineDrive.FILES, MachineRacks.FILES, MachineOrders.FILES);
     }
 
     /** Asked anew each time, never kept: after a reload it is another one. */
@@ -141,6 +141,9 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     public static void onDatapackSync(OnDatapackSyncEvent event) {
         var all = NeutronMachinesPayload.all(files);
         event.getRelevantPlayers().forEach(player -> all.forEach(one -> PacketDistributor.sendToPlayer(player, one)));
+        if (event.getPlayer() == null) {     // a reload: those who are here already have seen the feet, and hear of them anew behind the files
+            event.getPlayerList().getServer().getAllLevels().forEach(level -> MachineFeet.of(level).forEach(MachineFootEntity::tellAgain));
+        }
     }
 
     /** On a client. Returns whether the machines are others now. */
