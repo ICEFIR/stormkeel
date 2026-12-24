@@ -2,7 +2,11 @@ package dev.projectneutron.neutron.sim;
 
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Finds the calm oval of a shield round a whole ship. It is worked out once, when the ship is loaded or was built on, never in a tick of a fight.
@@ -41,8 +45,15 @@ final class ShieldFit {
 
     private ShieldFit() {}
 
+    /**
+     * Both shields a ship can have.
+     *
+     * @param sheets sheets of light round her. Their middle is that of the whole ship, also in her height
+     */
+    record Fit(ShieldBody oval, ShieldBody sheets) {}
+
     /** @param outline must not be empty; counted from where the {@link ShieldBody#middle} is to be counted from */
-    static ShieldBody around(Outline outline) {
+    static Fit around(Outline outline) {
         double[] n = outline.numbers;
         double[] low = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
         double[] high = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
@@ -64,7 +75,106 @@ final class ShieldFit {
                 corners[at++] = Math.abs(n[i + 1] + 0.5 - middle.z) + 0.5;
             }
         }
-        return oval(corners, middle);
+        ShieldBody oval = oval(corners, middle);
+        return new Fit(oval, ShieldBody.ofSheets(middle, wrapped(corners)));
+    }
+
+    /**
+     * Half the lengths of the smallest body of {@link ShieldSheets} round these corners. Its faces are fixed, so only its height and width
+     * beside its length are to be found: a search that goes on with ever smaller steps from the shape of the ship's box.
+     */
+    private static Vec3 wrapped(double[] corners) {
+        double[] own = new double[3];
+        for (int i = 0; i < corners.length; i++) {
+            own[i % 3] = Math.max(own[i % 3], Math.abs(corners[i]));
+        }
+        int along = own[1] > own[0] && own[1] > own[2] ? 1 : own[2] > own[0] ? 2 : 0;
+        int high = along == 1 ? 0 : 1;
+        int wide = along == 2 ? 0 : 2;
+        double[][] outmost = outmost(corners, along, high, wide);
+        double length = own[along];
+        double room = ROOM * Math.clamp(length / 60.0, 0.6, 1.0);
+        double[] shape = {own[high] / length, own[wide] / length};
+        double best = volume(outmost, room, shape);
+        for (double step = 1.3; step > 1.0002; step = Math.sqrt(step)) {
+            for (boolean better = true; better; ) {
+                better = false;
+                for (int way = 0; way < 4; way++) {
+                    double[] next = shape.clone();
+                    next[way / 2] *= way % 2 == 0 ? step : 1.0 / step;
+                    double volume = next[way / 2] > 1.0 ? Double.POSITIVE_INFINITY : volume(outmost, room, next); // its length stays the longest
+                    if (volume < best * (1.0 - 1.0e-9)) {
+                        best = volume;
+                        shape = next;
+                        better = true;
+                    }
+                }
+            }
+        }
+        double half = needed(outmost, room, shape);
+        // In eighths of a block, so that it is the same number in Rust and for the players.
+        double[] size = new double[3];
+        size[high] = eighths(half * roomy(shape[0], half));
+        size[wide] = eighths(half * roomy(shape[1], half));
+        size[along] = Math.max(Math.max(eighths(half), eighths(ShieldSheets.LEAST_HALF)), Math.max(size[high], size[wide]) + 0.125); // the longest says which way it lies
+        return new Vec3(size[0], size[1], size[2]);
+    }
+
+    private static double eighths(double value) {
+        return Math.ceil(value * 8.0 - 1.0e-6) / 8.0;
+    }
+
+    /** A share of the length that is no smaller than a body may be slim or small. */
+    private static double roomy(double share, double half) {
+        return Math.max(share, Math.max(1.0 / ShieldSheets.LONGEST, ShieldSheets.LEAST_HALF / half));
+    }
+
+    private static double volume(double[][] outmost, double room, double[] shape) {
+        double half = needed(outmost, room, shape);
+        return half * half * half * roomy(shape[0], half) * roomy(shape[1], half);
+    }
+
+    /** Half the length of a body of this shape that has so much room everywhere between itself and these places. */
+    private static double needed(double[][] outmost, double room, double[] shape) {
+        double high = Math.max(shape[0], 1.0 / ShieldSheets.LONGEST);
+        double wide = Math.max(shape[1], 1.0 / ShieldSheets.LONGEST);
+        double most = 0.0;
+        for (double[] face : ShieldSheets.FACES) { // the others are its mirror images
+            double y = face[1] / high;
+            double z = face[2] / wide;
+            double farthest = 0.0;
+            for (double[] at : outmost) {
+                farthest = Math.max(farthest, face[0] * at[0] + y * at[1] + z * at[2]);
+            }
+            most = Math.max(most, farthest + room * Math.sqrt(face[0] * face[0] + y * y + z * z));
+        }
+        return most;
+    }
+
+    /**
+     * Of all corners, as if they lay on one side of the middle, those that no other is beyond in every direction. A ship has thousands of
+     * corners and only some hundred of these.
+     */
+    private static double[][] outmost(double[] corners, int along, int high, int wide) {
+        double[][] all = new double[corners.length / 3][];
+        for (int i = 0; i < all.length; i++) {
+            all[i] = new double[] {Math.abs(corners[3 * i + along]), Math.abs(corners[3 * i + high]), Math.abs(corners[3 * i + wide])};
+        }
+        Arrays.sort(all, (a, b) -> Arrays.compare(b, a));
+        TreeMap<Double, Double> widest = new TreeMap<>(); // of those before, which are all longer: how wide at which height
+        List<double[]> kept = new ArrayList<>();
+        for (double[] at : all) {
+            Map.Entry<Double, Double> above = widest.ceilingEntry(at[1]);
+            if (above != null && above.getValue() >= at[2]) {
+                continue;
+            }
+            kept.add(at);
+            widest.put(at[1], at[2]);
+            for (var below = widest.lowerEntry(at[1]); below != null && below.getValue() <= at[2]; below = widest.lowerEntry(at[1])) {
+                widest.remove(below.getKey());
+            }
+        }
+        return kept.toArray(double[][]::new);
     }
 
     /**

@@ -406,5 +406,7 @@
   "block.neutron.heat_glass_pipe": "Heat Glass Pipe",
   "block.neutron.pearl_chain": "Pearl Chain",
   "block.neutron.crystal_chain": "Crystal Chain",
-  "block.neutron.studded_steel_chain": "Studded Steel Chain"
+  "block.neutron.studded_steel_chain": "Studded Steel Chain",
+  "neutron.configuration.shieldShake": "Shaking on shield hits",
+  "neutron.configuration.shieldShake.tooltip": "Whether the view shakes for a moment when the shield round you takes a heavy blow. How much follows Minecraft's setting for distortion effects."
 }
