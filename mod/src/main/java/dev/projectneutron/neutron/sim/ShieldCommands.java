@@ -107,8 +107,8 @@ public final class ShieldCommands {
         Vec3 middle = body.middle();
         Vec3 half = body.half();
         must(OVAL, id, bits(middle.x + 0.5), bits(middle.y + 0.5), bits(middle.z + 0.5), bits(half.x), bits(half.y), bits(half.z));
-        Vec3 ship = body.sheets() == null ? Vec3.ZERO : body.sheets().ship();
-        must(SHEETS, id, bits(ship.x), bits(ship.y), bits(ship.z), 0, 0, 0);
+        Vec3 size = body.sheets() == null ? Vec3.ZERO : body.sheets().size();
+        must(SHEETS, id, bits(size.x), bits(size.y), bits(size.z), 0, 0, 0);
     }
 
     public void remove(int id) {

@@ -21,6 +21,7 @@ import dev.projectneutron.neutron.sim.Launch;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sim.ShieldBody;
+import dev.projectneutron.neutron.sim.ShieldSheets;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
@@ -305,7 +306,7 @@ public final class ShipShieldGameTests {
     }
 
     /**
-     * A ship 91 blocks long with a dwarven projector has two sheets of light to each side, with a gap before her middle. An arrow goes
+     * A long ship with a dwarven projector has a sheet of light along her side and one before it, with a gap between them. An arrow goes
      * through there and is stopped beside it. A round of the 100 mm gun at the gap makes a sheet come.
      */
     @GameTest(template = "empty", batch = "ship_shield_sheets", timeoutTicks = 400)
@@ -315,6 +316,7 @@ public final class ShipShieldGameTests {
         BlockPos dock = helper.absolutePos(new BlockPos(0, 60, 0));
         ServerSubLevel[] ship = new ServerSubLevel[1];
         float[] before = new float[1];
+        double[] gap = new double[1];
         List<Entity> arrows = new ArrayList<>();
         ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
         player.setNoGravity(true);
@@ -336,16 +338,19 @@ public final class ShipShieldGameTests {
         }).thenExecuteAfter(8, () -> {
             client.replay();
             NeutronShieldsPayload.Dome dome = client.domes.stream().filter(d -> d.people() == ShieldPeople.DWARF && d.subLevelId() != Ships.GROUND).findFirst().orElseThrow(() -> new GameTestAssertException("players must see the dwarven shield"));
-            helper.assertTrue(dome.body().sheets() != null && dome.body().sheets().ship().equals(new Vec3(45.5, 1.5, 0.5)), "players must be told of sheets for a ship of her size, not of " + dome.body());
+            ShieldSheets sheets = dome.body().sheets();
+            helper.assertTrue(sheets != null && dome.middle().subtract(Vec3.atCenterOf(dome.block())).distanceTo(new Vec3(0.0, -1.0, 0.0)) < 1.0e-6, "players must be told of sheets round her middle, not of " + dome.body());
+            helper.assertTrue(sheets.holds(new Vec3(45.5, 1.5, 0.5)) && sheets.holds(new Vec3(-45.5, -1.5, -0.5)), "they must stand round all of her: " + dome.body());
+            gap[0] = sheets.all().stream().filter(sheet -> sheet.out().z > 0.99).findFirst().orElseThrow().width() / 2.0 + sheets.fineness() * ShieldSheets.GAP / 2.0;
             before[0] = strength(level, ship[0]);
-            arrows.add(shootAt(level, ship[0], 0.0));
+            arrows.add(shootAt(level, ship[0], gap[0]));
         }).thenExecuteAfter(12, () -> {
             helper.assertTrue(strength(level, ship[0]) == before[0], "an arrow must go through the gap, but there is " + strength(level, ship[0]) + " left of " + before[0]);
-            arrows.add(shootAt(level, ship[0], 20.0));
+            arrows.add(shootAt(level, ship[0], gap[0] - 8.0));
         }).thenWaitUntil(() -> helper.assertTrue(arrows.get(1).isRemoved() && strength(level, ship[0]) < before[0] - 0.02f, "a sheet must stop the arrow that comes at it")).thenExecute(() -> {
             before[0] = strength(level, ship[0]);
             Vec3 middle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship[0].getPlot().getCenterBlock().above()));
-            manager.launch(new Launch(level, middle.add(0.0, 0.0, 58.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
+            manager.launch(new Launch(level, middle.add(gap[0], 0.0, 62.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
         }).thenWaitUntil(() -> {
             client.replay();
             helper.assertTrue(strength(level, ship[0]) < before[0] - 0.08f, "a sheet must catch the round before the gap; sheets went " + client.pushes);
@@ -363,7 +368,7 @@ public final class ShipShieldGameTests {
 
     /** Flies straight at the side of the ship, so many blocks from her middle. */
     private static Entity shootAt(ServerLevel level, ServerSubLevel ship, double beside) {
-        Vec3 at = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship.getPlot().getCenterBlock().above())).add(beside, 0.0, 16.0);
+        Vec3 at = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship.getPlot().getCenterBlock().above())).add(beside, 0.0, 24.0);
         Arrow arrow = new Arrow(level, at.x, at.y, at.z, new ItemStack(Items.ARROW), null);
         arrow.setNoGravity(true);
         arrow.setDeltaMovement(0.0, 0.0, -2.5);

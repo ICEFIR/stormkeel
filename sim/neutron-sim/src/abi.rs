@@ -105,7 +105,7 @@ pub const CMD_SHOT_PART: u32 = 31;
 pub const CMD_SHOT_HOLD: u32 = 32;
 /// Shield id; middle, half its length along each axis: a smooth oval. Without it a shield is the ball of its maker.
 pub const CMD_SHIELD_OVAL: u32 = 33;
-/// Shield id; half the length of its ship along each axis: sheets of light round her instead of the smooth oval, see
+/// Shield id; half the length of a body along each axis: sheets of light on its faces instead of the smooth oval, see
 /// `shield_sheets.rs`. All 0: the oval again.
 pub const CMD_SHIELD_SHEETS: u32 = 34;
 // Whatever was fired and flies, see `flights.rs`. A batch first says how ships move, then what was found on each way, then
@@ -567,8 +567,8 @@ impl RawCommand {
         Self::with(CMD_SHIELD_OVAL, id, Self::vectors(middle, half))
     }
 
-    pub fn shield_sheets(id: u32, ship: glam::Vec3) -> Self {
-        Self::with(CMD_SHIELD_SHEETS, id, Self::vectors(ship, glam::Vec3::ZERO))
+    pub fn shield_sheets(id: u32, size: glam::Vec3) -> Self {
+        Self::with(CMD_SHIELD_SHEETS, id, Self::vectors(size, glam::Vec3::ZERO))
     }
 
     pub fn shot_part(from: f32, to: f32) -> Self {

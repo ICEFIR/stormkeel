@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SheetLookTest {
-    private static final ShieldSheets SHEETS = new ShieldSheets(new Vec3(84.5, 23.5, 36));
+    private static final ShieldSheets SHEETS = new ShieldSheets(new Vec3(114, 29.625, 46));
     private static final int ONE = 1;
 
     private static double away(SheetLook look, int sheet, float time) {
@@ -45,16 +45,16 @@ class SheetLookTest {
     @Test
     void aHitLightsTheSheetItWasOn() {
         SheetLook look = new SheetLook(0.0f);
-        ShieldBody body = new ShieldBody(Vec3.ZERO, new Vec3(118, 37, 46), false, SHEETS);
+        ShieldBody body = ShieldBody.ofSheets(Vec3.ZERO, SHEETS.size());
         ShieldSheets.Sheet sheet = SHEETS.all().get(ONE);
-        Hit hit = Hit.on(7, body, sheet.middle().add(sheet.right().scale(11.0)).add(sheet.up().scale(-13.0)));
+        Hit hit = Hit.on(7, body, sheet.middle().add(sheet.right().scale(0.25 * sheet.width())).add(sheet.up().scale(-0.25 * sheet.height())));
         assertEquals(ONE, hit.sheet());
         assertEquals(0.25, hit.y(), 0.01);
         assertEquals(-0.25, hit.z(), 0.01);
         assertEquals(0.0f, look.lit(ONE, 1.0f));
         look.hit(hit, 1.0f);
-        assertTrue(look.lit(ONE, 1.2f) > 0.9f && look.lit(ONE + 1, 1.2f) == 0.0f);
-        assertTrue(look.near(SHEETS, ONE + 1, 1.2f) > 0.3f && look.near(SHEETS, ONE, 1.2f) == 0.0f);
+        assertTrue(look.lit(ONE, 1.2f) > 0.9f && look.lit(ONE - 1, 1.2f) == 0.0f);
+        assertTrue(look.near(SHEETS, ONE - 1, 1.2f) > 0.3f && look.near(SHEETS, ONE, 1.2f) == 0.0f);
         assertTrue(away(look, ONE, 1.2f) > 1.0);
         assertEquals(0.0f, look.lit(ONE, 1.0f + ShieldLook.GLOWS));
         assertEquals(0.0, away(look, ONE, 1.0f + ShieldLook.GLOWS));

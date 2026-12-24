@@ -490,13 +490,13 @@ fn soak_a_thousand_shots_at_sheets() {
     const SHIPS: u32 = 100;
     let mut w = WorldSim::new();
     let sheets = (1..=SHIPS).flat_map(|id| {
-        let oval = RawCommand::shield_oval(id, M, Vec3::new(118.5, 37.4, 46.0));
-        placed(id, 1, [id as i32 * 400, 0, 0], 0).into_iter().chain([oval, RawCommand::shield_sheets(id, Vec3::new(84.5, 23.5, 36.0))])
+        let oval = RawCommand::shield_oval(id, M, SHEETS);
+        placed(id, 1, [id as i32 * 400, 0, 0], 0).into_iter().chain([oval, RawCommand::shield_sheets(id, SHEETS)])
     });
     run(&mut w, 0.0, &sheets.collect::<Vec<_>>());
     let way = Vec3::new(0.0, 0.0, -7.0);
     // Along her side, near and far, so that some come through a sheet in this tick and others would pass through a gap in some of the next.
-    let from = |i: u32| M + Vec3::new((i % 37) as f32 * 4.0 - 72.0, (i % 11) as f32 * 4.0 - 20.0, 50.0 + (i % 9) as f32 * 7.0);
+    let from = |i: u32| M + Vec3::new((i % 37) as f32 * 5.0 - 90.0, (i % 11) as f32 * 4.0 - 20.0, 49.0 + (i % 9) as f32 * 7.0);
     let fire: Vec<_> = (0..1000).flat_map(|i| shot(i, AP, 60.0, &[0, 1].map(|n| (1 + (i + n) % SHIPS, from(i + n), from(i + n) + way)))).collect();
     let mut fastest = f64::INFINITY;
     let (mut stopped, mut moved) = (0, 0);
@@ -571,12 +571,15 @@ fn a_ship_is_asked_for_and_her_first_standing_projector_pays() {
     assert_eq!(payers(&run(&mut w, 0.0, &[vec![RawCommand::shield_remove(20)], ship(7, 1.0)].concat())), [], "one is gone and one broken");
 }
 
-/// The Mountainmover with her sheets. Between two of them, 5 blocks above her middle, is a gap.
+/// Half the lengths of the body that the sheets of the Mountainmover make.
+const SHEETS: Vec3 = Vec3::new(114.0, 29.625, 46.0);
+
+/// The Mountainmover with her sheets.
 fn dwarven_ship() -> WorldSim {
     let mut w = WorldSim::new();
     let mut commands = placed(1, SHIP, HOME, 0);
-    commands.push(RawCommand::shield_oval(1, M, Vec3::new(118.5, 37.4, 46.0)));
-    commands.push(RawCommand::shield_sheets(1, Vec3::new(84.5, 23.5, 36.0)));
+    commands.push(RawCommand::shield_oval(1, M, SHEETS));
+    commands.push(RawCommand::shield_sheets(1, SHEETS));
     run(&mut w, 0.0, &commands);
     w
 }
@@ -595,7 +598,8 @@ fn fly_at(w: &mut WorldSim, damage: f32, from: Vec3, ticks: usize) -> (Vec<(u32,
     (told, false)
 }
 
-const GAP_FAR: Vec3 = Vec3::new(0.5, 5.5, 120.0);
+/// Before the gap between the sheet along her side and the next one towards the bow.
+const GAP_FAR: Vec3 = Vec3::new(64.34, 2.5, 115.0);
 
 #[test]
 fn only_a_heavy_shot_makes_a_sheet_come() {
@@ -615,7 +619,7 @@ fn only_a_heavy_shot_makes_a_sheet_come() {
 #[test]
 fn an_arrow_is_stopped_by_a_sheet_in_its_way() {
     let mut w = dwarven_ship();
-    assert_eq!(fly_at(&mut w, 28.0, GAP_FAR + Vec3::X * 20.0, 20), (vec![], true));
+    assert_eq!(fly_at(&mut w, 28.0, GAP_FAR - Vec3::X * 20.0, 20), (vec![], true));
 }
 
 /// The one who holds the shield is broken by the shot before: the next projector has sheets of its own, all in their places.
@@ -623,8 +627,8 @@ fn an_arrow_is_stopped_by_a_sheet_in_its_way() {
 fn the_sheets_belong_to_the_projector_that_holds() {
     let mut w = dwarven_ship();
     let mut second = placed(2, SHIP, [3, 0, 0], 0);
-    second.push(RawCommand::shield_oval(2, M, Vec3::new(118.5, 37.4, 46.0)));
-    second.push(RawCommand::shield_sheets(2, Vec3::new(84.5, 23.5, 36.0)));
+    second.push(RawCommand::shield_oval(2, M, SHEETS));
+    second.push(RawCommand::shield_sheets(2, SHEETS));
     run(&mut w, 0.0, &second);
     assert!(fly_at(&mut w, 900.0, GAP_FAR, 20).1);
     let (told, stopped) = fly_at(&mut w, 100.0, GAP_FAR, 20);
@@ -671,7 +675,7 @@ fn an_explosion_beside_all_sheets_is_not_held() {
         let events = run(w, 0.0, &[RawCommand::blast(5, 8.0, 100.0, 0), RawCommand::blast_at(SHIP, at)]);
         hits(&events).len()
     };
-    assert_eq!(blast(&mut w, Vec3::new(0.5, 5.5, 53.0)), 0, "before a gap");
-    assert_eq!(blast(&mut w, Vec3::new(24.5, 5.5, 53.0)), 1, "before a sheet");
-    assert_eq!(blast(&mut w, Vec3::new(24.5, 5.5, 70.0)), 0, "too far off");
+    assert_eq!(blast(&mut w, Vec3::new(64.34, 2.5, 49.0)), 0, "before a gap");
+    assert_eq!(blast(&mut w, Vec3::new(24.5, 2.5, 49.0)), 1, "before a sheet");
+    assert_eq!(blast(&mut w, Vec3::new(24.5, 2.5, 60.0)), 0, "too far off");
 }

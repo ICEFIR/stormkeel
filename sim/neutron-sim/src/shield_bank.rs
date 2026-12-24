@@ -342,14 +342,14 @@ impl ShieldBank {
 
     /// Sheets of light instead of the smooth oval, or the oval again.
     fn cut(&mut self, cmd: &RawCommand, batch: &mut ShieldBatch) {
-        let ship = cmd.first_pos();
-        let sound = shield_sheets::is_sound(ship);
-        if ship != Vec3::ZERO && !sound {
+        let size = cmd.first_pos();
+        let sound = shield_sheets::is_sound(size);
+        if size != Vec3::ZERO && !sound {
             return batch.refuse_numbers();
         }
         let Some(PlacedShield { sheets, .. }) = self.get(cmd.tag) else { return };
-        if sheets.as_ref().map_or(Vec3::ZERO, |s| s.ship) != ship {
-            *sheets = sound.then(|| Sheets::new(ship));
+        if sheets.as_ref().map_or(Vec3::ZERO, |s| s.size) != size {
+            *sheets = sound.then(|| Sheets::new(size));
         }
     }
 

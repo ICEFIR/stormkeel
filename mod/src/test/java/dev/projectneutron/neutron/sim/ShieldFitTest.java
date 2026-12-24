@@ -133,17 +133,42 @@ class ShieldFitTest {
         }
     }
 
-    /** Sheets of light stand round the middle of the whole ship, also in her height, and whatever is aimed at her comes near their oval. */
+    /** Whatever the ship: all of her is behind the sheets with some room, their middle is hers, and none is much larger than it has to be. */
     @Test
-    void sheetsStandRoundTheMiddleOfTheShip() {
-        ShieldFit.Outline outline = new ShieldFit.Outline();
-        outline.add(0, 0, 0, 4);
-        outline.add(19, 5, 0, 30);
-        ShieldFit.Fit fit = ShieldFit.around(outline);
-        assertEquals(new Vec3(10, 15, 3), fit.sheets().middle());
-        assertEquals(new Vec3(10, 15, 3), fit.sheets().sheets().ship());
-        for (Vec3 corner : new Vec3[] {new Vec3(0, 0, 0), new Vec3(20, 30, 6), new Vec3(19, 0, 5)}) {
-            assertTrue(new ShieldBody(fit.sheets().middle(), fit.sheets().half()).holds(corner) && fit.sheets().holds(corner), "it must hold " + corner);
+    void sheetsStandRoundAllOfTheShip() {
+        for (int[] size : new int[][] {{169, 36, 14}, {182, 29, 20}, {42, 9, 4}, {12, 2, 2}, {300, 40, 40}, {30, 30, 60}, {80, 4, 1}, {1, 1, 1}}) {
+            for (boolean alongZ : new boolean[] {false, true}) {
+                List<int[]> ship = ship(size[0], size[1], size[2], alongZ);
+                ShieldFit.Outline outline = new ShieldFit.Outline();
+                ship.forEach(c -> outline.add(c[0], c[1], c[2], c[3]));
+                ShieldBody body = ShieldFit.around(outline).sheets();
+                String name = size[0] + " long, " + (alongZ ? "along z" : "along x") + ": " + body;
+                Vec3 half = body.half();
+                assertTrue(size[0] <= 2 * size[1] || alongZ == half.z > half.x, name);
+                double nearest = Double.POSITIVE_INFINITY;
+                for (int[] c : ship) {
+                    for (int corner = 0; corner < 8; corner++) {
+                        Vec3 at = new Vec3(c[0] + (corner & 1), corner < 4 ? c[2] : c[3], c[1] + (corner >> 1 & 1)).subtract(body.middle());
+                        for (ShieldSheets.Sheet sheet : body.sheets().all()) {
+                            nearest = Math.min(nearest, -sheet.before(at));
+                        }
+                    }
+                }
+                double room = ShieldFit.ROOM * Math.clamp(size[0] / 120.0, 0.6, 1.0);
+                assertTrue(nearest >= room - 0.3 && nearest < room + 0.6, name + " leaves " + nearest + ", not " + room);
+            }
         }
+    }
+
+    @Test
+    void theOrderOfTheBlocksDoesNotCountForSheetsEither() {
+        List<int[]> ship = ship(90, 12, 8, false);
+        ShieldFit.Outline outline = new ShieldFit.Outline();
+        ship.forEach(c -> outline.add(c[0], c[1], c[2], c[3]));
+        ShieldBody first = ShieldFit.around(outline).sheets();
+        Collections.shuffle(ship, new Random(4));
+        ShieldFit.Outline again = new ShieldFit.Outline();
+        ship.forEach(c -> again.add(c[0], c[1], c[2], c[3]));
+        assertEquals(first, ShieldFit.around(again).sheets());
     }
 }

@@ -62,7 +62,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         }
 
         public int wireBytes() {
-            return DOME_BYTES + (body.isBall() ? 4 : body.sheets() == null ? 24 : 36);
+            return DOME_BYTES + (body.isBall() ? 4 : 24);
         }
 
         public Dome withStep(int newStep) {
@@ -212,9 +212,6 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         buf.writeByte(body.sheets() == null ? OVAL : SHEETS);
         write(buf, body.middle());
         write(buf, body.half());
-        if (body.sheets() != null) {
-            write(buf, body.sheets().ship());
-        }
     }
 
     private static ShieldBody readBody(FriendlyByteBuf buf) {
@@ -223,7 +220,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
             return ShieldBody.ball(sound(buf.readFloat(), 1.0f, MOST_BALL));
         }
         ShieldBody oval = new ShieldBody(read(buf, -MOST_HALF, MOST_HALF), read(buf, 1.0f, MOST_HALF));
-        return kind != SHEETS ? oval : new ShieldBody(oval.middle(), oval.half(), false, new ShieldSheets(read(buf, 0.5f, MOST_HALF)));
+        return kind != SHEETS ? oval : ShieldBody.ofSheets(oval.middle(), oval.half());
     }
 
     private static void write(FriendlyByteBuf buf, Vec3 value) {

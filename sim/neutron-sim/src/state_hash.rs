@@ -402,7 +402,7 @@ pub(crate) mod tests {
         crate::relief::tests::send_relief(&mut w.macro_world);
         w.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
         let push = Push { sheet: 3, now: [1.0, -0.5], goal: [2.0, -1.0], waits: 9, told: [2.0, -1.0] };
-        w.shields.placed[0].sheets = Some(Sheets::new(Vec3::new(84.5, 23.5, 36.0)));
+        w.shields.placed[0].sheets = Some(Sheets::new(Vec3::new(114.0, 29.625, 46.0)));
         w.shields.placed[0].sheets.as_mut().unwrap().pushes.push(push);
         w.shields.helpers.push(ShieldHelper { id: 1, space: 1, block: [0; 3], bonus: 0.5 });
         w.fluid_vessels
@@ -436,7 +436,7 @@ pub(crate) mod tests {
             w.shields.placed[0].block[1] -= 1;
             w.shields.tell(1, &mut vec![]);
             w.shields.placed[0].sheets = None;
-            w.shields.placed[0].sheets.as_mut().unwrap().ship.y += 1.0;
+            w.shields.placed[0].sheets.as_mut().unwrap().size.y += 1.0;
             w.shields.placed[0].sheets.as_mut().unwrap().pushes.clear();
             w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].sheet += 1;
             w.shields.placed[0].sheets.as_mut().unwrap().pushes[0].now[1] += 0.5;

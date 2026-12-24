@@ -18,8 +18,8 @@ final class SheetLook {
     private static final float TICKS = 20.0f;
     /** A hit pushes it in by so many blocks for a moment. */
     private static final double GIVES_WAY = 3.5;
-    /** The sheets round the one that was hit glow a little up to so many widths away. */
-    private static final double NEAR = 2.0;
+    /** The sheets round the one that was hit glow a little up to so many widths away, of the wider of both. */
+    private static final double NEAR = 1.5;
 
     private final Vec2[] now = new Vec2[ShieldSheets.MOST];
     private final Vec2[] goal = new Vec2[ShieldSheets.MOST];
@@ -85,7 +85,7 @@ final class SheetLook {
             float glow = i == sheet ? 0.0f : lit(i, time);
             if (glow > 0.0f) {
                 Sheet other = sheets.all().get(i);
-                double away = own.middle().distanceTo(other.middle()) / (NEAR * other.width());
+                double away = own.middle().distanceTo(other.middle()) / (NEAR * Math.max(own.width(), other.width()));
                 most = Math.max(most, glow * (float) Math.max(0.0, 1.0 - away));
             }
         }

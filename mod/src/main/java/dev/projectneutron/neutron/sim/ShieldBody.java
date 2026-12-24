@@ -21,6 +21,11 @@ public record ShieldBody(Vec3 middle, Vec3 half, boolean isBall, @Nullable Shiel
         this(middle, half, false, null);
     }
 
+    /** Sheets of light on the faces of a body of this size. */
+    public static ShieldBody ofSheets(Vec3 middle, Vec3 half) {
+        return new ShieldBody(middle, half, false, new ShieldSheets(half));
+    }
+
     /** The same with another middle. */
     public ShieldBody at(Vec3 newMiddle) {
         return new ShieldBody(newMiddle, half, isBall, sheets);

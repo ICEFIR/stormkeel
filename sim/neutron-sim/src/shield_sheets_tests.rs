@@ -1,11 +1,7 @@
 use super::*;
 
-/// The Mountainmover; her sheets were drawn by hand, 28 of 44 by 52.
-const BIG: Vec3 = Vec3::new(84.5, 23.5, 36.0);
-const BIG_OVAL: Vec3 = Vec3::new(118.5, 37.4, 46.0);
-/// She has one sheet to each side.
-const BOAT: Vec3 = Vec3::new(6.0, 2.0, 2.5);
-const BOAT_OVAL: Vec3 = Vec3::new(12.0, 7.0, 7.5);
+/// The body round the Mountainmover.
+const BIG: Vec3 = Vec3::new(114.0, 29.625, 46.0);
 /// A shell of the 100 mm gun flies so far in a tick.
 const SHELL: f64 = 6.83;
 
@@ -20,24 +16,72 @@ fn numbers() -> impl FnMut() -> f64 {
     }
 }
 
-/// Half the width and height of a rectangle without corners, and how much was cut off.
-fn measures(sheet: &Sheet) -> DVec3 {
-    let [wide, slanted, high] = [0, 1, 2].map(|i| sheet.outline.edges[i].1);
-    DVec3::new(wide, high, wide + high - slanted * 2f64.sqrt())
-}
+/// The hexagon that the owner saw beside it: the same rule with other numbers.
+const HEXAGON: Form = Form { corners: [(1.0, 0.0), (0.40, 1.0)], middle: 0.52, end: 0.46, split: 2 };
 
-/// The same table is in `ShieldSheetsTest.java`: ships, how many sheets each has, and all numbers of these added up with weights.
+/// The same table is in `ShieldSheetsTest.java`: bodies, and all numbers of their sheets added up with weights.
 #[test]
 fn java_draws_the_same_sheets() {
-    const SHIPS: [([f32; 3], usize, f64); 9] = [
-        ([84.5, 23.5, 36.0], 28, 78934.654558), ([165.0, 55.0, 60.0], 28, 139723.188649), ([210.0, 60.0, 75.0], 20, 137662.783681), ([60.0, 15.0, 17.0], 14, 35669.385221), ([12.0, 3.5, 4.0], 6, 8408.994277),
-        ([6.0, 2.0, 2.5], 6, 5586.221384), ([36.0, 23.5, 84.5], 28, 64535.297572), ([84.5, 84.5, 84.5], 24, 141275.645230), ([20.0, 150.0, 20.0], 22, 69639.907848),
+    const BODIES: [([f32; 3], f64); 6] = [
+        ([114.0, 29.625, 46.0], 122993.690017), ([119.25, 36.5, 40.75], 127494.373237), ([29.0, 9.625, 14.125], 33647.609031), ([46.0, 29.625, 114.0], 127125.817718), ([60.0, 60.0, 60.0], 112482.246144), ([100.0, 6.0, 9.0], 96367.062101),
     ];
-    for (ship, count, sum) in SHIPS {
-        let sheets = round(ship.into());
-        let numbers = sheets.iter().flat_map(|s| [s.middle, s.right, s.up, s.out, measures(s)]).flat_map(|v| v.to_array());
+    for (size, sum) in BODIES {
+        let sheets = round(&FORM, size.into());
+        let edges = |s: &Sheet| s.outline.edges().iter().map(|(out, reach)| out.extend(*reach)).collect::<Vec<_>>();
+        let numbers = sheets.iter().flat_map(|s| [vec![s.middle, s.right, s.up, s.out], edges(s)].concat()).flat_map(|v| v.to_array());
         let found: f64 = numbers.enumerate().map(|(i, v)| (i % 97 + 1) as f64 * v).sum();
-        assert!(sheets.len() == count && (found - sum).abs() < 1e-5, "{ship:?}: {} sheets, {found:.9}", sheets.len());
+        assert!(sheets.len() == 26 && (found - sum).abs() < 1e-5, "{size:?}: {} sheets, {found:.9}", sheets.len());
+    }
+}
+
+/// The corners of a sheet where they are in space.
+fn corners_of(sheet: &Sheet) -> Vec<DVec3> {
+    let edges = sheet.outline.edges();
+    (0..edges.len()).map(|k| {
+        let ((a, m), (b, n)) = (edges[k], edges[(k + 1) % edges.len()]);
+        let at = DVec2::new(m * b.y - n * a.y, n * a.x - m * b.x) / a.perp_dot(b);
+        sheet.middle + sheet.right * at.x + sheet.up * at.y
+    }).collect()
+}
+
+fn between(a: (DVec3, DVec3), b: (DVec3, DVec3)) -> f64 {
+    let points = |(p, q): (DVec3, DVec3)| (0..=60).map(move |i| p.lerp(q, f64::from(i) / 60.0));
+    points(a).map(|p| points(b).map(|q| p.distance(q)).fold(f64::INFINITY, f64::min)).fold(f64::INFINITY, f64::min)
+}
+
+/// Both forms, round a large ship: as many sheets as drawn, each looks out, and the gap is the same everywhere.
+#[test]
+fn the_sheets_are_as_they_were_drawn() {
+    for (form, size) in [(&FORM, BIG), (&HEXAGON, Vec3::new(120.0, 29.75, 60.0))] {
+        let sheets = round(form, size);
+        assert_eq!(sheets.len(), 26);
+        for (i, sheet) in sheets.iter().enumerate() {
+            assert!(sheet.before(DVec3::ZERO) < 0.0 && (sheet.right.cross(sheet.up) - sheet.out).length() < 1e-9);
+            let sides = |s: &Sheet| { let c = corners_of(s); (0..c.len()).map(|k| (c[k], c[(k + 1) % c.len()])).collect::<Vec<_>>() };
+            for side in sides(sheet) {
+                let others = sheets.iter().enumerate().filter(|(n, _)| *n != i).flat_map(|(_, s)| sides(s));
+                let least = others.map(|other| between(side, other)).fold(f64::INFINITY, f64::min);
+                assert!((least - 4.0).abs() < 0.05, "sheet {i} has a gap of {least}");
+            }
+        }
+    }
+}
+
+/// Whatever the size: every sheet is there, whole, and larger than the gaps between them.
+#[test]
+fn every_body_has_all_its_sheets() {
+    let mut r = numbers();
+    for n in 0..20_000 {
+        let size = Vec3::from_array(std::array::from_fn(|_| (0.5 * 4096f64.powf(r())) as f32));
+        for form in [&FORM, &HEXAGON] {
+            let sheets = round(form, size);
+            assert!(sheets.len() == 26 && sheets.len() <= MOST_SHEETS);
+            for sheet in &sheets {
+                assert!(sheet.outline.edges().iter().all(|(out, reach)| out.is_finite() && *reach > 0.0) && sheet.outline.holds(DVec2::ZERO), "{n}: {size} has {sheet:?}");
+                let corners = corners_of(sheet);
+                assert!(corners.iter().all(|c| sheet.outline.past(sheet.across(*c)) < 1e-6 * f64::from(size.max_element())), "{n}: {size}: an edge is turned over");
+            }
+        }
     }
 }
 
@@ -106,7 +150,7 @@ fn a_slanted_sheet_stops_what_goes_through_it() {
     for shape in shapes() {
         let turn = glam::DQuat::from_euler(glam::EulerRot::YXZ, r() * 6.0, r() * 6.0, r() * 6.0);
         let sheet = Sheet { middle: DVec3::new(3.0, -8.0, 40.0), right: turn * DVec3::X, up: turn * DVec3::Y, out: turn * DVec3::Z, outline: Outline::new(&shape) };
-        let sheets = Sheets { ship: BIG, pushes: vec![Push { sheet: 0, now: [2.0, -3.0], goal: [2.0, -3.0], waits: 5, told: REST }], places: vec![sheet] };
+        let sheets = Sheets { size: BIG, pushes: vec![Push { sheet: 0, now: [2.0, -3.0], goal: [2.0, -3.0], waits: 5, told: REST }], places: vec![sheet] };
         let mut stopped = 0;
         for _ in 0..2000 {
             let over = DVec2::new(r() - 0.5, r() - 0.5) * 80.0;
@@ -127,51 +171,26 @@ fn a_slanted_sheet_stops_what_goes_through_it() {
 #[test]
 fn a_saved_shield_knows_its_places_again() {
     let mut sheets = Sheets::new(BIG);
-    sheets.pushes.push(Push { sheet: 27, now: [1.0, 0.0], goal: [2.0, 0.0], waits: 3, told: REST });
+    sheets.pushes.push(Push { sheet: 25, now: [1.0, 0.0], goal: [2.0, 0.0], waits: 3, told: REST });
     assert_eq!(Sheets::from(Stored::from(sheets.clone())), sheets);
     for ship in [Vec3::splat(f32::INFINITY), Vec3::splat(f32::NAN), Vec3::splat(-3.0), Vec3::splat(9e9)] {
-        assert!(Sheets::from(Stored { ship, pushes: vec![] }).fits().is_err());
+        assert!(Sheets::from(Stored { size: ship, pushes: vec![] }).fits().is_err());
     }
-    sheets.pushes[0].sheet = 28;
-    assert!(sheets.fits().is_err(), "she has only 28");
-}
-
-/// Where a corner is cut off nobody sees a sheet, so nothing is stopped there, and a light shot goes through.
-#[test]
-fn a_cut_corner_stops_nothing() {
-    let sheets = Sheets::new(BIG);
-    let sheet = round(BIG)[1];
-    let through = |x: f64, y: f64| {
-        let at = sheet.middle + sheet.right * x + sheet.up * y;
-        (sheets.entry(at + sheet.out * 5.0, at - sheet.out * 5.0).is_some(), sheets.away(at + sheet.out * 5.0).is_some())
-    };
-    assert_eq!(through(21.0, 25.0), (false, false));
-    assert_eq!(through(21.0, 18.0), (true, true));
-    assert_eq!(through(14.0, 25.0), (true, true));
-}
-
-#[test]
-fn no_ship_has_too_many() {
-    let mut r = numbers();
-    for _ in 0..20_000 {
-        let ship = Vec3::from_array(std::array::from_fn(|_| (0.5 * 4096f64.powf(r())) as f32));
-        let count = round(ship).len();
-        assert!((6..=MOST_SHEETS).contains(&count), "{ship} has {count}");
-    }
+    sheets.pushes[0].sheet = 26;
+    assert!(sheets.fits().is_err(), "there are only 26");
 }
 
 /// Slow and simple: it goes along the way in small steps and looks which sheet it has just gone through.
 fn slowly(sheets: &Sheets, from: DVec3, to: DVec3) -> Option<f64> {
     const STEPS: u32 = 4000;
     let at = |i: u32| from.lerp(to, f64::from(i) / f64::from(STEPS));
-    let all = round(sheets.ship);
+    let all = &sheets.places;
     (1..=STEPS).find(|&i| {
         all.iter().enumerate().any(|(n, s)| {
             let push = sheets.now(n).as_dvec2();
-            let flat = (at(i) - s.middle).dot(s.right) - push.x;
-            let high = (at(i) - s.middle).dot(s.up) - push.y;
-            let DVec3 { x: wide, y: tall, z: cut } = measures(s);
-            s.before(at(i - 1)) > 0.0 && s.before(at(i)) <= 0.0 && flat.abs() <= wide && high.abs() <= tall && flat.abs() + high.abs() <= wide + tall - cut
+            let place = s.across(at(i)) - push;
+            let corners: Vec<DVec2> = corners_of(s).iter().map(|c| s.across(*c)).collect();
+            s.before(at(i - 1)) > 0.0 && s.before(at(i)) <= 0.0 && (0..corners.len()).all(|k| (corners[(k + 1) % corners.len()] - corners[k]).perp_dot(place - corners[k]) >= 0.0)
         })
     }).map(|i| (f64::from(i) - 0.5) / f64::from(STEPS))
 }
@@ -183,7 +202,7 @@ fn a_way_is_stopped_where_a_sheet_is_and_nowhere_else() {
     sheets.pushes = vec![Push { sheet: 1, now: [3.0, -2.0], goal: [3.0, -2.0], waits: 9, told: REST }, Push { sheet: 9, now: [-4.0, 1.0], goal: REST, waits: 0, told: REST }];
     let (mut stopped, mut through, mut close) = (0, 0, 0);
     for _ in 0..1500 {
-        let mut place = |far: f64| DVec3::new(r() - 0.5, r() - 0.5, r() - 0.5) * 2.0 * far * BIG_OVAL.as_dvec3();
+        let mut place = |far: f64| DVec3::new(r() - 0.5, r() - 0.5, r() - 0.5) * 2.0 * far * BIG.as_dvec3();
         let (from, to) = (place(2.0), place(0.8));
         match (sheets.entry(from, to).map(|(share, _)| share), slowly(&sheets, from, to)) {
             (Some(a), Some(b)) if (a - b).abs() < 1e-3 => stopped += 1,
@@ -212,18 +231,18 @@ fn fly(sheets: &mut Sheets, oval: Vec3, shots: &mut [(DVec3, DVec3)], ticks: usi
     caught
 }
 
-/// A place in the middle of the gap between two sheets that stand along the side.
-const GAP_AT: DVec3 = DVec3::new(0.0, 5.0, 49.0);
+/// A place in the middle of the gap between the sheet along her side and the one before it.
+const GAP_AT: DVec3 = DVec3::new(63.84, 2.0, 46.0);
 
 #[test]
 fn a_sheet_comes_to_a_shot_that_would_pass_beside_it() {
     let straight = DVec3::new(0.0, 0.0, -SHELL);
     let from = |ticks: f64| GAP_AT - straight * ticks;
     // Without anybody who calls, it goes through: nothing invisible stops it.
-    assert_eq!(Sheets::new(BIG).entry(from(1.0), DVec3::ZERO), None);
+    assert_eq!(Sheets::new(BIG).entry(from(1.0), from(-1.0)), None);
 
     let mut sheets = Sheets::new(BIG);
-    assert_eq!(fly(&mut sheets, BIG_OVAL, &mut [(from(9.5), straight)], 30), [true]);
+    assert_eq!(fly(&mut sheets, BIG, &mut [(from(9.5), straight)], 30), [true]);
     // It has gone back softly, and is at rest again.
     let mut left: Vec<f32> = vec![];
     for _ in 0..200 {
@@ -234,45 +253,51 @@ fn a_sheet_comes_to_a_shot_that_would_pass_beside_it() {
     assert!(sheets.pushes.is_empty(), "{:?}", sheets.pushes);
 
     // From close by there is no time.
-    assert_eq!(fly(&mut Sheets::new(BIG), BIG_OVAL, &mut [(from(1.5), straight)], 30), [false]);
+    assert_eq!(fly(&mut Sheets::new(BIG), BIG, &mut [(from(1.5), straight)], 30), [false]);
 }
 
+/// The gaps are narrow, so from far a sheet always comes in time, but for a few places where three of them meet.
 #[test]
-fn from_far_most_gaps_are_closed_and_from_close_by_few() {
+fn from_far_nearly_every_gap_is_closed_and_from_close_by_few() {
     let mut r = numbers();
     let (mut far, mut near, mut gaps) = (0, 0, 0);
     while gaps < 400 {
-        // Somebody shoots at her side from any direction.
-        let target = DVec3::new((r() - 0.5) * 150.0, (r() - 0.5) * 60.0, 30.0);
-        let way = DVec3::new((r() - 0.5) * 0.8, (r() - 0.5) * 0.4, -1.0).normalize() * SHELL;
-        if Sheets::new(BIG).entry(target - way * 20.0, target).is_some() {
+        // Somebody shoots at her hull from any direction to her side.
+        let target = DVec3::new((r() - 0.5) * 160.0, (r() - 0.5) * 40.0, 0.0);
+        let way = DVec3::new((r() - 0.5) * 0.8, (r() - 0.5) * 0.8, -1.0).normalize() * SHELL;
+        if Sheets::new(BIG).entry(target - way * 30.0, target).is_some() {
             continue;
         }
         gaps += 1;
-        far += usize::from(fly(&mut Sheets::new(BIG), BIG_OVAL, &mut [(target - way * 14.0, way)], 30) == [true]);
-        near += usize::from(fly(&mut Sheets::new(BIG), BIG_OVAL, &mut [(target - way * 3.8, way)], 30) == [true]);
+        let through = Sheets::new(BIG).places.iter().filter_map(|s| {
+            let ticks = s.before(target - way * 30.0) / -way.dot(s.out);
+            (0.0..30.0).contains(&ticks).then(|| (s.outline.way_to(s.across(target - way * (30.0 - ticks)), 0.0).length(), 30.0 - ticks))
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+        let fired = |before: f64| usize::from(fly(&mut Sheets::new(BIG), BIG, &mut [(target - way * (through + before), way)], 30) == [true]);
+        far += fired(9.3);
+        near += fired(1.3);
     }
-    // The rest would pass near a corner or over the upper edge, where a sheet would have to go farther than it may.
-    assert!(far >= 360, "only {far} of {gaps} are caught from far");
-    assert!(near <= 60, "{near} of {gaps} are caught from close by");
+    assert!(far >= 396, "only {far} of {gaps} are caught from far");
+    assert!(near <= 20, "{near} of {gaps} are caught from close by");
 }
 
 #[test]
 fn one_sheet_catches_one_shot_at_a_time() {
-    let sheet = round(BOAT).into_iter().find(|s| s.out.z > 0.9).unwrap();
-    let way = DVec3::new(0.0, 0.0, -2.0);
-    let beside = |side: f64| sheet.middle + sheet.right * side * (measures(&sheet).x + 1.0) - way * 8.0;
+    let sheet = round(&FORM, BIG).into_iter().find(|s| s.out.z > 0.99).unwrap();
+    let alone = || Sheets { size: BIG, pushes: vec![], places: vec![sheet] };
+    let way = DVec3::new(0.0, 0.0, -4.0);
+    let beside = |side: f64| sheet.middle + sheet.right * side * 64.0 - way * 8.0;
     for side in [-1.0, 1.0] {
-        assert_eq!(fly(&mut Sheets::new(BOAT), BOAT_OVAL, &mut [(beside(side), way)], 30), [true]);
+        assert_eq!(fly(&mut alone(), BIG, &mut [(beside(side), way)], 30), [true]);
     }
-    assert_eq!(fly(&mut Sheets::new(BOAT), BOAT_OVAL, &mut [(beside(-1.0), way), (beside(1.0), way)], 30), [true, false]);
+    assert_eq!(fly(&mut alone(), BIG, &mut [(beside(-1.0), way), (beside(1.0), way)], 30), [true, false]);
 }
 
 #[test]
 fn a_shot_that_misses_the_ship_moves_nothing() {
     let mut sheets = Sheets::new(BIG);
-    let over = DVec3::new(0.0, 60.0, 80.0);
-    assert_eq!(fly(&mut sheets, BIG_OVAL, &mut [(over, DVec3::new(0.0, 0.0, -SHELL)), (GAP_AT, DVec3::Z * SHELL), (over, DVec3::ZERO)], 10), [false; 3]);
+    let over = DVec3::new(0.0, 45.0, 80.0);
+    assert_eq!(fly(&mut sheets, BIG, &mut [(over, DVec3::new(0.0, 0.0, -SHELL)), (GAP_AT, DVec3::Z * SHELL), (over, DVec3::ZERO)], 10), [false; 3]);
     assert!(sheets.pushes.is_empty());
 }
 
@@ -290,7 +315,7 @@ fn a_sheet_follows_when_the_ship_turns() {
             let (from, to) = (at(f64::from(n)), at(f64::from(n + 1)));
             let stopped = sheets.entry(from, to).is_some();
             if !stopped {
-                sheets.call(BIG_OVAL, to, to - from);
+                sheets.call(BIG, to, to - from);
             }
             sheets.step();
             stopped
@@ -303,7 +328,7 @@ fn a_sheet_follows_when_the_ship_turns() {
 #[test]
 fn an_explosion_is_held_only_right_before_a_sheet() {
     let sheets = Sheets::new(BIG);
-    let sheet = round(BIG)[0];
+    let sheet = round(&FORM, BIG)[0];
     let (gap, place) = sheets.away(sheet.middle + sheet.out * 3.0).unwrap();
     assert!((gap - 3.0).abs() < 1e-9 && place.as_dvec3().distance(sheet.middle) < 1e-4);
     assert_eq!(sheets.away(GAP_AT + DVec3::Z * 3.0).map(|(gap, _)| gap > 20.0), None);
