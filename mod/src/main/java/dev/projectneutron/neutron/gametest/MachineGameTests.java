@@ -8,26 +8,31 @@ import dev.projectneutron.neutron.module.MachineFeet;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.MachineRiders;
 import dev.projectneutron.neutron.module.Machines;
+import dev.projectneutron.neutron.net.Delay;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
@@ -638,6 +643,26 @@ public final class MachineGameTests {
             helper.assertTrue(!foot.shows(of, of.part("raw")) && !foot.shows(of, of.part("gun")) && !foot.shows(of, of.part("ring")), "all are gone");
             near(helper, place(foot, later[0]), new Vec3(4.5, 0, 0), "and nothing holds them up any more");
         }).thenSucceed();
+    }
+
+    /** One answer that took 200 ms: we know it at once, and the game's own number is what it would be without us. */
+    @GameTest(template = "empty", batch = "machine_delay")
+    public static void howFarAwayAPlayerIsIsKnownFromTheFirstAnswer(GameTestHelper helper) throws ReflectiveOperationException {
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(helper.getLevel());
+        whenOver(helper, () -> helper.getLevel().getServer().getPlayerList().remove(player));
+        helper.assertTrue(Delay.of(player.connection).equals(Delay.UNKNOWN) && player.connection.latency() == 0, "nothing is known yet");
+        long asked = Util.getMillis() - 200;
+        for (Map.Entry<String, Object> is : Map.<String, Object>of("keepAlivePending", true, "keepAliveChallenge", 7L, "keepAliveTime", asked).entrySet()) {
+            Field field = ServerCommonPacketListenerImpl.class.getDeclaredField(is.getKey());   // else it takes the game 15 seconds to ask
+            field.setAccessible(true);
+            field.set(player.connection, is.getValue());
+        }
+        player.connection.handleKeepAlive(new ServerboundKeepAlivePacket(7));
+        long most = Util.getMillis() - asked;
+        Delay ours = Delay.of(player.connection);
+        helper.assertTrue(ours.answers() == 1 && ours.ms() >= 200 && ours.ms() <= most, "ours is " + ours);
+        helper.assertTrue(player.connection.latency() >= 50 && player.connection.latency() <= most / 4, "the game's is " + player.connection.latency());
+        helper.succeed();
     }
 
     /** A table that turns, and before it in the list a block that is there from heat 1 on. The table goes at heat 2. */
