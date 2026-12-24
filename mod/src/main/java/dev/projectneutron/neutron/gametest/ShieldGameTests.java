@@ -602,12 +602,13 @@ public final class ShieldGameTests {
             level.setBlockAndUpdate(dock.east(2), Blocks.IRON_BLOCK.defaultBlockState());
             ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock, dock.east(), dock.east(2), dock.offset(3, -1, 0), dock.east(3)),
                 new BoundingBox3i(dock.getX(), dock.getY() - 1, dock.getZ(), dock.getX() + 3, dock.getY(), dock.getZ()));
+        }).thenExecuteAfter(3, () -> { // by now her projectors are known
             // The untuned one is not counted and takes no place yet, and one of these has to wait.
             fill(level, corner, all, NeutronShieldsPayload.MAX_SHIELDS - manager.trackedShieldCount() + 1);
         }).thenExecuteAfter(5, () -> {
-            helper.assertTrue(manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(all.getLast())), "no place must be left");
             BlockPos first = ship[0].getPlot().getCenterBlock();
             ShieldProjectorBlockEntity second = (ShieldProjectorBlockEntity) level.getBlockEntity(first.east(3));
+            helper.assertTrue(manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(all.getLast())) && !manager.isShieldRefused(second), "no place must be left, and the second must have one");
             Vec3 middle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(first));
             charge(level, first);
             ShieldBody[] body = new ShieldBody[1];

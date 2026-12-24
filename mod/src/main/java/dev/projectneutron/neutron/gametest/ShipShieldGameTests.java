@@ -262,7 +262,8 @@ public final class ShipShieldGameTests {
             power(level, there, true);
         }).thenWaitUntil(() -> at(helper, foot[0], 1, "open")).thenExecuteAfter(SEEN, () -> {
             ShieldBody open = body(level, ship[0]);
-            helper.assertTrue(shut[0].equals(open), "open it must be the same: " + shut[0] + ", not " + open);
+            // She falls, and in the world her places lose their last digits.
+            helper.assertTrue(shut[0].middle().distanceTo(open.middle()) + shut[0].half().distanceTo(open.half()) < 1.0e-6, "open it must be the same: " + shut[0] + ", not " + open);
         }).thenSucceed();
     }
 

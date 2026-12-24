@@ -566,13 +566,8 @@ final class ShieldSystem {
         ShieldFit.Outline outline = new ShieldFit.Outline();
         Vec3i corner = space.offset;
         ship.eachColumn((x, z, low, high) -> outline.add(x - corner.getX(), z - corner.getZ(), low - corner.getY(), high - corner.getY()));
-        if (outline.isEmpty()) {
-            return;
-        }
-        ShieldBody found = ShieldFit.around(outline);
-        // Something moved about inside: that changes the last digits, and nobody has to be told.
-        if (space.body == null || space.body.middle().distanceTo(found.middle()) + space.body.half().distanceTo(found.half()) > 1.0e-3) {
-            space.body = found;
+        if (!outline.isEmpty()) {
+            space.body = ShieldFit.around(outline);
             space.oval = new Target(space.number, space, space.body.middle().add(Vec3.atLowerCornerOf(corner)), new ShieldBody(Vec3.ZERO, space.body.half()), null);
             space.shields.forEach(this::wear);
         }
