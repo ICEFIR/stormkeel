@@ -50,6 +50,7 @@ class Material(NamedTuple):
     shine: int = 0             # light level at which see-through sides are drawn at least, so that a window glows evenly at night; the world gets only `light`
 
 
+SOUND_LIKE_LAVA = ("deep_lava", "heat_glass_pipe", "forge_lava", "forge_lava_stream")   # as one field if they touch; `LavaFields` in the game says which of their states
 DEEP_LAVA_LIGHT = 12   # `DeepLava.LIGHT` in the game
 
 # Look of a block that the server sets: the property, its light level by value, and the value of a new block.
@@ -1192,7 +1193,8 @@ CATALOGUE = f"data/{NS}/building_blocks.json"
 
 def files() -> dict[str, Json]:
     """Everything written whole; tags and names are shared with other content and merged instead."""
-    return resources() | {CATALOGUE: catalogue(), f"data/{NS}/tags/block/crystal_conduit_ends.json": {"values": [f"{NS}:{name}" for name in CONDUIT_ENDS]}}
+    return resources() | {CATALOGUE: catalogue(), f"data/{NS}/tags/block/crystal_conduit_ends.json": {"values": [f"{NS}:{name}" for name in CONDUIT_ENDS]},
+        f"data/{NS}/tags/block/sounds_like_lava.json": {"values": [f"{NS}:{name}" for name in SOUND_LIKE_LAVA]}}
 
 
 def names() -> dict[str, str]:

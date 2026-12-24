@@ -81,6 +81,8 @@ public final class NeutronSounds {
 
     /** A shot of a great gun, from near and from afar. Only clients play them, so Rust has no number for them. */
     public static final DeferredHolder<SoundEvent, SoundEvent> GREAT_GUN_NEAR = own("weapon.great_gun_near"), GREAT_GUN_FAR = own("weapon.great_gun_far");
+    /** Deep lava: one loop for a whole field of it, and its end when it runs dry. Only clients play them too. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> LAVA_FLOW = own("lava.flow"), LAVA_DRAIN = own("lava.drain");
 
     private static DeferredHolder<SoundEvent, SoundEvent> own(String key) {
         return SOUND_EVENTS.register(key, () -> SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, key)));

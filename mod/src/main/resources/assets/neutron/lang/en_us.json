@@ -412,5 +412,7 @@
   "block.neutron.firelit_holdstone": "Firelit Holdstone",
   "block.neutron.firelit_holdstone_bricks": "Firelit Holdstone Bricks",
   "block.neutron.emberlit_holdstone": "Emberlit Holdstone",
-  "block.neutron.emberlit_holdstone_bricks": "Emberlit Holdstone Bricks"
+  "block.neutron.emberlit_holdstone_bricks": "Emberlit Holdstone Bricks",
+  "subtitles.neutron.lava.flow": "Lava flows",
+  "subtitles.neutron.lava.drain": "Lava runs dry"
 }

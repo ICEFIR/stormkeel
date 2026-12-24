@@ -1,0 +1,8 @@
+{
+  "values": [
+    "neutron:deep_lava",
+    "neutron:heat_glass_pipe",
+    "neutron:forge_lava",
+    "neutron:forge_lava_stream"
+  ]
+}
