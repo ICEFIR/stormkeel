@@ -18,7 +18,7 @@ from ship_parts.block_grid import LINES
 from ship_parts.build_check import FLUIDS, TABLE, family, read, states_of
 from ship_parts.furniture import FURNITURE
 
-UNASKED = ("waterlogged", "powered", "color")   # no answer hangs on these, and `packed` sees to it
+UNASKED = ("waterlogged", "powered", "color", "run")   # no answer hangs on these, and `packed` sees to it
 KEPT = Path(__file__).with_name("tests") / "joins_by_the_game.json"
 
 

@@ -60,6 +60,8 @@ struct Ball {
 struct Door {
     balls: Vec<Ball>,
     facts: Vec<RawEvent>,
+    /// Which shield was told that a round comes, and where it is then.
+    came: Vec<(u32, Vec3)>,
 }
 
 impl Shields for Door {
@@ -69,7 +71,11 @@ impl Shields for Door {
         let inside = |i: usize| from.lerp(to, i as f32 / steps as f32).length() < ball.radius;
         let first = (0..=steps).find(|&i| inside(i)).filter(|i| *i > 0)?;
         let share = first as f32 / steps as f32;
-        Some(ShieldEntry { id, share, point: from.lerp(to, share), angle_deg: 0.0 })
+        Some(ShieldEntry { id, share, point: from.lerp(to, share), angle_deg: 0.0, sheet: 0 })
+    }
+
+    fn comes(&mut self, number: u32, at: Vec3, _: Vec3, _: f32) {
+        self.came.push((number, at));
     }
 
     fn take(&mut self, entry: &ShieldEntry, _: DamageKind, damage: f32, _: u32) -> bool {
@@ -416,6 +422,40 @@ fn shields_and_walls_in_their_order() {
     assert_eq!(shoot(12, 1e6, 1), (1, vec![OVER_SHIELD]));
     assert_eq!(shoot(18, 1.0, 2), (1, vec![OVER_SHIELD, OVER_STOPPED]));
     assert_eq!(shoot(18, 0.0, 1), (1, vec![OVER_STOPPED]));
+}
+
+/// A shield makes room for nobody who does not arrive.
+#[test]
+fn a_round_that_is_stopped_comes_to_no_shield_behind() {
+    for (strength, arrives) in [(1e6, false), (0.0, true)] {
+        let mut h = Host::new();
+        h.door.balls.push(Ball { id: 3, middle: Vec3::new(20.0, 0.5, 0.5), radius: 5.0, strength });
+        h.door.balls.push(Ball { id: 4, middle: Vec3::new(40.0, 9.0, 0.5), radius: 5.0, strength: 1e6 });
+        h.put(GROUND, [60, -9, -9], [60, 9, 9], BEDROCK);
+        h.launch(GROUND, DVec3::new(0.5, 0.5, 0.5), Vec3::X);
+        h.run();
+        let beyond = h.door.came.iter().filter(|(id, at)| *id == 4 && at.x + 40.0 > 15.0).count();
+        assert_eq!(beyond > 0, arrives, "{:?}", h.door.came);
+    }
+}
+
+/// What bounces flies another way, so no shield on the old one is told of it.
+#[test]
+fn a_round_that_bounces_comes_to_no_shield_on_its_old_way() {
+    let mut h = Host::new();
+    h.door.balls.push(Ball { id: 4, middle: Vec3::new(20.0, 9.0, 9.0), radius: 5.0, strength: 1e6 });
+    h.put(GROUND, [0, -1, -2], [60, -1, 2], STEEL);
+    h.launch(GROUND, DVec3::new(0.5, 4.5, 0.5), Vec3::new(1.0, -0.1, 0.0).normalize());
+    for _ in 0..40 {
+        let before = h.door.came.len();
+        let bounced = h.tick().iter().any(|f| f.opcode == EVT_FLIGHT_BOUNCED);
+        if bounced {
+            assert!(before > 0, "it is told while the round flies straight on");
+            assert_eq!(h.door.came.len(), before);
+            return;
+        }
+    }
+    panic!("it did not bounce");
 }
 
 /// The second round of the same tick flies through the hole of the first, and is as strong behind it as the first was before.

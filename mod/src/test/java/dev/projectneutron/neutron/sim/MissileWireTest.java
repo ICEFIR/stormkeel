@@ -84,13 +84,15 @@ class MissileWireTest {
             NeutronFlightsPayload.id(3, 1),
             NeutronFlightsPayload.LAUNCHED | NeutronFlightsPayload.MISSILE,
             new Vec3(1.5, 61.0, 2.5),
-            new Vec3(0.0, 24.0, 0.0)
+            new Vec3(0.0, 24.0, 0.0),
+            0
         );
         NeutronFlightsPayload.Round burning = new NeutronFlightsPayload.Round(
             NeutronFlightsPayload.id(3, 1),
             NeutronFlightsPayload.FLIES_ON | NeutronFlightsPayload.MISSILE | NeutronFlightsPayload.BURNS,
             new Vec3(4.0, 70.0, 2.5),
-            new Vec3(45.0, 12.0, 0.0)
+            new Vec3(45.0, 12.0, 0.0),
+            0
         );
         NeutronFlightsPayload.End burst = new NeutronFlightsPayload.End(
             NeutronFlightsPayload.id(3, 1),

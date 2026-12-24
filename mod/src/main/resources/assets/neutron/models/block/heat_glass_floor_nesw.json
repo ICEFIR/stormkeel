@@ -1,0 +1,56 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "neutron:block/forge_frame_side"
+  },
+  "children": {
+    "iron": {
+      "parent": "minecraft:block/block",
+      "render_type": "minecraft:solid",
+      "textures": {
+        "glass": "neutron:block/heat_glass_floor",
+        "iron": "neutron:block/forge_frame_side",
+        "frame": "neutron:block/heat_glass_frame",
+        "particle": "neutron:block/forge_frame_side"
+      },
+      "elements": []
+    },
+    "glass": {
+      "parent": "minecraft:block/block",
+      "render_type": "minecraft:translucent",
+      "textures": {
+        "glass": "neutron:block/heat_glass_floor",
+        "iron": "neutron:block/forge_frame_side",
+        "frame": "neutron:block/heat_glass_frame",
+        "particle": "neutron:block/forge_frame_side"
+      },
+      "elements": [
+        {
+          "from": [
+            0,
+            15.5,
+            0
+          ],
+          "to": [
+            16,
+            15.5,
+            16
+          ],
+          "faces": {
+            "up": {
+              "texture": "#glass",
+              "uv": [
+                0,
+                0,
+                16,
+                16
+              ],
+              "cullface": "up"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
