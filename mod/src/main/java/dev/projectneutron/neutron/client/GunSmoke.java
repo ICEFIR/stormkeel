@@ -10,6 +10,9 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+
 /**
  * A puff from the mouth of a great gun: it is born as fire, cools to dark smoke, is braked hard by the air, swells, rolls
  * and rises, and falls apart into single squares at the end. It has no half clear pixels, so puffs need no order.
@@ -31,6 +34,34 @@ final class GunSmoke extends TextureSheetParticle {
     private float from = 0.8f, to = 2.0f;
     private int hot = 4;
     private Vec3 tint = new Vec3(1.0, 1.0, 1.0);
+    /** How brightly a shot near by lights it just now, 0 to 1. */
+    private float lit;
+
+    /** The light of the last shots on the smoke that hangs there already: so each shot of a salvo is seen, though it goes off inside the smoke of the one before. */
+    private record Flash(Vec3 at, double reach, long tick) {}
+
+    private static final int GLOWS = 4;   // ticks
+    private static final Deque<Flash> FLASHES = new ArrayDeque<>();
+
+    static void flash(ClientLevel level, Vec3 at, double reach) {
+        long now = level.getGameTime();
+        FLASHES.removeIf(old -> now - old.tick > GLOWS || now < old.tick);
+        if (FLASHES.size() < 16) {
+            FLASHES.add(new Flash(at, reach, now));
+        }
+    }
+
+    private float litNow() {
+        float most = 0.0f;
+        for (Flash flash : FLASHES) {
+            long since = level.getGameTime() - flash.tick;
+            if (since >= 0 && since < GLOWS && age > since) {      // not on what the same shot has thrown out
+                double near = 1.0 - flash.at.distanceTo(new Vec3(x, y, z)) / flash.reach;
+                most = Math.max(most, (float) near * (1.0f - (float) since / GLOWS));
+            }
+        }
+        return Mth.clamp(1.6f * most, 0.0f, 1.0f);
+    }
 
     private GunSmoke(ClientLevel level, double x, double y, double z, double xSpeed, double ySpeed, double zSpeed, SpriteSet looks) {
         super(level, x, y, z);
@@ -74,6 +105,7 @@ final class GunSmoke extends TextureSheetParticle {
     private void look() {
         quadSize = size(age);
         setSpriteAt(step(age, lifetime));
+        lit = FLASHES.isEmpty() ? 0.0f : litNow();
         float cooled = Math.min(1.0f, (float) age / Math.min(hot, lifetime)) * (hot == CORE ? 0.3f : 1.0f);
         if (cooled < 0.5f) {
             setColor(1.0f, Mth.lerp(cooled * 2.0f, 0.97f, 0.66f), Mth.lerp(cooled * 2.0f, 0.82f, 0.2f));
@@ -82,6 +114,7 @@ final class GunSmoke extends TextureSheetParticle {
         float grey = shade * Mth.lerp(Math.min(1.0f, age / 70.0f), DARK, LIGHT), late = cooled * 2.0f - 1.0f;
         Vec3 ends = hot >= FIRE ? new Vec3(0.9, 0.3, 0.06) : new Vec3(grey * tint.x, grey * 0.95 * tint.y, grey * 0.88 * tint.z);
         setColor(channel(late, 1.0f, ends.x), channel(late, 0.66f, ends.y), channel(late, 0.2f, ends.z));
+        setColor(channel(lit, rCol, 1.0), channel(lit, gCol, 0.72), channel(lit, bCol, 0.3));
     }
 
     private static float channel(float share, float from, double to) {
@@ -108,7 +141,7 @@ final class GunSmoke extends TextureSheetParticle {
 
     @Override
     protected int getLightColor(float partial) {
-        return age < hot ? LightTexture.FULL_BRIGHT : super.getLightColor(partial);
+        return age < hot || lit > 0.3f ? LightTexture.FULL_BRIGHT : super.getLightColor(partial);
     }
 
     @Override

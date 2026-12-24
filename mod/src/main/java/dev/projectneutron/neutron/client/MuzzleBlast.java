@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.NeutronParticles;
+import dev.projectneutron.neutron.compat.ShaderPacks;
 import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sound.NeutronSounds;
@@ -54,6 +55,7 @@ final class MuzzleBlast {
             level.setSkyFlashTime(lit);      // as lightning does, so that barrel, deck and smoke are lit
         }
         blast(level, muzzle, way, strength, part);
+        GunSmoke.flash(level, muzzle.add(way.scale(8.0 * strength)), 22.0 * strength);
     }
 
     /** So far away, in blocks, a shot of strength 1 lights what one sees. */
@@ -87,7 +89,7 @@ final class MuzzleBlast {
     /** What all have in common, brake, rise and roll, stands in {@link GunSmoke}. */
     private static final List<Piece> BLAST = List.of(
         new Piece(26, new Range(0, 15), new Range(0.4, 1.0), new Range(0.1, 0), false, 1.8f, new Range(2.4, 0.8), new Range(4, 3), CORE),        // the white heart of the fire
-        new Piece(50, new Range(0, 22), new Range(0.5, 1.8), new Range(0.26, 0), false, 1.7f, new Range(2.8, 1.6), new Range(6, 5), FIRE),       // the tongue around it, three to four barrels wide out
+        new Piece(50, new Range(0, 22), new Range(0.5, 1.8), new Range(0.3, 0), false, 2.0f, new Range(3.2, 1.8), new Range(6, 5), FIRE),       // the tongue around it, three to four barrels wide out
         new Piece(8, NONE, new Range(0.4, 0), new Range(0.3, 0), false, 2.6f, new Range(5.5, 0), new Range(5, 3), FIRE),                         // the ball at the mouth
         new Piece(90, NONE, new Range(0.2, 3.6), new Range(0.25, 0), false, 1.3f, new Range(3.0, 1.8), new Range(100, 100), new Range(4, 6)),    // smoke that is thrown far out
         new Piece(36, NONE, new Range(0.35, 0), new Range(0.5, 0.7), true, 1.2f, new Range(2.6, 1.4), new Range(80, 80), new Range(3, 4))        // and to all sides
@@ -101,7 +103,7 @@ final class MuzzleBlast {
         for (Piece piece : BLAST) {
             for (int i = puffs(level, piece.count, part * Math.min(1.0f, 0.25f + 0.75f * strength)); i > 0; i--) {
                 double out = random.nextDouble(), life = piece.life.any(random);
-                float size = strength * (piece.ahead.more > 0 ? 1.0f - 0.55f * (float) out : 1.0f);
+                float size = strength * (piece.ahead.more > 0 ? 1.0f - 0.4f * (float) out : 1.0f);
                 Vec3 side = aside(random, way);
                 Vec3 speed = way.scale(piece.along.any(random)).add((piece.ring ? side.normalize() : side).scale(piece.aside.any(random)));
                 Vec3 at = muzzle.add(way.scale(piece.ahead.at(out) * strength));
@@ -114,10 +116,10 @@ final class MuzzleBlast {
         }
     }
 
-    /** What the sky adds to the grey of smoke: nothing by day, the colour of the sunrise when there is one. */
+    /** What the sky adds to the grey of smoke: nothing by day, the colour of the sunrise when there is one. A shader pack does that by itself. */
     private static Vec3 sky(ClientLevel level) {
         float[] glow = level.effects().getSunriseColor(level.getTimeOfDay(1.0f), 1.0f);
-        return glow == null ? new Vec3(1.0, 1.0, 1.0) : new Vec3(1.0, 1.0, 1.0).lerp(new Vec3(0.4 + glow[0], 0.4 + glow[1], 0.4 + glow[2]), 0.6 * glow[3]);
+        return glow == null || ShaderPacks.inUse() ? new Vec3(1.0, 1.0, 1.0) : new Vec3(1.0, 1.0, 1.0).lerp(new Vec3(0.4 + glow[0], 0.4 + glow[1], 0.4 + glow[2]), 0.6 * glow[3]);
     }
 
     /** The way to the sun, or away from the moon at night. */
