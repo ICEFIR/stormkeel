@@ -171,3 +171,12 @@ def planks(blocks, long: int = 9, least: int = 3, level_only: tuple = ()) -> Non
         else:
             turn = "butt" if level >= 6 and (x + y + 4 * (z % 5) + 2 * (z // 5)) % long == 0 else "run"
         blocks.cells[x, y, z] = blocks.cells[x, y, z]._replace(kind=f"{kind} {turn}")
+
+
+def joint(blocks, places) -> None:
+    """Ends the planks at these blocks, so that a row of them shows as one fine riveted joint. After `planks`."""
+    for c in places:
+        kind, _, turn = blocks.cells[c].kind.partition(" ")
+        if turn not in ("run", "butt"):
+            raise ValueError(f"no level plank to end at {c}, but {blocks.cells[c].kind}")
+        blocks.cells[c] = blocks.cells[c]._replace(kind=f"{kind} butt")
