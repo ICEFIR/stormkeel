@@ -42,12 +42,17 @@ class GunCoilTest(unittest.TestCase):
                 self.assertEqual((3, 13), (winding[0][along], winding[1][along]), state)
                 self.assertEqual((0, 16), (winding[0][3 - axis - along], winding[1][3 - axis - along]), state)
 
-    def test_the_windings_are_whole_and_grow_brighter(self) -> None:
+    def test_the_windings_are_wound_wire_blue_at_the_edges_and_grow_brighter(self) -> None:
         light = []
         for glow in range(5):
             tile = fb.gun_coil_winding(glow)
             ink = np.array([[tile.inks[k] for k in row] for row in tile.rows])
             self.assertTrue((ink[..., 3] == 255).all() and ink.shape == (32, 32, 4))
+            np.testing.assert_array_equal(ink, ink[:, ::-1])
+            self.assertTrue((ink[..., 2].astype(int) > ink[..., 0]).mean() > 0.5, glow)
+            edge, middle = ink[0, 6].astype(int), ink[0, 15].astype(int)   # where the bar begins, and its middle
+            self.assertTrue(edge[2] * middle[0] > 1.05 * middle[2] * edge[0] and middle[:3].sum() > 1.3 * edge[:3].sum(), glow)
+            self.assertTrue(all(ink[y, 15, :3].sum() > 1.1 * ink[y + 3, 15, :3].sum() for y in range(0, 32, fb.WIRE)), "one must see the wires")
             light.append((ink[..., :3] @ (0.299, 0.587, 0.114)).mean())
         self.assertTrue(all(b > 1.25 * a for a, b in zip(light, light[1:])), light)
 

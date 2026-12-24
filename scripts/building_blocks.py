@@ -459,8 +459,8 @@ def _coil(m: Material) -> tuple[Json, dict[str, Json]]:
             ends = ("west", "east") if way == "north" else ("north", "south")
             hidden = lambda f: {"cullface": f} if f not in ("up", "down") or f == "down" and not back else {}
             plate = {f: {"texture": "#plate", "uv": [0, 0, 16, 16] if f in ("up", "down") else [0, 4, 16, 16 - back]} | hidden(f) for f in ("down", "up", *_SIDES)}
-            winding = {f: {"texture": "#winding", "uv": [3, 0, 13, 3.5] if f in ends else [0, 0, 16, 3.5]} | ({"cullface": f} if f in ends else {}) for f in _SIDES}
-            winding["up"] = {"texture": "#winding", "uv": [low[0], low[2], high[0], high[2]]}
+            winding = {f: {"texture": "#winding", "uv": [3, 0, 13, 3.5], "cullface": f} if f in ends else {"texture": "#winding", "uv": [0, 0, 3.5, 16], "rotation": 90} for f in _SIDES}   # its long sides show the blue edge
+            winding["up"] = {"texture": "#winding", "uv": [3, 0, 13, 16]} | ({"rotation": 90} if way == "north" else {})
             shine = _shining({"1": 7, "2": 10, "3": 13, "4": 15}[glow]) if glow != "0" else {}
             models[f"{m.id}_{glow}_{way}"] = {"parent": "minecraft:block/block", "textures": {"plate": _tex("gun_coil_plate"), "winding": _tex(f"gun_coil_winding_{glow}"), "particle": _tex("gun_coil_plate")},
                                               "elements": [{"from": [0, back, 0], "to": [16, 12, 16], "faces": plate}, {"from": low, "to": high, "faces": winding} | shine]}

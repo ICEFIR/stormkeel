@@ -95,9 +95,10 @@
           "uv": [
             0,
             0,
-            16,
-            3.5
-          ]
+            3.5,
+            16
+          ],
+          "rotation": 90
         },
         "east": {
           "texture": "#winding",
@@ -114,9 +115,10 @@
           "uv": [
             0,
             0,
-            16,
-            3.5
-          ]
+            3.5,
+            16
+          ],
+          "rotation": 90
         },
         "west": {
           "texture": "#winding",
@@ -131,11 +133,12 @@
         "up": {
           "texture": "#winding",
           "uv": [
-            0,
             3,
-            16,
-            13
-          ]
+            0,
+            13,
+            16
+          ],
+          "rotation": 90
         }
       },
       "shade": false,

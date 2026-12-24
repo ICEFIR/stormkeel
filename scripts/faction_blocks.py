@@ -341,17 +341,27 @@ def clearglass(joined: int) -> Tile:
     return Tile(g.rows(), {"b": rgba(BASE["bronze_dark"]), "c": rgba(BASE["umber_bronze"]), "r": rgba((1.0, 0.97, 0.92), 0.12), "-": (255, 255, 255, 0)})
 
 
-WINDING = ((0.075, 0.115, 0.165), (0.07, 0.22, 0.36), (0.09, 0.38, 0.60), (0.32, 0.68, 0.92), (0.88, 0.96, 1.0))   # off, rising, and at the shot
+# A winding by its five steps, off, rising and at the shot: the blue at both edges, and the middle.
+WINDING = (((0.045, 0.08, 0.13), (0.085, 0.135, 0.20)), ((0.035, 0.14, 0.29), (0.08, 0.27, 0.46)), ((0.04, 0.24, 0.52), (0.14, 0.50, 0.80)),
+           ((0.05, 0.34, 0.80), (0.52, 0.86, 1.0)), ((0.06, 0.44, 1.0), (1.0, 1.0, 1.0)))
+WIRE = 4   # pixels from one wire to the next
 
 
 def gun_coil_winding(glow: int) -> Tile:
-    """One step of an electric winding: smooth, with flecks one hardly sees, which run no way, so that it may lie on any side of a bar."""
-    g = Grid("b", 32)
-    for y in range(0, 32, 2):
-        for x in range(0, 32, 2):
-            wave = math.sin((x + 2 * y) * math.pi / 16) + math.sin((2 * x - y) * math.pi / 16 + 1)
-            g.box((x, x + 2), (y, y + 2), "a" if wave < -1.1 else "c" if wave > 1.1 else "b")
-    return Tile(g.rows(), {ink: rgba(tuple(min(1, v * share) for v in WINDING[glow])) for ink, share in (("a", 0.985), ("b", 1), ("c", 1.015))})
+    """One step of an electric winding: wires side by side, hottest in the middle of the bar and blue at both its edges, which lie at 3 and 13 sixteenths of the
+    block. The width of the bar runs from left to right."""
+    edge, middle = WINDING[glow]
+    g, inks = Grid("a", 32), {}
+    for x in range(16):
+        heat = min(1.0, max(0.0, (x - 5.5) / 6.5))
+        heat = heat * heat * (3 - 2 * heat)
+        for row, (cooler, shade) in enumerate(((0.0, 1.0), (0.0, 1.0), (0.12, 0.94), (0.55, 0.70))):   # a round wire, and the gap to the next
+            ink = chr(0x100 + 4 * x + row)
+            h = heat * (1 - cooler)
+            inks[ink] = rgba(tuple(shade * (a + (b - a) * h) for a, b in zip(edge, middle)))
+            for y in range(row, 32, WIRE):
+                g.dots(ink, (x, y), (31 - x, y))
+    return Tile(g.rows(), inks)
 
 
 def gun_coil_plate() -> Tile:
