@@ -189,7 +189,9 @@ class RimsTest {
             BitSet below = new BitSet(), above = new BitSet();
             for (int i = 0; i < GRID * GRID; i++) {
                 Vector3f at = plane.at(i % GRID, i / GRID).sub(place % 3 - 1, place / 9 - 1, place / 3 % 3 - 1), step = new Vector3f(plane.normal()).mul(0.004f);
-                below.set(i, shape.fills(at.x - step.x, at.y - step.y, at.z - step.z, 0.001f));     // on the very edge there still is metal
+                boolean under = shape.fills(at.x - step.x, at.y - step.y, at.z - step.z, 0.001f);     // on the very edge there still is metal
+                boolean upright = !shape.fills(at.x - step.x, at.y - step.y, at.z - step.z, -0.001f) && shape.fills(at.x + step.x, at.y + step.y, at.z + step.z, 0.001f);   // but no surface, where the long side of a wedge runs on through this plane
+                below.set(i, under && !upright);
                 above.set(i, shape.fills(at.x + step.x, at.y + step.y, at.z + step.z, -0.001f));
             }
             all[key] = new Looked(below, above);

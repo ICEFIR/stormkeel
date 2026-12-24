@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.VertexFormatElement;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.ToIntFunction;
 import java.util.stream.IntStream;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
@@ -27,6 +28,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.client.model.BakedModelWrapper;
 import net.neoforged.neoforge.client.model.IDynamicBakedModel;
@@ -96,25 +98,69 @@ public record PictureModel(int blocks, int light, @Nullable BlockModel shape) im
     }
 
     private static final ModelProperty<BlockPos> PLACE = new ModelProperty<>();
+    /** The light at the corners of a block, for its long side; `corner` counts them. */
+    private static final ModelProperty<int[]> LIGHTS = new ModelProperty<>();
+    private static final int CORNER = DefaultVertexFormat.BLOCK.getVertexSize() / 4, UV = DefaultVertexFormat.BLOCK.getOffset(VertexFormatElement.UV0) / 4, COLOR = DefaultVertexFormat.BLOCK.getOffset(VertexFormatElement.COLOR) / 4, LIGHT = DefaultVertexFormat.BLOCK.getOffset(VertexFormatElement.UV2) / 4;
+    /** The game shades a side by where it looks, 0.8 to the north and south and 0.6 to the east and west. One that looks between them gets the middle, whichever it counts as. */
+    private static final int ASKEW = 0xFFB3B3B3;
+
+    /** A corner by its way from the middle: west or east, north or south, and below, at or above half the height. */
+    private static int corner(int x, int y, int z) {
+        return (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0) + 4 * (y + 1);
+    }
+
+    /**
+     * The light of the brightest of the spaces whose long sides meet at each corner. The game gives a side that does not lie on the edge of its block the
+     * light of that one block; along a diagonal wall it falls by two from block to block and would show as upright bands.
+     */
+    static int[] lights(ToIntFunction<BlockPos> light, BlockPos pos) {
+        int[] out = new int[12];
+        for (int i = 0; i < out.length; i++) {
+            int x = (i & 1) * 2 - 1, z = (i & 2) - 1, y = i / 4 - 1, block = 0, sky = 0;
+            for (BlockPos at : List.of(pos, pos.offset(x, 0, z), pos.offset(0, y, 0), pos.offset(x, y, z))) {
+                int one = light.applyAsInt(at);
+                block = Math.max(block, LightTexture.block(one));
+                sky = Math.max(sky, LightTexture.sky(one));
+            }
+            out[i] = LightTexture.pack(block, sky);
+        }
+        return out;
+    }
+
+    /** The same side with the light of its corners, if it is the long side of a wedge and they are known. */
+    static BakedQuad lit(BakedQuad quad, ModelData data) {
+        if (!data.has(LIGHTS) || quad.getVertices()[COLOR] != ASKEW) {
+            return quad;
+        }
+        int[] lights = data.get(LIGHTS), corners = quad.getVertices().clone();
+        for (int at = 0; at < corners.length; at += CORNER) {
+            int[] way = new int[3];
+            for (int k = 0; k < 3; k++) {
+                float from = Float.intBitsToFloat(corners[at + k]) - 0.5f;
+                way[k] = Math.abs(from) < 0.25f ? 0 : from > 0 ? 1 : -1;
+            }
+            corners[at + LIGHT] = lights[corner(way[0], way[1], way[2])];
+        }
+        return new BakedQuad(corners, quad.getTintIndex(), quad.getDirection(), quad.getSprite(), quad.isShade(), false);
+    }
 
     /** Another model with the picture laid on by where each corner lies, however the model was turned. */
     private static final class Shaped extends BakedModelWrapper<BakedModel> {
-        private static final int CORNER = DefaultVertexFormat.BLOCK.getVertexSize() / 4, UV = DefaultVertexFormat.BLOCK.getOffset(VertexFormatElement.UV0) / 4, COLOR = DefaultVertexFormat.BLOCK.getOffset(VertexFormatElement.COLOR) / 4;
-        /** The game shades a side by where it looks, 0.8 to the north and south and 0.6 to the east and west. One that looks between them gets the middle, whichever it counts as. */
-        private static final int ASKEW = 0xFFB3B3B3;
-
         private final int blocks;
         private final TextureAtlasSprite sprite;
+        private final boolean wedge;
 
         Shaped(BakedModel shape, int blocks, TextureAtlasSprite sprite) {
             super(shape);
             this.blocks = blocks;
             this.sprite = sprite;
+            this.wedge = shape.getQuads(null, null, RandomSource.create(0), ModelData.EMPTY, null).stream().anyMatch(quad -> laid(quad, BlockPos.ZERO).getVertices()[COLOR] == ASKEW);
         }
 
         @Override
         public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
-            return data.derive().with(PLACE, pos.immutable()).build();
+            ModelData.Builder out = data.derive().with(PLACE, pos.immutable());
+            return (wedge ? out.with(LIGHTS, lights(at -> LightTexture.pack(level.getBrightness(LightLayer.BLOCK, at), level.getBrightness(LightLayer.SKY, at)), pos)) : out).build();
         }
 
         @Override
@@ -125,7 +171,7 @@ public record PictureModel(int blocks, int light, @Nullable BlockModel shape) im
         @Override
         public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource random, ModelData data, @Nullable RenderType type) {
             BlockPos pos = data.has(PLACE) ? data.get(PLACE) : BlockPos.ZERO;
-            return originalModel.getQuads(state, side, random, data, type).stream().map(quad -> laid(quad, pos)).toList();
+            return originalModel.getQuads(state, side, random, data, type).stream().map(quad -> lit(laid(quad, pos), data)).toList();
         }
 
         private BakedQuad laid(BakedQuad quad, BlockPos pos) {
