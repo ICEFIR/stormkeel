@@ -37,6 +37,7 @@ TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "pa
 GLOW = {
     "amberglass": (0.3, "opq"),
     "blossom_lamp": (0.9, "lmns"),
+    "bare_blue_light_band": (0.6, ""),
     "blue_light_band": (0.6, ""),
     "blue_light_band_half": (0.6, ""),
     "brass_window": (0.75, "opq"),

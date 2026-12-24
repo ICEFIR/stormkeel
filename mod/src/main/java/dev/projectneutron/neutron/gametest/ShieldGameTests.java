@@ -14,6 +14,7 @@ import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.sim.ExplosionMeter;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
+import dev.projectneutron.neutron.sim.ShieldBody;
 import dev.projectneutron.neutron.sim.ShieldTuning;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -23,7 +24,9 @@ import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
@@ -45,6 +48,7 @@ import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.entity.DispenserBlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -270,12 +274,18 @@ public final class ShieldGameTests {
         }).thenWaitUntil(() -> helper.assertTrue(below.stream().anyMatch(Arrow::isRemoved), "an arrow must be stopped"))
             .thenExecute(() -> {
                 // The ship moves on after the shield was hit, by less than a block in this tick.
+                BlockPos projector = ship[0].getPlot().getCenterBlock().above();
+                // As players are told of it, along her own axes: in the world she has moved on since shots were looked at.
+                ShieldBody body = NeutronSimManager.getInstance().shieldDomes(level.dimension(), id -> true).stream()
+                    .filter(dome -> !dome.body().isBall()).findFirst().orElseThrow(() -> new GameTestAssertException("the ship must have a shield")).body();
+                // Worked out by hand for 12 blocks in a row with one on top of the last, so that no wrong oval is taken as the measure.
+                helper.assertTrue(body.middle().distanceTo(new Vec3(-5.5, -0.5, 0.0)) < 0.5 && body.half().distanceTo(new Vec3(12.5, 6.9, 6.9)) < 0.5, "it must fit the ship, not be " + body);
                 for (Arrow arrow : below) {
-                    double gap = center(level, ship[0]).distanceTo(arrow.position());
+                    double gap = body.gap(SubLevelAdapter.asSeenFrom(level, projector, arrow.position()).subtract(Vec3.atCenterOf(projector)));
                     if (arrow.isRemoved()) {
-                        Neutron.LOGGER.info("A turning ship's shield stopped an arrow {} blocks from its middle", gap);
+                        Neutron.LOGGER.info("A turning ship's shield stopped an arrow {} blocks outside of it", gap);
                     }
-                    helper.assertTrue(arrow.isRemoved() ? gap > 6.4 && gap < 8.6 : gap > 6.4, "it must be stopped at the shield, not " + gap + " blocks from the middle");
+                    helper.assertTrue(gap > -1.1 && (gap < 1.1 || !arrow.isRemoved()), "it must be stopped at the shield, not " + gap + " blocks outside of it");
                     arrow.discard();
                 }
                 helper.assertTrue(!aboard[0].isRemoved(), "a shot from aboard must leave the ship");
@@ -341,14 +351,20 @@ public final class ShieldGameTests {
         }).thenExecuteAfter(2, () -> { // in the tick that assembles it, no explosion finds its blocks
             ServerSubLevel ship = built[0];
             BlockPos projector = ship.getPlot().getCenterBlock().above();
-            Vec3 blast = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(projector).add(8.0, 0.0, 1.0));
-            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
-            helper.assertTrue(level.getBlockState(projector.east(6)).is(Blocks.GLASS), "the block behind the ship's shield must stand");
-            helper.assertTrue(level.getBlockState(projector.east(9)).isAir(), "the block before it must be gone");
+            Vec3 middle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(projector));
+            ShieldBody[] body = new ShieldBody[1];
+            NeutronSimManager.getInstance().shieldsNear(level, middle, middle, (id, found, seen) -> body[0] = new ShieldBody(found.middle().subtract(seen[0]), found.half()));
+            // Beside the glass at the middle of the ship, one block outside of her shield.
+            Vec3 blast = middle.add(body[0].middle()).add(0.0, 0.0, body[0].half().z + 1.0);
+            BlockPos before = BlockPos.containing(blast.add(0.0, 0.0, 2.0));
+            level.setBlockAndUpdate(before, Blocks.GLASS.defaultBlockState());
+            level.explode(null, blast.x, blast.y, blast.z, 6.0f, Level.ExplosionInteraction.TNT);
+            helper.assertTrue(level.getBlockState(projector.east(5)).is(Blocks.GLASS), "the block behind the ship's shield must stand");
+            helper.assertTrue(level.getBlockState(before).isAir(), "the block before it must be gone");
             for (int i = 0; i < 3; i++) {
-                level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+                level.explode(null, blast.x, blast.y, blast.z, 6.0f, Level.ExplosionInteraction.TNT);
             }
-            helper.assertTrue(level.getBlockState(projector.east(6)).isAir(), "once it is broken it must protect nothing");
+            helper.assertTrue(level.getBlockState(projector.east(5)).isAir(), "once it is broken it must protect nothing");
             SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
         }).thenSucceed();
     }
@@ -369,18 +385,18 @@ public final class ShieldGameTests {
         }).thenExecuteAfter(3, () -> {
             Vec3 start = Vec3.atCenterOf(ground.above()).add(-20.0, 0.0, 0.0);
             List<Vec3[]> found = new ArrayList<>();
-            manager.shieldsNear(level, start, start.add(80.0, 0.0, 0.0), (shield, radius, seen) -> found.add(seen));
+            manager.shieldsNear(level, start, start.add(80.0, 0.0, 0.0), (shield, body, seen) -> found.add(seen));
             helper.assertTrue(found.size() == 2, "both must be found, not " + found.size());
             found.sort(Comparator.comparingDouble(seen -> -seen[0].x));
             Vec3[] first = found.getFirst();
             helper.assertTrue(first[0].distanceTo(new Vec3(-20.0, 0.0, 0.0)) < 1.0e-6 && first[first.length - 1].distanceTo(new Vec3(60.0, 0.0, 0.0)) < 1.0e-6, "the ground does not move: " + first[0]);
-            // The ship falls: the way begins where it is seen from the projector as it stands now, and rises from there.
+            // The ship falls: the way begins where it is seen from the middle of her two blocks as she lies now, and rises from there.
             Vec3[] second = found.getLast();
-            Vec3 expected = start.subtract(center(level, ship[0]));
+            Vec3 expected = start.subtract(center(level, ship[0]).add(0.0, -0.5, 0.0));
             helper.assertTrue(second[0].distanceTo(expected) < 1.0e-6, "seen from aboard it begins at " + second[0] + ", not " + expected);
             helper.assertTrue(second[second.length - 1].y > second[0].y, "the ship falls: " + second[0] + " to " + second[second.length - 1]);
             found.clear();
-            manager.shieldsNear(level, start.add(0.0, 30.0, 0.0), start.add(80.0, 30.0, 0.0), (shield, radius, seen) -> found.add(seen));
+            manager.shieldsNear(level, start.add(0.0, 30.0, 0.0), start.add(80.0, 30.0, 0.0), (shield, body, seen) -> found.add(seen));
             helper.assertTrue(found.isEmpty(), "far above there is none");
             SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
             clear(level, ground);
@@ -452,12 +468,18 @@ public final class ShieldGameTests {
                 for (Pig pig : pigs) {
                     pig.discard();
                 }
+                // An empty one is no shield, though another one far away on the same ground is full.
                 clear(level, motor);
-                fire.run();
-            }).thenWaitUntil(() -> helper.assertTrue(pigs[1].getHealth() < health, "without a shield it must go through both"))
+                CompoundTag tuned = new CompoundTag();
+                tuned.putInt("shield_type", BALANCED);
+                projector(level, motor.above(), tuned);
+                powered(level, motor.south(25), BALANCED, 0.9f, FULL_SPEED);
+            }).thenExecuteAfter(3, fire).thenWaitUntil(() -> helper.assertTrue(pigs[1].getHealth() < health, "without a shield it must go through both"))
             .thenExecute(() -> {
                 helper.assertTrue(pigs[0].getHealth() < health, "without a shield it must go through both");
                 shot[0].discard();
+                clear(level, motor);
+                clear(level, motor.south(25));
                 for (Pig pig : pigs) {
                     pig.discard();
                 }
@@ -526,35 +548,189 @@ public final class ShieldGameTests {
         BlockPos corner = helper.absolutePos(new BlockPos(0, 60, 0));
         List<BlockPos> all = new ArrayList<>();
         int[] newest = new int[1];
-        CompoundTag tuned = new CompoundTag();
-        tuned.putInt("shield_type", BALANCED);
         ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
         player.setNoGravity(true);
         player.setPos(Vec3.atCenterOf(corner));
+        PUT_BACK.add(() -> level.getServer().getPlayerList().remove(player));
         SubLevelGameTests.ClientReplay client = new SubLevelGameTests.ClientReplay(helper, player);
-        ticking(helper, corner, 48).thenExecute(() -> {
-            for (int free = NeutronShieldsPayload.MAX_SHIELDS - manager.trackedShieldCount(); all.size() <= free; ) {
-                BlockPos at = corner.offset(all.size() % 32, 2 * (all.size() / 1024), all.size() / 32 % 32);
-                projector(level, at, tuned);
-                all.add(at);
-            }
-        }).thenWaitUntil(() -> {
+        ticking(helper, corner, 48).thenExecute(() -> fill(level, corner, all, NeutronShieldsPayload.MAX_SHIELDS - manager.trackedShieldCount() + 2)).thenWaitUntil(() -> {
             client.replay();
             helper.assertTrue(client.domes.size() == NeutronShieldsPayload.MAX_SHIELDS, "all that have a place must be seen, not " + client.domes.size());
         }).thenExecute(() -> {
-            BlockPos last = all.getLast();
-            helper.assertTrue(manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(last)), "the last one must wait");
+            ShieldProjectorBlockEntity last = (ShieldProjectorBlockEntity) level.getBlockEntity(all.getLast());
+            helper.assertTrue(manager.isShieldRefused(last) && manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(all.get(all.size() - 2))), "the last two must wait");
             newest[0] = client.domes.stream().mapToInt(NeutronShieldsPayload.Dome::id).max().orElseThrow();
+            last.setShieldType(BALANCED); // who has something to tell does not come before who waited longer
             level.setBlock(all.getFirst(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }).thenExecuteAfter(5, () -> {
             client.replay();
-            BlockPos last = all.getLast();
-            helper.assertTrue(!manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(last)), "it must get the free place");
-            // Numbers go up, and the last one never had a place before.
+            helper.assertTrue(!manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(all.get(all.size() - 2))), "the first that waits must get the free place");
+            helper.assertTrue(manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(all.getLast())), "the last one must still wait");
+            // Numbers go up, and neither of the two ever had a place before.
             helper.assertTrue(client.domes.stream().anyMatch(dome -> dome.id() > newest[0]), "and be seen by who is there");
             helper.assertTrue(client.domes.size() == NeutronShieldsPayload.MAX_SHIELDS, "the removed one must be gone: " + client.domes.size());
-            level.getServer().getPlayerList().remove(player);
-            all.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+            level.setBlock(all.get(1), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        }).thenExecuteAfter(5, () -> {
+            client.replay();
+            helper.assertTrue(!manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(all.getLast())), "then it is the turn of the last one");
+            helper.assertTrue(client.domes.size() == NeutronShieldsPayload.MAX_SHIELDS, "and it must be seen: " + client.domes.size());
+        }).thenSucceed();
+    }
+
+    /** What the tests that take all places leave behind. It goes when their batch ends, also when they fail, or every later shield would wait. */
+    private static final List<Runnable> PUT_BACK = new ArrayList<>();
+
+    @AfterBatch(batch = "shield_full")
+    public static void putBack(ServerLevel level) {
+        PUT_BACK.forEach(Runnable::run);
+        PUT_BACK.clear();
+    }
+
+    @AfterBatch(batch = "shield_full_ship")
+    public static void putBackTheShip(ServerLevel level) {
+        putBack(level);
+    }
+
+    private static void fill(ServerLevel level, BlockPos corner, List<BlockPos> all, int count) {
+        PUT_BACK.add(() -> all.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
+        CompoundTag tuned = new CompoundTag();
+        tuned.putInt("shield_type", BALANCED);
+        while (all.size() < count) {
+            BlockPos at = corner.offset(all.size() % 32, 2 * (all.size() / 1024), all.size() / 32 % 32);
+            projector(level, at, tuned);
+            all.add(at);
+        }
+    }
+
+    /** The first projector of a ship gets its crystal when no place is left. Until that is known and after it the second one holds. */
+    @GameTest(template = "empty", batch = "shield_full_ship", timeoutTicks = 1200)
+    public static void aProjectorWithoutAPlaceDoesNotHideOneThatStands(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos corner = helper.absolutePos(new BlockPos(0, 60, 0));
+        BlockPos dock = corner.above(60);
+        List<BlockPos> all = new ArrayList<>();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ticking(helper, corner, 48).thenExecute(() -> {
+            projector(level, dock, new CompoundTag());
+            powered(level, dock.offset(3, -1, 0), BALANCED, 0.9f, 1);
+            level.setBlockAndUpdate(dock.east(), Blocks.IRON_BLOCK.defaultBlockState());
+            level.setBlockAndUpdate(dock.east(2), Blocks.IRON_BLOCK.defaultBlockState());
+            ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock, dock.east(), dock.east(2), dock.offset(3, -1, 0), dock.east(3)),
+                new BoundingBox3i(dock.getX(), dock.getY() - 1, dock.getZ(), dock.getX() + 3, dock.getY(), dock.getZ()));
+            PUT_BACK.add(() -> SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED));
+        }).thenExecuteAfter(3, () -> { // by now her projectors are known
+            // The untuned one is not counted and takes no place yet, and one of these has to wait.
+            fill(level, corner, all, NeutronShieldsPayload.MAX_SHIELDS - manager.trackedShieldCount() + 1);
+        }).thenExecuteAfter(5, () -> {
+            BlockPos first = ship[0].getPlot().getCenterBlock();
+            ShieldProjectorBlockEntity second = (ShieldProjectorBlockEntity) level.getBlockEntity(first.east(3));
+            helper.assertTrue(manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(all.getLast())) && !manager.isShieldRefused(second), "no place must be left, and the second must have one");
+            Vec3 middle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(first));
+            charge(level, first);
+            ShieldBody[] body = new ShieldBody[1];
+            int[] asked = new int[1];
+            manager.shieldsNear(level, middle, middle, (id, found, seen) -> {
+                asked[0]++;
+                body[0] = new ShieldBody(found.middle().subtract(seen[0]), found.half());
+            });
+            helper.assertTrue(asked[0] == 1, "one of them must be asked, not " + asked[0]);
+            Vec3 blast = middle.add(body[0].middle()).add(0.0, 0.0, body[0].half().z + 1.0);
+            float before = second.strength();
+            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+            float after = second.strength();
+            helper.assertTrue(after < before - 0.05f, "it must hold before the first is refused: " + before + ", then " + after);
+            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+            helper.assertTrue(second.strength() < after - 0.05f, "and after that: " + after + ", then " + second.strength());
+            // Two places become free, for the one that waited longer and for the first projector. It holds from that moment on.
+            ShieldProjectorBlockEntity alone = (ShieldProjectorBlockEntity) level.getBlockEntity(first);
+            helper.assertTrue(manager.isShieldRefused(alone) && alone.strength() > 0.8f, "the first must wait, charged with " + alone.strength());
+            level.removeBlock(first.east(3), false);
+            level.removeBlock(all.getFirst(), false);
+            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+            helper.assertTrue(alone.strength() < 0.85f, "it must hold as soon as there is a place: " + alone.strength());
+        }).thenSucceed();
+    }
+
+    /** Gives a projector without a crystal a charge and then the crystal. */
+    private static void charge(ServerLevel level, BlockPos at) {
+        CompoundTag charged = new CompoundTag();
+        charged.putFloat("shield_strength", 0.9f);
+        ShieldProjectorBlockEntity projector = (ShieldProjectorBlockEntity) level.getBlockEntity(at);
+        projector.loadCustomOnly(charged, level.registryAccess());
+        projector.setShieldType(BALANCED);
+    }
+
+    /** A ship 19 blocks long, with a projector on its middle that has no crystal yet. */
+    private static ServerSubLevel untuned(ServerLevel level, BlockPos dock) {
+        projector(level, dock, new CompoundTag());
+        List<BlockPos> blocks = new ArrayList<>(List.of(dock));
+        for (int x = -9; x <= 9; x++) {
+            level.setBlock(dock.offset(x, -1, 0), Blocks.IRON_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
+            blocks.add(dock.offset(x, -1, 0));
+        }
+        return SubLevelAssemblyHelper.assembleBlocks(level, dock, blocks, new BoundingBox3i(dock.getX() - 9, dock.getY() - 1, dock.getZ(), dock.getX() + 9, dock.getY(), dock.getZ()));
+    }
+
+    /** What happens between a ship's first crystal and the next look at her already meets the oval round her, whoever else is asked first. */
+    @GameTest(template = "empty", batch = "shield_first_tick", timeoutTicks = ROOM)
+    public static void aShipHasHerShieldFromTheFirstMoment(GameTestHelper helper) {
+        firstMoment(helper, true);
+    }
+
+    @GameTest(template = "empty", batch = "shield_first_tick_after", timeoutTicks = ROOM)
+    public static void aShipHasHerShieldFromTheFirstMomentAfterAnother(GameTestHelper helper) {
+        firstMoment(helper, false);
+    }
+
+    /** @param groundFirst whether the shield on the ground was there before the ship */
+    private static void firstMoment(GameTestHelper helper, boolean groundFirst) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 120, 0));
+        BlockPos ground = dock.offset(27, -1, 0);
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ticking(helper, dock, 48).thenExecute(() -> {
+            if (groundFirst) {
+                powered(level, ground, BALANCED, 0.9f, 1);
+            }
+            ship[0] = untuned(level, dock);
+        }).thenExecuteAfter(3, () -> {
+            ShieldProjectorBlockEntity other = groundFirst ? (ShieldProjectorBlockEntity) level.getBlockEntity(ground.above()) : powered(level, ground, BALANCED, 0.9f, 1);
+            BlockPos first = ship[0].getPlot().getCenterBlock();
+            Vec3 middle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(first));
+            charge(level, first);
+            // Too far away for the ball that a projector makes on the ground, and near the oval round her.
+            Vec3 blast = middle.add(18.0, 0.0, 0.0);
+            float before = other.strength();
+            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.NONE);
+            ShieldProjectorBlockEntity hers = (ShieldProjectorBlockEntity) level.getBlockEntity(first);
+            helper.assertTrue(hers.strength() < 0.88f && other.strength() < before - 0.02f, "both must pay, she has " + hers.strength() + " and the other " + other.strength() + " of " + before);
+            SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
+            clear(level, ground);
+        }).thenSucceed();
+    }
+
+    /** An arrow that is shot before the next look at a new ship does not get in on its first bit of way. */
+    @GameTest(template = "empty", batch = "shield_first_arrow", timeoutTicks = ROOM)
+    public static void anArrowWaitsForTheShieldOfANewShip(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 120, 0));
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ticking(helper, dock, 48).thenExecute(() -> {
+            ship[0] = untuned(level, dock);
+        }).thenExecuteAfter(3, () -> {
+            BlockPos first = ship[0].getPlot().getCenterBlock();
+            Vec3 middle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(first));
+            Arrow early = arrow(level, middle.add(16.0, 0.0, 0.0), new Vec3(-4.0, 0.0, 0.0));
+            EntityTickEvent.Pre without = new EntityTickEvent.Pre(early);
+            NeutronSimManager.getInstance().onEntityTickPre(without);
+            helper.assertTrue(!without.isCanceled(), "nothing holds it while there is no shield");
+            charge(level, first);
+            EntityTickEvent.Pre with = new EntityTickEvent.Pre(early);
+            NeutronSimManager.getInstance().onEntityTickPre(with);
+            helper.assertTrue(with.isCanceled(), "it must wait for the next look");
+            early.discard();
+            SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
         }).thenSucceed();
     }
 
@@ -803,7 +979,7 @@ public final class ShieldGameTests {
         Vec3 there = Vec3.atCenterOf(motor.above()).add(EDGE);
         Map<String, Runnable> faults = new TreeMap<>(Map.of(
             "nothing", () -> {},
-            "the search for shields", () -> manager.shieldsNear(level, there, there, (shield, radius, seen) -> {}),
+            "the search for shields", () -> manager.shieldsNear(level, there, there, (shield, body, seen) -> {}),
             "the call into Rust", () -> manager.bridge().sendShieldsNow() // with no question in it
         ));
         faults.forEach((fault, twice) -> steps.thenExecute(() -> powered(level, motor, BALANCED, 1.0f, FULL_SPEED)).thenExecuteAfter(2, () -> {

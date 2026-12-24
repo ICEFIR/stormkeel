@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/round_steps_5.obj",
+  "textures": {
+    "pearl": "neutron:block/pearl_plain",
+    "particle": "neutron:block/pearl_plain"
+  }
+}

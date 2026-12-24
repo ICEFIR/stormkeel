@@ -178,6 +178,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<SurfaceLine> LIGHT_BAND = add("light_band", p -> new SurfaceLine("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
     public static final DeferredBlock<SurfaceLine.Half> LIGHT_BAND_HALF = add("light_band_half", p -> new SurfaceLine.Half("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
     public static final DeferredBlock<LightBandBlock> BLUE_LIGHT_BAND = add("blue_light_band", p -> new LightBandBlock("blue_light_band", 6, 2, p), BuildingBlocks::line);
+    public static final DeferredBlock<LightBandBlock> BARE_BLUE_LIGHT_BAND = add("bare_blue_light_band", p -> new LightBandBlock("bare_blue_light_band", 6, 1, p), BuildingBlocks::line);
     public static final DeferredBlock<LightBandBlock> WIDE_BLUE_LIGHT_BAND = add("wide_blue_light_band", p -> new LightBandBlock("wide_blue_light_band", 8, 1, p), BuildingBlocks::line);
     public static final DeferredBlock<LightBandBlock.Half> BLUE_LIGHT_BAND_HALF = add("blue_light_band_half", LightBandBlock.Half::new, BuildingBlocks::line);
     public static final DeferredBlock<Fitting.Spire> CRYSTAL_SPIRE = add("crystal_spire", Fitting.Spire::new, () -> ceramic().noOcclusion().lightLevel(s -> s.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0));
@@ -185,6 +186,9 @@ public final class BuildingBlocks {
         add("cut_crystal", Fitting.CutCrystal::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> 6));
     public static final DeferredBlock<Fitting.Blade> CRYSTAL_BLADE =
         add("crystal_blade", Fitting.Blade::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> s.getValue(Fitting.Blade.PART).light));
+    public static final DeferredBlock<Fitting.RoundRim> ROUND_RIM = add("round_rim", Fitting.RoundRim::new, () -> ceramic().noOcclusion());
+    public static final DeferredBlock<Fitting.RoundSteps> ROUND_STEPS = add("round_steps", Fitting.RoundSteps::new, () -> ceramic().noOcclusion());
+    public static final DeferredBlock<Fitting.RoundFoot> ROUND_FOOT = add("round_foot", Fitting.RoundFoot::new, () -> ceramic().noOcclusion());
     public static final DeferredBlock<Fitting.Barrel> CERAMIC_BARREL = add("ceramic_barrel", Fitting.Barrel::new, () -> ceramic().noOcclusion());
     public static final DeferredBlock<Fitting.Hinge> PETAL_HINGE = add("petal_hinge", Fitting.Hinge::new, () -> gold().noOcclusion());
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
