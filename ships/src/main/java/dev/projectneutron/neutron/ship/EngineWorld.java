@@ -554,6 +554,8 @@ public final class EngineWorld implements AutoCloseable {
 
         /**
          * She shall not go faster than that along a level direction in the world, whoever steers and whatever is asked.
+         * Her thrusters see to it as well as they can, so she may be a little over it, or far over while she still brakes.
+         * It takes the place of no other check: where the ground is not known, {@link Waits} holds her.
          *
          * @param most m/s, not below 0
          */
