@@ -1,9 +1,13 @@
 package dev.projectneutron.neutron.block;
 
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.sounds.SoundEvents;
@@ -24,6 +28,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
@@ -291,6 +296,180 @@ public abstract class Fitting extends Block implements SimpleWaterloggedBlock {
                 case LEFT_RIGHT -> toward(state, 4 - eighths(state));
                 case FRONT_BACK -> toward(state, -eighths(state));
             };
+        }
+    }
+
+    /**
+     * A block of something round whose middle is a corner of blocks: the rim of a lake, a low island, the foot of a crystal. Its pieces go from due east of the middle to the
+     * diagonal; turned and mirrored they make the whole circle. It lies on the course over the water and reaches down into it. A new piece beside another goes on round the
+     * same middle. `block_meshes.round_piece` draws them.
+     */
+    public abstract static class Round extends Fitting {
+        public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
+        public static final BooleanProperty MIRRORED = BooleanProperty.create("mirrored");
+        private static final int FINE = 4;           // squares along each side of a block
+        private static final double SKIN = 1;        // pixels; floor over the water is drawn level with the floor beside it, but a body needs something to stand on
+        private final Map<BlockState, VoxelShape> shapes;
+
+        /** What lies less than so many blocks from the middle: open water, or something on which one stands so many pixels over the floor. */
+        record Band(double until, boolean water, double top) {}
+
+        static final class Circle {
+            private final List<Band> bands;
+            private final List<Spot> spots = new ArrayList<>();
+            private final IntegerProperty piece;
+
+            Circle(Band... bands) {
+                this.bands = List.of(bands);
+                int reach = (int) bands[bands.length - 2].until + 1;
+                for (int south = 0; south < reach; south++) {
+                    for (int east = reach - 1; east >= south; east--) {
+                        Spot spot = new Spot(east, south);
+                        Set<Band> seen = IntStream.range(0, FINE * FINE).mapToObj(i -> at(spot, i % FINE, i / FINE)).collect(Collectors.toSet());
+                        double top = seen.iterator().next().top;
+                        if (seen.size() > 1 || top > 0 && top < 16) {
+                            spots.add(spot);
+                        }
+                    }
+                }
+                piece = IntegerProperty.create("piece", 0, spots.size() - 1);
+            }
+
+            private Band at(Spot spot, int column, int row) {
+                double far = Math.hypot(spot.east + (column + 0.5) / FINE, spot.south + (row + 0.5) / FINE);
+                return bands.stream().filter(band -> far < band.until).findFirst().orElseThrow();
+            }
+
+            private VoxelShape shape(Spot spot) {
+                boolean wet = IntStream.range(0, FINE * FINE).anyMatch(i -> at(spot, i % FINE, i / FINE).water);
+                VoxelShape shape = Shapes.empty();
+                double size = 16.0 / FINE;
+                for (int row = 0; row < FINE; row++) {
+                    for (int from = 0, to; from < FINE; from = to) {
+                        Band band = at(spot, from, row);
+                        for (to = from + 1; to < FINE && at(spot, to, row) == band; ) {
+                            to++;
+                        }
+                        if (!band.water && (wet || band.top > 0)) {
+                            shape = Shapes.or(shape, box(from * size, 0, row * size, to * size, Math.max(SKIN, band.top), (row + 1) * size));
+                        }
+                    }
+                }
+                return shape.optimize();
+            }
+        }
+
+        /** Blocks east and south of the middle. */
+        private record Spot(int east, int south) {
+            private Spot turned() {
+                return new Spot(-south - 1, east);
+            }
+        }
+
+        Round(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH).setValue(MIRRORED, false).setValue(part(), 0));
+            shapes = getShapeForEachState(state -> circle().shape(spot(state)));
+        }
+
+        /** The game asks for it before the fields of a block are set. */
+        abstract Circle circle();
+
+        @Override
+        public final IntegerProperty part() {
+            return circle().piece;
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            super.createBlockStateDefinition(builder);
+            builder.add(FACING, MIRRORED, part());
+        }
+
+        /** Where a piece lies from the middle. */
+        private Spot spot(BlockState state) {
+            List<Spot> spots = circle().spots;
+            Spot spot = spots.get(state.getValue(part()));
+            spot = state.getValue(MIRRORED) ? new Spot(-spot.east - 1, spot.south) : spot;
+            for (Direction way = Direction.NORTH; way != state.getValue(FACING); way = way.getClockWise()) {
+                spot = spot.turned();
+            }
+            return spot;
+        }
+
+        /** The piece beside another goes on with its circle, if the circle passes there; any other begins a new one round a middle in front of the player. */
+        @Override
+        protected BlockState placed(BlockPlaceContext context) {
+            BlockPos pos = context.getClickedPos();
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                BlockState beside = SubLevelAdapter.getNeighborState(context.getLevel(), pos, pos.relative(side));
+                if (beside.is(this)) {
+                    Spot spot = spot(beside), here = new Spot(spot.east - side.getStepX(), spot.south - side.getStepZ());
+                    for (BlockState state : stateDefinition.getPossibleStates()) {
+                        if (!state.getValue(WATERLOGGED) && spot(state).equals(here)) {
+                            return state;
+                        }
+                    }
+                }
+            }
+            return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getClockWise());
+        }
+
+        @Override
+        protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+            return shapes.get(state);
+        }
+
+        @Override
+        protected BlockState rotate(BlockState state, Rotation rotation) {
+            return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
+        }
+
+        @Override
+        protected BlockState mirror(BlockState state, Mirror mirror) {
+            return mirror == Mirror.NONE ? state : state.setValue(FACING, mirror.mirror(state.getValue(FACING))).cycle(MIRRORED);
+        }
+    }
+
+    /** Thin line of gold round a lake of 22 blocks, with the floor behind it. */
+    public static final class RoundRim extends Round {
+        private static final Circle CIRCLE = new Circle(new Band(11, true, 0), new Band(11.36, false, 1), new Band(99, false, 0));
+
+        RoundRim(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        Circle circle() {
+            return CIRCLE;
+        }
+    }
+
+    /** Four low steps round an island of nine blocks; its top is one block over the floor. */
+    public static final class RoundSteps extends Round {
+        private static final Circle CIRCLE = new Circle(new Band(2.95, false, 16), new Band(3.45, false, 11), new Band(3.95, false, 6), new Band(4.45, false, 1), new Band(99, true, 0));
+
+        RoundSteps(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        Circle circle() {
+            return CIRCLE;
+        }
+    }
+
+    /** A quarter of the flat stone in the water on which a crystal stands. */
+    public static final class RoundFoot extends Round {
+        private static final Circle CIRCLE = new Circle(new Band(0.8, false, 2), new Band(1.25, false, 1), new Band(99, true, 0));
+
+        RoundFoot(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        Circle circle() {
+            return CIRCLE;
         }
     }
 

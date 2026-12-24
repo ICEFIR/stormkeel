@@ -351,6 +351,7 @@ class BuildingBlocks(unittest.TestCase):
     def test_fittings_are_closed_solids_within_their_block(self) -> None:
         """Every edge of every solid is walked once each way, so no face is missing or inside out."""
         for name, parts in bb.block_meshes.FITTINGS.items():
+            low = bb.block_meshes.DIP if name in bb.block_meshes.ROUND else 0   # they go down into the water
             for part, mesh in parts.items():
                 for i, solid in enumerate(mesh.solids):
                     with self.subTest(name, part=part, solid=i):
@@ -364,7 +365,7 @@ class BuildingBlocks(unittest.TestCase):
                                 size += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
                         self.assertTrue(all(n == 1 and edges.get((b, a)) == 1 for (a, b), n in edges.items()))
                         self.assertGreater(size, 0)
-                        self.assertTrue(all(-8 <= x <= 8 and 0 <= y <= 16 and -8 <= z <= 8 for face in solid for x, y, z in face.corners))
+                        self.assertTrue(all(-8 <= x <= 8 and low <= y <= 16 and -8 <= z <= 8 for face in solid for x, y, z in face.corners))
 
     def test_the_gun_shell_is_light_along_every_outer_edge(self) -> None:
         """The last column of its textures is the light one, so on each side face it must lie where the face ends away from the axis; and four quarters are one round body."""
