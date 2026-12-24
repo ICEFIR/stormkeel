@@ -16,6 +16,8 @@
     "neutron:dark_iron_stairs",
     "neutron:dark_bronze_stairs",
     "neutron:pearl_tiles_stairs",
+    "neutron:hewn_stone_stairs",
+    "neutron:dark_hewn_stone_stairs",
     "neutron:court_ivory_stairs"
   ]
 }

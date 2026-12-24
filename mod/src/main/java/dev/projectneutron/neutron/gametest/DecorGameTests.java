@@ -209,7 +209,7 @@ public final class DecorGameTests {
     @GameTest(template = "empty", batch = "decor_ship", timeoutTicks = 600)
     public static void flowersStayAboardAShip(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = SubLevelGameTests.dock(helper);
         BlockState iron = Blocks.IRON_BLOCK.defaultBlockState();
         List<BlockPos> ground = BlockPos.betweenClosedStream(dock.offset(-10, -3, -10), dock.offset(14, -3, 12)).map(BlockPos::immutable).toList();
         ground.forEach(p -> level.setBlockAndUpdate(p, iron));

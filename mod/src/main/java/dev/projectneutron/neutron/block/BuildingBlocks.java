@@ -17,9 +17,11 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DirectionalBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.Rotation;
@@ -143,6 +145,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<HeavyChainBlock> STUDDED_STEEL_CHAIN = add("studded_steel_chain", p -> new HeavyChainBlock(9, p), () -> metal(MapColor.COLOR_GRAY, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
     public static final DeferredBlock<HeavyChainBlock> PEARL_CHAIN = add("pearl_chain", p -> new HeavyChainBlock(5, p), () -> metal(MapColor.QUARTZ, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
     public static final DeferredBlock<HeavyChainBlock> CRYSTAL_CHAIN = add("crystal_chain", p -> new HeavyChainBlock(4, p), () -> metal(MapColor.COLOR_LIGHT_BLUE, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    /** The game's lantern in brass, with glass as amber as the windows of the humans. */
+    public static final DeferredBlock<LanternBlock> BRASS_LANTERN = add("brass_lantern", LanternBlock::new, () -> Properties.ofFullCopy(Blocks.LANTERN));
     /** Ladders are the game's own of another make: its shape, its hold on the wall and its water are the same, and they break by hand as it does. */
     public static final DeferredBlock<LadderBlock> DARK_IRON_LADDER =
         add("dark_iron_ladder", LadderBlock::new, () -> ladder(MapColor.METAL, SoundType.NETHERITE_BLOCK));
@@ -248,6 +252,13 @@ public final class BuildingBlocks {
         add("fishing_net", FishingNetBlock::new, () -> Properties.of().mapColor(MapColor.WOOD).strength(0.3f).sound(SoundType.WOOL).noCollission().noOcclusion().ignitedByLava());
 
     static {
+        add("clearglass_upright_diagonal", UprightPaneBlock::new, () -> glass(MapColor.NONE));
+        for (String stone : List.of("hewn_stone", "dark_hewn_stone")) {
+            stairsAndSlab(block(stone, BuildingBlocks::holdstone), BuildingBlocks::holdstone);
+            add(stone + "_upright_slab", UprightSlabBlock::new, BuildingBlocks::holdstone);
+            add(stone + "_slope", EvenSlopeBlock::new, BuildingBlocks::holdstone);
+            add(stone + "_wedge", WedgeBlock::new, BuildingBlocks::holdstone);
+        }
         for (String metal : GUN_METALS) {
             Supplier<Properties> properties = metal.endsWith("iron") ? BuildingBlocks::iron : BuildingBlocks::bronze;
             DeferredBlock<Block> plate = block(metal, properties);
@@ -255,6 +266,7 @@ public final class BuildingBlocks {
             if (metal.startsWith("dark")) {
                 stairsAndSlab(plate, properties);
                 add(metal + "_upright_slab", UprightSlabBlock::new, properties);
+                add(metal + "_wedge", WedgeBlock::new, properties);
             } else if (metal.equals("worn_iron")) {
                 add(metal + "_slab", SlabBlock::new, properties);
             }

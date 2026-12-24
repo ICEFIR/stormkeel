@@ -442,9 +442,10 @@ def water_files() -> dict[str, bytes]:
 
 def wide_pictures() -> dict[str, Any]:
     """Pictures that cover many blocks, of which each block shows its part, by texture name."""
+    import hewn_stone
     import pearl_tile
     import plate_metals
-    return {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles(), "court_ivory": pearl_tile.ivory(), "pale_ivory": pearl_tile.ivory(stone=pearl_tile.PALE, veins=pearl_tile.FAINT)} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS}
+    return {stone: hewn_stone.picture(stone) for stone in hewn_stone.TONES} | {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles(), "court_ivory": pearl_tile.ivory(), "pale_ivory": pearl_tile.ivory(stone=pearl_tile.PALE, veins=pearl_tile.FAINT)} | {metal: plate_metals.picture(metal) for metal in plate_metals.METALS}
 
 
 def texts() -> dict[str, str]:
@@ -461,9 +462,11 @@ FORGE_WINDOWS = {"heat_glass": 8, "heat_glass_frame": 2, "heat_glass_floor": 1, 
 def metal_pictures() -> dict[str, Any]:
     """The rims of the forged metals, their single plates, and the glass and iron of the forge windows, by texture name."""
     import heat_glass
+    import hewn_stone
     import plate_metals
     import plate_rims
-    return {name: plate_rims.sheet(plate_metals.ink(name.removesuffix("_rim"))) for name in RIMS} | {name: plate_metals.tile(name.removesuffix("_tile")) for name in SINGLE} | heat_glass.pictures()
+    ink = lambda name: (hewn_stone if name in hewn_stone.TONES else plate_metals).ink(name)
+    return {name: plate_rims.sheet(ink(name.removesuffix("_rim"))) for name in RIMS} | {name: plate_metals.tile(name.removesuffix("_tile")) for name in SINGLE} | heat_glass.pictures()
 
 
 def blocks_across(name: str) -> tuple[int, int]:
