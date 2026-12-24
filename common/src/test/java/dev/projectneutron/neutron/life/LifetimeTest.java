@@ -384,4 +384,21 @@ class LifetimeTest {
         assertNull(closed.get("b"));
         assertEquals(6, freed.getLast());
     }
+
+    @Test
+    void whatIsHeldIsLetGoWithTheLifetime() {
+        Lifetime[] world = {new Lifetime("world", 8, null)};
+        Held<Object> held = new Held<>(() -> world[0], "held");
+        held.set("first");
+        held.set("second");
+        assertEquals("second", held.get());
+        assertEquals(1, world[0].left().size(), "it is one thing, however often it changes");
+        world[0].close();
+        assertNull(held.get());
+        world[0] = new Lifetime("next world", 8, null);
+        held.set("third");
+        held.clear();
+        assertNull(held.get());
+        assertEquals(List.of(), world[0].left());
+    }
 }

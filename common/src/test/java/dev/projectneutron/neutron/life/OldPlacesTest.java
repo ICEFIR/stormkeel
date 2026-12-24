@@ -24,7 +24,7 @@ class OldPlacesTest {
      * So many are left, and a sum over their lines, so that none can be put in the place of another unseen. Whoever moves one lowers the number.
      * To raise it, or to change the sum while the number stays, a reviewer has to agree, and to say so in the record of the review.
      */
-    private static final Map<String, String> LEFT = Map.of("common", "103 things, sum 898c6138", "mod", "101 things, sum 244974f7", "ships", "78 things, sum 9b7ebd3f");
+    private static final Map<String, String> LEFT = Map.of("common", "99 things, sum a76cb389", "mod", "94 things, sum 585261e6", "ships", "78 things, sum 9b7ebd3f");
     /** The mod whose classes these are. The common ones are compiled into both. */
     private static final String HERE = System.getProperty("neutron.life.module", "mod");
 

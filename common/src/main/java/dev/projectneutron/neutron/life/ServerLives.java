@@ -23,13 +23,14 @@ public final class ServerLives {
     private static final int MOST_DIMENSIONS = 1024;
     private static final int MOST_SHIPS = 1 << 16;
     private static final int OWNERS = 4096;
+    private static final int MOST_THINGS = 256;
 
     private record Ship(long id, Lifetime life) {}
 
-    private record Dimension(ServerLevel level, Lifetime life, LimitedMap<Long, Ship> ships) {
+    private record Dimension(ServerLevel level, Lifetime life, LimitedMap<Long, Ship> ships, LimitedMap<PerLevel<?>, Object> things) {
         static Dimension of(Lifetime server, ServerLevel level) {
             Lifetime life = server.within(level.dimension().location().toString(), OWNERS + MOST_SHIPS);
-            return new Dimension(level, life, new LimitedMap<>(life, MOST_SHIPS, Full.refuseNew(), ship -> ship.life.close()));
+            return new Dimension(level, life, new LimitedMap<>(life, MOST_SHIPS, Full.refuseNew(), ship -> ship.life.close()), new LimitedMap<>(life, MOST_THINGS, Full.refuseNew()));
         }
     }
 
@@ -64,6 +65,18 @@ public final class ServerLives {
     /** From now until this dimension is unloaded. */
     public static Lifetime of(ServerLevel level) {
         return dimension(level).life;
+    }
+
+    /** What {@link PerLevel#get} gives. */
+    @SuppressWarnings("unchecked") // only what it made itself is put there
+    static <T> T of(ServerLevel level, PerLevel<T> what) {
+        Dimension dimension = dimension(level);
+        Object known = dimension.things.get(what);
+        if (known == null) {
+            known = what.make.apply(dimension.life);
+            dimension.things.put(what, known);
+        }
+        return (T) known;
     }
 
     /** From now until {@link #endShip}. */

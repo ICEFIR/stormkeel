@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.life.Alone;
 import dev.projectneutron.neutron.module.WingBody.Space;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -394,7 +395,7 @@ class WingsAtRandomTest {
     private static final class World extends Site {
         final List<String> done = new ArrayList<>();
         private final Random random, asks;
-        private final BodyWork work = new BodyWork();
+        private final BodyWork work = new BodyWork(Alone.life());
         private final Map<BlockPos, Fills> bodies = new HashMap<>();
         private final Map<BlockPos, BlockState> states = new HashMap<>();   // of bodies and feet
         private final Map<BlockPos, Wing> feet = new LinkedHashMap<>();

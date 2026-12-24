@@ -1,16 +1,17 @@
 package dev.projectneutron.neutron.module;
 
-import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Queue;
-import java.util.WeakHashMap;
+import dev.projectneutron.neutron.life.Full;
+import dev.projectneutron.neutron.life.Lifetime;
+import dev.projectneutron.neutron.life.LimitedMap;
+import dev.projectneutron.neutron.life.PerLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * How many spaces the modules of a level may change in one tick, all together, so that no size and no number of modules makes the game
@@ -29,23 +30,32 @@ public final class BodyWork {
     private static final int LOOKS = 512;   // a tick, at spaces that may well be right
     static final int LATER = 40;            // ticks until a body is looked at that was just placed, copied or loaded
 
-    private static final Map<ServerLevel, BodyWork> LEVELS = new WeakHashMap<>();
+    /** Far more than are ever built. A module that finds no place asks again in the next tick. */
+    private static final int MOST_ASK = 1 << 16;
+    /** A body that finds no place in the line is looked at when its chunk is loaded again. */
+    private static final int MOST_LOOKS = 1 << 18;
 
-    private record Ask(int spaces, boolean moving) {}
+    private static final PerLevel<BodyWork> LEVELS = new PerLevel<>(BodyWork::new);
 
-    private record Look(BlockPos at, long when) {}
+    /** @param since when it first asked or was last served; @param last the tick in which it asked last */
+    private record Ask(BlockPos foot, int spaces, boolean moving, long since, long last) {}
 
     private long tick = Long.MIN_VALUE;
-    private Map<BlockPos, Ask> asked = new LinkedHashMap<>();
+    private final LimitedMap<BlockPos, Ask> asked;
     private Map<BlockPos, Integer> granted = Map.of();
-    private final Map<BlockPos, Long> waiting = new HashMap<>();   // since when: they first asked, or were served last
-    private final Queue<BlockPos> soon = new ArrayDeque<>();
-    private final Queue<Look> later = new ArrayDeque<>();
+    private final LimitedMap<BlockPos, BlockPos> soon;    // each space once, in the order in which they came
+    private final LimitedMap<BlockPos, Long> later;       // when it is due, those due first in front
     private int left;
     private int debt;
 
+    BodyWork(Lifetime life) {
+        asked = new LimitedMap<>(life, MOST_ASK, Full.refuseNew());
+        soon = new LimitedMap<>(life, MOST_LOOKS, Full.refuseNew());
+        later = new LimitedMap<>(life, MOST_LOOKS, Full.refuseNew());
+    }
+
     static BodyWork of(ServerLevel level) {
-        return LEVELS.computeIfAbsent(level, k -> new BodyWork());
+        return LEVELS.get(level);
     }
 
     public static void onLevelTick(LevelTickEvent.Post event) {
@@ -58,8 +68,8 @@ public final class BodyWork {
     int turn(long now, BlockPos foot, int spaces, boolean moving) {
         begin(now);
         if (spaces > 0) {
-            asked.put(foot, new Ask(spaces, moving));
-            waiting.putIfAbsent(foot, now);
+            Ask before = asked.get(foot);
+            asked.put(foot, new Ask(foot, spaces, moving, before == null ? now : before.since, now));
         }
         return granted.getOrDefault(foot, 0);
     }
@@ -76,41 +86,42 @@ public final class BodyWork {
 
     /** Its owner is gone. */
     void lookSoon(BlockPos space) {
-        soon.add(space);
+        soon.put(space, space);
     }
 
+    /** Once, however often it is asked for: a body that comes and goes with its chunk must not be looked at more and more. */
     void lookLater(BlockPos space, long now) {
-        later.add(new Look(space, now + LATER));
+        soon.remove(space); // it has just come, and its owner may need as long
+        later.remove(space); // to the end of the line, as it is due last
+        later.put(space, now + LATER);
     }
 
     private void begin(long now) {
         if (now == tick) {
             return;
         }
-        List<BlockPos> order = asked.keySet().stream().sorted(Comparator.comparing(waiting::get)).toList();
+        asked.removeIf(ask -> ask.last != tick);
+        List<Ask> order = asked.view().values().stream().sorted(Comparator.comparingLong(Ask::since)).toList();
         Map<BlockPos, Integer> next = new HashMap<>();
         int paid = Math.min(debt, A_TICK - 2 * SHARE);
         debt -= paid;
         left = A_TICK - paid;
-        int free = now == tick + 1 ? left - Math.min(SHARE, soon.size()) : 0;   // what was asked longer ago no longer counts
+        int free = now == tick + 1 ? left - (due(now) != null ? SHARE : Math.min(SHARE, soon.size())) : 0;   // what was asked longer ago no longer counts
         int first = Math.min(free, SHARE);
         for (boolean onlyMoving : new boolean[] {true, false}) {
             int pool = onlyMoving ? first : free;
-            for (BlockPos foot : order) {
-                Ask ask = asked.get(foot);
-                int part = onlyMoving && !ask.moving() ? 0 : Math.min(pool, ask.spaces() - next.getOrDefault(foot, 0));
+            for (Ask ask : order) {
+                int part = onlyMoving && !ask.moving() ? 0 : Math.min(pool, ask.spaces() - next.getOrDefault(ask.foot, 0));
                 if (part > 0) {
-                    next.merge(foot, part, Integer::sum);
-                    waiting.put(foot, now);
+                    next.merge(ask.foot, part, Integer::sum);
+                    asked.put(ask.foot, new Ask(ask.foot, ask.spaces, ask.moving, now, ask.last));
                     pool -= part;
                     free -= part;
                     left -= part;
                 }
             }
         }
-        waiting.keySet().retainAll(asked.keySet());
         granted = next;
-        asked = new LinkedHashMap<>();
         tick = now;
     }
 
@@ -118,11 +129,13 @@ public final class BodyWork {
     void look(Site site) {
         long now = site.time();
         begin(now);
-        while (!later.isEmpty() && later.peek().when() <= now) {
-            soon.add(later.poll().at());
-        }
-        for (int i = 0; i < LOOKS && left > 0 && !soon.isEmpty(); i++) {
-            BlockPos space = soon.poll();
+        // Both lines take turns, so neither waits for ever behind the other, however long that is and however many keep coming.
+        for (int i = 0; i < LOOKS && left > 0; i++) {
+            BlockPos due = due(now), space = due != null && (i % 2 == 0 || soon.size() == 0) ? due : first(soon);
+            if (space == null) {
+                break;
+            }
+            (space == due ? later : soon).remove(space);
             switch (site.check(space)) {
                 case CHANGED -> {
                     left--;
@@ -132,5 +145,14 @@ public final class BodyWork {
                 case RIGHT -> {}
             }
         }
+    }
+
+    private @Nullable BlockPos due(long now) {
+        BlockPos next = first(later);
+        return next != null && later.get(next) <= now ? next : null;
+    }
+
+    private static @Nullable BlockPos first(LimitedMap<BlockPos, ?> of) {
+        return of.size() == 0 ? null : of.view().keySet().iterator().next();
     }
 }

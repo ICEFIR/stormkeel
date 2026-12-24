@@ -40,17 +40,7 @@ SolidMesh.format -> static VertexFormat
 SolidMesh.new -> VertexBuffer.new
 SolidMesh.static -> ByteBufferBuilder.new x2
 
-[6 checks of module bodies] The same check can be asked for again and again (audit, A1).
-BodyWork.LEVELS -> static Map
-BodyWork.asked -> growing Map
-BodyWork.later -> growing Queue
-BodyWork.soon -> growing Queue
-BodyWork.waiting -> growing Map
-
-[7 numbers of ships] Ships can be told faster than they are forgotten (audit, A2).
-SubLevelAdapter.CLIENT_SHIP_IDS -> static Map
-
-[8 sounds] Loops are ended by hand; a muted one keeps the last world (audit, B2).
+[8 sounds] Loops are ended by hand when the player leaves.
 LavaFields$Field.audible -> growing FloatArrayList
 LavaFields$Field.before -> growing IntSet
 LavaFields$Lava.field -> growing Long2IntOpenHashMap
@@ -62,7 +52,6 @@ LavaFields$Look.open -> growing IntArrayFIFOQueue
 LavaFields$Look.spots -> growing IntArrayList
 LavaFields$Look.states -> growing List
 LavaSound.LOOPS -> static Map
-LavaSound.heardIn -> static Level
 LavaSound.onClientTick -> LavaSound$Voice.new x2
 
 [9 tables of machines] Read from files, and those of the server stay after it has stopped (audit, B4). Their builder moves them.
@@ -78,7 +67,7 @@ StillModels$Lie.spotOf -> growing Map
 StillModels.LIES -> static Map
 StillModels.all -> static Map
 
-[10 what the player holds] Cleared by hand when they leave; a manned gun may keep the last world (audit, B3).
+[10 what the player holds] Cleared by hand when they leave.
 PlateClicks.from -> static PlateSpan$Snap
 PlateClicks.pending -> static PlateSpan$Snap
 PlateClicks.start -> static PlateClicks$Start

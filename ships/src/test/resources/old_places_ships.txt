@@ -30,7 +30,7 @@ Slipway.laid -> growing Set
 Slipway.new -> Executors.newSingleThreadExecutor
 Slipway.new -> Thread.new
 
-[10 what the player holds] Cleared by hand when they leave; a manned gun may keep the last world (audit, B3).
+[10 what the player holds] Cleared by hand when they leave.
 ClientFrame.current -> static ClientShip
 ClientShips.miningOn -> static ClientShip
 ClientShips.target -> static ClientShips$Target

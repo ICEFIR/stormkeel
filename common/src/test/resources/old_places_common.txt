@@ -22,15 +22,8 @@ NativeSimBridge.new -> ByteBuffer.allocateDirect x5
 NativeSimBridge.new -> NativeSimBridge.nativeCreateWorld
 NeutronSimManager.newBridge -> NativeSimBridge.new
 
-[7 numbers of ships] Ships can be told faster than they are forgotten (audit, A2).
-PlayerSyncState.knownShips -> growing Set
-
-[8 sounds] Loops are ended by hand; a muted one keeps the last world (audit, B2).
+[8 sounds] Loops are ended by hand when the player leaves.
 MuzzleBlast.sound -> SimpleSoundInstance.new
-
-[10 what the player holds] Cleared by hand when they leave; a manned gun may keep the last world (audit, B3).
-DeckGunBlockEntity.MANNED -> static Map
-DeckGunBlockEntity.mine -> static DeckGunBlockEntity
 
 [11 lists for the eye] Emptied by whoever draws them next, without a limit until then (audit, C).
 CameraShake.COMING -> static List
@@ -76,7 +69,6 @@ NearShields.all -> growing List
 NeutronSimManager.alsoTold -> growing List
 NeutronSimManager.lastTickEvents -> growing List
 NeutronSimManager.playerLastInteractTick -> growing Map
-NeutronSimManager.playerSync -> growing Map
 NeutronSimManager.soundsToPlay -> growing Map
 NeutronSimManager.tickAudioStaging -> growing List
 NeutronSimManager.tickVfxStaging -> growing List
