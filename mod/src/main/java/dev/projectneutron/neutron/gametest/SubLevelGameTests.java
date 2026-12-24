@@ -94,10 +94,17 @@ public final class SubLevelGameTests {
 
     private SubLevelGameTests() {}
 
+    /** High above the test's room, with land that runs around it for a ship that drifts. */
+    static BlockPos dock(GameTestHelper helper) {
+        BlockPos at = helper.absolutePos(new BlockPos(0, 40, 0));
+        Awake.land(helper, at, 16);
+        return at;
+    }
+
     @GameTest(template = "empty", batch = "sable_flight")
     public static void adapterFollowsMovingSubLevel(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         List<BlockState> row = shipRow();
         ServerSubLevel ship = assembleShip(level, dock, row);
         BlockPos plotOrigin = ship.getPlot().getCenterBlock();
@@ -169,7 +176,7 @@ public final class SubLevelGameTests {
     @GameTest(template = "empty", batch = "sable_poses")
     public static void posesAndBoundsFollowAFlyingShip(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         ServerSubLevel ship = assembleShip(level, dock, Collections.nCopies(12, Blocks.IRON_BLOCK.defaultBlockState()));
         BlockPos plotOrigin = ship.getPlot().getCenterBlock();
         long id = SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId();
@@ -207,7 +214,7 @@ public final class SubLevelGameTests {
     @GameTest(template = "empty", batch = "sable_removal")
     public static void removedShipsReleaseTheirShields(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         int before = NeutronSimManager.getInstance().trackedShieldCount();
 
@@ -230,7 +237,7 @@ public final class SubLevelGameTests {
     @GameTest(template = "empty", batch = "sable_same_tick")
     public static void plotReuseInOneTickKeepsShipsApart(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         int before = NeutronSimManager.getInstance().trackedShieldCount();
         ServerSubLevel first = assembleShip(level, dock, shipRow());
@@ -279,7 +286,7 @@ public final class SubLevelGameTests {
     @GameTest(template = "empty", batch = "sable_sync", timeoutTicks = 200)
     public static void playersLearnOnlyTrackedShips(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         NeutronWorldSavedData saved = NeutronWorldSavedData.getOrCreate(level.getServer().overworld());
         List<UUID> strangers = new ArrayList<>();
@@ -333,7 +340,7 @@ public final class SubLevelGameTests {
     @GameTest(template = "empty", batch = "sable_respawn")
     public static void shieldsReturnAfterRespawnFromAnotherDimension(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         level.setBlock(dock, CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), Block.UPDATE_ALL);
         use(helper, level, dock);
         ServerPlayer player = joinWithRecordedPackets(level);
@@ -447,7 +454,7 @@ public final class SubLevelGameTests {
     @GameTest(template = "empty", batch = "sable_settings")
     public static void blockSettingsFollowTheShip(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         List<BlockState> row = List.of(
             NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState(),
@@ -483,7 +490,7 @@ public final class SubLevelGameTests {
     @GameTest(template = "empty", batch = "sable_ids")
     public static void similarUuidsDoNotShareAnId(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         ServerSubLevel first = assembleShip(level, dock, shipRow());
         BlockPos plotOrigin = first.getPlot().getCenterBlock();
@@ -509,7 +516,7 @@ public final class SubLevelGameTests {
     @GameTest(template = "empty", batch = "sable_edge")
     public static void lookupsStopAtThePlotEdge(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         ServerSubLevel ship = assembleShip(level, dock, shipRow());
         ServerSubLevel neighbor = assembleShip(level, dock, shipRow());
@@ -527,7 +534,7 @@ public final class SubLevelGameTests {
     @GameTest(template = "empty", batch = "sable_pictures")
     public static void picturesJoinWithinTheirOwnShipOnly(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         BlockState window = BuildingBlocks.CRYSTAL_WINDOW.get().defaultBlockState().setValue(CrystalWindowBlock.FACING, Direction.SOUTH);
         List<BlockState> row = List.of(window, window);
@@ -564,7 +571,7 @@ public final class SubLevelGameTests {
     @GameTest(template = "empty", batch = "sable_pictures")
     public static void slopesCarryOnAboardAShip(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         for (Direction facing : Direction.Plane.HORIZONTAL) {
             BlockState lower = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "white_ceramic_steep_slope")).defaultBlockState().setValue(SlopeBlock.FACING, facing);
             ServerSubLevel ship = assembleShip(level, dock, List.of(lower, Blocks.STONE.defaultBlockState()));
@@ -587,7 +594,7 @@ public final class SubLevelGameTests {
     @GameTest(template = "empty", batch = "sable_effects")
     public static void blockEffectsStartAtTheBlock(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = dock(helper);
         List<BlockState> row = List.of(
             CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState(),
             NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState(),

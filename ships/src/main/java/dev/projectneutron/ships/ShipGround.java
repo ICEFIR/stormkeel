@@ -2,6 +2,7 @@ package dev.projectneutron.ships;
 
 import dev.projectneutron.neutron.ship.EngineFault;
 import dev.projectneutron.neutron.ship.EngineWorld;
+import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
@@ -53,6 +54,10 @@ final class ShipGround {
 
     /** Half of the room for single cells is for changes, so that new land never holds them up. The hard cells of any section fit into the rest. */
     private static final int FOR_CHANGES = EngineWorld.MAX_PLAIN / 2;
+    /** Of that half, sections that take one entry may use this much. So a ship in the air never waits for one near bedrock. */
+    private static final int FOR_PLAIN_SECTIONS = 1024;
+    /** Sections that are read cell by cell in a tick at most. Those of plain air cost nothing and do not count. */
+    private static final int READ = 128;
 
     /**
      * What a section holds, one bit for each cell.
@@ -89,8 +94,9 @@ final class ShipGround {
     private final EngineWorld engine;
     /** What was sent. */
     private final Long2ObjectLinkedOpenHashMap<Cells> sent = new Long2ObjectLinkedOpenHashMap<>();
-    /** Sections that some ship needs and that there was no room for, those that have waited longest first. */
-    private final LongLinkedOpenHashSet late = new LongLinkedOpenHashSet();
+    /** Sections that some ship needs and that there was no room for, those that have waited longest first, each with the room that it takes or 0. */
+    private final Long2IntLinkedOpenHashMap late = new Long2IntLinkedOpenHashMap();
+    private int readsLeft;
     /** Chunks that are kept loaded for this. */
     private final LongSet tickets = new LongOpenHashSet();
     /** Cells that have changed and that the engine has not been told of, the oldest first. What is there now is asked when they are told. */
@@ -241,20 +247,12 @@ final class ShipGround {
                 }
             });
         }
+        readsLeft = READ;
         sendLate(wanted);
         boolean all = forget(kept);
         missing.sort((a, b) -> a[1] != b[1] ? Long.compare(a[1], b[1]) : Long.compare(a[0], b[0]));
-        boolean room = true;
-        for (long[] section : missing) {
-            if (sent.containsKey(section[0])) {
-                continue;
-            }
-            Sent now = room ? send(section[0]) : Sent.NO_ROOM;
-            all &= now == Sent.YES;
-            if (now == Sent.NO_ROOM) {
-                room = false; // The nearest come first.
-                late.add(section[0]);
-            }
+        for (long[] section : missing) { // The nearest come first. One that takes much must not hold up those that take little.
+            all &= sent.containsKey(section[0]) || send(section[0]) == Sent.YES;
         }
         return all;
     }
@@ -264,8 +262,8 @@ final class ShipGround {
      * then. So each has its turn, however many others are sent and forgotten in the meantime.
      */
     private void sendLate(LongSet wanted) {
-        late.removeIf(section -> !wanted.contains(section));
-        for (LongIterator all = late.iterator(); all.hasNext();) {
+        late.keySet().removeIf(section -> !wanted.contains(section));
+        for (LongIterator all = late.keySet().iterator(); all.hasNext();) {
             if (send(all.nextLong()) == Sent.YES) {
                 all.remove();
                 return;
@@ -353,14 +351,19 @@ final class ShipGround {
             return Sent.NOT_LOADED;
         }
         int room = engine.plainLeft() - FOR_CHANGES;
-        if (engine.roughLeft() == 0 || room < 1) {
+        boolean air = chunk.getSection(chunk.getSectionIndexFromSectionY(y)).hasOnlyAir();
+        int takes = late.get(section); // 0 if nobody knows, so that counts for nothing.
+        if (room + FOR_PLAIN_SECTIONS < 1 || !air && (takes > 0 && takes > room || engine.roughLeft() == 0 || readsLeft == 0)) {
+            late.putIfAbsent(section, 0);
             return Sent.NO_ROOM;
         }
+        readsLeft -= air ? 0 : 1;
         Cells cells = read(chunk, section);
         int hard = cells.hardCells();
         if (hard == 4096) {
             engine.sendSection(x, y, z, EngineWorld.Ground.HARD);
-        } else if (hard + 1 > room) { // One for the section itself, if it is solid all over.
+        } else if (hard > 0 && hard + 1 > room) { // One for the section itself, if it is solid all over.
+            late.put(section, hard + 1);
             return Sent.NO_ROOM;
         } else {
             engine.sendSection(x, y, z, cells.solid);

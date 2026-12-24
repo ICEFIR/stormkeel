@@ -336,6 +336,38 @@ public final class ShipGroundGameTests {
         helper.succeed();
     }
 
+    /** One ship is at a field of bedrock that takes many ticks to tell. Another one comes later, far away in the air, and must not wait for that. */
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void bedrockElsewhereHoldsNobodyUp(GameTestHelper helper) throws EngineFault {
+        ServerLevel level = helper.getLevel();
+        ChunkPos chunk = new ChunkPos(place(helper, 9));
+        for (int x = chunk.x - 2; x <= chunk.x + 2; x++) {
+            for (int z = chunk.z - 2; z <= chunk.z + 2; z++) {
+                write(level, x, -1, z, Blocks.BEDROCK, true);
+            }
+        }
+        loadLand(helper, Vec3.atCenterOf(chunk.getMiddleBlockPosition(0)).add(300, 0, 0), 64);
+        AABB box = new AABB(chunk.getMinBlockX() + 4, 1, chunk.getMinBlockZ() + 4, chunk.getMinBlockX() + 12, 5, chunk.getMinBlockZ() + 12);
+        ShipGround.Need low = new ShipGround.Need(box, 40);
+        ShipGround.Need high = new ShipGround.Need(box.move(300, 100, 0), 40);
+        try (EngineWorld engine = EngineWorld.open(1, level.getMinSection(), level.getMaxSection(), true)) {
+            ShipGround ground = new ShipGround(level, engine);
+            int[] known = {0, 0};
+            int comes = 4; // By then the bedrock takes all the room of each tick.
+            for (int tick = 1; tick <= 60 && (known[0] == 0 || known[1] == 0); tick++) {
+                ground.tell(tick < comes ? List.of(low) : List.of(low, high));
+                engine.tick();
+                known[0] = known[0] == 0 && ground.isKnown(low) ? tick : known[0];
+                known[1] = known[1] == 0 && ground.isKnown(high) ? tick - comes + 1 : known[1];
+            }
+            ground.close();
+            NeutronShips.LOGGER.info("A field of bedrock was told after {} ticks, the air elsewhere after {}", known[0], known[1]);
+            helper.assertTrue(known[0] > 10, "this proves nothing if the bedrock takes no time, but it took " + known[0] + " ticks");
+            helper.assertTrue(known[1] > 0 && known[1] <= 2, "the ship in the air had to wait for " + known[1] + " ticks");
+        }
+        helper.succeed();
+    }
+
     /** Far too fast for iron on bedrock: nothing is left of the ship, in the engine or in the level. */
     @GameTest(template = "empty", timeoutTicks = 400)
     public static void groundCrushesAShipWhole(GameTestHelper helper) {

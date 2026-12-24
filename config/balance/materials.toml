@@ -91,3 +91,19 @@ spall_damping = 0.50
 energy_resist = 0.38
 beam_reflectivity = 0.28
 emp_resist = 0.48
+
+# Worked stone that ships and walls are built of: bricks, tiles and dressed blocks. Wild stone is no armour.
+[[material]]
+id = 7
+key = "dressed_stone"
+name = "Dressed Stone (Holdstone, deepslate and blackstone masonry)"
+mass_kg_m3 = 2700.0
+thickness_mm = 165.0
+kinetic_ac = 28.0 # stops a shell like the crystal-ceramic
+ricochet_angle_deg = 68.0
+overmatch_ratio = 2.2
+explosive_resist = 0.36
+spall_damping = 0.40
+energy_resist = 0.30
+beam_reflectivity = 0.0
+emp_resist = 0.30

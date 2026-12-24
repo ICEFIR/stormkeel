@@ -32,9 +32,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.gametest.framework.GameTestInfo;
-import net.minecraft.gametest.framework.GameTestListener;
-import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
@@ -54,6 +51,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -73,45 +71,16 @@ public final class ModuleGameTests {
     static BlockPos side(GameTestHelper helper) {
         BlockPos at = helper.absolutePos(new BlockPos(2, 40, 2));
         ServerLevel level = helper.getLevel();
-        load(level, at);
+        Awake.land(helper, at, 16);
         clear(level, at, 14);
         whenOver(helper, () -> clear(level, at, 14));
         BlockPos.betweenClosed(at.offset(-4, -2, -12), at.offset(4, 2, -1)).forEach(p -> level.setBlock(p, BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState(), Block.UPDATE_CLIENTS));
         return at;
     }
 
-    /** The test's own chunk may end two blocks away, and beyond it nobody would fall. A chunk only ticks once all within two of it are there, so on a busy machine an arrow would hang in the air. */
-    static void load(ServerLevel level, BlockPos at) {
-        int x = at.getX() >> 4, z = at.getZ() >> 4;
-        for (int i = -3; i <= 3; i++) {
-            for (int k = -3; k <= 3; k++) {
-                if (Math.max(Math.abs(i), Math.abs(k)) == 1 || i == 0 && k == 0) {
-                    level.setChunkForced(x + i, z + k, true);
-                }
-                level.getChunk(x + i, z + k);
-            }
-        }
-    }
-
     /** Once a test has ended, well or not. What it leaves standing would live on beside the next one, and a wing would mend its body into it. */
     static void whenOver(GameTestHelper helper, Runnable then) {
-        helper.testInfo.addListener(new GameTestListener() {
-            @Override
-            public void testStructureLoaded(GameTestInfo test) {}
-
-            @Override
-            public void testPassed(GameTestInfo test, GameTestRunner runner) {
-                then.run();
-            }
-
-            @Override
-            public void testFailed(GameTestInfo test, GameTestRunner runner) {
-                then.run();
-            }
-
-            @Override
-            public void testAddedForRerun(GameTestInfo test, GameTestInfo again, GameTestRunner runner) {}
-        });
+        Awake.whenOver(helper, then);
     }
 
     /** A ship that goes when the test does, if it is still there. */
@@ -739,15 +708,33 @@ public final class ModuleGameTests {
     }
 
     static ServerSubLevel launch(GameTestHelper helper, BlockPos at) {
-        ServerLevel level = helper.getLevel();
-        Set<BlockPos> all = new LinkedHashSet<>();
         BlockPos low = at.offset(-12, -14, -14), high = at.offset(12, 14, 12);
-        BlockPos.betweenClosed(low, high).forEach(p -> {
-            if (!level.getBlockState(p).isAir()) {
-                all.add(p.immutable());
-            }
-        });
-        return ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, at, all, new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
+        return ship(helper, SubLevelAssemblyHelper.assembleBlocks(helper.getLevel(), at, around(helper.getLevel(), at), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
+    }
+
+    /** What a ship made here takes along. */
+    private static Set<BlockPos> around(ServerLevel level, BlockPos at) {
+        return BlockPos.betweenClosedStream(at.offset(-12, -14, -14), at.offset(12, 14, 12)).filter(p -> !level.getBlockState(p).isAir()).map(BlockPos::immutable).collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /** The same for a test in which the ship shall not fall: she lies on a floor of her own from the start. */
+    static ServerSubLevel launchAtRest(GameTestHelper helper, BlockPos at) {
+        BoundingBox box = BoundingBox.encapsulatingPositions(around(helper.getLevel(), at)).orElseThrow();
+        ServerSubLevel ship = launch(helper, at);
+        floorUnder(helper, new BlockPos(box.minX(), box.minY(), box.minZ()), new BlockPos(box.maxX(), box.maxY(), box.maxZ()));
+        return ship;
+    }
+
+    /**
+     * A floor right under a ship that was made of the blocks from `low` to `high`. Without it she comes down on the invisible cages round the places of
+     * all tests. They stand ten blocks apart, and a ship over the first of a row has none to one side: she tips over there, and which test is the first
+     * changes with every new one.
+     */
+    static void floorUnder(GameTestHelper helper, BlockPos low, BlockPos high) {
+        ServerLevel level = helper.getLevel();
+        List<BlockPos> floor = BlockPos.betweenClosedStream(low.offset(-3, -1, -3), new BlockPos(high.getX() + 3, low.getY() - 1, high.getZ() + 3)).map(BlockPos::immutable).filter(p -> level.getBlockState(p).isAir()).toList();
+        whenOver(helper, () -> floor.forEach(p -> level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
+        floor.forEach(p -> level.setBlock(p, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS));
     }
 
     static void nothingLeft(GameTestHelper helper, BlockPos at) {
@@ -959,11 +946,11 @@ public final class ModuleGameTests {
         int x = at.getX() >> 4, z = at.getZ() >> 4;
         ModuleFootEntity[] foot = new ModuleFootEntity[1];
         Map<BlockPos, Map<Part, Fill>> shut = new HashMap<>();
-        level.setChunkForced(x, z, true);
+        Awake.hold(level, x, z, true);
         whenOver(helper, () -> {
             clear(level, at, 14);
             for (int k = -3; k <= 2; k++) {
-                level.setChunkForced(x, z + k, false);
+                Awake.hold(level, x, z + k, false);
             }
         });
         var steps = helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.isPositionEntityTicking(at), "its chunk must tick")).thenExecute(() -> foot[0] = wing(helper, at, 8))
@@ -987,15 +974,15 @@ public final class ModuleGameTests {
                     steps.thenWaitUntil(() -> at(helper, foot[0], 1, what + "open")).thenExecute(() -> power(level, at, false));
                 }
                 steps.thenWaitUntil(() -> helper.assertTrue(foot[0].getUpdateTag(level.registryAccess()).getString("phase").equals(phase.replace(" back", "")), what + "waiting for it")).thenExecute(() -> {
-                    level.setChunkForced(x, beyond, !both);
-                    level.setChunkForced(x, z, false);
+                    Awake.hold(level, x, beyond, !both);
+                    Awake.hold(level, x, z, false);
                 }).thenWaitUntil(() -> {
                     helper.assertTrue(level.getChunkSource().getChunkNow(x, goes) == null, what + "one half must go");
                     helper.assertTrue(both ? foot[0].isRemoved() : level.getChunkSource().getChunkNow(x, stays) != null, what + (both ? "and be unloaded for good" : "and the other stay"));
                 }).thenExecuteAfter(40, () -> {
                     helper.assertTrue(level.getChunkSource().getChunkNow(x, goes) == null && (level.getChunkSource().getChunkNow(x, stays) == null) == both, what + "nobody may load it meanwhile");
-                    level.setChunkForced(x, z, true);
-                    level.setChunkForced(x, beyond, false);
+                    Awake.hold(level, x, z, true);
+                    Awake.hold(level, x, beyond, false);
                 }).thenWaitUntil(() -> helper.assertTrue(level.isPositionEntityTicking(at) && level.isLoaded(at.north(16)), what + "all must be back")).thenExecute(() -> {
                     ModuleFootEntity now = (ModuleFootEntity) level.getBlockEntity(at);
                     helper.assertTrue(both == (now != foot[0]), what + "the foot must be " + (both ? "a new one" : "the same"));

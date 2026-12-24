@@ -1,13 +1,18 @@
 package dev.projectneutron.neutron.crane;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Which shells lie in the field of a crane, and where. They are entries and no bodies: a shell moves only when somebody takes it from the list
@@ -36,6 +41,14 @@ public final class CraneShells {
         this.roundHalf = roundHalf;
     }
 
+    /** The same deck once more, to try something on it. */
+    CraneShells copy() {
+        CraneShells out = new CraneShells(longHalf, roundHalf);
+        out.all.putAll(all);
+        out.next = next;
+        return out;
+    }
+
     public Collection<Shell> all() {
         return Collections.unmodifiableCollection(all.values());
     }
@@ -50,14 +63,23 @@ public final class CraneShells {
         return next < Integer.MAX_VALUE && add(new Shell(next, kind, x, y, z)) ? next++ : 0;
     }
 
+    /** Lays one down that was taken from here before. It keeps its number. False if there is no room for it, and then it is still in the grab. */
+    public boolean lay(Shell shell) {
+        return shell.id < next && !all.containsKey(shell.id) && add(shell);
+    }
+
+    /** A number for a shell that does not lie here; 0 if all are given. */
+    int number() {
+        return next < Integer.MAX_VALUE ? next++ : 0;
+    }
+
     /** Takes it away. Null if it is not there, for example because somebody else was quicker. */
     public Shell take(int id) {
         return all.remove(id);
     }
 
     private boolean add(Shell shell) {
-        if (all.size() >= MOST || shell.kind.isEmpty() || !(Math.abs(shell.x) <= 1000 && Math.abs(shell.y) <= 1000 && Math.abs(shell.z) <= 1000)
-            || all.values().stream().anyMatch(other -> touch(shell, other))) {
+        if (all.size() >= MOST || !sane(shell) || all.values().stream().anyMatch(other -> touch(shell, other))) {
             return false;
         }
         all.put(shell.id, shell);
@@ -80,16 +102,15 @@ public final class CraneShells {
         return most;
     }
 
+    /** These numbers are given already, to shells that hang in a grab or lie in a tray. */
+    void given(Collection<Integer> ids) {
+        ids.forEach(id -> next = Math.max(next, id == Integer.MAX_VALUE ? id : id + 1));
+    }
+
     public CompoundTag save() {
         ListTag list = new ListTag();
         for (Shell shell : all.values()) {
-            CompoundTag tag = new CompoundTag();
-            tag.putInt("id", shell.id);
-            tag.putString("kind", shell.kind);
-            tag.putDouble("x", shell.x);
-            tag.putDouble("y", shell.y);
-            tag.putDouble("z", shell.z);
-            list.add(tag);
+            list.add(write(shell));
         }
         CompoundTag out = new CompoundTag();
         out.put("shells", list);
@@ -97,19 +118,44 @@ public final class CraneShells {
         return out;
     }
 
-    /** Takes what makes sense; of two that lie in one place or have one number the first. */
-    public void load(CompoundTag from) {
+    /**
+     * Takes what makes sense; of two with one number the first. Returns the good ones that find no room, for example because shells of this kind
+     * are longer now than when they were laid down. They are not lost: whoever calls this keeps them.
+     */
+    public List<Shell> load(CompoundTag from) {
         all.clear();
         next = Math.max(1, from.getInt("next"));
+        List<Shell> homeless = new ArrayList<>();
+        Set<Integer> known = new HashSet<>();
         for (Tag one : from.getList("shells", Tag.TAG_COMPOUND)) {
-            CompoundTag tag = (CompoundTag) one;
-            if (!Stream.of("id", "x", "y", "z").allMatch(key -> tag.contains(key, Tag.TAG_ANY_NUMERIC))) {
-                continue;       // read as 0, it would take the place of a real one
-            }
-            Shell shell = new Shell(tag.getInt("id"), tag.getString("kind"), tag.getDouble("x"), tag.getDouble("y"), tag.getDouble("z"));
-            if (shell.id > 0 && shell.id < Integer.MAX_VALUE && !all.containsKey(shell.id) && add(shell)) {
-                next = Math.max(next, shell.id + 1);
+            Shell shell = read((CompoundTag) one);
+            if (shell != null && known.add(shell.id)) {
+                if (!add(shell)) {
+                    homeless.add(shell);
+                }
+                given(List.of(shell.id));
             }
         }
+        return homeless;
+    }
+
+    static CompoundTag write(Shell shell) {
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("id", shell.id);
+        tag.putString("kind", shell.kind);
+        tag.putDouble("x", shell.x);
+        tag.putDouble("y", shell.y);
+        tag.putDouble("z", shell.z);
+        return tag;
+    }
+
+    /** Null if it is damaged. A missing place, read as 0, would take that of a real one. */
+    static @Nullable Shell read(CompoundTag tag) {
+        Shell shell = new Shell(tag.getInt("id"), tag.getString("kind"), tag.getDouble("x"), tag.getDouble("y"), tag.getDouble("z"));
+        return Stream.of("id", "x", "y", "z").allMatch(key -> tag.contains(key, Tag.TAG_ANY_NUMERIC)) && shell.id > 0 && shell.id < Integer.MAX_VALUE && sane(shell) ? shell : null;
+    }
+
+    private static boolean sane(Shell shell) {
+        return !shell.kind.isEmpty() && Math.abs(shell.x) <= 1000 && Math.abs(shell.y) <= 1000 && Math.abs(shell.z) <= 1000;
     }
 }
