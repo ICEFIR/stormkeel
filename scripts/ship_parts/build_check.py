@@ -598,8 +598,8 @@ def whole(m: Matter) -> int:
 
 
 def count(ship: Placed) -> tuple[int, int]:
-    """How many blocks of a ship stand, unseen and planned ones too, and how many move. Whoever asks for her limit asks here."""
-    return len(ship.blocks) + len(ship.stills) + ship.planned, sum(len(m.blocks) for m in ship.moving) + sum(len(m.states) for m in ship.machines)
+    """How many blocks of a ship stand, unseen ones, lights and planned ones too, and how many move. Whoever asks for her limit asks here."""
+    return len(ship.blocks) + len(ship.stills) + len(ship.glow) + ship.planned, sum(len(m.blocks) for m in ship.moving) + sum(len(m.states) for m in ship.machines)
 
 
 def check(ship: Placed) -> Report:
