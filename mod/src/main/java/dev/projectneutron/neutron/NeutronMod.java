@@ -17,6 +17,8 @@ import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.module.BodyWork;
 import dev.projectneutron.neutron.module.Drives;
 import dev.projectneutron.neutron.module.MachineFeet;
+import dev.projectneutron.neutron.module.MachineManners;
+import dev.projectneutron.neutron.module.MachinePeople;
 import dev.projectneutron.neutron.module.Machines;
 import dev.projectneutron.neutron.module.Plates;
 import dev.projectneutron.neutron.net.NeutronNetworking;
@@ -63,6 +65,9 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Turbines.clear());
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(BodyWork::onLevelTick);
+        NeoForge.EVENT_BUS.addListener(MachineManners::onLevelTick);
+        NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTick);
+        NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTicked);
         NeoForge.EVENT_BUS.addListener(StillWater::onFall);
         NeoForge.EVENT_BUS.addListener((AddReloadListenerEvent event) -> {
             Machines.listeners().forEach(event::addListener);
@@ -71,6 +76,7 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(MachineFeet::onChunkUnload);
         NeoForge.EVENT_BUS.addListener(MachineFeet::onServerStopping);
         NeoForge.EVENT_BUS.addListener(MachineFeet::onLevelUnload);
+        NeoForge.EVENT_BUS.addListener(MachinePeople::onLevelUnload);
         NeoForge.EVENT_BUS.addListener(Drives::onLevelUnload);
         NeoForge.EVENT_BUS.addListener((BlockEvent.NeighborNotifyEvent event) -> {
             if (event.getLevel() instanceof ServerLevel level) {

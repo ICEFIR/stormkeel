@@ -116,6 +116,37 @@ class MachineDriveTest {
         assertEquals(stood, wheel(), 1e-6);
     }
 
+    /** The machine is held for somebody while its wheel is not where the loop begins. The drive goes on asking; the wheel stays, and then does what it was about to do. */
+    @Test
+    void whileItIsHeldNothingGoesHome() {
+        for (boolean rests : new boolean[] {true, false}) {
+            run = new MachineRun();
+            assertTrue(run.to(two, "wheel", 80, rests ? 100 : 1, now));
+            until(49, null, 0);
+            double stood = rests ? 80 : 79;     // one tick before it is there, so that a drive which asks for a later moment would take it for resting
+            assertEquals(stood, wheel(), 1e-6);
+            long held = now;
+            for (int k = 0; k < 200; k++) {     // as the server does it: every tick it tries, and is held again
+                now++;
+                run.goOn(now - 1);
+                run.waitAt(now - 1);
+                run.follow(two, "turn", 1, now);
+                run.tick(two, now);
+                assertEquals(stood, wheel(), 1e-6, "held since " + held + ", at " + now);
+                assertTrue(run.clock().idle(), "no loop begins from there");
+            }
+            run.goOn(now);
+            double most = wheel();
+            for (int k = 0; k < 250 && run.clock().idle(); k++) {
+                until(1, "turn", 1);
+                most = Math.max(most, wheel());
+            }
+            assertEquals(80, most, 0.1, "it first ends the way it was on");
+            assertEquals("turn", run.clock().sequence(), "then it goes home, and the loop begins");
+            assertEquals(30, wheel(), 1e-6);
+        }
+    }
+
     @Test
     void whatSomebodyElseStartedIsLeftAlone() {
         assertTrue(run.start(two, "back", now));
