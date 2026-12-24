@@ -125,6 +125,10 @@ public final class BuildingBlocks {
     public static final DeferredBlock<TransparentBlock> CLEARGLASS = add("clearglass", TransparentBlock::new, () -> glass(MapColor.NONE));
     public static final DeferredBlock<HeatGlassBlock> HEAT_GLASS = add("heat_glass", HeatGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9));
     public static final DeferredBlock<HeatGlassBlock> KINDLED_HEAT_GLASS = add("kindled_heat_glass", HeatGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).lightLevel(s -> 10));
+    public static final DeferredBlock<HeatGlassFloorBlock> HEAT_GLASS_FLOOR = add("heat_glass_floor", HeatGlassFloorBlock::new, () -> glass(MapColor.COLOR_BROWN).strength(2, 9));
+    public static final DeferredBlock<HeatGlassLidBlock> HEAT_GLASS_LID = add("heat_glass_lid", HeatGlassLidBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).forceSolidOn());
+    public static final DeferredBlock<HeatGlassRiserBlock> HEAT_GLASS_RISER = add("heat_glass_riser", HeatGlassRiserBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).forceSolidOn());
+    public static final DeferredBlock<HeatGlassPipeBlock> HEAT_GLASS_PIPE = add("heat_glass_pipe", HeatGlassPipeBlock::new, () -> glass(MapColor.COLOR_ORANGE).strength(2, 9).forceSolidOn().lightLevel(s -> s.getValue(HeatGlassPipeBlock.FILLED) ? 15 : 0));
     public static final DeferredBlock<ForgeFrameBlock> FORGE_FRAME = add("forge_frame", ForgeFrameBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
     public static final DeferredBlock<WallSignBlock> CHALK_MARKS = add("chalk_marks", p -> new WallSignBlock(0.5, p), () -> small(SoundType.CALCITE));

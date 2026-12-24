@@ -441,7 +441,8 @@ class BuildingBlocks(unittest.TestCase):
         for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
         pond = {name for name, (module, _) in gen.WATER.items() if module == "still_water"}   # a liquid, not a building block: see test_still_water
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS) | set(gen.FORGE_WINDOWS), used)
+        pool = {name for name, (sheet, _) in gen.LAVA.items() if sheet.startswith("liquid/")}   # another: see test_deep_lava
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) - pool | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS) | set(gen.FORGE_WINDOWS), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""

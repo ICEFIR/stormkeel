@@ -111,6 +111,7 @@ class RoomLight(unittest.TestCase):
             "forge_frame",
             "framed",
             "glimmer",
+            "glass_floor",
             "heat",
             "heat_glass",
             "hoop",

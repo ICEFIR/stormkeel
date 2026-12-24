@@ -57,6 +57,10 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "ladder": (HELD, _FLAT | _DRY),
     "machine_foot": (PARTIAL, _FLAT),
     "fluid": (FLUID, {"level": ("0",)}),
+    "lid": (PARTIAL, {"axis": ("z", "x"), "riser": ("none", *SIDES)} | _ARMS),
+    "riser": (PARTIAL, {"facing": ("north", "east", "south", "west")}),
+    "pipe": (PARTIAL, {"up": _OFF, "down": _OFF, "ring": _OFF, "filled": _OFF}),
+    "deep_lava": (FLUID, {"level": ("0", "1", "6", "8"), "run": tuple(map(str, range(33)))}),   # a source, a gutter, its last block, a fall; the game counts `run` anew
     "still_water": (FLUID, {"axis": ("z", "x"), "look": ("plain", "faint", "glimmer", "bright", "gold")}),   # it would not run out, but a pond without a wall looks like jelly
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
     "line": (HELD, {"down": ("true", "false")} | dict.fromkeys(("up", *SIDES), _OFF) | _DRY),
@@ -86,6 +90,7 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "neutron:gold_trim": {"axis": ("y", "x", "z")},
     "neutron:forge_frame": {"axis": ("z", "x"), "opening": ("up", "down", "left", "right", "up_left", "up_right", "down_left", "down_right"), "plate": ("first", "second")},
     "neutron:heat_glass": {"axis": ("z", "x"), "gleam": ("0", "1", "2", "3")} | dict.fromkeys(("left", "right", "up", "down", "turned"), _OFF),
+    "neutron:heat_glass_floor": {"axis": ("z", "x")} | _ARMS,
     "neutron:holdstone_pillar": {"axis": ("y", "x", "z")},
     "neutron:honeyglass": {"axis": ("y", "x", "z")},
     "neutron:kindled_heat_glass": {"axis": ("z", "x"), "gleam": ("0", "1", "2", "3")} | dict.fromkeys(("left", "right", "up", "down", "turned"), _OFF),
@@ -115,8 +120,10 @@ def family(plain: str) -> str:
         return "fluid"
     if plain not in listed():
         raise KeyError(f"{plain} is not in the material table: enter it in KINDS or LINES of block_grid.py and run `python3 scripts/ship_parts/game_blocks.py`; {ASK}")
-    if plain == "neutron:still_water":
-        return "still_water"
+    if plain.startswith(("neutron:heat_glass_lid", "neutron:heat_glass_riser", "neutron:heat_glass_pipe")):
+        return plain.rpartition("_")[2]
+    if plain in ("neutron:deep_lava", "neutron:still_water"):
+        return plain.removeprefix("neutron:")
     if plain in FURNITURE:
         return "cube" if fills_its_cell(plain) else "thing"
     if plain in _FULL:
@@ -186,6 +193,12 @@ def boxes(state: str) -> list[np.ndarray]:
     turns, arms = SIDES.index(way) if way in SIDES else 0, [(n, s[k]) for n, k in enumerate(SIDES) if s.get(k, "false") not in ("false", "none")]
     if kin == "cube" or "double" in (s.get("type"), s.get("side")):
         out = [(0, flat, flat, flat)]
+    elif kin == "lid":
+        out = [(0, flat, flat, (0, 2))] + ([(SIDES.index(s["riser"]), flat, (14, 16), flat)] if s["riser"] != "none" else [])
+    elif kin == "riser":
+        out = [(turns, flat, (14, 16), flat)]
+    elif kin == "pipe":
+        out = [(n, flat, (15, 16), flat) for n in range(4)]
     elif kin == "machine_foot":
         out = [(0, flat, flat, (0, 4))]
     elif kin == "slab":
@@ -637,6 +650,8 @@ def check(ship: Placed) -> Report:
         if role(state) == FLUID:
             for axis, way in ((0, -1), (0, 1), (1, -1), (1, 1), (2, -1)):
                 n = everything.get(beside(cell, axis, way))
+                if axis == 2 and n and state.startswith("neutron:deep_lava") and n.startswith("neutron:heat_glass_pipe"):
+                    continue   # a pipe takes the lava that stands on it
                 if n is None or read(n)[0] != read(state)[0] and not patch(n, axis, int(way < 0)).all():
                     spill.append(f"{state} of {owner[cell]} runs out, {spot(cell)}")
                     break

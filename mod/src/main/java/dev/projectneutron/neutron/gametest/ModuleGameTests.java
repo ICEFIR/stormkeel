@@ -73,15 +73,24 @@ public final class ModuleGameTests {
     static BlockPos side(GameTestHelper helper) {
         BlockPos at = helper.absolutePos(new BlockPos(2, 40, 2));
         ServerLevel level = helper.getLevel();
-        for (int x = -16; x <= 16; x += 16) {
-            for (int z = -16; z <= 16; z += 16) {
-                level.setChunkForced(at.getX() + x >> 4, at.getZ() + z >> 4, true);   // the test's own chunk may end two blocks away, and beyond it nobody would fall
-            }
-        }
+        load(level, at);
         clear(level, at, 14);
         whenOver(helper, () -> clear(level, at, 14));
         BlockPos.betweenClosed(at.offset(-4, -2, -12), at.offset(4, 2, -1)).forEach(p -> level.setBlock(p, BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState(), Block.UPDATE_CLIENTS));
         return at;
+    }
+
+    /** The test's own chunk may end two blocks away, and beyond it nobody would fall. A chunk only ticks once all within two of it are there, so on a busy machine an arrow would hang in the air. */
+    static void load(ServerLevel level, BlockPos at) {
+        int x = at.getX() >> 4, z = at.getZ() >> 4;
+        for (int i = -3; i <= 3; i++) {
+            for (int k = -3; k <= 3; k++) {
+                if (Math.max(Math.abs(i), Math.abs(k)) == 1 || i == 0 && k == 0) {
+                    level.setChunkForced(x + i, z + k, true);
+                }
+                level.getChunk(x + i, z + k);
+            }
+        }
     }
 
     /** Once a test has ended, well or not. What it leaves standing would live on beside the next one, and a wing would mend its body into it. */

@@ -11,6 +11,7 @@ import heat_glass as hg  # noqa: E402
 from ship_parts import forge_windows  # noqa: E402
 from ship_parts.block_grid import EAST, Blocks  # noqa: E402
 from ship_parts.game_blocks import parse  # noqa: E402
+from ship_parts.build_check import misjoined, patch
 
 B, HALF = hg.BLOCK, hg.BLOCK // 2
 
@@ -85,6 +86,91 @@ class HeatGlass(unittest.TestCase):
                     glass = [e for e in faces if side in e["faces"] and e["faces"][side]["texture"] == "#glass"]
                     self.assertEqual(256, sum((e["to"][0] - e["from"][0]) * (e["to"][1] - e["from"][1]) for e in glass))
                 self.assertTrue(all(0 <= v <= 16 for e in faces for f in e["faces"].values() for v in (*e["from"], *e["to"], *f["uv"])))
+
+    def test_a_strip_in_a_floor_has_bars_every_four_blocks(self) -> None:
+        for facing, names in ((0, ("north", "south", "west", "east")), (EAST, ("west", "east", "north", "south"))):
+            g = Blocks()
+            for i in range(14):   # from north to south, and from west to east
+                g.put(*((i, 0) if facing == EAST else (0, -i)), 0, "heat_glass_floor", facing=facing)
+            strip = [parse(s)[1] for s in g.states().values()]
+            back = [s[names[0]] == "false" for s in strip]
+            self.assertEqual([4, 3, 4, 3], [int(k) for k in np.diff([*np.flatnonzero(back), 14])])
+            self.assertEqual({"false"}, {s[n] for s in strip for n in names[2:]})
+
+    def test_glass_in_a_floor_has_a_pane_on_every_free_side(self) -> None:
+        """And a block that stands alone, as on a stair, has no bar across it: its iron is one sixteenth wide."""
+        for bits in range(16):
+            on = {side: bool(bits >> i & 1) for i, side in enumerate(("north", "east", "south", "west"))}
+            parts = hg.floor_elements(on)
+            self.assertEqual({"up"} | {s for s in on if not on[s]}, {f for e in parts["glass"] for f in e["faces"]})
+            self.assertTrue(all(0 <= a <= b <= 16 for e in parts["glass"] + parts["iron"] for a, b in zip(e["from"], e["to"])))
+            wide = {e["to"][2] - e["from"][2] for e in parts["iron"] if e["from"][0] == 0 and e["to"][0] == 16 and e["to"][1] == 16}
+            self.assertEqual(set() if on["north"] and on["south"] else {1} if not on["north"] and not on["south"] else {4}, wide)
+
+
+    def test_a_lid_is_thin_and_its_glass_and_iron_cover_it_once(self) -> None:
+        for bits in range(16):
+            on = {side: bool(bits >> i & 1) for i, side in enumerate(("north", "east", "south", "west"))}
+            parts = hg.lid_elements(on)
+            self.assertEqual({hg.THICK}, {e["to"][1] for e in parts["iron"]} | ({hg.THICK} if bits == 15 else set()))
+            self.assertAlmostEqual(256, sum((e["to"][0] - e["from"][0]) * (e["to"][2] - e["from"][2]) for e in parts["iron"] + parts["glass"]))
+
+    def test_a_pipe_stays_within_what_a_hall_leaves_it(self) -> None:
+        """At most 0.18 of a block outside its own, rings and glass alike, and nothing across the way of the lava."""
+        for up, down, ring in ((u, d, r) for u in (False, True) for d in (False, True) for r in (False, True)):
+            parts = hg.pipe_elements(up, down, ring)
+            for e in parts["glass"] + parts["iron"]:
+                for axis in (0, 2):
+                    self.assertTrue(-0.18 * 16 <= e["from"][axis] and e["to"][axis] <= 16 * 1.18)
+                self.assertTrue(any(e["to"][axis] <= 0.5 or e["from"][axis] >= 15.5 for axis in (0, 2)), e)
+            self.assertEqual((not up) + (not down or ring), sum(e["to"][1] - e["from"][1] == hg.RING for e in parts["iron"]) / 4)
+
+    def test_a_ship_closes_its_lava_with_them(self) -> None:
+        g = Blocks()
+        for y in range(3):
+            g.put(0, -y, 1, "heat_glass_lid_riser" if y == 2 else "heat_glass_lid")
+        for z in range(4):
+            g.put(3, 0, z, "heat_glass_pipe")
+        states = g.states()
+        self.assertTrue(patch(states[0, 0, 1], 2, 0).all() and patch(states[0, -2, 1], 1, 1).all())
+        self.assertTrue(all(patch(states[3, 0, 1], axis, side).all() for axis in (0, 1) for side in (0, 1)) and not patch(states[3, 0, 1], 2, 0).all())
+        self.assertEqual([("false", "true"), ("true", "true"), ("true", "true"), ("true", "false")], [(s["down"], s["up"]) for s in (parse(states[3, 0, z])[1] for z in range(4))])
+
+
+    def test_lids_pipes_and_lava_are_no_whole_blocks(self) -> None:
+        """Nothing stands on them or is fixed to them, what lies behind them is drawn, and a fence beside a pipe is as the game has it."""
+        for kind in ("heat_glass_lid", "heat_glass_lid_riser", "heat_glass_riser", "heat_glass_pipe", "deep_lava", "deep_lava_gutter"):
+            g = Blocks()
+            g.put(0, 0, 0, kind)
+            self.assertFalse(g.solid((0, 0, 0)) or g.bears((0, 0, 0)) or any(g.firm((0, 0, 0), f) for f in range(4)), kind)
+        for kind in ("heat_glass_lid", "heat_glass_pipe"):
+            faces = {}
+            for beside in (kind, "iron"):
+                g = Blocks()
+                g.put(0, 0, 0, "umber_riv")
+                g.put(0, 0, 1, beside)
+                faces[beside] = sum(len(q) for q in g.mesh(True).quads["neutron:riveted_umber_bronze"])
+            self.assertEqual((6, 5), (faces[kind], faces["iron"]), kind)
+        g = Blocks()
+        g.put(0, 0, 0, "heat_glass_pipe")
+        g.put(1, 0, 0, "fence", "own")
+        self.assertEqual([], misjoined(g.states()))
+        g = Blocks()
+        for x in range(3):
+            g.put(x, 0, 0, "brick", "wall")
+            g.put(x, 0, 1, "heat_glass_lid", facing=EAST)
+        self.assertEqual([], misjoined(g.states()))
+
+
+    def test_a_riser_stands_behind_and_turns_with_its_hall(self) -> None:
+        for kind, says in (("heat_glass_lid_riser", "riser"), ("heat_glass_riser", "facing")):
+            own = Blocks()
+            own.put(0, 0, 0, kind, facing=EAST)
+            for turns, back in enumerate(("west", "south", "east", "north")):
+                g = Blocks()
+                g.place(own, turns=turns)
+                state, = g.states().values()
+                self.assertEqual(back, parse(state)[1][says], (kind, turns))
 
 
 if __name__ == "__main__":

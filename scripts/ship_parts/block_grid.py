@@ -107,6 +107,9 @@ KINDS: dict[str, Kind] = {
     "glow": Kind("window", "minecraft:shroomlight"),
     "core": Kind("core", "minecraft:shroomlight"),
     "lava": Kind("lava", "minecraft:magma_block"),
+    "deep_lava": Kind("lava", "neutron:deep_lava[level=0]"),   # the liquid: a source, a covered gutter, and a fall; in the game it runs by itself
+    "deep_lava_gutter": Kind("lava", "neutron:deep_lava[level=1,run=1]"),
+    "deep_lava_fall": Kind("lava", "neutron:deep_lava[level=8]"),
     **{name: Kind(name, _forge_lava(look)) for name, look in LOOKS.items()},
     "crack": Kind("crack", "neutron:ember_seam[facing=down]"),      # a dark plate with one glowing line along its foot
     "crack_up": Kind("crack", "neutron:ember_seam[facing=up]"),  # and along its head
@@ -118,6 +121,12 @@ KINDS: dict[str, Kind] = {
     "cyan": Kind("cyan", "neutron:quenchglass[axis=?]"),
     "heat_glass": Kind("amberglass", "neutron:heat_glass[axis=?]"),   # before a forge; one looks through it along its facing, and its panes and bars follow from the blocks beside it
     "kindled_glass": Kind("window", "neutron:kindled_heat_glass[axis=?]"),   # the same with an amber sheet in it, for windows with nothing behind
+    "heat_glass_floor": Kind("amberglass", "neutron:heat_glass_floor[axis=?]"),   # lies in a floor; its strips run along its facing
+    "heat_glass_lid": Kind("amberglass", "neutron:heat_glass_lid[axis=?,riser=none]"),   # on a gutter of deep lava, in the cell above it, cut like the floor
+    "heat_glass_lid_riser": Kind("amberglass", "neutron:heat_glass_lid[axis=?,riser=?]"),   # on a stair: it faces down the stair, and the pane stands at its back, before the lava that falls there
+    "heat_glass_riser": Kind("amberglass", "neutron:heat_glass_riser[facing=?]"),   # that pane alone, in the cell before the lava; it faces away from it
+    "heat_glass_pipe": Kind("amberglass", "neutron:heat_glass_pipe[filled=true,ring=false]"),   # upright, with deep lava in it
+    "heat_glass_pipe_ring": Kind("amberglass", "neutron:heat_glass_pipe[filled=true,ring=true]"),   # with a ring at its foot
     "forge_frame": Kind("iron_dk", "neutron:forge_frame[axis=?]"),   # round both; it turns to the glass by itself
     "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
     "sign": Kind("sign", "neutron:ember_line[glow=dark]"),   # a great rune at rest, and in use
@@ -215,10 +224,11 @@ def _thin(b: Block) -> bool:
 
 
 def _whole(b: Block) -> bool:
-    return b.shape == "cube" and b.kind not in PONDS
+    return b.shape == "cube" and b.kind not in PONDS and b.kind not in HOLLOW and not b.kind.startswith("deep_lava")
 
 
-CLEAR = {"amberglass", "clearglass", "faeglass", "heat_glass"}   # whole blocks one sees through: what stands behind them is drawn
+HOLLOW = {k for k in KINDS if k.startswith(("heat_glass_lid", "heat_glass_riser", "heat_glass_pipe"))}   # thin glass on running lava: drawn as cubes, but they fill no cell and nothing holds to them
+CLEAR = HOLLOW | {"amberglass", "clearglass", "faeglass", "heat_glass", "heat_glass_floor"}   # whole blocks one sees through: what stands behind them is drawn
 AIR = Block("air", "none")   # a cell that was emptied on purpose: no cube, so nothing takes it for a block to stand on
 
 
@@ -350,7 +360,7 @@ class Blocks:
 
         Refused when the game has no such block or state."""
         windows = self._windows()   # each once, not anew for every block of it
-        return {c: real(_state(b, windows.get(c, {}) if b.kind in PANES or b.kind == "forge_frame" else self.links(c))) for c, b in self.cells.items() if b is not AIR}
+        return {c: real(_state(b, windows.get(c, {}) if b.kind in PANES or b.kind in ("forge_frame", *LYING) else self.links(c))) for c, b in self.cells.items() if b is not AIR}
 
     def solid(self, cell: Cell) -> bool:
         """Whether a whole block stands there; a pond is none."""
@@ -415,8 +425,10 @@ class Blocks:
     def links(self, cell: Cell) -> dict[str, str]:
         """What the game itself decides for a block from its neighbours: arms of walls, fences and bars, corners of stairs."""
         b = self._at(cell)
-        if b.kind in PANES or b.kind == "forge_frame":
+        if b.kind in PANES or b.kind in ("forge_frame", *LYING):
             return self._windows().get(cell, {})
+        if b.kind in PIPES:
+            return {way: str(self._at((cell[0], cell[1], cell[2] + up)).kind in PIPES).lower() for way, up in (("up", 1), ("down", -1))}
         if b.shape == "stairs":
             return {"shape": self._bend(cell, b)}
         if b.shape == "corner":   # a corner that was asked for
@@ -447,6 +459,16 @@ class Blocks:
                 side = b.facing in (EAST, WEST)
                 walls.setdefault((side, x if side else y), {})[-y if side else x, -z] = (x, y, z)
         out: dict[Cell, dict[str, str]] = {}
+        floors: dict[tuple[bool, bool, int], dict[forge_windows.At, Cell]] = {}
+        for (x, y, z), b in self.cells.items():
+            if b.kind in LYING:   # along its strips, and to the other side: east and south in the game
+                east = b.facing in (EAST, WEST)
+                floors.setdefault((east, b.kind != "heat_glass_floor", z), {})[(x, -y) if east else (-y, x)] = (x, y, z)
+        for (east, *_), glass in floors.items():
+            names = ("west", "east", "north", "south") if east else ("north", "south", "west", "east")
+            while (left := glass.keys() - {at for at, cell in glass.items() if cell in out}):
+                for at, sides in forge_windows.floor(forge_windows.opening(min(left), glass.__contains__)).items():
+                    out[glass[at]] = {k: str(v).lower() for k, v in zip(names, sides)}
         for wall in walls.values():
             kind = {at: self.cells[cell].kind for at, cell in wall.items()}
             panes, beams = forge_windows.lay({at: k for at, k in kind.items() if k in PANES}, {at for at, k in kind.items() if k not in PANES})
@@ -495,12 +517,12 @@ class Blocks:
             return not bend.startswith("outer") and back == 0 or bend == "inner_left" and back == 3 or bend == "inner_right" and back == 1
         if b.shape in ("half", "slope"):
             return back == 0
-        return _whole(b) or b.kind in ("door", "door_dk", "shutter") and back == 0
+        return _whole(b) or b.kind in PIPES or b.kind in ("door", "door_dk", "shutter") and back == 0
 
     def firm(self, cell: Cell, f: int) -> bool:
         """Whether something can be fixed to side f of a block: it fills part of that side, joined to its neighbours as it is. Lava holds nothing."""
         b = self._at(cell)
-        if b is AIR or b.kind in LOOKS or b.kind in PONDS or b.shape == "diagonal":
+        if b is AIR or b.kind in LOOKS or b.kind in PONDS or b.kind in HOLLOW or b.kind.startswith("deep_lava") or b.shape == "diagonal":
             return False
         if b.shape == "cube":
             return True
@@ -518,7 +540,7 @@ class Blocks:
         if b is AIR:
             return False
         if b.shape in ("cube", "slab", "stairs", "corner"):
-            return _whole(b) or b.shape != "cube" and not b.top
+            return _whole(b) or b.kind in LYING or b.shape != "cube" and not b.top
         if b.shape == "slope":   # the lowest of its four steps ends short of its open side
             return not b.top and f != b.facing
         if b.shape == "wall" or reaches(b):
@@ -527,6 +549,8 @@ class Blocks:
 
 
 PANES = ("heat_glass", "kindled_glass")
+LYING = tuple(k for k in KINDS if k.startswith(("heat_glass_floor", "heat_glass_lid")))
+PIPES = ("heat_glass_pipe", "heat_glass_pipe_ring")
 
 
 COMPASS = ("south", "east", "north", "west")  # game names of SOUTH, EAST, NORTH and WEST
@@ -534,7 +558,7 @@ COMPASS = ("south", "east", "north", "west")  # game names of SOUTH, EAST, NORTH
 
 # A block id may leave a property open, as in `minecraft:barrel[facing=?]`; these fill it from how the block is placed.
 _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facing in (EAST, WEST) else "z", "half": lambda b: "top" if b.top else "bottom",
-         "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing])}
+         "riser": lambda b: COMPASS[(b.facing + 2) % 4], "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing])}
 
 
 _HANDED = re.compile(r"=((?:inner_|outer_)?)(left|right)\b")   # a hinge, a half of a double chest, a corner of stairs
@@ -587,6 +611,8 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s["hanging"] = "true" if b.top else "false"
     elif b.kind == "chain":
         s["axis"] = "y"
+    elif b.kind == "heat_glass_riser":   # the game names the side it stands on
+        s["facing"] = COMPASS[(b.facing + 2) % 4]
     if s.pop("back", ""):   # a creeper: it holds on to the block behind it
         s[COMPASS[(b.facing + 2) % 4]] = "true"
     s |= {k: _OPEN[k](b) for k, v in s.items() if v == "?"}
