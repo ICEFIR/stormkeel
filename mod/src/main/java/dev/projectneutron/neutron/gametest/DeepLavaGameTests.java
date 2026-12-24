@@ -696,6 +696,7 @@ public final class DeepLavaGameTests {
             level.setBlock(home, full, Block.UPDATE_CLIENTS);
             places.forEach((name, at) -> who.get(name).setPos(world.apply(at.get())));
         }).thenExecute(() -> {
+            liesStill(helper, ship, dock);   // so that whatever fails now is the fault of the glass
             for (String name : List.of("beside", "on the other side")) {
                 helper.assertTrue(unharmed(who.get(name)), "the glass should hurt nobody " + name + " on a ship turned by " + turned[0]);
             }
