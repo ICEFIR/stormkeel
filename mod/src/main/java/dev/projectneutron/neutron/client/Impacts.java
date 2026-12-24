@@ -115,7 +115,7 @@ final class Impacts {
     }
 
     /** On average this share of so many. */
-    private static int count(ClientLevel level, int all, float part) {
+    static int count(ClientLevel level, int all, float part) {
         return (int) (all * part + level.random.nextFloat());
     }
 

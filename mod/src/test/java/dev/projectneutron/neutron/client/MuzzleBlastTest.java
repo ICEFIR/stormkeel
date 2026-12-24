@@ -27,6 +27,13 @@ final class MuzzleBlastTest {
     }
 
     @Test
+    void aGreatSalvoSharesItsSmoke() {
+        assertEquals(1.0f, MuzzleBlast.part(0));
+        assertEquals(1.0f, MuzzleBlast.part(12));
+        assertEquals(0.012f, MuzzleBlast.part(1000), 1e-6f);
+    }
+
+    @Test
     void smokeStaysWholeAndThenFallsApart() {
         assertEquals(0, GunSmoke.step(0, 100));
         assertEquals(0, GunSmoke.step(55, 100));

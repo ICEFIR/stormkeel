@@ -22,43 +22,56 @@ final class MuzzleBlast {
     private static final float HEARD = 640.0f;
     /** From here on only the roll of it arrives. */
     static final double FAR = 120.0;
+    /** More shots than this in one tick share the smoke and thunder of so many. */
+    private static final int WHOLE = 12;
     /** Blocks in a tick. */
     private static final double SPEED_OF_SOUND = 17.0;
 
     private MuzzleBlast() {}
 
-    static void show(ClientLevel level, Vec3 muzzle, Vec3 way, float caliber) {
-        thunder(level, muzzle, caliber);
-        level.addAlwaysVisibleParticle(ParticleTypes.FLASH, true, muzzle.x, muzzle.y, muzzle.z, 0.0, 0.0, 0.0);
-        if (caliber >= GREAT) {
-            great(level, muzzle, way, caliber / WRITTEN_FOR);
-            return;
-        }
-        Impacts.burst(level, ParticleTypes.FLAME, muzzle, way, 24, 0.45, 0.1, 1.0f);
-        Impacts.burst(level, ParticleTypes.LAVA, muzzle, way, 4, 0.2, 0.1, 1.0f);
-        Impacts.burst(level, ParticleTypes.LARGE_SMOKE, muzzle, way, 16, 0.25, 0.08, 1.0f);
-        Impacts.burst(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, muzzle, way, 8, 0.12, 0.03, 1.0f);
+    /** The share of each if so many guns fire in one tick. */
+    static float part(long fired) {
+        return Math.min(1.0f, (float) WHOLE / Math.max(1L, fired));
     }
 
-    private static void great(ClientLevel level, Vec3 muzzle, Vec3 way, float size) {
+    static void show(ClientLevel level, Vec3 muzzle, Vec3 way, float caliber, float part) {
+        if (level.random.nextFloat() < part) {
+            thunder(level, muzzle, caliber);
+        }
+        level.addAlwaysVisibleParticle(ParticleTypes.FLASH, true, muzzle.x, muzzle.y, muzzle.z, 0.0, 0.0, 0.0);
+        if (caliber >= GREAT) {
+            great(level, muzzle, way, caliber / WRITTEN_FOR, part);
+            return;
+        }
+        Impacts.burst(level, ParticleTypes.FLAME, muzzle, way, Impacts.count(level, 24, part), 0.45, 0.1, 1.0f);
+        Impacts.burst(level, ParticleTypes.LAVA, muzzle, way, Impacts.count(level, 4, part), 0.2, 0.1, 1.0f);
+        Impacts.burst(level, ParticleTypes.LARGE_SMOKE, muzzle, way, Impacts.count(level, 16, part), 0.25, 0.08, 1.0f);
+        Impacts.burst(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, muzzle, way, Impacts.count(level, 8, part), 0.12, 0.03, 1.0f);
+    }
+
+    private static void great(ClientLevel level, Vec3 muzzle, Vec3 way, float size, float part) {
         RandomSource random = level.random;
         // The ball of fire at the mouth, and the tongue that shoots out of it.
-        for (int i = Impacts.wanted(5); i > 0; i--) {
+        for (int i = puffs(level, 5, part); i > 0; i--) {
             puff(muzzle.add(aside(random, way, 0.6 * size)), way.scale(0.15 * size), size, 1.6f, 3.4f, 4 + random.nextInt(3), 99);
         }
-        for (int i = Impacts.wanted(26); i > 0; i--) {
+        for (int i = puffs(level, 26, part); i > 0; i--) {
             double out = random.nextDouble();
             puff(muzzle, way.scale((0.4 + 2.4 * out) * size).add(aside(random, way, (0.22 - 0.12 * out) * size)), size, 0.7f, 1.9f - 0.9f * (float) out, 5 + random.nextInt(5), 99);
         }
         // Smoke: most of it is thrown far out, some goes to all sides, and the rest hangs before the mouth.
-        for (int i = Impacts.wanted(60); i > 0; i--) {
+        for (int i = puffs(level, 60, part); i > 0; i--) {
             double out = random.nextDouble();
             puff(muzzle, way.scale((0.15 + 2.1 * out) * size).add(aside(random, way, 0.16 * size)), size, 0.9f, 2.0f + random.nextFloat(), 90 + random.nextInt(90), 3 + random.nextInt(5));
         }
-        for (int i = Impacts.wanted(26); i > 0; i--) {
+        for (int i = puffs(level, 26, part); i > 0; i--) {
             Vec3 side = aside(random, way, 1.0).normalize();
             puff(muzzle, side.scale((0.35 + 0.4 * random.nextDouble()) * size).add(way.scale(0.25 * size)), size, 0.8f, 1.7f + random.nextFloat(), 70 + random.nextInt(70), 2 + random.nextInt(3));
         }
+    }
+
+    private static int puffs(ClientLevel level, int all, float part) {
+        return Impacts.wanted(Impacts.count(level, all, part));
     }
 
     /** Somewhere to the side of the bore, not along it. */

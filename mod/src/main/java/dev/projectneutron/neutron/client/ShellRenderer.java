@@ -95,13 +95,14 @@ final class ShellRenderer {
                 shell.over = true;
             }
         }
+        long fired = payload.rounds().stream().filter(round -> round.why() == NeutronFlightsPayload.LAUNCHED).count();
         for (NeutronFlightsPayload.Round round : payload.rounds()) {
             Shell shell = SHELLS.get(round.id());
             if (shell == null) {
                 SHELLS.put(round.id(), new Shell(round.at(), round.speed()));
                 if (round.why() == NeutronFlightsPayload.LAUNCHED) {
                     Vec3 way = round.speed().normalize();
-                    MuzzleBlast.show(level, round.at().add(way.scale(BARREL)), way, round.caliber());
+                    MuzzleBlast.show(level, round.at().add(way.scale(BARREL)), way, round.caliber(), MuzzleBlast.part(fired));
                 }
             } else {
                 shell.told = round.at();
