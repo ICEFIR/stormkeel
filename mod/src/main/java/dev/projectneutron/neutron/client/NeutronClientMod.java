@@ -44,6 +44,7 @@ public final class NeutronClientMod {
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "tank"), TankModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "still_water"), StillWaterModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "sash"), SashModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "heat_glass"), HeatGlassModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "thin_window"), PaneModel.Loader.INSTANCE);
         });
         modEventBus.addListener(KeptFaces::onTextures);

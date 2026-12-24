@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "III",
+    "IBI",
+    "III"
+  ],
+  "key": {
+    "I": {
+      "item": "neutron:blackened_iron"
+    },
+    "B": {
+      "item": "neutron:riveted_bronze"
+    }
+  },
+  "result": {
+    "id": "neutron:forge_frame",
+    "count": 8
+  }
+}
