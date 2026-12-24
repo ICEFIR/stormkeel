@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.client.module.MachineFaces.Face;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.StillLimits;
 import dev.projectneutron.neutron.module.StillModelEntity;
 import java.io.IOException;
@@ -26,6 +27,7 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.client.event.AddSectionGeometryEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -39,7 +41,8 @@ import org.slf4j.Logger;
  * Still models: `assets/<namespace>/still/<file>.obj` and `.mtl`, read as those of machines are. All that one keeper names is one mesh on
  * the graphics card, drawn by its {@link StillModelRenderer}, however far it reaches and whatever lies in the chunk sections there. Each
  * face has the light of its own place. That is looked at again when the game makes one of these sections anew, as it does when light or
- * blocks change there, and when the light at some places round the keeper is another.
+ * blocks change there, and when the light at some places round the keeper is another. The light in the blocks of a ship does not know where
+ * she is; so in a hall her models are no brighter by the sky than the hall.
  */
 public final class StillModels extends SimplePreparableReloadListener<Map<ResourceLocation, Map<String, List<Face>>>> {
     private static final Logger LOG = LogUtils.getLogger();
@@ -57,6 +60,7 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
         /** Another one means that the mesh is made anew. */
         Object look = new Object();
         private int[] light;
+        private int hall = 15;
         private boolean asked;
 
         private Lie(StillModelEntity keeper, List<Face> faces) {
@@ -83,11 +87,22 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
         private void look(Level level) {
             int[] now = Arrays.stream(watched).mapToInt(at -> LevelRenderer.getLightColor(level, at)).toArray();
-            if (asked || light != null && !Arrays.equals(light, now)) {
+            int around = hall(level);
+            if (asked || around != hall || light != null && !Arrays.equals(light, now)) {
                 look = new Object();
             }
             asked = false;
             light = now;
+            hall = around;
+        }
+
+        /** The brightest that the sky is in the world where these models are seen, 15 for those on the ground: their own places say it. */
+        private int hall(Level level) {
+            if (SubLevelAdapter.shipAt(level, watched[0]) == null) {
+                return 15;
+            }
+            return Arrays.stream(watched).map(at -> BlockPos.containing(SubLevelAdapter.viewOf(level, at).corner()))
+                .mapToInt(at -> level.isLoaded(at) ? level.getBrightness(LightLayer.SKY, at) : 15).max().orElse(15);
         }
     }
 
@@ -204,13 +219,14 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
 
     /** Writes faces with the light that is at their places now. */
     static void write(StillModelEntity keeper, List<Face> faces, PoseStack.Pose pose, VertexConsumer out) {
+        int hall = LIES.get(keeper).hall;
         for (Face f : faces) {
-            MachineRenderer.write(List.of(f), MachineRenderer::shade, light(keeper.getLevel(), keeper.getBlockPos(), f), pose, out, MachineRenderer::sprite);
+            MachineRenderer.write(List.of(f), MachineRenderer::shade, light(keeper.getLevel(), keeper.getBlockPos(), f, hall), pose, out, MachineRenderer::sprite);
         }
     }
 
     /** The brightest of three places before a face, as one of them may lie in a block. */
-    private static int light(Level level, BlockPos home, Face f) {
+    private static int light(Level level, BlockPos home, Face f, int hall) {
         float x = 0, y = 0, z = 0;
         for (int i = 0; i < 12; i += 3) {
             x += f.at()[i] / 4;
@@ -223,6 +239,6 @@ public final class StillModels extends SimplePreparableReloadListener<Map<Resour
             block = Math.max(block, LightTexture.block(here));
             sky = Math.max(sky, LightTexture.sky(here));
         }
-        return LightTexture.pack(block, sky);
+        return LightTexture.pack(block, Math.min(sky, hall));
     }
 }
