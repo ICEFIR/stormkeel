@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.compat.ShaderPacks;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LightTexture;
@@ -11,11 +12,8 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
@@ -37,16 +35,18 @@ import java.util.stream.Collectors;
 final class MissileHitEffects {
     private static final ResourceLocation WHITE = ResourceLocation.fromNamespaceAndPath("neoforge", "white");
     static final int MAX_ACTIVE_PER_KIND = 64;
+    private static final double FLOOR_SCAN_DEPTH = 16.0;
 
     /**
      * Pure data specification for one effect piece kind. Every field directly drives the renderer through
-     * {@link #sample(PieceSpec, float)} and piece placement.
+     * {@link #sample(PieceSpec, float)} and {@link #sampleTrailVertex(float, float, boolean)}.
      */
     record PieceSpec(
         String kind,
         int count,
         float sizeStart,
         float sizeEnd,
+        float sizeCurve,
         float speedMin,
         float speedMax,
         float spreadRad,
@@ -62,43 +62,53 @@ final class MissileHitEffects {
         boolean glows
     ) {}
 
-    /** Evaluated size, alpha, and RGB at a given age in ticks for one {@link PieceSpec}. */
+    /** Evaluated size, alpha, and RGB at a given age (or trail vertex) for one {@link PieceSpec}. */
     record Sample(float size, float alpha, float r, float g, float b) {}
 
+    @FunctionalInterface
+    interface WorldClipper {
+        @Nullable SubLevelAdapter.WorldHit clip(Vec3 from, Vec3 to);
+    }
+
     static final PieceSpec IGNITION_FLARE = new PieceSpec(
-        "ignition_flare", 6, 0.65f, 1.80f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        "ignition_flare", 6, 0.65f, 1.80f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
         1, 5, 0xFFF3B0, 0xFFE878, 0.90f, 0.0f, true
     );
     static final PieceSpec STAR_CORE = new PieceSpec(
-        "star_core", 2, 0.40f, 1.16f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        "star_core", 2, 0.40f, 1.16f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
         2, 12, 0xFFFFFF, 0xADEDFF, 0.98f, 0.0f, true
     );
     static final PieceSpec STAR_FACETS = new PieceSpec(
-        "star_facets", 6, 0.90f, 2.62f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        "star_facets", 6, 0.90f, 2.62f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
         2, 12, 0xFFFFFF, 0xADEFFF, 0.96f, 0.0f, true
     );
     static final PieceSpec WALL_GLOW = new PieceSpec(
-        "wall_glow", 1, 1.14f, 3.30f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        "wall_glow", 1, 1.14f, 3.30f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
         2, 12, 0x9EE6FF, 0x9EE6FF, 0.62f, 0.0f, true
     );
     static final PieceSpec GROUND_GLOW = new PieceSpec(
-        "ground_glow", 1, 1.75f, 5.06f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        "ground_glow", 1, 1.75f, 5.06f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
         2, 12, 0x94E0FF, 0x94E0FF, 0.48f, 0.0f, true
     );
     static final PieceSpec WALL_RING = new PieceSpec(
-        "wall_ring", 1, 0.55f, 4.90f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        "wall_ring", 1, 0.55f, 4.90f, 0.65f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
         0, 12, 0xBDEDFF, 0xBDEDFF, 0.88f, 0.0f, true
     );
     static final PieceSpec CRYSTAL_SPLINTERS_CYAN = new PieceSpec(
-        "crystal_splinters_cyan", 9, 1.65f, 1.07f, 17.5f, 32.0f, 0.94f, 0.18f, 22.0f, 52.0f,
+        "crystal_splinters_cyan", 9, 1.65f, 1.07f, 1.0f, 17.5f, 32.0f, 0.94f, 0.18f, 22.0f, 52.0f,
         0, 17, 0xD4F8FF, 0x8CE3FF, 0.98f, 0.0f, true
     );
     static final PieceSpec CRYSTAL_SPLINTERS_GOLD = new PieceSpec(
-        "crystal_splinters_gold", 3, 1.75f, 1.14f, 19.0f, 31.0f, 0.88f, 0.18f, 22.0f, 52.0f,
+        "crystal_splinters_gold", 3, 1.75f, 1.14f, 1.0f, 19.0f, 31.0f, 0.88f, 0.18f, 22.0f, 52.0f,
         0, 17, 0xFFF5C2, 0xFFDC7A, 0.98f, 0.0f, true
     );
+    /**
+     * Lingering post-hit ribbon: {@code sizeStart}/{@code sizeEnd} are head and tail half-widths along the ribbon,
+     * {@code colorStartRgb}/{@code colorEndRgb} are head and tail colours, and {@code alphaStart}/{@code alphaEnd}
+     * fade over {@code lifeTicks} while trimming from the tail.
+     */
     static final PieceSpec LINGERING_TRAIL = new PieceSpec(
-        "lingering_trail", 1, 0.34f, 0.07f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        "lingering_trail", 1, 0.34f, 0.07f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
         0, 13, 0xF5F7F0, 0x8FDBFF, 0.84f, 0.0f, true
     );
 
@@ -126,7 +136,7 @@ final class MissileHitEffects {
     private static final class CrystalBurst {
         final Vec3 at;
         final Vec3 faceNormal;
-        /** Actual solid floor height below the hit, or {@link Double#NaN} if airborne with no floor within 16 blocks. */
+        /** Actual world floor height intersected below the hit, or {@link Double#NaN} if airborne. */
         final double groundY;
         final Splinter[] splinters;
         int age;
@@ -157,7 +167,6 @@ final class MissileHitEffects {
                 double angle = (2.0 * Math.PI * frac) + seed * 0.4 + ((i % 3) - 1) * 0.14;
                 double spread = 0.52 + Math.max(0.0, spec.spreadRad() - 0.52) * (((i * 5) % 7) / 6.0);
                 double out = 0.58 + 0.35 * (((i * 3) % 5) / 4.0);
-                // On underside hits keep outward downward bias so splinters leave the ceiling cleanly instead of clipping it.
                 double lift = this.faceNormal.y < -0.5 ? -0.10 : (0.34 + 0.20 * ((i % 4) / 3.0));
                 Vec3 dir = this.faceNormal.scale(out)
                     .add(u.scale(Math.cos(angle) * spread))
@@ -231,7 +240,10 @@ final class MissileHitEffects {
         return last != null ? last.groundY : Double.NaN;
     }
 
-    /** Evaluates size, alpha, and colour directly from a {@link PieceSpec} at {@code ageTicks}. */
+    /**
+     * Evaluates size, alpha, and RGB directly from a {@link PieceSpec} at {@code ageTicks}. Used verbatim by the draw
+     * path for every non-trail piece so table values match rendered geometry.
+     */
     static Sample sample(PieceSpec spec, float ageTicks) {
         if (ageTicks < 0.0f || ageTicks >= spec.lifeTicks()) {
             return new Sample(spec.sizeEnd(), spec.alphaEnd(), red(spec.colorEndRgb()), green(spec.colorEndRgb()), blue(spec.colorEndRgb()));
@@ -255,7 +267,8 @@ final class MissileHitEffects {
                 alpha = lerp(spec.alphaEnd(), spec.alphaStart(), env);
             }
         } else {
-            size = lerp(spec.sizeStart(), spec.sizeEnd(), lifeT);
+            float shaped = spec.sizeCurve() == 1.0f ? lifeT : (float) Math.pow(lifeT, spec.sizeCurve());
+            size = lerp(spec.sizeStart(), spec.sizeEnd(), shaped);
             float env = Math.max(0.0f, 1.0f - lifeT * lifeT);
             alpha = lerp(spec.alphaEnd(), spec.alphaStart(), env);
         }
@@ -263,6 +276,29 @@ final class MissileHitEffects {
         float g = lerp(green(spec.colorStartRgb()), green(spec.colorEndRgb()), lifeT);
         float b = lerp(blue(spec.colorStartRgb()), blue(spec.colorEndRgb()), lifeT);
         return new Sample(size, alpha, r, g, b);
+    }
+
+    /**
+     * Evaluates one vertex along the lingering ribbon at spatial position {@code posFrac} (0 = tail, 1 = head) and
+     * {@code ageTicks}. Used verbatim by {@link #ribbonPoints} so width, alpha, and colour match the spec table.
+     */
+    static Sample sampleTrailVertex(float posFrac, float ageTicks, boolean solid) {
+        int life = LINGERING_TRAIL.lifeTicks();
+        if (ageTicks < 0.0f || ageTicks >= life) {
+            return new Sample(0.0f, LINGERING_TRAIL.alphaEnd(), red(LINGERING_TRAIL.colorEndRgb()), green(LINGERING_TRAIL.colorEndRgb()), blue(LINGERING_TRAIL.colorEndRgb()));
+        }
+        float fadeT = ageTicks / life;
+        float ageEnv = (1.0f - fadeT) * (1.0f - fadeT * 0.45f);
+        float tailCut = fadeT * 0.85f;
+        float vis = Math.clamp((posFrac - tailCut) / Math.max(0.05f, 1.0f - tailCut), 0.0f, 1.0f);
+        float smooth = vis * vis * (3.0f - 2.0f * vis);
+        float baseWidth = lerp(LINGERING_TRAIL.sizeEnd(), LINGERING_TRAIL.sizeStart(), smooth);
+        float width = baseWidth * (solid ? ageEnv * smooth : (0.65f + 0.35f * ageEnv));
+        float alpha = lerp(LINGERING_TRAIL.alphaEnd(), LINGERING_TRAIL.alphaStart(), smooth * ageEnv);
+        float r = lerp(red(LINGERING_TRAIL.colorEndRgb()), red(LINGERING_TRAIL.colorStartRgb()), smooth);
+        float g = lerp(green(LINGERING_TRAIL.colorEndRgb()), green(LINGERING_TRAIL.colorStartRgb()), smooth);
+        float b = lerp(blue(LINGERING_TRAIL.colorEndRgb()), blue(LINGERING_TRAIL.colorStartRgb()), smooth);
+        return new Sample(width, alpha, r, g, b);
     }
 
     /** Counts how many splinters of the newest burst are visible (above any floor) at {@code ageTicks}. */
@@ -316,38 +352,24 @@ final class MissileHitEffects {
 
     static void spawnBurst(ClientLevel level, Vec3 at, Vec3 faceNormal) {
         Vec3 n = faceNormal.lengthSqr() > 1e-6 ? faceNormal.normalize() : new Vec3(-1.0, 0.0, 0.0);
-        // Start probing strictly outside the struck surface so underside hits never select the ceiling block itself.
-        Vec3 probe = at.add(n.scale(n.y < -0.5 ? 0.35 : 1.1));
-        double startY = Math.min(at.y, probe.y);
-        double groundY = findFloorBelow(probe.x, startY, probe.z, (x, y, z) -> {
-            BlockPos pos = new BlockPos(x, y, z);
-            VoxelShape shape = level.getBlockState(pos).getCollisionShape(level, pos);
-            return shape.isEmpty() ? Double.NaN : y + shape.max(Direction.Axis.Y);
-        });
+        double groundY = findFloorBelow(at, n, (from, to) -> SubLevelAdapter.clipWorld(level, from, to));
         spawnBurstAtGround(at, n, groundY);
     }
 
-    @FunctionalInterface
-    interface SurfaceProbe {
-        /** Returns top collision surface Y for block (x,y,z), or {@link Double#NaN} if empty/passable. */
-        double topY(int x, int y, int z);
-    }
-
     /**
-     * Scans down up to 16 blocks strictly below {@code startY} for the highest solid floor surface, returning
-     * {@link Double#NaN} when airborne with no floor in range.
+     * Casts a real downward ray strictly outside the struck surface through {@code clipper} (which handles both
+     * fractional collision shapes and rotated Sable ships), returning {@link Double#NaN} when airborne.
      */
-    static double findFloorBelow(double x, double startY, double z, SurfaceProbe probe) {
-        int bx = (int) Math.floor(x);
-        int bz = (int) Math.floor(z);
-        int startBlockY = (int) Math.floor(startY - 1e-4);
-        for (int dy = 0; dy <= 16; dy++) {
-            double top = probe.topY(bx, startBlockY - dy, bz);
-            if (!Double.isNaN(top) && top <= startY + 1e-4) {
-                return top;
-            }
+    static double findFloorBelow(Vec3 at, Vec3 faceNormal, WorldClipper clipper) {
+        Vec3 n = faceNormal.lengthSqr() > 1e-6 ? faceNormal.normalize() : new Vec3(-1.0, 0.0, 0.0);
+        Vec3 probe = at.add(n.scale(n.y < -0.5 ? 0.35 : 1.1));
+        Vec3 start = new Vec3(probe.x, Math.min(at.y, probe.y) - 0.02, probe.z);
+        Vec3 end = new Vec3(start.x, start.y - FLOOR_SCAN_DEPTH, start.z);
+        SubLevelAdapter.WorldHit floor = clipper.clip(start, end);
+        if (floor == null || floor.point().y > start.y + 1e-4) {
+            return Double.NaN;
         }
-        return Double.NaN;
+        return floor.point().y;
     }
 
     /** Pure overload (no world lookup) for deterministic lifecycle tests. Pass {@link Double#NaN} for open air. */
@@ -422,10 +444,7 @@ final class MissileHitEffects {
             if (ageTicks >= life) {
                 continue;
             }
-            Sample s = sample(LINGERING_TRAIL, ageTicks);
-            float fadeT = ageTicks / life;
-            float alphaRatio = LINGERING_TRAIL.alphaStart() > 0.0f ? s.alpha() / LINGERING_TRAIL.alphaStart() : 0.0f;
-            ribbonPoints(out, white, pose, eye, tr.pts, fadeT * 0.85f, alphaRatio, LINGERING_TRAIL.glows());
+            ribbonPoints(out, white, pose, eye, tr.pts, ageTicks, LINGERING_TRAIL.glows());
         }
     }
 
@@ -484,17 +503,16 @@ final class MissileHitEffects {
                 }
             }
 
-            // 2. Single thin pale-blue ring in the plane of the hit face, running outward over the wall
+            // 2. Single thin pale-blue ring in the plane of the hit face, driven directly by sample(WALL_RING, ageTicks)
             if (ageTicks < WALL_RING.lifeTicks()) {
                 Sample ringS = sample(WALL_RING, ageTicks);
                 float rt = ageTicks / WALL_RING.lifeTicks();
-                float ringR = lerp(WALL_RING.sizeStart(), WALL_RING.sizeEnd(), (float) Math.pow(rt, 0.65));
                 float ringWidth = solid
                     ? Math.max(0.02f, (1.0f - rt) * (1.0f - rt) * 0.22f)
                     : Math.max(0.11f, (1.0f - rt * 0.55f) * 0.24f);
                 if (!solid || ringWidth > 0.025f) {
                     Vec3 ringPos = center.add(n.scale(0.08));
-                    ring(out, white, pose, ringPos, n, ringR, ringWidth, ringS.r(), ringS.g(), ringS.b(), ringS.alpha(), WALL_RING.glows());
+                    ring(out, white, pose, ringPos, n, ringS.size(), ringWidth, ringS.r(), ringS.g(), ringS.b(), ringS.alpha(), WALL_RING.glows());
                 }
             }
 
@@ -676,20 +694,15 @@ final class MissileHitEffects {
 
     private static void ribbonPoints(
         VertexConsumer out, @Nullable TextureAtlasSprite white, PoseStack.Pose pose,
-        Vec3 eye, Vec3[] pts, float tailCut, float overallAlpha, boolean glows
+        Vec3 eye, Vec3[] pts, float ageTicks, boolean glows
     ) {
         int n = pts.length;
-        if (n < 2 || overallAlpha <= 0.01f) {
+        if (n < 2) {
             return;
         }
         boolean solid = white != null;
-        float r0c = red(LINGERING_TRAIL.colorEndRgb()), g0c = green(LINGERING_TRAIL.colorEndRgb()), b0c = blue(LINGERING_TRAIL.colorEndRgb());
-        float r1c = red(LINGERING_TRAIL.colorStartRgb()), g1c = green(LINGERING_TRAIL.colorStartRgb()), b1c = blue(LINGERING_TRAIL.colorStartRgb());
         Vec3[] sides = new Vec3[n];
-        float[] alphas = new float[n];
-        float[] cr = new float[n];
-        float[] cg = new float[n];
-        float[] cb = new float[n];
+        Sample[] samples = new Sample[n];
 
         for (int i = 0; i < n; i++) {
             Vec3 seg = i == 0 ? pts[1].subtract(pts[0])
@@ -697,29 +710,25 @@ final class MissileHitEffects {
             if (seg.lengthSqr() < 1e-8) {
                 seg = new Vec3(1.0, 0.0, 0.0);
             }
-            float t = (float) i / (n - 1);
-            float vis = tailCut <= 0.0f ? t : Math.clamp((t - tailCut) / Math.max(0.05f, 1.0f - tailCut), 0.0f, 1.0f);
-            float smooth = vis * vis * (3.0f - 2.0f * vis);
-            float width = lerp(LINGERING_TRAIL.sizeEnd(), LINGERING_TRAIL.sizeStart(), smooth)
-                * (solid ? overallAlpha * smooth : (0.65f + 0.35f * overallAlpha));
-            alphas[i] = lerp(LINGERING_TRAIL.alphaEnd(), LINGERING_TRAIL.alphaStart(), smooth * overallAlpha);
-            cr[i] = lerp(r0c, r1c, smooth);
-            cg[i] = lerp(g0c, g1c, smooth);
-            cb[i] = lerp(b0c, b1c, smooth);
-            sides[i] = billboardSide(seg, eye.subtract(pts[i])).scale(width);
+            float posFrac = (float) i / (n - 1);
+            Sample s = sampleTrailVertex(posFrac, ageTicks, solid);
+            samples[i] = s;
+            sides[i] = billboardSide(seg, eye.subtract(pts[i])).scale(s.size());
         }
 
         for (int i = 0; i < n - 1; i++) {
-            if (alphas[i] <= 0.005f && alphas[i + 1] <= 0.005f) {
+            Sample s0 = samples[i];
+            Sample s1 = samples[i + 1];
+            if (s0.alpha() <= 0.005f && s1.alpha() <= 0.005f) {
                 continue;
             }
             Vec3 r0 = pts[i].subtract(eye);
             Vec3 r1 = pts[i + 1].subtract(eye);
-            Vec3 s0 = sides[i];
-            Vec3 s1 = sides[i + 1];
-            emitQuadTwoSided(out, white, pose, r0.subtract(s0), r0.add(s0), r1.add(s1), r1.subtract(s1),
-                cr[i], cg[i], cb[i], alphas[i], cr[i], cg[i], cb[i], alphas[i],
-                cr[i + 1], cg[i + 1], cb[i + 1], alphas[i + 1], cr[i + 1], cg[i + 1], cb[i + 1], alphas[i + 1], glows);
+            Vec3 o0 = sides[i];
+            Vec3 o1 = sides[i + 1];
+            emitQuadTwoSided(out, white, pose, r0.subtract(o0), r0.add(o0), r1.add(o1), r1.subtract(o1),
+                s0.r(), s0.g(), s0.b(), s0.alpha(), s0.r(), s0.g(), s0.b(), s0.alpha(),
+                s1.r(), s1.g(), s1.b(), s1.alpha(), s1.r(), s1.g(), s1.b(), s1.alpha(), glows);
         }
     }
 

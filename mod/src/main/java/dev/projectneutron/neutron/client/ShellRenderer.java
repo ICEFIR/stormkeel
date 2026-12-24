@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.ShellFlight;
 import net.minecraft.client.Minecraft;
@@ -158,11 +159,15 @@ final class ShellRenderer {
     static void onTick(ClientTickEvent.Post event) {
         forgetOtherWorlds();
         if (level != null && !Minecraft.getInstance().isPaused() && level.tickRateManager().runsNormally()) {
-            // Age existing effects BEFORE flying rounds so newly spawned bursts/trails render at age 0 on their first frame.
-            MissileHitEffects.tick();
-            SHELLS.values().removeIf(shell -> !fly(shell));
+            stepActiveTick(() -> SHELLS.values().removeIf(shell -> !fly(shell)));
             Impacts.show(level);
         }
+    }
+
+    /** Ages existing hit effects before advancing active flights so new bursts and trails start at age 0. */
+    static void stepActiveTick(Runnable advanceFlights) {
+        MissileHitEffects.tick();
+        advanceFlights.run();
     }
 
     /** One tick. False if it is gone. */
@@ -215,16 +220,14 @@ final class ShellRenderer {
                 MissileHitEffects.keepTrail(shell.trail, base);
                 if (shell.endWhy == NeutronFlightsPayload.BURST) {
                     Vec3 heading = shell.speed.lengthSqr() > 1e-6 ? shell.speed.normalize() : new Vec3(1.0, 0.0, 0.0);
-                    BlockHitResult hit = level.clip(new ClipContext(
-                        shell.before.subtract(heading.scale(1.0)),
-                        base.add(heading.scale(2.5)),
-                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()
-                    ));
+                    SubLevelAdapter.WorldHit hit = SubLevelAdapter.clipWorld(
+                        level, shell.before.subtract(heading.scale(1.0)), base.add(heading.scale(2.5))
+                    );
                     Vec3 faceNormal;
                     Vec3 burstAt = base;
-                    if (hit != null && hit.getType() != HitResult.Type.MISS && hit.getLocation().distanceToSqr(base) <= 9.0) {
-                        faceNormal = Vec3.atLowerCornerOf(hit.getDirection().getNormal());
-                        burstAt = hit.getLocation();
+                    if (hit != null && hit.point().distanceToSqr(base) <= 9.0) {
+                        faceNormal = hit.normal();
+                        burstAt = hit.point();
                     } else {
                         faceNormal = MissileHitEffects.dominantFaceNormal(heading);
                     }
@@ -243,13 +246,9 @@ final class ShellRenderer {
             }
             Vec3 to = base.add(shell.burns ? shell.speed.scale(0.05) : ShellFlight.way(shell.speed));
             Vec3 heading = shell.speed.lengthSqr() > 1e-6 ? shell.speed.normalize() : new Vec3(0.0, 1.0, 0.0);
-            BlockHitResult hit = shell.ticks == 0 ? null
-                : level.clip(new ClipContext(base, to.add(heading.scale(MissileRenderer.LENGTH * 0.45)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
-            if (hit != null && hit.getType() != HitResult.Type.MISS) {
-                shell.at = hit.getLocation().subtract(heading.scale(MissileRenderer.LENGTH * 0.45));
-            } else {
-                shell.at = to;
-            }
+            SubLevelAdapter.WorldHit hit = shell.ticks == 0 ? null
+                : SubLevelAdapter.clipWorld(level, base, to.add(heading.scale(MissileRenderer.LENGTH * 0.45)));
+            shell.at = clippedMissilePos(to, heading, hit);
             if (!shell.burns) {
                 shell.speed = ShellFlight.after(shell.speed);
             }
@@ -268,10 +267,10 @@ final class ShellRenderer {
             return false;
         }
         Vec3 heading = shell.speed.lengthSqr() > 1e-6 ? shell.speed.normalize() : new Vec3(0.0, 1.0, 0.0);
-        BlockHitResult hit = shell.ticks == 0 ? null
-            : level.clip(new ClipContext(shell.at, to.add(heading.scale(MissileRenderer.LENGTH * 0.45)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
-        if (hit != null && hit.getType() != HitResult.Type.MISS) {
-            shell.at = hit.getLocation().subtract(heading.scale(MissileRenderer.LENGTH * 0.45));
+        SubLevelAdapter.WorldHit hit = shell.ticks == 0 ? null
+            : SubLevelAdapter.clipWorld(level, shell.at, to.add(heading.scale(MissileRenderer.LENGTH * 0.45)));
+        if (hit != null) {
+            shell.at = clippedMissilePos(to, heading, hit);
             return ++shell.waits <= MOST_WAIT;
         }
         shell.at = to;
@@ -283,6 +282,11 @@ final class ShellRenderer {
         }
         MissileRenderer.tick(level, shell.at, shell.speed, shell.burns, shell.trail);
         return ++shell.ticks <= MOST_TICKS;
+    }
+
+    /** Pulls the missile render center back from a world-space surface hit so the nose stops at the wall. */
+    static Vec3 clippedMissilePos(Vec3 predicted, Vec3 heading, @Nullable SubLevelAdapter.WorldHit hit) {
+        return hit == null ? predicted : hit.point().subtract(heading.scale(MissileRenderer.LENGTH * 0.45));
     }
 
     // --- What it looks like ---

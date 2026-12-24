@@ -35,6 +35,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 import org.joml.AxisAngle4d;
 import org.joml.Quaterniond;
@@ -392,6 +393,32 @@ public final class SubLevelAdapter {
         }
         SubLevel subLevel = resolve(level, subLevelId);
         return subLevel == null ? null : new Motion(subLevel.logicalPose(), subLevel.lastPose(), Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()));
+    }
+
+    /** World hit point and outward unit normal of a ray clip, projecting Sable ship plot hits into world space. */
+    public record WorldHit(Vec3 point, Vec3 normal) {}
+
+    /**
+     * Clips a world-space ray against terrain and Sable ships, returning the hit location and outward face normal in
+     * world coordinates (never raw ship plot coordinates). Returns {@code null} on miss.
+     */
+    public static @Nullable WorldHit clipWorld(Level level, Vec3 from, Vec3 to) {
+        BlockHitResult hit = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+        if (hit.getType() == HitResult.Type.MISS) {
+            return null;
+        }
+        Vec3 rawPoint = hit.getLocation();
+        Vec3 rawNormal = Vec3.atLowerCornerOf(hit.getDirection().getNormal());
+        SubLevel ship = SableCompanion.INSTANCE.getContaining(level, hit.getBlockPos());
+        return ship == null ? new WorldHit(rawPoint, rawNormal) : transformHit(poseNow(ship), rawPoint, rawNormal);
+    }
+
+    /** Projects a plot-space hit point and block face normal into world space using {@code pose}. */
+    public static WorldHit transformHit(Pose3dc pose, Vec3 plotPoint, Vec3 localNormal) {
+        Vec3 worldPoint = pose.transformPosition(plotPoint);
+        Vector3d rot = pose.orientation().transform(new Vector3d(localNormal.x, localNormal.y, localNormal.z));
+        Vec3 worldNormal = new Vec3(rot.x, rot.y, rot.z);
+        return new WorldHit(worldPoint, worldNormal.lengthSqr() > 1e-8 ? worldNormal.normalize() : localNormal);
     }
 
     /** Where a position in the level is in the world: on a ship if it lies in the ship's plot, else where it says. */
