@@ -403,5 +403,8 @@
   "item.neutron.deep_lava_bucket": "Deep Lava Bucket",
   "block.neutron.heat_glass_lid": "Heat Glass Lid",
   "block.neutron.heat_glass_riser": "Heat Glass Riser",
-  "block.neutron.heat_glass_pipe": "Heat Glass Pipe"
+  "block.neutron.heat_glass_pipe": "Heat Glass Pipe",
+  "block.neutron.pearl_chain": "Pearl Chain",
+  "block.neutron.crystal_chain": "Crystal Chain",
+  "block.neutron.studded_steel_chain": "Studded Steel Chain"
 }

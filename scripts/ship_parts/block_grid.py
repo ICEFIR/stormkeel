@@ -15,6 +15,7 @@ from typing import NamedTuple
 import numpy as np
 
 from block_meshes import BLADE, FITTINGS, PIECES
+import chains
 from ship_parts.furniture import FURNITURE, fills
 from ship_parts import forge_windows
 from ship_parts.block_mesh import BlockMesh
@@ -138,6 +139,7 @@ KINDS: dict[str, Kind] = {
     "lantern": Kind("lamp", other="minecraft:lantern"),
     "chain": Kind("chain", other="minecraft:chain"),
     "dark_iron_chain": Kind("iron_dk", other="neutron:dark_iron_chain"),
+    "studded_steel_chain": Kind("iron_dk", other="neutron:studded_steel_chain"),
     "ladder": Kind("timber", other="minecraft:ladder[facing=?]"),   # it looks away from the wall it hangs on, and so do ours
     "iron_ladder": Kind("iron_dk", other="neutron:dark_iron_ladder[facing=?]"),
     "pearl_ladder": Kind("ivory_hi", other="neutron:pearl_ladder[facing=?]"),
@@ -168,6 +170,8 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "faeglass": Kind("lamp", _CLEAR, other=f"{_CLEAR}_pane", steep=f"{_CLEAR}_steep_slope", shallow=f"{_CLEAR}_shallow_slope", diagonal=f"{_CLEAR}_diagonal"),   # clear; one edge runs round a whole window
     "channel": _PANE,  # carries energy; never a window
     "focus": _PANE,  # glows softly at rest, dimmer than the conduit that leads to it
+    "pearl_chain": Kind("ivory_hi", other="neutron:pearl_chain"),       # for work and loads
+    "crystal_chain": Kind("sapphire_hot", other="neutron:crystal_chain"),   # for halls, lamps and gardens
     "cut_crystal": Kind("sapphire_hot", other="neutron:cut_crystal"),
     **{f"blade_{part}{end}": Kind("sapphire_hot", other=f"neutron:crystal_blade[facing=?,part={part},turned={str(bool(end)).lower()}]") for part in BLADE for end in ("", "_turned")},   # leans to its facing, or to an eighth of a turn right of it
     **{f"{name[6:]}_{piece}{end}": Kind("ivory_hi", other=f"neutron:{name}[facing=?,mirrored={str(bool(end)).lower()},piece={piece}]") for name in PIECES for piece in range(len(PIECES[name])) for end in ("", "_mirrored")},   # rim, steps and foot, by `block_meshes.round_states`
@@ -543,7 +547,7 @@ class Blocks:
             return not b.top and f != b.facing
         if b.shape == "wall" or reaches(b):
             return f is None or COMPASS[f] in self.links(cell)
-        return f is None and (b.kind in ("chain", "dark_iron_chain") or b.kind == "lantern" and not b.top)
+        return f is None and ((b.kind == "chain" or b.kind in chains.WIDTH) or b.kind == "lantern" and not b.top)
 
 
 PANES = ("heat_glass", "kindled_glass")
@@ -607,7 +611,7 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s |= {"facing": COMPASS[b.facing], "half": "top" if b.kind == "grate" else "bottom"}
     elif b.kind == "lantern":
         s["hanging"] = "true" if b.top else "false"
-    elif b.kind in ("chain", "dark_iron_chain"):
+    elif (b.kind == "chain" or b.kind in chains.WIDTH):
         s["axis"] = "y"
     elif b.kind == "heat_glass_riser":   # the game names the side it stands on
         s["facing"] = COMPASS[(b.facing + 2) % 4]
@@ -758,7 +762,9 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts = [((full, full, (0, 14 * p)), tile)]
     elif b.kind == "chain":
         parts = [(((6.5 * p, 9.5 * p), (7.5 * p, 8.5 * p), full), tile), (((7.5 * p, 8.5 * p), (6.5 * p, 9.5 * p), full), tile)]
-    elif b.kind == "dark_iron_chain":   # two links, crossed, as `building_blocks._chain` has them
+    elif b.kind in chains.CHAINS:
+        parts = [((tuple(p * v for v in (c.low[0], c.high[0])), tuple(p * v for v in (c.low[2], c.high[2])), tuple(p * v for v in (c.low[1], c.high[1]))), tile) for c in chains.boxes(b.kind)]
+    elif b.kind == "dark_iron_chain":   # two links, crossed, as `chains.dark_iron` has them
         side, mid = ((3.5 * p, 6.5 * p), (9.5 * p, 12.5 * p)), (6.5 * p, 9.5 * p)
         parts = [((x, mid, (0, 10 * p)), tile) for x in side] + [((mid, y, z), tile) for y in side for z in ((8 * p, 1), (0, 2 * p))] + [((mid, mid, z), tile) for z in ((0, 3 * p), (7 * p, 11 * p), (15 * p, 1))]
     elif (plain := b.kind.partition("[")[0]) in FURNITURE:

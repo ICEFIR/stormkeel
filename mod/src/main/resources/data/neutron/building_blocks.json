@@ -2228,6 +2228,36 @@
       },
       "tool": "axe",
       "stone_tool": false
+    },
+    "neutron:pearl_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:crystal_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:studded_steel_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
     }
   },
   "recipes": {
@@ -5555,6 +5585,36 @@
         "minecraft:string"
       ],
       "result": "neutron:fishing_net",
+      "count": 4
+    },
+    "neutron:pearl_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:gold_nugget",
+        "neutron:pearl",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:pearl_chain",
+      "count": 4
+    },
+    "neutron:crystal_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:gold_nugget",
+        "neutron:resonant_crystal",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:crystal_chain",
+      "count": 4
+    },
+    "neutron:studded_steel_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:iron_nugget",
+        "neutron:bolted_steel",
+        "minecraft:iron_nugget"
+      ],
+      "result": "neutron:studded_steel_chain",
       "count": 4
     }
   },

@@ -200,6 +200,9 @@
     "neutron:heat_glass_pipe",
     "neutron:dark_iron_chain",
     "neutron:gun_coil",
-    "neutron:gun_coil_half"
+    "neutron:gun_coil_half",
+    "neutron:pearl_chain",
+    "neutron:crystal_chain",
+    "neutron:studded_steel_chain"
   ]
 }
