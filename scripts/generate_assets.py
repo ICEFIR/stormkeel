@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import building_blocks
+import fae_cherry
 import fae_decor
 import fae_flora
 import faction_blocks
@@ -1158,6 +1159,7 @@ def generate_all(root: Path) -> None:
     write_building_blocks(root)
     fae_flora.write(root)
     fae_decor.write(root)
+    fae_cherry.write(root)
 
     write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
     write_isometric_models_preview(models, textures, root / "docs" / "assets" / "concept" / "models-3d-preview.png")
@@ -1211,6 +1213,7 @@ def check_all(root: Path) -> list[str]:
     errors += check_building_blocks(root)
     errors += fae_flora.check(root)
     errors += fae_decor.check(root)
+    errors += fae_cherry.check(root)
 
     # 4. Verify every Blockbench mockup parses cleanly with valid cube elements and texture refs
     bb_files = sorted(bb_dir.glob("*.bbmodel")) if bb_dir.is_dir() else []

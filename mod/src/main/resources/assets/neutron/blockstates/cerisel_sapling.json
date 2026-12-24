@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "neutron:block/cerisel_sapling"
+      },
+      {
+        "model": "neutron:block/cerisel_sapling",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/cerisel_sapling",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/cerisel_sapling",
+        "y": 270
+      }
+    ]
+  }
+}

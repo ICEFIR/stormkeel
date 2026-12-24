@@ -179,6 +179,16 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:blackened_iron_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:aged_bronze": {
       "default": {},
       "light": {
@@ -1582,6 +1592,26 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:dark_iron_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:dark_iron_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:dark_iron_slope": {
       "default": {
         "facing": "north",
@@ -1614,6 +1644,16 @@
     },
     "neutron:worn_iron": {
       "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:worn_iron_slab": {
+      "default": {
+        "type": "bottom"
+      },
       "light": {
         "": 0
       },
@@ -2266,6 +2306,24 @@
         "neutron:blackened_iron"
       ],
       "result": "neutron:blackened_iron_slab",
+      "count": 2
+    },
+    "neutron:blackened_iron_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron"
+      ],
+      "result": "neutron:blackened_iron_upright_slab",
+      "count": 6
+    },
+    "neutron:blackened_iron_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:blackened_iron"
+      ],
+      "result": "neutron:blackened_iron_upright_slab",
       "count": 2
     },
     "neutron:aged_bronze": {
@@ -4334,6 +4392,42 @@
       "result": "neutron:dark_iron",
       "count": 8
     },
+    "neutron:dark_iron_slab": {
+      "width": 3,
+      "grid": [
+        "neutron:dark_iron",
+        "neutron:dark_iron",
+        "neutron:dark_iron"
+      ],
+      "result": "neutron:dark_iron_slab",
+      "count": 6
+    },
+    "neutron:dark_iron_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:dark_iron"
+      ],
+      "result": "neutron:dark_iron_slab",
+      "count": 2
+    },
+    "neutron:dark_iron_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:dark_iron",
+        "neutron:dark_iron",
+        "neutron:dark_iron"
+      ],
+      "result": "neutron:dark_iron_upright_slab",
+      "count": 6
+    },
+    "neutron:dark_iron_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:dark_iron"
+      ],
+      "result": "neutron:dark_iron_upright_slab",
+      "count": 2
+    },
     "neutron:dark_iron_slope": {
       "width": 2,
       "grid": [
@@ -4403,6 +4497,24 @@
       ],
       "result": "neutron:worn_iron",
       "count": 8
+    },
+    "neutron:worn_iron_slab": {
+      "width": 3,
+      "grid": [
+        "neutron:worn_iron",
+        "neutron:worn_iron",
+        "neutron:worn_iron"
+      ],
+      "result": "neutron:worn_iron_slab",
+      "count": 6
+    },
+    "neutron:worn_iron_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:worn_iron"
+      ],
+      "result": "neutron:worn_iron_slab",
+      "count": 2
     },
     "neutron:worn_iron_slope": {
       "width": 2,
