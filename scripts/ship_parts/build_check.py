@@ -734,11 +734,21 @@ FOOT = "neutron:machine_foot"
 STILL = "neutron:still_model"
 
 
+def adrift(ship: Placed) -> list[str]:
+    """What would stay behind when the ship of a structure file flies off. The file has no joints and no free geometry, so all that
+    moves later has to touch the hull at rest with blocks of its own."""
+    owner = {c: part for c, _, part in ship.blocks} | {c: m.name for m in ship.moving for c in m.blocks}
+    cells = {c: s for c, s, _ in ship.blocks} | {c: s for m in ship.moving for c, s in m.blocks.items()}
+    return [f"{len(g):,} blocks of {owner[min(g)]} touch nothing else of {ship.name}, {spot(min(g))}" for g in pieces(cells)[1:]]
+
+
 def structure(ship: Placed) -> bytes:
     """The ship at rest as a Minecraft structure file, every state written in full. The game's south is -y here. What stands turned is
-    not in it: the game has no place for that but a contraption."""
+    not in it: the game has no place for that but a contraption. Refused if a part of her would stay behind."""
     if not ship.blocks:
         raise ValueError(f"{ship.name} has no block to stand on")
+    if left := adrift(ship):
+        raise ValueError(f"{len(left)} parts would stay behind when she flies: {'; '.join(left[:4])}")
     at = {(x, z, -y - 1): read(s) for (x, y, z), s in [(c, s) for c, s, _ in ship.blocks] + [b for m in ship.moving for b in m.blocks.items()]}
     stills = {(x, z, -y - 1): models for (x, y, z), models in ship.stills.items()}
     if taken := [c for c in stills if c in at]:
