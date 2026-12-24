@@ -107,6 +107,7 @@ public final class BuildingBlockGameTests {
     private static final Set<String> BY_HAND = Set.of(
         "amberglass",
         "amberglass_pane",
+        "bare_blue_light_band",
         "blossom_lamp",
         "blue_light_band",
         "blue_light_band_half",

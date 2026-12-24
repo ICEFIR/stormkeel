@@ -156,7 +156,7 @@ public final class LineGameTests {
         BlockState half = BuildingBlocks.BLUE_LIGHT_BAND_HALF.get().defaultBlockState().setValue(SurfaceLine.Half.FACE, Direction.NORTH).setValue(SurfaceLine.Half.SIDE, Direction.UP);
         clear(helper);
         helper.setBlock(space.north(), Blocks.STONE);
-        for (BlockState placed : List.of(wall, BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get().withPropertiesOf(wall), half)) {
+        for (BlockState placed : List.of(wall, BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get().withPropertiesOf(wall), BuildingBlocks.BARE_BLUE_LIGHT_BAND.get().withPropertiesOf(wall), half)) {
             BlockState blue = placed.setValue(LightBandBlock.GLOW, 3).setValue(SurfaceLine.WATERLOGGED, true), gold = blue.setValue(LightBandBlock.COLOR, LightBandBlock.Tint.GOLD);
             helper.getLevel().setBlock(pos, blue, QUIET);
             ItemStack yellow = new ItemStack(Items.YELLOW_DYE, 3), back = new ItemStack(Items.BLUE_DYE, 3), red = new ItemStack(Items.RED_DYE, 3);
@@ -181,7 +181,7 @@ public final class LineGameTests {
         BlockState half = BuildingBlocks.BLUE_LIGHT_BAND_HALF.get().defaultBlockState().setValue(SurfaceLine.Half.FACE, Direction.NORTH).setValue(SurfaceLine.Half.SIDE, Direction.UP);
         clear(helper);
         helper.setBlock(space.north(), Blocks.STONE);
-        for (BlockState placed : List.of(wall, BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get().withPropertiesOf(wall), half)) {
+        for (BlockState placed : List.of(wall, BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get().withPropertiesOf(wall), BuildingBlocks.BARE_BLUE_LIGHT_BAND.get().withPropertiesOf(wall), half)) {
             for (boolean wet : new boolean[] {false, true}) {
                 BlockState start = placed.setValue(SurfaceLine.WATERLOGGED, wet);
                 helper.getLevel().setBlock(pos, start, QUIET);
@@ -299,7 +299,7 @@ public final class LineGameTests {
     @GameTest(template = "empty", batch = "lines")
     public static void theLastLineDropsAndLeavesItsWater(GameTestHelper helper) {
         BlockPos pos = new BlockPos(2, 2, 2);
-        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.LIGHT_BAND.get(), BuildingBlocks.LIGHT_BAND_HALF.get(), BuildingBlocks.BLUE_LIGHT_BAND.get(), BuildingBlocks.BLUE_LIGHT_BAND_HALF.get(), BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get())) {
+        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.LIGHT_BAND.get(), BuildingBlocks.LIGHT_BAND_HALF.get(), BuildingBlocks.BLUE_LIGHT_BAND.get(), BuildingBlocks.BLUE_LIGHT_BAND_HALF.get(), BuildingBlocks.BARE_BLUE_LIGHT_BAND.get(), BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get())) {
             for (boolean wet : new boolean[] {false, true}) {
                 helper.setBlock(pos.below(), Blocks.STONE);
                 helper.setBlock(pos, line.defaultBlockState().setValue(ConduitBlock.WATERLOGGED, wet));
@@ -537,7 +537,7 @@ public final class LineGameTests {
     @GameTest(template = "empty", batch = "lines")
     public static void linesTurnWithTheirBlocksAboutEveryAxis(GameTestHelper helper) {
         List<BlockState> states = new ArrayList<>();
-        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.LIGHT_BAND.get(), BuildingBlocks.LIGHT_BAND_HALF.get(), BuildingBlocks.BLUE_LIGHT_BAND.get(), BuildingBlocks.BLUE_LIGHT_BAND_HALF.get(), BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get())) {
+        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.LIGHT_BAND.get(), BuildingBlocks.LIGHT_BAND_HALF.get(), BuildingBlocks.BLUE_LIGHT_BAND.get(), BuildingBlocks.BLUE_LIGHT_BAND_HALF.get(), BuildingBlocks.BARE_BLUE_LIGHT_BAND.get(), BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get())) {
             line.getStateDefinition().getPossibleStates().forEach(states::add);
         }
         for (Direction.Axis axis : Direction.Axis.values()) {

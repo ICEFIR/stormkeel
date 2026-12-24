@@ -125,6 +125,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("light_band_half", "Light Band Half", ("block",), Recipe(("B",), {"B": f"{NS}:light_band"}, 2), "half_trim", light=14),
     Material("blue_light_band", "Blue Light Band", ("block",), _r(8, "CCC", "RGR", "CCC", C=f"{NS}:white_ceramic_slab", G="glowstone_dust", R=CRYSTAL), "band"),
     Material("blue_light_band_half", "Blue Light Band Half", ("block",), Recipe(("B",), {"B": f"{NS}:blue_light_band"}, 2), "half_band"),
+    Material("bare_blue_light_band", "Bare Blue Light Band", ("block",), Recipe(("BB",), {"B": f"{NS}:blue_light_band"}, 2), "band"),
     Material("wide_blue_light_band", "Wide Blue Light Band", ("block",), Recipe(("B", "B"), {"B": f"{NS}:blue_light_band"}, 1), "band"),
     Material("crystal_spire", "Crystal Spire", ("block",), _r(6, "R", "C", "G", R=CRYSTAL, C=f"{NS}:white_ceramic", G="gold_nugget"), "fitting"),
     Material("cut_crystal", "Cut Crystal", ("block",), _r(2, "R", "N", R=CRYSTAL, N="gold_nugget"), "fitting"),
@@ -356,9 +357,10 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
     if m.cube in ("band", "half_band"):   # the same rail, and on it a light whose brightness hangs on its level; unlit it takes the light around it
         levels = STATES[m.cube][1]
         def band(color: str, g: str) -> Json:
-            glow = {"width": 8, "height": 1, "texture": "glow"} if m.id.startswith("wide") else {"width": 4, "height": 2, "texture": "glow"}
-            layers = ([] if m.id.startswith("wide") else [{"width": 6, "height": 1, "texture": "rail"}]) + [glow | ({"light": 14} if int(g) else {})]
-            textures = {"glow": _tex(f"{color}_light_band_{g}"), "particle": _tex(f"{color}_light_band_5")} | ({} if m.id.startswith("wide") else {"rail": _tex("ceramic_plain")})
+            alone = {"wide": 8, "bare": 6}.get(m.id.partition("_")[0], 0)   # no rail under it
+            glow = {"width": alone, "height": 1, "texture": "glow"} if alone else {"width": 4, "height": 2, "texture": "glow"}
+            layers = ([] if alone else [{"width": 6, "height": 1, "texture": "rail"}]) + [glow | ({"light": 14} if int(g) else {})]
+            textures = {"glow": _tex(f"{color}_light_band_{g}"), "particle": _tex(f"{color}_light_band_5")} | ({} if alone else {"rail": _tex("ceramic_plain")})
             return {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": layers, "textures": textures}
         name = {color: m.id.removesuffix("_half").replace("blue", color) for color in BANDS}
         return {"variants": {f"color={c},glow={g}": _use(f"{name[c]}_{g}") for c in BANDS for g in levels}}, {f"{name[c]}_{g}": band(c, g) for c in BANDS for g in levels} if m.cube == "band" else {}

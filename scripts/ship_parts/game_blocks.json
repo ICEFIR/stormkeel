@@ -168,6 +168,7 @@
   "minecraft:white_wool": {},
   "neutron:amberglass": {},
   "neutron:amberglass_pane": {"east": ["false", "true"], "north": ["false", "true"], "south": ["false", "true"], "west": ["false", "true"]},
+  "neutron:bare_blue_light_band": {"color": ["blue", "gold"], "down": ["false", "true"], "east": ["false", "true"], "glow": ["0", "1", "2", "3", "4", "5"], "north": ["false", "true"], "south": ["false", "true"], "up": ["false", "true"], "west": ["false", "true"]},
   "neutron:blackened_iron": {},
   "neutron:blackened_iron_slab": {"type": ["bottom", "double", "top"]},
   "neutron:blackened_iron_upright_slab": {"side": ["double", "east", "north", "south", "west"]},

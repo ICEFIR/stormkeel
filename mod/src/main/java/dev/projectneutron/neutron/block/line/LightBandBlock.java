@@ -21,7 +21,7 @@ import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.phys.BlockHitResult;
 
 /**
- * Even line of light, narrow on a pale rail or half a block wide without one, from unlit to full in six levels, so that a long one can fade. A
+ * Even line of light, narrow on a pale rail, or without one narrow or half a block wide, from unlit to full in six levels, so that a long one can fade. A
  * sneaking player with an empty hand changes the level of one piece. It is blue; yellow dye makes a piece gold, and blue dye makes it blue again.
  */
 public class LightBandBlock extends SurfaceLine {

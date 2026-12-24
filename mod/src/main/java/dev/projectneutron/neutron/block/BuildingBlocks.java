@@ -175,6 +175,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<SurfaceLine> LIGHT_BAND = add("light_band", p -> new SurfaceLine("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
     public static final DeferredBlock<SurfaceLine.Half> LIGHT_BAND_HALF = add("light_band_half", p -> new SurfaceLine.Half("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
     public static final DeferredBlock<LightBandBlock> BLUE_LIGHT_BAND = add("blue_light_band", p -> new LightBandBlock("blue_light_band", 6, 2, p), BuildingBlocks::line);
+    public static final DeferredBlock<LightBandBlock> BARE_BLUE_LIGHT_BAND = add("bare_blue_light_band", p -> new LightBandBlock("bare_blue_light_band", 6, 1, p), BuildingBlocks::line);
     public static final DeferredBlock<LightBandBlock> WIDE_BLUE_LIGHT_BAND = add("wide_blue_light_band", p -> new LightBandBlock("wide_blue_light_band", 8, 1, p), BuildingBlocks::line);
     public static final DeferredBlock<LightBandBlock.Half> BLUE_LIGHT_BAND_HALF = add("blue_light_band_half", LightBandBlock.Half::new, BuildingBlocks::line);
     public static final DeferredBlock<Fitting.Spire> CRYSTAL_SPIRE = add("crystal_spire", Fitting.Spire::new, () -> ceramic().noOcclusion().lightLevel(s -> s.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0));
