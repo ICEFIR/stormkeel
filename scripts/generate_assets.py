@@ -454,7 +454,7 @@ def texts() -> dict[str, str]:
 WIDE = {m.id: m.wide for m in building_blocks.BLOCKS if m.wide}
 RIMS = tuple(f"{m.id}_rim" for m in building_blocks.BLOCKS if m.rim)
 SINGLE = ("dark_iron_tile", "dark_bronze_tile")   # one small plate, for parts that turn: these know no place
-FORGE_WINDOWS = {"heat_glass": 8, "heat_glass_frame": 2, "heat_glass_floor": 1, "kindled_heat_glass": 1} | {f"forge_frame_{part}": 1 for part in ("corner", "side", *(f"{way}_{plate}" for way in ("up", "down", "left", "right") for plate in ("first", "second")))}   # of `heat_glass.py`, and the blocks each shows across
+FORGE_WINDOWS = {"heat_glass": 8, "heat_glass_frame": 2, "heat_glass_floor": 1, "heat_glass_lid": 1, "heat_glass_pipe": 1, "heat_glass_ring": 1, "kindled_heat_glass": 1} | {f"forge_frame_{part}": 1 for part in ("corner", "side", *(f"{way}_{plate}" for way in ("up", "down", "left", "right") for plate in ("first", "second")))}   # of `heat_glass.py`, and the blocks each shows across
 
 
 def metal_pictures() -> dict[str, Any]:

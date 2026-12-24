@@ -71,7 +71,7 @@ public abstract class DeepLava extends LavaFluid {
 
     /** Whether a liquid could go from `pos` to the block on that side. */
     private static boolean open(Level level, BlockPos pos, BlockState state, Direction side, BlockState there) {
-        return !there.blocksMotion() && !Shapes.mergedFaceOccludes(state.getCollisionShape(level, pos), there.getCollisionShape(level, pos.relative(side)), side);
+        return (!there.blocksMotion() || there.getFluidState().getType() instanceof DeepLava) && !Shapes.mergedFaceOccludes(state.getCollisionShape(level, pos), there.getCollisionShape(level, pos.relative(side)), side);
     }
 
     /** What belongs at `pos`, by what stands around it. */
@@ -99,6 +99,19 @@ public abstract class DeepLava extends LavaFluid {
         }
         int left = most - getDropOff(level);
         return left <= 0 ? Fluids.EMPTY.defaultFluidState() : getFlowing(left, false);
+    }
+
+    /** In a pipe only the lava goes when it no longer comes from above; the game would take the pipe with it. */
+    @Override
+    public void tick(Level level, BlockPos pos, FluidState state) {
+        BlockState there = level.getBlockState(pos);
+        if (!(there.getBlock() instanceof HeatGlassPipeBlock)) {
+            super.tick(level, pos, state);
+        } else if (getNewLiquid(level, pos, there).isEmpty()) {
+            level.setBlock(pos, there.setValue(HeatGlassPipeBlock.FILLED, false), 3);
+        } else {
+            spread(level, pos, state);
+        }
     }
 
     @Override

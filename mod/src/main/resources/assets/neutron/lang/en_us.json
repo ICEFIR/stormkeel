@@ -388,5 +388,8 @@
   "block.neutron.still_model": "Still Models",
   "block.neutron.heat_glass_floor": "Heat Glass Floor",
   "block.neutron.deep_lava": "Deep Lava",
-  "item.neutron.deep_lava_bucket": "Deep Lava Bucket"
+  "item.neutron.deep_lava_bucket": "Deep Lava Bucket",
+  "block.neutron.heat_glass_lid": "Heat Glass Lid",
+  "block.neutron.heat_glass_riser": "Heat Glass Riser",
+  "block.neutron.heat_glass_pipe": "Heat Glass Pipe"
 }

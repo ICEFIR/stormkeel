@@ -493,6 +493,44 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:heat_glass_lid": {
+      "default": {
+        "axis": "z",
+        "riser": "none",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:heat_glass_riser": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:heat_glass_pipe": {
+      "default": {
+        "up": "false",
+        "down": "false",
+        "ring": "false",
+        "filled": "false"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:forge_frame": {
       "default": {
         "axis": "z",
@@ -2966,6 +3004,45 @@
         "neutron:heat_glass"
       ],
       "result": "neutron:heat_glass_floor",
+      "count": 4
+    },
+    "neutron:heat_glass_lid": {
+      "width": 3,
+      "grid": [
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:heat_glass",
+        "neutron:heat_glass",
+        "neutron:heat_glass"
+      ],
+      "result": "neutron:heat_glass_lid",
+      "count": 8
+    },
+    "neutron:heat_glass_riser": {
+      "width": 3,
+      "grid": [
+        "neutron:blackened_iron",
+        "neutron:heat_glass",
+        "neutron:blackened_iron"
+      ],
+      "result": "neutron:heat_glass_riser",
+      "count": 4
+    },
+    "neutron:heat_glass_pipe": {
+      "width": 3,
+      "grid": [
+        "neutron:riveted_bronze",
+        "neutron:heat_glass",
+        "neutron:riveted_bronze",
+        "neutron:heat_glass",
+        "minecraft:air",
+        "neutron:heat_glass",
+        "neutron:riveted_bronze",
+        "neutron:heat_glass",
+        "neutron:riveted_bronze"
+      ],
+      "result": "neutron:heat_glass_pipe",
       "count": 4
     },
     "neutron:forge_frame": {

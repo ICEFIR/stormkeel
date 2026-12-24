@@ -118,6 +118,11 @@ KINDS: dict[str, Kind] = {
     "heat_glass": Kind("amberglass", "neutron:heat_glass[axis=?]"),   # before a forge; one looks through it along its facing, and its panes and bars follow from the blocks beside it
     "kindled_glass": Kind("window", "neutron:kindled_heat_glass[axis=?]"),   # the same with an amber sheet in it, for windows with nothing behind
     "heat_glass_floor": Kind("amberglass", "neutron:heat_glass_floor[axis=?]"),   # lies in a floor; its strips run along its facing
+    "heat_glass_lid": Kind("amberglass", "neutron:heat_glass_lid[axis=?,riser=none]"),   # on a gutter of deep lava, in the cell above it, cut like the floor
+    **{f"heat_glass_lid_{side}": Kind("amberglass", f"neutron:heat_glass_lid[axis=?,riser={side}]") for side in ("north", "east", "south", "west")},   # on a stair, with the pane before the next step on that side
+    **{f"heat_glass_riser_{side}": Kind("amberglass", f"neutron:heat_glass_riser[facing={side}]") for side in ("north", "east", "south", "west")},   # the same pane alone, in the cell before the lava, which lies on that side
+    "heat_glass_pipe": Kind("amberglass", "neutron:heat_glass_pipe[filled=true,ring=false]"),   # upright, with deep lava in it
+    "heat_glass_pipe_ring": Kind("amberglass", "neutron:heat_glass_pipe[filled=true,ring=true]"),   # with a ring at its foot
     "forge_frame": Kind("iron_dk", "neutron:forge_frame[axis=?]"),   # round both; it turns to the glass by itself
     "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
     "sign": Kind("sign", "neutron:ember_line[glow=dark]"),   # a great rune at rest, and in use
@@ -351,7 +356,7 @@ class Blocks:
 
         Refused when the game has no such block or state."""
         windows = self._windows()   # each once, not anew for every block of it
-        return {c: real(_state(b, windows.get(c, {}) if b.kind in PANES or b.kind in ("forge_frame", "heat_glass_floor") else self.links(c))) for c, b in self.cells.items() if b is not AIR}
+        return {c: real(_state(b, windows.get(c, {}) if b.kind in PANES or b.kind in ("forge_frame", *LYING) else self.links(c))) for c, b in self.cells.items() if b is not AIR}
 
     def solid(self, cell: Cell) -> bool:
         """Whether a whole block stands there; a pond is none."""
@@ -416,8 +421,10 @@ class Blocks:
     def links(self, cell: Cell) -> dict[str, str]:
         """What the game itself decides for a block from its neighbours: arms of walls, fences and bars, corners of stairs."""
         b = self._at(cell)
-        if b.kind in PANES or b.kind in ("forge_frame", "heat_glass_floor"):
+        if b.kind in PANES or b.kind in ("forge_frame", *LYING):
             return self._windows().get(cell, {})
+        if b.kind in PIPES:
+            return {way: str(self._at((cell[0], cell[1], cell[2] + up)).kind in PIPES).lower() for way, up in (("up", 1), ("down", -1))}
         if b.shape == "stairs":
             return {"shape": self._bend(cell, b)}
         if b.shape == "corner":   # a corner that was asked for
@@ -447,12 +454,12 @@ class Blocks:
                 side = b.facing in (EAST, WEST)
                 walls.setdefault((side, x if side else y), {})[-y if side else x, -z] = (x, y, z)
         out: dict[Cell, dict[str, str]] = {}
-        floors: dict[tuple[bool, int], dict[forge_windows.At, Cell]] = {}
+        floors: dict[tuple[bool, bool, int], dict[forge_windows.At, Cell]] = {}
         for (x, y, z), b in self.cells.items():
-            if b.kind == "heat_glass_floor":   # along its strips, and to the other side: east and south in the game
+            if b.kind in LYING:   # along its strips, and to the other side: east and south in the game
                 east = b.facing in (EAST, WEST)
-                floors.setdefault((east, z), {})[(x, -y) if east else (-y, x)] = (x, y, z)
-        for (east, _), glass in floors.items():
+                floors.setdefault((east, b.kind != "heat_glass_floor", z), {})[(x, -y) if east else (-y, x)] = (x, y, z)
+        for (east, *_), glass in floors.items():
             names = ("west", "east", "north", "south") if east else ("north", "south", "west", "east")
             while (left := glass.keys() - {at for at, cell in glass.items() if cell in out}):
                 for at, sides in forge_windows.floor(forge_windows.opening(min(left), glass.__contains__)).items():
@@ -537,6 +544,8 @@ class Blocks:
 
 
 PANES = ("heat_glass", "kindled_glass")
+LYING = tuple(k for k in KINDS if k.startswith(("heat_glass_floor", "heat_glass_lid")))
+PIPES = ("heat_glass_pipe", "heat_glass_pipe_ring")
 
 
 COMPASS = ("south", "east", "north", "west")  # game names of SOUTH, EAST, NORTH and WEST

@@ -119,6 +119,31 @@ def floor() -> np.ndarray:
     return np.round(p * (1, 1, 1, 255)).clip(0, 255).astype(np.uint8)
 
 
+def clear(gleam: bool = False) -> np.ndarray:
+    """The thin glass right on running lava, which has to be seen: a breath of amber, and on one block of a pipe a stroke of light."""
+    p = np.zeros((BLOCK, BLOCK, 4))
+    _lay(p, (214, 132, 60), np.full((BLOCK, BLOCK), 0.13))
+    if gleam:
+        row, column = np.mgrid[0:BLOCK, 0:BLOCK] + 0.5
+        for at, thick in ((0.42, 0.055), (0.55, 0.02)):
+            _lay(p, (255, 236, 196), 0.26 * (1 - _soft(np.abs((column + row) / (2 * BLOCK) - at), 0.7 * thick, 1.3 * thick)))
+    return np.round(p * (1, 1, 1, 255)).clip(0, 255).astype(np.uint8)
+
+
+RING = 7   # sixteenths of a block that a ring is high
+
+
+def ring() -> np.ndarray:
+    """Bronze of a pipe: in its upper part one ring with a bright upper edge and rivets, plain below."""
+    c = _iron(BLOCK, 37, BRONZE)
+    high = 2 * RING
+    for row, share in ((0, 1.55), (1, 1.3), (3, 0.6), (high - 4, 1.3), (high - 1, 0.45)):
+        c[row] = c[row] * share
+    for x in (4, 12, 20, 28):
+        _rivet(c, x, high / 2, base=BRONZE, r=2)
+    return c.clip(0, 255).astype(np.uint8)
+
+
 def frame(opening: str, plate: str) -> np.ndarray:
     """A block of the outer frame as seen from the front: iron plates two blocks long with a bronze band along the opening."""
     y, x = np.mgrid[0:BLOCK, 0:BLOCK] + 0.5
@@ -150,7 +175,7 @@ def corner() -> np.ndarray:
 
 def pictures() -> dict[str, np.ndarray]:
     """Every texture of the glass and its frame, by name."""
-    return {"heat_glass": glass(), "heat_glass_frame": bars(), "heat_glass_floor": floor(), "kindled_heat_glass": np.broadcast_to(AMBER.astype(np.uint8), (BLOCK, BLOCK, 3)).copy(), "forge_frame_corner": corner(), "forge_frame_side": _iron(BLOCK, 23).clip(0, 255).astype(np.uint8)} | {f"forge_frame_{way}_{plate}": frame(way, plate) for way in WAYS for plate in ("first", "second")}
+    return {"heat_glass": glass(), "heat_glass_frame": bars(), "heat_glass_floor": floor(), "heat_glass_lid": clear(), "heat_glass_pipe": clear(True), "heat_glass_ring": ring(), "kindled_heat_glass": np.broadcast_to(AMBER.astype(np.uint8), (BLOCK, BLOCK, 3)).copy(), "forge_frame_corner": corner(), "forge_frame_side": _iron(BLOCK, 23).clip(0, 255).astype(np.uint8)} | {f"forge_frame_{way}_{plate}": frame(way, plate) for way in WAYS for plate in ("first", "second")}
 
 
 def elements(state: dict[str, str], kindled: bool) -> list[dict[str, object]]:
@@ -244,6 +269,56 @@ def floor_elements(on: dict[str, bool]) -> dict[str, list[dict[str, object]]]:
             lo, hi = put(a, b, near[0]), put(b, b, near[1])
             box((lo[0], y0, lo[1]), (hi[0], y1, hi[1]), dict.fromkeys(("north", "east", "south", "west", "up", "down"), side))
     return {"glass": glass, "iron": iron}
+
+
+def _box(low: tuple[float, ...], high: tuple[float, ...], texture: str = "iron", sides: str = "north east south west up down", skin: dict[str, list[float]] | None = None) -> dict[str, object]:
+    """A box with the part of its texture that lies there; its sides are left out by the game where the edge of the block touches something solid."""
+    edge = {"north": (2, 0, 0), "south": (2, 1, 16), "west": (0, 0, 0), "east": (0, 1, 16), "down": (1, 0, 0), "up": (1, 1, 16)}
+    faces = {}
+    for side in sides.split():
+        axis, far, at = edge[side]
+        a, b = ((0, 1), (2, 1), (0, 2))[(side in ("west", "east")) + 2 * (axis == 1)]
+        uv = [low[a], 16 - high[1], high[a], 16 - low[1]] if b == 1 else [low[a], low[b], high[a], high[b]]
+        faces[side] = {"texture": f"#{texture}", "uv": (skin or {}).get(side, [min(16, max(0, v)) for v in uv])} | ({"cullface": side} if (low, high)[far][axis] == at else {})
+    return {"from": list(low), "to": list(high), "faces": faces}
+
+
+THICK = 2   # sixteenths of a lid and of a riser
+
+
+def lid_elements(on: dict[str, bool]) -> dict[str, list[dict[str, object]]]:
+    """A block of the lid on a gutter, for a strip that runs from north to south: a thin bar across where a pane ends, and a thinner edge along its sides."""
+    deep = {side: 0 if on[side] else 1.5 if side in ("north", "south") else 1 for side in ("north", "east", "south", "west")}
+    z0, z1, x0, x1 = deep["north"], 16 - deep["south"], deep["west"], 16 - deep["east"]
+    boxes = {"north": ((0, 0, 0), (16, THICK, z0)), "south": ((0, 0, z1), (16, THICK, 16)), "west": ((0, 0, z0), (x0, THICK, z1)), "east": ((x1, 0, z0), (16, THICK, z1))}
+    return {"iron": [_box(*boxes[side]) for side in boxes if deep[side]], "glass": [_box((x0, THICK - 0.5, z0), (x1, THICK - 0.5, z1), "glass", "up")]}
+
+
+def riser_elements(foot: float) -> dict[str, list[dict[str, object]]]:
+    """The upright pane before a fall of one block: it stands at the north side of its block, from the height `foot` up."""
+    iron = [_box((0, foot, 0), (1, 16, THICK)), _box((15, foot, 0), (16, 16, THICK)), _box((1, 15, 0), (15, 16, THICK), sides="north south up down"), _box((1, foot, 0), (15, foot + 1, THICK), sides="north south up down")]
+    return {"iron": iron, "glass": [_box((1, foot + 1, THICK - 0.5), (15, 15, THICK - 0.5), "glass", "south")]}
+
+
+OUT, GLASS_OUT = 2.5, 1   # how far a ring and the glass of a pipe stand out of their block
+
+
+def pipe_elements(up: bool, down: bool, ring: bool) -> dict[str, list[dict[str, object]]]:
+    """A block of a pipe: glass on four sides, thin bronze strips at the corners, and a ring at each free end, or in the middle at its foot."""
+    far = 16 + GLASS_OUT
+    bronze = [_box((x, 0, z), (x + 1.5, 16, z + 1.5), "bronze", "north east south west", dict.fromkeys(("north", "east", "south", "west"), [0, 8, 1.5, 16]))
+              for x in (-GLASS_OUT, far - 1.5) for z in (-GLASS_OUT, far - 1.5)]
+    for there, y in ((not up, 16 - RING), (not down or ring, 0)):
+        if there:   # four beams round the glass, so that the lava stays open above and below
+            uv = [0, 0, 16, RING]
+            for low, high in (((-OUT, y, -OUT), (16 + OUT, y + RING, 0)), ((-OUT, y, 16), (16 + OUT, y + RING, 16 + OUT)), ((-OUT, y, 0), (0, y + RING, 16)), ((16, y, 0), (16 + OUT, y + RING, 16))):
+                part = _box(low, high, "bronze", skin=dict.fromkeys(("north", "east", "south", "west"), uv))
+                for face in part["faces"].values():
+                    face.pop("cullface", None)   # it stands out of its block and is seen beside whatever touches it
+                bronze.append(part)
+    side = lambda way, low, high: {"from": low, "to": high, "faces": {way: {"texture": "#glass", "uv": [0, 0, 16, 16]}}}
+    glass = [side("north", [0, 0, -GLASS_OUT], [16, 16, -GLASS_OUT]), side("south", [0, 0, far], [16, 16, far]), side("west", [-GLASS_OUT, 0, 0], [-GLASS_OUT, 16, 16]), side("east", [far, 0, 0], [far, 16, 16])]
+    return {"iron": bronze, "glass": glass}
 
 
 FACES = Path(__file__).resolve().parents[1] / "mod/src/test/resources/heat_glass_faces.json"

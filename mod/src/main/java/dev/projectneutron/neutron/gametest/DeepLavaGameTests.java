@@ -3,7 +3,10 @@ package dev.projectneutron.neutron.gametest;
 import com.mojang.authlib.GameProfile;
 import com.simibubi.create.AllBlocks;
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.DeepLava;
+import dev.projectneutron.neutron.block.HeatGlassLidBlock;
+import dev.projectneutron.neutron.block.HeatGlassPipeBlock;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
@@ -253,5 +256,47 @@ public final class DeepLavaGameTests {
             BlockPos home = body[0].getPlot().getCenterBlock();
             ship.forEach((at, state) -> helper.assertTrue(at.equals(BlockPos.ZERO) || level.getBlockState(home.offset(at)).getFluidState().isEmpty(), "aboard it should drain, also at " + at));
         }).thenSucceed();
+    }
+
+    /** The glass of a hall: a pipe of three blocks, a gutter under lids and one step with its riser. It holds the lava, one may stand on it, and without lava only the glass is left. */
+    @GameTest(template = "empty", batch = "deep_lava_glass", timeoutTicks = 1200)
+    public static void lidRiserAndPipeHoldTheLava(GameTestHelper helper) {
+        BlockPos top = new BlockPos(2, 36, 2), foot = top.below(4), brink = foot.south(3), landing = brink.below();
+        List<BlockPos> pipes = List.of(top.below(), top.below(2), top.below(3)), run = new ArrayList<>(List.of(foot, foot.south(), foot.south(2), brink, landing, landing.south(), landing.south(2)));
+        List<BlockPos> all = new ArrayList<>(run);
+        all.addAll(pipes);
+        all.add(top);
+        BlockState lid = BuildingBlocks.HEAT_GLASS_LID.get().defaultBlockState();
+        run.forEach(cell -> {
+            for (BlockPos wall : List.of(cell.below(), cell.east(), cell.west(), cell.north(), cell.south())) {
+                if (!all.contains(wall) && !wall.equals(brink.south())) {
+                    helper.setBlock(wall, Blocks.STONE);
+                }
+            }
+        });
+        for (BlockPos cell : List.of(foot.south(), foot.south(2), brink, landing.south(2))) {
+            helper.setBlock(cell.above(), lid);
+        }
+        helper.setBlock(brink.south(), lid.setValue(HeatGlassLidBlock.RISER, HeatGlassLidBlock.Riser.NORTH));
+        pipes.forEach(cell -> helper.setBlock(cell, BuildingBlocks.HEAT_GLASS_PIPE.get()));
+        for (BlockPos wall : List.of(top.east(), top.west(), top.north(), top.south())) {
+            helper.setBlock(wall, Blocks.STONE);
+        }
+        helper.setBlock(top, source());
+        Pig[] pig = new Pig[1];
+        helper.startSequence().thenWaitUntil(() -> lava(helper, landing.south(2))).thenExecuteAfter(REST, () -> {
+            for (BlockPos at : BlockPos.betweenClosed(top.offset(-2, -7, -2), top.offset(2, 1, 9))) {
+                helper.assertTrue(helper.getBlockState(at).getFluidState().isEmpty() != all.contains(at), "at " + at + " stands " + helper.getBlockState(at));
+            }
+            helper.assertTrue(run(helper, brink) == 3 && run(helper, landing.south(2)) == 2, "it should count from the pipe's foot and again from the step's");
+            rests(helper, all);
+            BlockState middle = helper.getBlockState(pipes.get(1));
+            helper.assertTrue(middle.getValue(HeatGlassPipeBlock.UP) && middle.getValue(HeatGlassPipeBlock.DOWN), "a pipe should go on in " + middle);
+            pig[0] = helper.spawnWithNoFreeWill(EntityType.PIG, foot.south().above(2));
+        }).thenExecuteAfter(REST, () -> {
+            helper.assertTrue(!pig[0].isOnFire() && pig[0].getHealth() == pig[0].getMaxHealth() && pig[0].getY() > helper.absolutePos(foot).getY() + 1.1, "one stands on a lid unharmed");
+            helper.setBlock(top, Blocks.AIR);
+        }).thenWaitUntil(() -> all.forEach(cell -> helper.assertTrue(helper.getBlockState(cell).getFluidState().isEmpty(), "it should drain, also at " + cell)))
+            .thenExecute(() -> pipes.forEach(cell -> helper.assertTrue(helper.getBlockState(cell).is(BuildingBlocks.HEAT_GLASS_PIPE), "the pipe should stay when it is empty"))).thenSucceed();
     }
 }

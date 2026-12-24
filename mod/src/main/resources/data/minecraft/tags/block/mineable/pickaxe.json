@@ -194,6 +194,9 @@
     "neutron:round_rim",
     "neutron:round_steps",
     "neutron:round_foot",
-    "neutron:heat_glass_floor"
+    "neutron:heat_glass_floor",
+    "neutron:heat_glass_lid",
+    "neutron:heat_glass_riser",
+    "neutron:heat_glass_pipe"
   ]
 }

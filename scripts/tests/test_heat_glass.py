@@ -11,6 +11,7 @@ import heat_glass as hg  # noqa: E402
 from ship_parts import forge_windows  # noqa: E402
 from ship_parts.block_grid import EAST, Blocks  # noqa: E402
 from ship_parts.game_blocks import parse  # noqa: E402
+from ship_parts.build_check import patch
 
 B, HALF = hg.BLOCK, hg.BLOCK // 2
 
@@ -105,6 +106,35 @@ class HeatGlass(unittest.TestCase):
             self.assertTrue(all(0 <= a <= b <= 16 for e in parts["glass"] + parts["iron"] for a, b in zip(e["from"], e["to"])))
             wide = {e["to"][2] - e["from"][2] for e in parts["iron"] if e["from"][0] == 0 and e["to"][0] == 16 and e["to"][1] == 16}
             self.assertEqual(set() if on["north"] and on["south"] else {1} if not on["north"] and not on["south"] else {4}, wide)
+
+
+    def test_a_lid_is_thin_and_its_glass_and_iron_cover_it_once(self) -> None:
+        for bits in range(16):
+            on = {side: bool(bits >> i & 1) for i, side in enumerate(("north", "east", "south", "west"))}
+            parts = hg.lid_elements(on)
+            self.assertEqual({hg.THICK}, {e["to"][1] for e in parts["iron"]} | ({hg.THICK} if bits == 15 else set()))
+            self.assertAlmostEqual(256, sum((e["to"][0] - e["from"][0]) * (e["to"][2] - e["from"][2]) for e in parts["iron"] + parts["glass"]))
+
+    def test_a_pipe_stays_within_what_a_hall_leaves_it(self) -> None:
+        """At most 0.18 of a block outside its own, rings and glass alike, and nothing across the way of the lava."""
+        for up, down, ring in ((u, d, r) for u in (False, True) for d in (False, True) for r in (False, True)):
+            parts = hg.pipe_elements(up, down, ring)
+            for e in parts["glass"] + parts["iron"]:
+                for axis in (0, 2):
+                    self.assertTrue(-0.18 * 16 <= e["from"][axis] and e["to"][axis] <= 16 * 1.18)
+                self.assertTrue(any(e["to"][axis] <= 0.5 or e["from"][axis] >= 15.5 for axis in (0, 2)), e)
+            self.assertEqual((not up) + (not down or ring), sum(e["to"][1] - e["from"][1] == hg.RING for e in parts["iron"]) / 4)
+
+    def test_a_ship_closes_its_lava_with_them(self) -> None:
+        g = Blocks()
+        for y in range(3):
+            g.put(0, -y, 1, "heat_glass_lid_north" if y == 2 else "heat_glass_lid")
+        for z in range(4):
+            g.put(3, 0, z, "heat_glass_pipe")
+        states = g.states()
+        self.assertTrue(patch(states[0, 0, 1], 2, 0).all() and patch(states[0, -2, 1], 1, 1).all())
+        self.assertTrue(all(patch(states[3, 0, 1], axis, side).all() for axis in (0, 1) for side in (0, 1)) and not patch(states[3, 0, 1], 2, 0).all())
+        self.assertEqual([("false", "true"), ("true", "true"), ("true", "true"), ("true", "false")], [(s["down"], s["up"]) for s in (parse(states[3, 0, z])[1] for z in range(4))])
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.ForgeFrameBlock;
 import dev.projectneutron.neutron.block.HeatGlassBlock;
 import dev.projectneutron.neutron.block.HeatGlassFloorBlock;
+import dev.projectneutron.neutron.block.HeatGlassLidBlock;
 import dev.projectneutron.neutron.block.ClockFaceBlock;
 import dev.projectneutron.neutron.block.CogCrestBlock;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
@@ -138,6 +139,9 @@ public final class BuildingBlockGameTests {
         "hearth_window_pane",
         "heat_glass",
         "heat_glass_floor",
+        "heat_glass_lid",
+        "heat_glass_pipe",
+        "heat_glass_riser",
         "honeyglass",
         "honeyglass_pane",
         "kettle",
@@ -596,10 +600,27 @@ public final class BuildingBlockGameTests {
         return out.toString();
     }
 
+    /** Lid and riser share a block, whichever is laid first, and a lid is cut as a floor is. */
+    @GameTest(template = "empty")
+    public static void aLidAndARiserShareABlock(GameTestHelper helper) {
+        Block lid = BuildingBlocks.HEAT_GLASS_LID.get(), riser = BuildingBlocks.HEAT_GLASS_RISER.get();
+        BlockPos one = new BlockPos(1, 2, 2), other = one.east(3);
+        BlockState both = lid.defaultBlockState().setValue(HeatGlassLidBlock.RISER, HeatGlassLidBlock.Riser.SOUTH);
+        for (BlockPos at : List.of(one, other)) {
+            helper.setBlock(at.below(), Blocks.STONE);
+            boolean first = at == one;
+            click(helper, first ? lid : riser, at.below(), Direction.UP, new Vec3(0.5, 1, 0.5), 0);
+            click(helper, first ? riser : lid, at.below(), Direction.UP, new Vec3(0.5, 1, 0.5), 0);
+            helper.assertTrue(helper.getBlockState(at) == both, "lid and riser make " + helper.getBlockState(at));
+            helper.assertTrue(Block.getDrops(both, helper.getLevel(), helper.absolutePos(at), null).size() == 2, "both should drop");
+        }
+        helper.succeed();
+    }
+
     /** Turning round twice or mirroring twice gives back every property of every state. */
     @GameTest(template = "empty")
     public static void forgeWindowsTurnAndComeBack(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.HEAT_GLASS.get(), BuildingBlocks.KINDLED_HEAT_GLASS.get(), BuildingBlocks.HEAT_GLASS_FLOOR.get(), BuildingBlocks.FORGE_FRAME.get())) {
+        for (Block block : List.of(BuildingBlocks.HEAT_GLASS.get(), BuildingBlocks.KINDLED_HEAT_GLASS.get(), BuildingBlocks.HEAT_GLASS_FLOOR.get(), BuildingBlocks.HEAT_GLASS_LID.get(), BuildingBlocks.HEAT_GLASS_RISER.get(), BuildingBlocks.FORGE_FRAME.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 UnaryOperator<BlockState> quarter = s -> s.rotate(helper.getLevel(), helper.absolutePos(BlockPos.ZERO), Rotation.CLOCKWISE_90);
                 UnaryOperator<BlockState> half = s -> s.rotate(helper.getLevel(), helper.absolutePos(BlockPos.ZERO), Rotation.CLOCKWISE_180);
