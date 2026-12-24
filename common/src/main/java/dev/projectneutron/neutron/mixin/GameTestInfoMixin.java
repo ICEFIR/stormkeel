@@ -27,12 +27,22 @@ abstract class GameTestInfoMixin {
 
     @Shadow
     private long startTick;
+    @Shadow
+    private Throwable error;
     @Unique
     private BooleanSupplier neutron$runs;
     @Unique
     private int neutron$waited;
     @Unique
     private long neutron$end;
+
+    /** What went wrong first is what one wants to read. */
+    @Inject(method = "fail", at = @At("HEAD"), cancellable = true)
+    private void neutron$firstOnly(Throwable e, CallbackInfo info) {
+        if (error != null) {
+            info.cancel();
+        }
+    }
 
     @Inject(method = "prepareTestStructure", at = @At("RETURN"))
     private void neutron$wake(CallbackInfoReturnable<GameTestInfo> info) {

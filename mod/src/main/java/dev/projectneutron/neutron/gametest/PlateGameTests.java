@@ -301,6 +301,7 @@ public final class PlateGameTests {
         BlockPos[] guarded = {at.offset(3, 1, 4)};
         Consumer<BlockEvent.EntityMultiPlaceEvent> guard = event -> event.setCanceled(event.isCanceled() || event.getReplacedBlockSnapshots().stream().anyMatch(space -> space.getPos().equals(guarded[0])));
         NeoForge.EVENT_BUS.addListener(BlockEvent.EntityMultiPlaceEvent.class, guard);
+        Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(guard));
         try {
             click(at, ramp(at), 1).handle(player);
             helper.assertTrue(bodies(level, at).isEmpty() && has(player) == 64 && dropped(level, at) == 0, "it was built all the same");

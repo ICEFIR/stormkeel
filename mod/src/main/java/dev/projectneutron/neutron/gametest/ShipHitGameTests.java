@@ -314,6 +314,7 @@ public final class ShipHitGameTests {
         };
         ShieldGameTests.ticking(helper, dock, 48).thenExecute(() -> target[0] = new Target(helper, dock, 13, 13, 2)).thenExecuteAfter(3, () -> {
             NeoForge.EVENT_BUS.addListener(swap);
+            Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(swap));
             Vec3 middle = target[0].now().now().toWorld(Vec3.atCenterOf(target[0].home));
             for (int i = 0; i < 576; i++) {
                 manager.launch(new Launch(level, middle.add(i % 24 - 12.0, i / 24 - 12.0, 16.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
@@ -416,6 +417,7 @@ public final class ShipHitGameTests {
         };
         ShieldGameTests.ticking(helper, dock, 48).thenExecute(() -> target[0] = new Target(helper, dock, 13, 13, 2)).thenExecuteAfter(3, () -> {
             NeoForge.EVENT_BUS.addListener(protection);
+            Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(protection));
             volley.run();
         }).thenExecuteFor(20, () -> target[0].hold()).thenExecute(() -> {
             NeoForge.EVENT_BUS.unregister(protection);

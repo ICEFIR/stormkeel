@@ -1,5 +1,6 @@
 package dev.projectneutron.ships;
 
+import dev.projectneutron.neutron.gametest.Awake;
 import static dev.projectneutron.ships.ShipRulesGameTests.around;
 import static dev.projectneutron.ships.ShipRulesGameTests.fill;
 import static dev.projectneutron.ships.ShipRulesGameTests.host;
@@ -55,7 +56,7 @@ public final class ShipLedgerGameTests {
         };
         private final Consumer<EntityJoinLevelEvent> atDoor;
 
-        Refusal(Level door) {
+        Refusal(GameTestHelper helper, Level door) {
             atDoor = event -> {
                 if (event.getLevel() == door && join.contains(event.getEntity().getUUID())) {
                     event.setCanceled(true);
@@ -63,6 +64,7 @@ public final class ShipLedgerGameTests {
             };
             NeoForge.EVENT_BUS.addListener(EntityTravelToDimensionEvent.class, atStart);
             NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, atDoor);
+            Awake.whenOver(helper, this::end);
         }
 
         void end() {
@@ -89,7 +91,7 @@ public final class ShipLedgerGameTests {
         ship.motion = ShipMotion.standing(ship.pose());
         ServerLevel world = helper.getLevel();
         Vec3 place = ship.pose().position();
-        Refusal refusal = new Refusal(world);
+        Refusal refusal = new Refusal(helper, world);
         ServerShips.Saved[] saved = new ServerShips.Saved[1];
         Object[] all = {"cow", 1, "chest_minecart", 1, "minecraft:diamond", 9, "minecraft:emerald", 4, "minecraft:gold_ingot", 7, "boat", 1, "pig", 1};
         helper.startSequence()
@@ -161,8 +163,8 @@ public final class ShipLedgerGameTests {
         ship.motion = ShipMotion.standing(ship.pose());
         ServerLevel world = helper.getLevel();
         Vec3 place = ship.pose().position();
-        Refusal outside = new Refusal(world);
-        Refusal aboard = new Refusal(ship.host);
+        Refusal outside = new Refusal(helper, world);
+        Refusal aboard = new Refusal(helper, ship.host);
         Entity pig = EntityType.PIG.create(world);
         helper.startSequence()
             .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship))
@@ -244,7 +246,7 @@ public final class ShipLedgerGameTests {
         ServerShip ship = ShipEntityGameTests.lonelyDeck(helper, 3300);
         ship.motion = ShipMotion.standing(ship.pose());
         ServerLevel world = helper.getLevel();
-        Refusal aboard = new Refusal(ship.host);
+        Refusal aboard = new Refusal(helper, ship.host);
         helper.startSequence()
             .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship))
             .thenIdle(5)
@@ -286,7 +288,7 @@ public final class ShipLedgerGameTests {
         ServerShip ship = ShipEntityGameTests.lonelyDeck(helper, 3600);
         ship.motion = ShipMotion.standing(ship.pose());
         ServerLevel world = helper.getLevel();
-        Refusal aboard = new Refusal(ship.host);
+        Refusal aboard = new Refusal(helper, ship.host);
         Set<UUID> pairs = new HashSet<>();
         Set<UUID> mayNotMount = new HashSet<>();
         Consumer<EntityMountEvent> veto = event -> {
@@ -295,6 +297,7 @@ public final class ShipLedgerGameTests {
             }
         };
         NeoForge.EVENT_BUS.addListener(EntityMountEvent.class, veto);
+        Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(veto));
         Runnable whole = () -> {
             expect(helper, "always", everywhere(ship), "boat", 3, "pig", 3);
             for (ServerLevel level : new ServerLevel[] {world, ship.host}) {
@@ -354,7 +357,7 @@ public final class ShipLedgerGameTests {
         ServerShip ship = ShipEntityGameTests.lonelyDeck(helper, 3900);
         ship.motion = ShipMotion.standing(ship.pose());
         ServerLevel world = helper.getLevel();
-        Refusal refusal = new Refusal(world);
+        Refusal refusal = new Refusal(helper, world);
         int ahead = 4000;
         helper.startSequence()
             .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship))
@@ -383,7 +386,7 @@ public final class ShipLedgerGameTests {
         ship.motion = ShipMotion.standing(ship.pose());
         ServerLevel world = helper.getLevel();
         Entity[] cow = {EntityType.COW.create(ship.host)};
-        Refusal refusal = new Refusal(world);
+        Refusal refusal = new Refusal(helper, world);
         refusal.travel.add(cow[0].getUUID()); // So that it can be looked at on its way.
         helper.startSequence()
             .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship))
@@ -418,7 +421,7 @@ public final class ShipLedgerGameTests {
     public static void refusedTravelOverTheEdgeWaits(GameTestHelper helper) {
         ServerShip ship = ShipEntityGameTests.lonelyDeck(helper, 4500);
         ship.motion = ShipMotion.standing(ship.pose());
-        Refusal refusal = new Refusal(helper.getLevel());
+        Refusal refusal = new Refusal(helper, helper.getLevel());
         helper.startSequence()
             .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship))
             .thenIdle(5)
@@ -447,8 +450,8 @@ public final class ShipLedgerGameTests {
         ServerShip ship = ShipEntityGameTests.lonelyDeck(helper, 4800);
         ship.motion = ShipMotion.standing(ship.pose());
         ServerLevel world = helper.getLevel();
-        Refusal aboard = new Refusal(ship.host);
-        Refusal outside = new Refusal(world);
+        Refusal aboard = new Refusal(helper, ship.host);
+        Refusal outside = new Refusal(helper, world);
         Entity pig = EntityType.PIG.create(world);
         UUID id = pig.getUUID();
         Consumer<EntityTravelToDimensionEvent> noWayOut = event -> {
@@ -457,6 +460,7 @@ public final class ShipLedgerGameTests {
             }
         };
         NeoForge.EVENT_BUS.addListener(EntityTravelToDimensionEvent.class, noWayOut);
+        Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(noWayOut));
         ServerShip[] again = new ServerShip[1];
         helper.startSequence()
             .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship))
@@ -551,8 +555,11 @@ public final class ShipLedgerGameTests {
                     all.addAll(List.of(boat.getUUID(), pig.getUUID(), cart.getUUID(), cow.getUUID()));
                 }
                 NeoForge.EVENT_BUS.addListener(EntityTravelToDimensionEvent.class, travel);
+                Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(travel));
                 NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, join);
+                Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(join));
                 NeoForge.EVENT_BUS.addListener(EntityMountEvent.class, mount);
+                Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(mount));
                 watching[0] = true;
             })
             .thenIdle(150)
