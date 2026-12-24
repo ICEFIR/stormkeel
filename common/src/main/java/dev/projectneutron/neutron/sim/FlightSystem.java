@@ -257,6 +257,7 @@ final class FlightSystem {
         flying.clear();
         spaces.clear();
         hulls.clear();
+        moved.clear();
         ways.clear();
         finds.clear();
         answered.clear();
