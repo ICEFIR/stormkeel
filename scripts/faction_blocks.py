@@ -27,7 +27,7 @@ STEPS = "abcde"
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
 # scale; warm iron, holdstone, glass, brass and canvas colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "ladder_iron": (0.225, 0.225, 0.235), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "ladder_iron": (0.225, 0.225, 0.235), "chain_iron": (0.242, 0.215, 0.194), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "pearl": (0.83, 0.87, 0.91), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.26, 0.253, 0.397),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
@@ -215,6 +215,16 @@ def dark_iron_ladder() -> Tile:
         for k, ink in enumerate("dcca"):
             g.box((x + k, x + k + 1), (0, 32), ink)
     return solid(g, "ladder_iron", (0.62, 0.80, 1.0, 1.45, 1.75), extra={"-": (0, 0, 0, 0)})
+
+
+def heavy_chain() -> Tile:
+    """Bars of forged iron for the links of a chain, no picture of one: an upright bar on the left, level ones beside it, and what looks up and down."""
+    g = Grid("c", 32)
+    for k, ink in enumerate("edccba"):   # a light edge, so that each link reads from afar
+        g.box((k, k + 1), (0, 32), ink)
+        for y in range(0, 30, 6):
+            g.box((8, 14), (y + k, y + k + 1), ink)
+    return solid(g.box((16, 22), (0, 6), "d").box((24, 30), (0, 6), "a"), "chain_iron", (0.50, 0.78, 1.0, 1.22, 2.0))
 
 
 def pearl_ladder() -> Tile:
@@ -1401,6 +1411,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "shell_groove": shell_groove,
         "shell_iron": shell_iron,
         "dark_iron_ladder": dark_iron_ladder,
+        "heavy_chain": heavy_chain,
         "tool_board": tool_board,
         "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)),
         **{name: (lambda base=base: gun_plate(0, base)) for name, base in GUN_METALS.items()},

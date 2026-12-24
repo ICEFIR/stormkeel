@@ -248,6 +248,7 @@
   "neutron:gold_trim_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:great_clock_face": {"facing": ["down", "east", "north", "south", "up", "west"], "hour": ["0", "1", "10", "11", "2", "3", "4", "5", "6", "7", "8", "9"], "part": ["0", "1", "2", "3", "4", "5", "6", "7", "8"], "quarter": ["0", "1", "2", "3"]},
   "neutron:hearth_window": {},
+  "neutron:heavy_chain": {"axis": ["x", "y", "z"]},
   "neutron:holdstone": {},
   "neutron:holdstone_brick_slab": {"type": ["bottom", "double", "top"]},
   "neutron:holdstone_brick_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},
