@@ -160,6 +160,16 @@ def bolt(blocks, places) -> None:
             blocks.cells[c] = blocks.cells[c]._replace(kind="bolted_steel")
 
 
+def plates(blocks) -> None:
+    """Turns the metal of a room into forged plates that run on over many blocks. Slabs, stairs and posts keep their own look."""
+    new = {"plate": "forged_brass", "bright": "forged_brass", "steel": "forged_steel plain", "aged": "forged_dark_brass"}
+    for c, b in blocks.cells.items():
+        if b.shape == "cube" and b.kind in new:
+            blocks.cells[c] = b._replace(kind=new[b.kind])
+            if c in (kept := getattr(blocks, "kept", {})):   # a door stays whole, in its new metal
+                kept[c] = kept[c][0], blocks.cells[c]
+
+
 def _runs(look: dict) -> dict:
     """How far one look goes on through each cell, along x, y and z."""
     run = {c: [0, 0, 0] for c in look}
