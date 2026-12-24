@@ -2314,6 +2314,16 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:brass_lantern": {
+      "default": {
+        "hanging": "false"
+      },
+      "light": {
+        "": 15
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:cream_plaster": {
       "default": {},
       "light": {
@@ -2445,16 +2455,6 @@
         "": 0
       },
       "tool": "axe",
-      "stone_tool": false
-    },
-    "neutron:brass_lantern": {
-      "default": {
-        "hanging": "false"
-      },
-      "light": {
-        "": 15
-      },
-      "tool": "pickaxe",
       "stone_tool": false
     }
   },
@@ -5996,6 +5996,22 @@
       "result": "neutron:studded_steel_chain",
       "count": 4
     },
+    "neutron:brass_lantern": {
+      "width": 3,
+      "grid": [
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:torch",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:brass_lantern",
+      "count": 1
+    },
     "neutron:cream_plaster": {
       "width": 3,
       "grid": [
@@ -6168,22 +6184,6 @@
       ],
       "result": "neutron:fishing_net",
       "count": 4
-    },
-    "neutron:brass_lantern": {
-      "width": 3,
-      "grid": [
-        "minecraft:gold_nugget",
-        "minecraft:gold_nugget",
-        "minecraft:gold_nugget",
-        "minecraft:gold_nugget",
-        "minecraft:torch",
-        "minecraft:gold_nugget",
-        "minecraft:gold_nugget",
-        "minecraft:gold_nugget",
-        "minecraft:gold_nugget"
-      ],
-      "result": "neutron:brass_lantern",
-      "count": 1
     }
   },
   "borrowed_textures": [

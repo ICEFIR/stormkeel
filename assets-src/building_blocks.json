@@ -2702,6 +2702,7 @@
    "neutron:brass_sash_window",
    "neutron:lantern_glass",
    "neutron:studded_steel_chain",
+   "neutron:brass_lantern",
    "neutron:cream_plaster",
    "neutron:cream_plaster_upright_slab",
    "neutron:deepslate_tile_upright_slab",
@@ -2710,8 +2711,7 @@
    "neutron:gun_coil",
    "neutron:gun_coil_half",
    "neutron:clock_face",
-   "neutron:great_clock_face",
-   "neutron:brass_lantern"
+   "neutron:great_clock_face"
   ],
   "data/minecraft/tags/block/mineable/axe.json": [
    "neutron:tool_board",
