@@ -94,6 +94,7 @@ final class ShellRenderer {
     static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         SHELLS.clear();
         Impacts.clear();
+        MissileHitEffects.clear();
         level = null;
     }
 
@@ -147,6 +148,7 @@ final class ShellRenderer {
         if (level != now) {
             SHELLS.clear();
             Impacts.clear();
+            MissileHitEffects.clear();
             level = now;
         }
     }
@@ -157,6 +159,7 @@ final class ShellRenderer {
         forgetOtherWorlds();
         if (level != null && !Minecraft.getInstance().isPaused() && level.tickRateManager().runsNormally()) {
             SHELLS.values().removeIf(shell -> !fly(shell));
+            MissileHitEffects.tick();
             Impacts.show(level);
         }
     }
@@ -208,8 +211,23 @@ final class ShellRenderer {
             shell.quietTicks = 0;
             if (shell.over) {
                 shell.at = base;
+                MissileHitEffects.keepTrail(shell.trail, base);
                 if (shell.endWhy == NeutronFlightsPayload.BURST) {
-                    MissileRenderer.burst(level, base);
+                    Vec3 heading = shell.speed.lengthSqr() > 1e-6 ? shell.speed.normalize() : new Vec3(1.0, 0.0, 0.0);
+                    BlockHitResult hit = level.clip(new ClipContext(
+                        shell.before.subtract(heading.scale(1.0)),
+                        base.add(heading.scale(2.5)),
+                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()
+                    ));
+                    Vec3 faceNormal;
+                    Vec3 burstAt = base;
+                    if (hit != null && hit.getType() != HitResult.Type.MISS && hit.getLocation().distanceToSqr(base) <= 9.0) {
+                        faceNormal = Vec3.atLowerCornerOf(hit.getDirection().getNormal());
+                        burstAt = hit.getLocation();
+                    } else {
+                        faceNormal = MissileHitEffects.dominantFaceNormal(heading);
+                    }
+                    MissileRenderer.burst(level, burstAt, faceNormal);
                 }
                 return true;
             }
@@ -221,7 +239,15 @@ final class ShellRenderer {
             if (shell.speed.horizontalDistanceSqr() > 1e-6) {
                 shell.lastYaw = (float) Math.toDegrees(Math.atan2(shell.speed.x, shell.speed.z));
             }
-            shell.at = base.add(shell.burns ? shell.speed.scale(0.05) : ShellFlight.way(shell.speed));
+            Vec3 to = base.add(shell.burns ? shell.speed.scale(0.05) : ShellFlight.way(shell.speed));
+            Vec3 heading = shell.speed.lengthSqr() > 1e-6 ? shell.speed.normalize() : new Vec3(0.0, 1.0, 0.0);
+            BlockHitResult hit = shell.ticks == 0 ? null
+                : level.clip(new ClipContext(base, to.add(heading.scale(MissileRenderer.LENGTH * 0.45)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+            if (hit != null && hit.getType() != HitResult.Type.MISS) {
+                shell.at = hit.getLocation().subtract(heading.scale(MissileRenderer.LENGTH * 0.45));
+            } else {
+                shell.at = to;
+            }
             if (!shell.burns) {
                 shell.speed = ShellFlight.after(shell.speed);
             }
@@ -239,10 +265,11 @@ final class ShellRenderer {
         if (ClientMissileTracker.isMissileOutOfRange(to, viewer)) {
             return false;
         }
+        Vec3 heading = shell.speed.lengthSqr() > 1e-6 ? shell.speed.normalize() : new Vec3(0.0, 1.0, 0.0);
         BlockHitResult hit = shell.ticks == 0 ? null
-            : level.clip(new ClipContext(shell.at, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+            : level.clip(new ClipContext(shell.at, to.add(heading.scale(MissileRenderer.LENGTH * 0.45)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
         if (hit != null && hit.getType() != HitResult.Type.MISS) {
-            shell.at = hit.getLocation();
+            shell.at = hit.getLocation().subtract(heading.scale(MissileRenderer.LENGTH * 0.45));
             return ++shell.waits <= MOST_WAIT;
         }
         shell.at = to;
@@ -268,7 +295,7 @@ final class ShellRenderer {
     }
 
     static void onRenderLevelStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || SHELLS.isEmpty() || level == null) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || (SHELLS.isEmpty() && !MissileHitEffects.hasActive()) || level == null) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -304,6 +331,7 @@ final class ShellRenderer {
             );
             pose.popPose();
         }
+        MissileHitEffects.render(pose, buffers, eye, partial);
         buffers.endBatch(RenderType.solid());
         buffers.endBatch(RenderType.lightning());
     }

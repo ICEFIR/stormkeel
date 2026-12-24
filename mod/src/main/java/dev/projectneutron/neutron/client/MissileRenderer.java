@@ -64,10 +64,10 @@ public final class MissileRenderer {
     static void ignite(ClientLevel level, Vec3 at, Vec3 dir) {
         Vec3 safe = dir.lengthSqr() > 1e-6 ? dir.normalize() : new Vec3(0.0, 1.0, 0.0);
         Vec3 tail = at.add(safe.scale(Z_SHIFT));
-        level.addAlwaysVisibleParticle(ParticleTypes.FLASH, true, tail.x, tail.y, tail.z, 0.0, 0.0, 0.0);
-        Impacts.burst(level, ParticleTypes.END_ROD, tail, safe.scale(-1.0), 16, 0.35, 0.12, 1.2f);
-        Impacts.burst(level, ParticleTypes.FLAME, tail, safe.scale(-1.0), 20, 0.45, 0.10, 1.2f);
-        Impacts.burst(level, ParticleTypes.ELECTRIC_SPARK, tail, safe.scale(-1.0), 18, 0.40, 0.14, 1.1f);
+        MissileHitEffects.spawnIgnition(tail);
+        Impacts.burst(level, ParticleTypes.END_ROD, tail, safe.scale(-1.0), 16, 0.34, 0.10, 1.15f);
+        Impacts.burst(level, ParticleTypes.FLAME, tail, safe.scale(-1.0), 14, 0.40, 0.08, 1.10f);
+        Impacts.burst(level, ParticleTypes.ELECTRIC_SPARK, tail, safe.scale(-1.0), 20, 0.42, 0.13, 1.1f);
         SoundEvent sound = NeutronSounds.bySoundId(NativeSimBridge.SOUND_ARCANE_MISSILE);
         if (sound != null) {
             level.playLocalSound(tail.x, tail.y, tail.z, sound, SoundSource.BLOCKS, 1.6f, 1.05f, false);
@@ -75,16 +75,15 @@ public final class MissileRenderer {
     }
 
     /** Armed warhead detonation VFX and sound when the server reports {@code OVER_BURST}. */
-    static void burst(ClientLevel level, Vec3 at) {
-        level.addAlwaysVisibleParticle(ParticleTypes.FLASH, true, at.x, at.y, at.z, 0.0, 0.0, 0.0);
-        level.addAlwaysVisibleParticle(ParticleTypes.EXPLOSION_EMITTER, true, at.x, at.y, at.z, 0.0, 0.0, 0.0);
-        Impacts.burst(level, ParticleTypes.ELECTRIC_SPARK, at, Vec3.ZERO, 36, 0.0, 0.38, 1.3f);
-        Impacts.burst(level, ParticleTypes.END_ROD, at, Vec3.ZERO, 24, 0.0, 0.26, 1.2f);
-        Impacts.burst(level, ParticleTypes.FLAME, at, Vec3.ZERO, 28, 0.0, 0.24, 1.4f);
-        Impacts.burst(level, ParticleTypes.LARGE_SMOKE, at, new Vec3(0.0, 1.0, 0.0), 18, 0.20, 0.14, 1.5f);
+    static void burst(ClientLevel level, Vec3 at, Vec3 faceNormal) {
+        MissileHitEffects.spawnBurst(level, at, faceNormal);
         SoundEvent sound = NeutronSounds.bySoundId(NativeSimBridge.SOUND_AA_FLAK_AIRBURST);
         if (sound != null) {
-            level.playLocalSound(at.x, at.y, at.z, sound, SoundSource.BLOCKS, 2.2f, 0.92f, false);
+            level.playLocalSound(at.x, at.y, at.z, sound, SoundSource.BLOCKS, 2.0f, 1.05f, false);
+        }
+        SoundEvent chime = NeutronSounds.bySoundId(NativeSimBridge.SOUND_SHIELD_OVERLOAD_SHATTER);
+        if (chime != null) {
+            level.playLocalSound(at.x, at.y, at.z, chime, SoundSource.BLOCKS, 1.1f, 1.35f, false);
         }
     }
 
