@@ -229,13 +229,13 @@ final class HullBlocks {
             visit(cell - layer, cell >= layer);
             visit(cell + layer, cell + layer < cells.length);
         }
+        if (found.size() - pieceStart > mostBlocks) {
+            throw new IllegalArgumentException("more than " + mostBlocks + " of its blocks hang together");
+        }
         if (next == found.size()) {
             if (next - pieceStart > largestEnd - largestStart) {
                 largestStart = pieceStart;
                 largestEnd = next;
-            }
-            if (largestEnd - largestStart > mostBlocks) {
-                throw new IllegalArgumentException("more than " + mostBlocks + " of its blocks hang together");
             }
             pieceStart = next;
             // The cells before the start of the last piece are all found, so this never looks twice at the same.

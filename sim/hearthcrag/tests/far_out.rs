@@ -65,10 +65,12 @@ fn a_ship_lands_and_breaks_far_out_as_in_the_middle() {
             for (tick, (a, b)) in near.iter().zip(landing(far, speed)).enumerate() {
                 let off = (a.1 - b.1).length().max((a.3 - b.3).length());
                 assert!(
-                    a.0 == b.0 && off < 1e-4,
-                    "{far:?}, {speed} m/s, tick {tick}: {} and {} blocks, {off} off",
+                    a.0 == b.0 && off < 1e-4 && a.2.dot(b.2).abs() > 1.0 - 1e-9,
+                    "{far:?}, {speed} m/s, tick {tick}: {} and {} blocks, {off} off, turned like {} and {}",
                     a.0,
-                    b.0
+                    b.0,
+                    a.2,
+                    b.2
                 );
             }
         }

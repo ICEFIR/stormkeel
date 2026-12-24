@@ -89,6 +89,8 @@ final class ShipGround {
     private final EngineWorld engine;
     /** What was sent. */
     private final Long2ObjectLinkedOpenHashMap<Cells> sent = new Long2ObjectLinkedOpenHashMap<>();
+    /** Sections that some ship needs and that there was no room for, those that have waited longest first. */
+    private final LongLinkedOpenHashSet late = new LongLinkedOpenHashSet();
     /** Chunks that are kept loaded for this. */
     private final LongSet tickets = new LongOpenHashSet();
     /** Cells that have changed and that the engine has not been told of, the oldest first. What is there now is asked when they are told. */
@@ -239,16 +241,36 @@ final class ShipGround {
                 }
             });
         }
+        sendLate(wanted);
         boolean all = forget(kept);
         missing.sort((a, b) -> a[1] != b[1] ? Long.compare(a[1], b[1]) : Long.compare(a[0], b[0]));
+        boolean room = true;
         for (long[] section : missing) {
-            Sent now = send(section[0]);
+            if (sent.containsKey(section[0])) {
+                continue;
+            }
+            Sent now = room ? send(section[0]) : Sent.NO_ROOM;
             all &= now == Sent.YES;
             if (now == Sent.NO_ROOM) {
-                break; // The nearest come first, also next time.
+                room = false; // The nearest come first.
+                late.add(section[0]);
             }
         }
         return all;
+    }
+
+    /**
+     * The one that has waited longest and is loaded goes before all else, while all the room is still there: any section fits
+     * then. So each has its turn, however many others are sent and forgotten in the meantime.
+     */
+    private void sendLate(LongSet wanted) {
+        late.removeIf(section -> !wanted.contains(section));
+        for (LongIterator all = late.iterator(); all.hasNext();) {
+            if (send(all.nextLong()) == Sent.YES) {
+                all.remove();
+                return;
+            }
+        }
     }
 
     private interface Sections {
@@ -338,7 +360,7 @@ final class ShipGround {
         int hard = cells.hardCells();
         if (hard == 4096) {
             engine.sendSection(x, y, z, EngineWorld.Ground.HARD);
-        } else if (hard > room) {
+        } else if (hard + 1 > room) { // One for the section itself, if it is solid all over.
             return Sent.NO_ROOM;
         } else {
             engine.sendSection(x, y, z, cells.solid);
@@ -461,15 +483,17 @@ final class ShipGround {
         List<BlockPos> gone = new ArrayList<>();
         engine.dug((x, y, z) -> gone.add(new BlockPos(x, y, z)));
         for (BlockPos at : gone) {
+            dug.add(at.asLong());
             note(at, EngineWorld.Ground.EMPTY);
         }
-        gone.removeIf(at -> {
+        for (BlockPos at : gone) { // Taking out the one before may have changed this one.
             pos.set(at);
-            boolean stays = groundOf(level.getBlockState(at)) == EngineWorld.Ground.HARD;
-            (stays ? changed : dug).add(at.asLong());
-            return stays;
-        });
-        gone.forEach(at -> ShipTargets.takeOut(level, at));
+            if (groundOf(level.getBlockState(at)) == EngineWorld.Ground.HARD) {
+                changed.add(at.asLong());
+            } else {
+                ShipTargets.takeOut(level, at);
+            }
+        }
     }
 
     /** Nothing is kept loaded and the engine knows nothing. */
@@ -482,6 +506,7 @@ final class ShipGround {
         tickets.forEach(chunk -> level.getChunkSource().removeRegionTicket(TICKET, new ChunkPos(chunk), TICKET_DISTANCE, new ChunkPos(chunk)));
         tickets.clear();
         sent.clear();
+        late.clear();
         changed.clear();
     }
 }

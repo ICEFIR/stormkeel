@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
@@ -34,7 +35,10 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Quaterniond;
@@ -264,6 +268,72 @@ public final class ShipGroundGameTests {
                 ServerShips.get().remove(ship);
             })
             .thenSucceed();
+    }
+
+    /** As soon as the first of many crushed blocks goes, another mod makes bedrock out of all the others. Only that first one may be gone. */
+    @GameTest(template = "empty", timeoutTicks = 600)
+    public static void crushedGroundThatHasBecomeBedrockStays(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos middle = place(helper, 7);
+        floor(level, middle, 1, Blocks.OAK_PLANKS);
+        List<BlockPos> floor = BlockPos.betweenClosedStream(middle.offset(-6, 0, -6), middle.offset(5, 0, 5)).map(BlockPos::immutable).toList();
+        ServerShip ship = above(helper, middle, 10, Blocks.IRON_BLOCK);
+        launch(helper, ship, Course.fly(Vec3.ZERO, new Quaterniond()));
+        boolean[] done = new boolean[1];
+        Consumer<BlockEvent.NeighborNotifyEvent> mod = event -> {
+            if (!done[0] && event.getLevel() == level && floor.contains(event.getPos()) && event.getState().isAir()) {
+                done[0] = true;
+                floor.stream().filter(pos -> !pos.equals(event.getPos())).forEach(pos -> level.setBlockAndUpdate(pos, Blocks.BEDROCK.defaultBlockState()));
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(BlockEvent.NeighborNotifyEvent.class, mod);
+        Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(mod));
+        helper.startSequence()
+            .thenIdle(40)
+            .thenExecute(() -> throwDown(helper, ship, 25))
+            .thenWaitUntil(() -> helper.assertTrue(done[0], "it must crush some planks"))
+            .thenIdle(20)
+            .thenExecute(() -> {
+                long bedrock = floor.stream().filter(pos -> level.getBlockState(pos).is(Blocks.BEDROCK)).count();
+                helper.assertTrue(bedrock == floor.size() - 1, "bedrock never breaks, but " + (floor.size() - 1 - bedrock) + " blocks are gone");
+                ServerShips.get().remove(ship);
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * One ship needs a section of which nearly every cell has to be told one by one, a little away. Two others appear and
+     * vanish in turn, so that in every tick much land is sent and forgotten. The first may not wait for ever.
+     */
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void hardGroundIsToldWhileMuchElseChanges(GameTestHelper helper) throws EngineFault {
+        ServerLevel level = helper.getLevel();
+        BlockPos middle = place(helper, 8);
+        ChunkPos chunk = new ChunkPos(middle);
+        write(level, chunk.x, -1, chunk.z, Blocks.BEDROCK, true);
+        level.setBlockAndUpdate(new BlockPos(chunk.getMinBlockX(), -16, chunk.getMinBlockZ()), Blocks.STONE.defaultBlockState());
+        AABB box = new AABB(chunk.getMinBlockX() + 4, 6, chunk.getMinBlockZ() + 4, chunk.getMinBlockX() + 12, 10, chunk.getMinBlockZ() + 12);
+        ShipGround.Need first = new ShipGround.Need(box, 0);
+        List<ShipGround.Need> others = new ArrayList<>();
+        for (int i = 1; i < 3; i++) {
+            loadLand(helper, Vec3.atCenterOf(middle.offset(200 * i, 0, 0)), 64);
+            others.add(new ShipGround.Need(box.move(200 * i, 100, 0), 0));
+        }
+        try (EngineWorld engine = EngineWorld.open(1, level.getMinSection(), level.getMaxSection(), true)) {
+            ShipGround ground = new ShipGround(level, engine);
+            // Both have been there, so that there is something to forget from the first tick on.
+            ground.tell(others);
+            engine.tick();
+            int ticks = 0;
+            while (ticks < 20 && !ground.isKnown(first)) {
+                ground.tell(List.of(first, others.get(ticks++ % 2)));
+                engine.tick();
+            }
+            ground.close();
+            helper.assertTrue(ticks < 20, "it waits for ever");
+            NeutronShips.LOGGER.info("Hard ground was told after {} ticks", ticks);
+        }
+        helper.succeed();
     }
 
     /** Far too fast for iron on bedrock: nothing is left of the ship, in the engine or in the level. */
