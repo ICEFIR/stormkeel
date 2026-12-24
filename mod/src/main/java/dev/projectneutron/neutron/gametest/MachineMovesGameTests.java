@@ -457,10 +457,7 @@ public final class MachineMovesGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0)), wall = at.east(12);
         whenOver(helper, () -> List.of(at, wall).forEach(block -> level.setBlockAndUpdate(block, Blocks.AIR.defaultBlockState())));
-        Machines.learn(BATTERY, BATTERY_MACHINE, BATTERY_MOVES);
-        MachineGuns.learn(BATTERY, "{\"only\": {\"make\": 1, \"shell\": 1, \"breech\": \"breech\", \"muzzle\": \"muzzle\", \"loaded\": \"in\", \"fired\": \"shot\"}}");
-        MachineRacks.learn(BATTERY, "{\"deck\": {\"filled\": \"set down\", \"emptied\": \"taken\"}}");
-        MachineOrders.learn(BATTERY, "{\"load\": [\"from rack\", \"from store\"]}");
+        batteryFiles();
         MachineFootEntity[] foot = new MachineFootEntity[1];
         ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
             level.setBlockAndUpdate(wall, Blocks.BEDROCK.defaultBlockState());
@@ -483,6 +480,34 @@ public final class MachineMovesGameTests {
             holds(helper, foot[0], false, false, "after the second shot");
             runs(helper, foot[0], "load", "from store");
         }).thenSucceed();
+    }
+
+    /** The rack's file breaks, the mark that empties it passes, and the file is good again before the gun is loaded, with a save in between. Neither gun nor rack may have changed, and the next run counts. */
+    @GameTest(template = "empty", batch = "machine_rack_spoiled", timeoutTicks = 300)
+    public static void aFileRepairedInTheMiddleOfARunGivesNoSecondShell(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(1, 2, 1));
+        whenOver(helper, () -> level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState()));
+        batteryFiles();
+        MachineFootEntity[] foot = {foot(level, at, tag -> tag.merge(fullDeck()).putString("machine", BATTERY.toString()))};
+        helper.startSequence().thenExecuteAfter(2, () -> runs(helper, foot[0], "load", "from rack"))
+            .thenExecuteAfter(4, () -> MachineRacks.learn(BATTERY, "{\"deck\": {\"filled\": \"set down\", \"emptied\": \"typo\"}}")).thenExecuteAfter(4, () -> {
+                batteryFiles();
+                CompoundTag saved = foot[0].saveWithoutMetadata(level.registryAccess());
+                foot[0] = foot(level, at, tag -> tag.merge(saved));
+                helper.assertFalse(foot[0].clock().idle(), "the gun would be loaded only now");
+            }).thenExecuteAfter(14, () -> {
+                helper.assertTrue(foot[0].clock().idle() && foot[0].loaded().isEmpty() && foot[0].full().equals(Set.of("deck")), "the shell lies in the rack and nowhere else: loaded " + foot[0].loaded() + ", full " + foot[0].full());
+                foot[0].send(Machines.get(level, BATTERY), "house", 0, 1);
+            }).thenExecuteAfter(4, () -> runs(helper, foot[0], "load", "from rack"))
+            .thenExecuteAfter(22, () -> holds(helper, foot[0], true, false, "the next run counts")).thenSucceed();
+    }
+
+    private static void batteryFiles() {
+        Machines.learn(BATTERY, BATTERY_MACHINE, BATTERY_MOVES);
+        MachineGuns.learn(BATTERY, "{\"only\": {\"make\": 1, \"shell\": 1, \"breech\": \"breech\", \"muzzle\": \"muzzle\", \"loaded\": \"in\", \"fired\": \"shot\"}}");
+        MachineRacks.learn(BATTERY, "{\"deck\": {\"filled\": \"set down\", \"emptied\": \"taken\"}}");
+        MachineOrders.learn(BATTERY, "{\"load\": [\"from rack\", \"from store\"]}");
     }
 
     private static void runs(GameTestHelper helper, MachineFootEntity foot, String order, String sequence) {

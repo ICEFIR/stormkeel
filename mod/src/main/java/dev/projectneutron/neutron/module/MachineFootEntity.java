@@ -45,6 +45,11 @@ public final class MachineFootEntity extends BlockEntity {
     /** From the middle of the foot's underside to that of the machine, everything pointing north. */
     private final Vector3f shift = new Vector3f();
     private final Set<String> loaded = new TreeSet<>(), full = new TreeSet<>();
+    /**
+     * What runs has passed a mark that could not be carried out, because a file was refused just then. Nothing that it still does counts, even if the
+     * file is good again by its next mark: a gun must not get a shell that no rack gave, nor the other way round.
+     */
+    private boolean spoiled;
     /** On a player's side, the sequences that empty the racks that are full. Their things lie there. */
     private List<String> emptiers = List.of();
     /** Shots that wait for the next tick, by the name of their gun. */
@@ -153,6 +158,9 @@ public final class MachineFootEntity extends BlockEntity {
     public boolean start(String sequence, @Nullable Entity who) {
         MachineMoves moves = moves();
         String way = MachineOrders.FILES.of(machine).ways(sequence).stream().filter(s -> why(s) == null).findFirst().orElse(null);
+        if (way != null && clock().idle()) {
+            spoiled = false;
+        }
         return way != null && tell(run.start(moves, way, who == null ? null : who.getUUID(), level.getGameTime()));
     }
 
@@ -239,7 +247,10 @@ public final class MachineFootEntity extends BlockEntity {
         Machine of = Machines.get(level, machine);
         String mark = fired.mark().name();
         if (MachineGuns.FILES.refuses(machine) || MachineRacks.FILES.refuses(machine)) {
-            return;     // a reload in the middle has broken one of them: a gun must not get a shell that no rack gave, nor the other way round
+            spoiled = true;
+        }
+        if (spoiled) {
+            return;
         }
         tell(MachineRacks.FILES.of(machine).passed(mark, full));
         for (MachineGuns.Gun gun : of == null ? List.<MachineGuns.Gun>of() : MachineGuns.FILES.of(machine).guns()) {
@@ -310,6 +321,9 @@ public final class MachineFootEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         write(tag, run.save(moves(), level == null ? 0 : level.getGameTime()));
         names(tag, "full", full);
+        if (spoiled) {
+            tag.putBoolean("spoiled", true);
+        }
     }
 
     private void write(CompoundTag tag, CompoundTag stand) {
@@ -343,6 +357,7 @@ public final class MachineFootEntity extends BlockEntity {
         loaded.addAll(names(tag, "loaded"));
         full.clear();
         full.addAll(names(tag, "full"));
+        spoiled = tag.getBoolean("spoiled");
         emptiers = names(tag, "emptiers");
         if (level != null) {
             run.wake(level.getGameTime());   // written into one that stands already

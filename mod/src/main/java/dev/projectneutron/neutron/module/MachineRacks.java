@@ -7,6 +7,7 @@ import dev.projectneutron.neutron.module.MachineMoves.Hold;
 import dev.projectneutron.neutron.module.MachineMoves.Load;
 import dev.projectneutron.neutron.module.MachineMoves.Sequence;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.resources.ResourceLocation;
@@ -26,22 +27,33 @@ public record MachineRacks(List<Rack> racks) {
 
     /**
      * @param filled  the server mark from which on it is full, `emptied`: the one from which on it is empty
-     * @param emptier the sequence that has the second one
+     * @param filler  the sequence that has the first one, `emptier`: that with the second
      */
-    public record Rack(String name, String filled, String emptied, String emptier) {}
+    public record Rack(String name, String filled, String emptied, String filler, String emptier) {}
 
     /** Refuses, by name, what could never be filled or emptied, or would lose, double or move what lies there. */
     static MachineRacks read(Machine machine, @Nullable MachineMoves moves, JsonObject json) {
         if (moves == null) {
             throw new JsonParseException("racks need a machine that has sequences");
         }
-        return new MachineRacks(json.entrySet().stream().map(e -> rack(machine, moves, e.getKey(), e.getValue().getAsJsonObject())).toList());
+        List<Rack> racks = json.entrySet().stream().map(e -> rack(machine, moves, e.getKey(), e.getValue().getAsJsonObject())).toList();
+        Set<String> taken = new HashSet<>();
+        List<Hold> places = new ArrayList<>();
+        for (Rack rack : racks) {      // otherwise one shell could lie in two racks
+            check(taken.add(rack.filler) && taken.add(rack.emptier), rack.name + " shares a sequence with another rack");
+            for (Load load : lying(moves, rack.emptier)) {
+                Hold lies = load.holds().getFirst();
+                check(places.stream().noneMatch(other -> same(other, lies)), rack.name + " shares a place with another rack");
+                places.add(lies);
+            }
+        }
+        return new MachineRacks(racks);
     }
 
     private static Rack rack(Machine machine, MachineMoves moves, String name, JsonObject row) {
         check(row.keySet().equals(Set.of("filled", "emptied")), name + " says when it is \"filled\" and \"emptied\" and nothing else, not " + row.keySet());
         Sequence fills = with(moves, name, row.get("filled")), empties = with(moves, name, row.get("emptied"));
-        Rack rack = new Rack(name, row.get("filled").getAsString(), row.get("emptied").getAsString(), empties.name());
+        Rack rack = new Rack(name, row.get("filled").getAsString(), row.get("emptied").getAsString(), fills.name(), empties.name());
         for (Sequence s : moves.sequences().values()) {
             int count = 0;
             for (Sequence run = s; run != null; run = moves.host(run.name())) {

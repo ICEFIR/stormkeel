@@ -126,6 +126,17 @@ class MachineRacksTest {
         refused("leaves more behind", with(fine[0], "\"things\": [", "\"things\": [{\"name\": \"odd\", \"mesh\": \"base\", \"faces\": 1, \"at\": [0, 0, 9]}, "), three.toString(), RACKS);
     }
 
+    /** One delivery must not fill two racks that are then emptied one after the other. */
+    @Test
+    void aShellLiesInOneRackOnly() {
+        String more = with(MACHINE, "\"things\": [", "\"things\": [{\"name\": \"other shell\", \"mesh\": \"base\", \"faces\": 1, \"at\": [4, 0, 0]}, ");
+        JsonObject moves = json(MOVES), all = moves.getAsJsonObject("sequences");
+        all.add("from other", json(all.get("from rack").toString().replace("rack shell", "other shell").replace("taken", "other taken")));
+        refused("shares a sequence", more, moves.toString(), "{\"deck\": {\"filled\": \"set down\", \"emptied\": \"taken\"}, \"other\": {\"filled\": \"set down\", \"emptied\": \"other taken\"}}");
+        all.add("refill other", json(all.get("refill").toString().replace("set down", "other set down")));
+        refused("shares a place", more, moves.toString(), "{\"deck\": {\"filled\": \"set down\", \"emptied\": \"taken\"}, \"other\": {\"filled\": \"other set down\", \"emptied\": \"other taken\"}}");
+    }
+
     @Test
     void anOrderKnowsItsWays() {
         MachineOrders orders = MachineOrders.read(machine, moves, json("{\"load\": [\"from rack\", \"from store\"]}"));
