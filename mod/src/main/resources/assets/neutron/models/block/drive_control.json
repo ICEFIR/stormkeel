@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "neutron:block/brass_plate",
+    "side": "neutron:block/clock_dial"
+  }
+}
