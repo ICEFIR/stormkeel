@@ -6,6 +6,9 @@
       "item": "minecraft:lava_bucket"
     },
     {
+      "item": "minecraft:bucket"
+    },
+    {
       "item": "minecraft:magma_block"
     }
   ],

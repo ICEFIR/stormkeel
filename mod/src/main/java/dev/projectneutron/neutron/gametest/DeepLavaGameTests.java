@@ -30,10 +30,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -299,6 +303,42 @@ public final class DeepLavaGameTests {
             helper.assertTrue(!on.isOnFire() && on.getHealth() == on.getMaxHealth(), "a pig on the cover should not");
             on.discard();
         }).thenSucceed();
+    }
+
+    /** Whoever is in a pipe when it fills burns too. */
+    @GameTest(template = "empty", batch = "deep_lava_pipe_burns", timeoutTicks = 200)
+    public static void aFilledPipeBurns(GameTestHelper helper) {
+        BlockPos foot = new BlockPos(2, 30, 2), top = foot.above(2);
+        clearAfter(helper, foot.offset(-1, -1, -1), top.offset(1, 1, 1));
+        helper.setBlock(foot.below(), Blocks.STONE);
+        for (BlockPos cell : List.of(foot, foot.above())) {
+            helper.setBlock(cell, BuildingBlocks.HEAT_GLASS_PIPE.get());
+        }
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            helper.setBlock(top.relative(side), Blocks.STONE);
+        }
+        Chicken inside = helper.spawnWithNoFreeWill(EntityType.CHICKEN, foot);
+        helper.startSequence().thenExecuteAfter(20, () -> {
+            helper.assertTrue(!inside.isOnFire() && inside.getHealth() == inside.getMaxHealth(), "an empty pipe is harmless");
+            helper.setBlock(top, source());
+        }).thenExecuteAfter(40, () -> {
+            helper.assertTrue(helper.getBlockState(foot).getValue(HeatGlassPipeBlock.FILLED), "the pipe should be full");
+            helper.assertTrue(inside.isOnFire() || inside.isDeadOrDying(), "who is in it should burn; health " + inside.getHealth());
+            inside.discard();
+        }).thenSucceed();
+    }
+
+    /** Crafting its bucket makes no bucket out of nothing: as many go in as come out, the one that the game gives back included. */
+    @GameTest(template = "empty")
+    public static void craftingItsBucketKeepsTheCount(GameTestHelper helper) {
+        CraftingInput input = CraftingInput.of(3, 1, List.of(new ItemStack(Items.LAVA_BUCKET), new ItemStack(Items.BUCKET), new ItemStack(Items.MAGMA_BLOCK)));
+        CraftingRecipe recipe = helper.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, helper.getLevel()).orElseThrow().value();
+        ItemStack made = recipe.assemble(input, helper.getLevel().registryAccess());
+        long back = recipe.getRemainingItems(input).stream().filter(left -> left.is(Items.BUCKET)).count();
+        helper.assertTrue(made.is(NeutronItems.DEEP_LAVA_BUCKET.get()) && made.getCount() + back == 2, "of two buckets come " + made + " and " + back);
+        CraftingInput without = CraftingInput.of(2, 1, List.of(new ItemStack(Items.LAVA_BUCKET), new ItemStack(Items.MAGMA_BLOCK)));
+        helper.assertTrue(helper.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, without, helper.getLevel()).isEmpty(), "it should ask for a bucket");
+        helper.succeed();
     }
 
     /** A bucket pours it and takes it up, Create's tank holds it, what asks for lava finds it, and water turns it to stone. */

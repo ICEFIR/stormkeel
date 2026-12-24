@@ -28,11 +28,8 @@ public class DeepLavaBlock extends LiquidBlock {
         return fluid.isSource() ? fluid : fluid.setValue(DeepLava.RUN, state.getValue(DeepLava.RUN));
     }
 
-    /** The game burns only who stands in its own lava. */
     @Override
     protected void entityInside(BlockState state, Level level, BlockPos pos, Entity entity) {
-        if (entity.isInFluidType(NeutronBlocks.DEEP_LAVA_TYPE.get())) {
-            entity.lavaHurt();
-        }
+        DeepLava.burn(entity);
     }
 }

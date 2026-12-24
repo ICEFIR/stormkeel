@@ -4,6 +4,7 @@ import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
@@ -104,6 +105,12 @@ public class HeatGlassPipeBlock extends Block implements LiquidBlockContainer {
             level.setBlock(pos, state.cycle(RING), UPDATE_CLIENTS);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    /** An open end is wide enough to fall into. */
+    @Override
+    protected void entityInside(BlockState state, Level level, BlockPos pos, Entity entity) {
+        DeepLava.burn(entity);
     }
 
     @Override

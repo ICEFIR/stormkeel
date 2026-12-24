@@ -68,6 +68,13 @@ public abstract class DeepLava extends LavaFluid {
         };
     }
 
+    /** For every block that holds it: the game burns only who stands in its own lava. */
+    static void burn(Entity entity) {
+        if (entity.isInFluidType(NeutronBlocks.DEEP_LAVA_TYPE.get())) {
+            entity.lavaHurt();
+        }
+    }
+
     /** Water turns it to stone, as it does lava. */
     public static void meetWater() {
         FluidInteractionRegistry.addInteraction(NeutronBlocks.DEEP_LAVA_TYPE.get(), new FluidInteractionRegistry.InteractionInformation(NeoForgeMod.WATER_TYPE.value(),
