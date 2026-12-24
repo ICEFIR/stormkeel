@@ -7,8 +7,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env};
 use hearthcrag::character::Character;
+use hearthcrag::drive::{Ask, Drive};
 use hearthcrag::hull::Hull;
-use hearthcrag::scenery::{self, flat_ground, palette, solid_box, test_hull};
+use hearthcrag::pilot::{Auto, Manner, Pilot, Wish};
+use hearthcrag::scenery::{self, empty_sky, flat_ground, palette, solid_box, test_hull};
+use hearthcrag::thrusters::{Aim, Levers, Make, Thruster, Thrusters};
 
 struct Counting;
 
@@ -96,4 +99,77 @@ fn a_warm_tick_allocates_nothing() {
     // pool keeps a queue. One search of this deck would take 3 MB if it started from nothing.
     let bytes = BYTES.load(Ordering::Relaxed) - before;
     assert!(bytes < 1_000_000, "{bytes} bytes in 40 ticks");
+
+    a_helm_takes_no_memory();
+}
+
+/// Part of the one test, because the count is of the whole process.
+fn a_helm_takes_no_memory() {
+    let env = Env::default();
+    let hull = Hull::build(&solid_box([12, 3, 5]), palette()).unwrap();
+    let ship = Body::new(hull, DVec3::ZERO, DQuat::from_rotation_x(0.1));
+    let make = |aim| Make {
+        aim,
+        strongest: 4.0 * ship.mass(),
+        back: 0.5,
+        swing: 0.3,
+        swing_time: 0.2,
+        spool: 0.2,
+        top: 30.0,
+        cruise: 1.0,
+        cost: 1.0,
+        draws: 0.0,
+    };
+    let makes = [make(Aim::Nozzle), make(Aim::Lift)];
+    let one = |i: i32| Thruster {
+        at: [i % 12, 0, i / 12],
+        way: [DVec3::X, DVec3::Y][i as usize % 2],
+        make: i as usize % 2,
+        power: 1.0,
+    };
+    let all: Vec<_> = (0..60).map(one).collect();
+    let mut thrusters = Thrusters::new(&makes, &all).unwrap();
+    let (mut pilot, can) = (Pilot::default(), thrusters.envelope(&ship));
+    let manner = Manner {
+        ahead: 20.0,
+        side: 5.0,
+        climb: 5.0,
+        turn: 1.0,
+    };
+    let mut tick = |i: u32| {
+        let turn = f64::from(i % 3) - 1.0;
+        let hands = (
+            Levers::default(),
+            Wish {
+                ahead: 1.0,
+                turn,
+                ..Wish::default()
+            },
+        );
+        let order = pilot.steer(&ship, &env, &can, &manner, &Auto::human(3), hands);
+        let given = thrusters.share_out(&ship, &order);
+        pilot.told(&ship, &env, given);
+    };
+    (0..10).for_each(&mut tick);
+    let before = COUNT.load(Ordering::Relaxed);
+    (10..200).for_each(&mut tick);
+    assert_eq!(COUNT.load(Ordering::Relaxed), before);
+
+    let mut world = scenery::world(empty_sky(), env, 1);
+    let ship = world.insert(1, Box::new(ship)).unwrap();
+    let mut drive = Drive::new(Thrusters::new(&makes, &all).unwrap());
+    let mut ship = world.get_mut(ship).unwrap();
+    let mut tick = |i: usize| {
+        let ask = Ask {
+            generation: (i / 40 % 4) as u8,
+            bound: Some((DVec3::X, 1.0)),
+            ..Ask::default()
+        };
+        drive.set_power([(i % 60, 0.5)].into_iter());
+        drive.steer(&mut ship, &env, (i % 7 > 0).then_some(&ask));
+    };
+    (0..10).for_each(&mut tick);
+    let before = COUNT.load(Ordering::Relaxed);
+    (10..200).for_each(&mut tick);
+    assert_eq!(COUNT.load(Ordering::Relaxed), before);
 }

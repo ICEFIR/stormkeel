@@ -82,6 +82,10 @@
     "neutron:forged_dark_brass",
     "neutron:bolted_steel",
     "neutron:dark_brass_strake",
-    "neutron:blackened_iron_upright_slab"
+    "neutron:blackened_iron_upright_slab",
+    "neutron:forge_frame",
+    "neutron:dark_iron_chain",
+    "neutron:gun_coil",
+    "neutron:gun_coil_half"
   ]
 }

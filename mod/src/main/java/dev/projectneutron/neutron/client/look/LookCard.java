@@ -1,0 +1,272 @@
+package dev.projectneutron.neutron.client.look;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.systems.RenderSystem;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
+import org.lwjgl.opengl.GL33C;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Our own shader on the graphics card, in plain OpenGL 3.2, which is all the game asks for: it takes the finished picture of the
+ * world and its depths, and writes the picture anew. Only its very last draw touches the game's picture, and only once
+ * everything before it is known to be sound. To be used inside a {@link GlScope}.
+ */
+final class LookCard implements AutoCloseable {
+    /** What the last step is told about this frame. {@code gone}: in blocks, 0 where there is no sky. */
+    record Frame(float wide, float high, float depthA, float depthB, Vector3f sunWay, float low, float night, float open, float gone, float glow, boolean full) {}
+
+    private static final class Program {
+        private static final String[] TEXTURES = {"picture", "depths", "near", "wide"};
+        final int id = GL33C.glCreateProgram();
+        private final Map<String, Integer> places = new HashMap<>();
+
+        Program(String... pieces) {
+            try {
+                attach(GL33C.GL_VERTEX_SHADER, text("screen.vsh"));
+                StringBuilder all = new StringBuilder();
+                for (String piece : pieces) {
+                    all.append(text(piece)).append('\n');
+                }
+                attach(GL33C.GL_FRAGMENT_SHADER, all.toString());
+                GL33C.glLinkProgram(id);
+                if (GL33C.glGetProgrami(id, GL33C.GL_LINK_STATUS) == 0) {
+                    throw new IllegalStateException(GL33C.glGetProgramInfoLog(id));
+                }
+                GlStateManager._glUseProgram(id);
+                for (int i = 0; i < TEXTURES.length; i++) {
+                    GL33C.glUniform1i(at(TEXTURES[i]), i);
+                }
+            } catch (RuntimeException e) {
+                GL33C.glDeleteProgram(id);
+                throw e;
+            }
+        }
+
+        private void attach(int kind, String text) {
+            int shader = GL33C.glCreateShader(kind);
+            try {
+                GL33C.glShaderSource(shader, "#version 150 core\n" + text);
+                GL33C.glCompileShader(shader);
+                if (GL33C.glGetShaderi(shader, GL33C.GL_COMPILE_STATUS) == 0) {
+                    throw new IllegalStateException(GL33C.glGetShaderInfoLog(shader));
+                }
+                GL33C.glAttachShader(id, shader);
+            } finally {
+                GL33C.glDeleteShader(shader); // a program that has it keeps it until it goes itself
+            }
+        }
+
+        int at(String uniform) {
+            return places.computeIfAbsent(uniform, name -> GL33C.glGetUniformLocation(id, name)); // -1 for one it does not need, and OpenGL ignores that
+        }
+    }
+
+    /** A picture that can be drawn into and read. */
+    private static final class Picture {
+        final int wide;
+        final int high;
+        final int texture = GlStateManager._genTexture();
+        final int frame = GL33C.glGenFramebuffers();
+
+        Picture(int wide, int high) {
+            this.wide = Math.max(1, wide);
+            this.high = Math.max(1, high);
+            GlStateManager._bindTexture(texture);
+            GL33C.glTexImage2D(GL33C.GL_TEXTURE_2D, 0, GL33C.GL_RGBA8, this.wide, this.high, 0, GL33C.GL_RGBA, GL33C.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+            for (int kind : new int[] {GL33C.GL_TEXTURE_MIN_FILTER, GL33C.GL_TEXTURE_MAG_FILTER}) {
+                GL33C.glTexParameteri(GL33C.GL_TEXTURE_2D, kind, GL33C.GL_LINEAR);
+            }
+            for (int side : new int[] {GL33C.GL_TEXTURE_WRAP_S, GL33C.GL_TEXTURE_WRAP_T}) {
+                GL33C.glTexParameteri(GL33C.GL_TEXTURE_2D, side, GL33C.GL_CLAMP_TO_EDGE);
+            }
+        }
+
+        void delete() {
+            GlStateManager._glDeleteFramebuffers(frame);
+            GlStateManager._deleteTexture(texture);
+        }
+    }
+
+    /** All pictures of our own for one size of the game's. */
+    private static final class Pictures {
+        private final List<Picture> made = new ArrayList<>();
+        final Picture whole;
+        /** What shines, at a third and at a twelfth of the size, each with a second one to blur by. */
+        final Picture near;
+        final Picture nearToo;
+        final Picture wide;
+        final Picture wideToo;
+
+        Pictures(int wideGame, int highGame) {
+            while (GL33C.glGetError() != GL33C.GL_NO_ERROR) {
+                // faults of others that nobody has asked for yet
+            }
+            try {
+                whole = make(wideGame, highGame);
+                near = make(wideGame / 3, highGame / 3);
+                nearToo = make(wideGame / 3, highGame / 3);
+                wide = make(wideGame / 12, highGame / 12);
+                wideToo = make(wideGame / 12, highGame / 12);
+            } catch (RuntimeException e) {
+                delete();
+                throw e;
+            }
+        }
+
+        private Picture make(int wide, int high) {
+            Picture picture = new Picture(wide, high);
+            made.add(picture);
+            sound("a picture of " + picture.wide + " x " + picture.high); // a card without room says so only here
+            attach(picture.frame, picture.texture);
+            return picture;
+        }
+
+        void delete() {
+            made.forEach(Picture::delete);
+            made.clear();
+        }
+    }
+
+    static String text(String file) {
+        try (InputStream in = LookCard.class.getResourceAsStream("/assets/neutron/shaders/look/" + file)) {
+            if (in == null) {
+                throw new IllegalStateException(file + " is missing");
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void sound(String what) {
+        int fault = GL33C.glGetError();
+        if (fault != GL33C.GL_NO_ERROR) {
+            throw new IllegalStateException(what + ": OpenGL reports fault " + fault);
+        }
+    }
+
+    private static void attach(int frame, int texture) {
+        GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, frame);
+        GlStateManager._glFramebufferTexture2D(GL33C.GL_FRAMEBUFFER, GL33C.GL_COLOR_ATTACHMENT0, GL33C.GL_TEXTURE_2D, texture, 0);
+        int state = GL33C.glCheckFramebufferStatus(GL33C.GL_FRAMEBUFFER);
+        if (state != GL33C.GL_FRAMEBUFFER_COMPLETE) {
+            throw new IllegalStateException("a picture cannot be drawn into, state " + state);
+        }
+    }
+
+    private @Nullable Program lights;
+    private @Nullable Program soft;
+    private @Nullable Program last;
+    /** It draws no corners of its own, but OpenGL wants one of these bound. */
+    private final int nothing = GL33C.glGenVertexArrays();
+    /** The game's picture without its depths: these are read while it is written, and may not hang on the same frame. */
+    private final int out = GL33C.glGenFramebuffers();
+    private @Nullable Pictures pictures;
+
+    /** @throws IllegalStateException if this card or its driver cannot do it; then nothing of it is left behind */
+    LookCard() {
+        try {
+            lights = new Program("common.glsl", "lights.fsh");
+            soft = new Program("soft.fsh");
+            last = new Program("common.glsl", "sun.glsl", "last.fsh");
+        } catch (RuntimeException e) {
+            close();
+            throw e;
+        }
+    }
+
+    /** @throws IllegalStateException if it cannot be done; the game's picture is then as it was */
+    void draw(RenderTarget game, Frame frame) {
+        if (game.width <= 0 || game.height <= 0) {
+            return; // the window is hidden
+        }
+        boolean fresh = pictures == null || pictures.whole.wide != game.width || pictures.whole.high != game.height;
+        if (fresh) {
+            release();
+            pictures = new Pictures(game.width, game.height);
+        }
+        Picture whole = pictures.whole, near = pictures.near, wide = pictures.wide;
+        GlStateManager._glBindFramebuffer(GL33C.GL_READ_FRAMEBUFFER, game.frameBufferId);
+        GlStateManager._glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER, whole.frame);
+        GL33C.glBlitFramebuffer(0, 0, game.width, game.height, 0, 0, game.width, game.height, GL33C.GL_COLOR_BUFFER_BIT, GL33C.GL_NEAREST);
+        GlStateManager._glBindVertexArray(nothing);
+
+        GlStateManager._glUseProgram(lights.id);
+        GL33C.glUniform2f(lights.at("pixel"), 1.0f / near.wide, 1.0f / near.high);
+        pass(near.frame, near.wide, near.high, whole.texture, game.getDepthTextureId());
+        GlStateManager._glUseProgram(soft.id);
+        blur(near, pictures.nearToo, near);
+        blur(near, pictures.wideToo, wide);
+        blur(wide, pictures.wideToo, wide);
+
+        GlStateManager._glUseProgram(last.id);
+        GL33C.glUniform2f(last.at("pixel"), 1.0f / game.width, 1.0f / game.height);
+        GL33C.glUniform4f(last.at("lens"), frame.wide, frame.high, frame.depthA, frame.depthB);
+        GL33C.glUniform3f(last.at("sunWay"), frame.sunWay.x, frame.sunWay.y, frame.sunWay.z);
+        GL33C.glUniform1f(last.at("low"), frame.low);
+        GL33C.glUniform1f(last.at("night"), frame.night);
+        GL33C.glUniform1f(last.at("open"), frame.open);
+        GL33C.glUniform1f(last.at("gone"), frame.gone);
+        GL33C.glUniform1f(last.at("glow"), frame.glow);
+        GL33C.glUniform1i(last.at("full"), frame.full ? 1 : 0);
+        // The game may make its picture anew at any time, so it hangs on our frame only for this one draw.
+        attach(out, game.getColorTextureId());
+        try {
+            if (fresh) {
+                sound("the first picture of this size"); // asked once a size, as asking makes the processor wait
+            }
+            pass(out, game.width, game.height, whole.texture, game.getDepthTextureId(), near.texture, wide.texture);
+        } finally {
+            GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, out);
+            GlStateManager._glFramebufferTexture2D(GL33C.GL_FRAMEBUFFER, GL33C.GL_COLOR_ATTACHMENT0, GL33C.GL_TEXTURE_2D, 0, 0);
+        }
+    }
+
+    /** First across, then upwards; {@code to} may be the same as {@code from}. */
+    private void blur(Picture from, Picture between, Picture to) {
+        GL33C.glUniform2f(soft.at("way"), 1.0f / between.wide, 0.0f);
+        pass(between.frame, between.wide, between.high, from.texture);
+        GL33C.glUniform2f(soft.at("way"), 0.0f, 1.0f / to.high);
+        pass(to.frame, to.wide, to.high, between.texture);
+    }
+
+    private static void pass(int frame, int wide, int high, int... textures) {
+        for (int i = 0; i < textures.length; i++) {
+            RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + i);
+            GlStateManager._bindTexture(textures[i]);
+        }
+        GlStateManager._glBindFramebuffer(GL33C.GL_FRAMEBUFFER, frame);
+        GlStateManager._viewport(0, 0, wide, high);
+        GL33C.glDrawArrays(GL33C.GL_TRIANGLES, 0, 3);
+    }
+
+    /** Gives back the memory of its pictures while nobody needs them. The next draw makes them anew. */
+    void release() {
+        if (pictures != null) {
+            pictures.delete();
+            pictures = null;
+        }
+    }
+
+    @Override
+    public void close() {
+        release();
+        for (Program program : new Program[] {lights, soft, last}) {
+            if (program != null) {
+                GL33C.glDeleteProgram(program.id);
+            }
+        }
+        GL33C.glDeleteVertexArrays(nothing);
+        GlStateManager._glDeleteFramebuffers(out);
+    }
+}

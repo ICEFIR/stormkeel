@@ -216,6 +216,11 @@ class EngineWorldFieldsTest {
         assertEquals(EngineWorld.COMMAND_BYTES, sizes.get("command"));
         assertEquals(EngineWorld.COMMAND_BYTES - 16, sizes.get("helm"));
         assertEquals(EngineWorld.COMMAND_BYTES - 16, sizes.get("push"));
+        assertEquals(EngineWorld.COMMAND_BYTES - 16, sizes.get("drive"));
+        assertEquals(EngineWorld.FIT_HEADER, sizes.get("fit"));
+        assertEquals(EngineWorld.THRUSTER_BYTES, sizes.get("thruster"));
+        assertEquals(EngineWorld.FLOWN_BYTES, sizes.get("flown"));
+        assertEquals(EngineWorld.GROUP_BYTES, sizes.get("group"));
         assertEquals(EngineWorld.SHIP_BYTES, sizes.get("ship"));
         assertEquals(EngineWorld.GROUND_BYTES, sizes.get("ground"));
         assertEquals(EngineWorld.ROUGH_BYTES, sizes.get("rough"));
