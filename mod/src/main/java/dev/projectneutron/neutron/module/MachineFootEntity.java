@@ -193,7 +193,7 @@ public final class MachineFootEntity extends BlockEntity {
         return id;
     }
 
-    /** Server only: what the lever of the crane says, see {@link CraneLeverBlock}. */
+    /** Server only: what the lever of the crane says, see {@link MachineLeverBlock}. */
     public boolean order(CraneWork.Order order) {
         CraneWork crane = crane();
         if (crane == null) {
@@ -342,6 +342,19 @@ public final class MachineFootEntity extends BlockEntity {
     public boolean release(String condition) {
         MachineMoves moves = moves();
         return moves != null && tell(run.release(moves, condition, level.getGameTime()));
+    }
+
+    /** Server only: lets go of whatever the sequence waits for just now, except for another sequence. False if it does not wait. */
+    boolean goOn() {
+        MachineMoves moves = moves();
+        String condition = moves == null ? null : run.clock().awaits(moves, run.time(level.getGameTime()));
+        return condition != null && release(condition);
+    }
+
+    /** What somebody can start, by name. Loops are the business of the drive. */
+    List<String> sequences() {
+        MachineMoves moves = moves();
+        return moves == null ? List.of() : moves.sequences().values().stream().filter(s -> !s.loop()).map(MachineMoves.Sequence::name).sorted().toList();
     }
 
     /** Server only: ends a loop where it stands. */

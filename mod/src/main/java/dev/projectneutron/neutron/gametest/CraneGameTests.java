@@ -6,8 +6,8 @@ import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.crane.CraneTrip;
 import dev.projectneutron.neutron.crane.CraneWork;
-import dev.projectneutron.neutron.module.CraneLeverBlock;
-import dev.projectneutron.neutron.module.CraneLeverEntity;
+import dev.projectneutron.neutron.module.MachineLeverBlock;
+import dev.projectneutron.neutron.module.MachineLeverEntity;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.Machines;
@@ -107,8 +107,8 @@ public final class CraneGameTests {
         helper.assertTrue(state.useWithoutItem(helper.getLevel(), helper.makeMockPlayer(GameType.SURVIVAL), new BlockHitResult(new Vec3(lever.getX() + .5 + right, lever.getY() + .3, lever.getZ() + .5), Direction.UP, lever, false)).consumesAction(), "it can be clicked");
     }
 
-    private static boolean shows(GameTestHelper helper, CraneLeverBlock.Place place, BlockPos... levers) {
-        return Arrays.stream(levers).allMatch(lever -> helper.getLevel().getBlockState(lever).getValue(CraneLeverBlock.PLACE) == place);
+    private static boolean shows(GameTestHelper helper, MachineLeverBlock.Place place, BlockPos... levers) {
+        return Arrays.stream(levers).allMatch(lever -> helper.getLevel().getBlockState(lever).getValue(MachineLeverBlock.PLACE) == place);
     }
 
     private static long onDeck(MachineFootEntity foot) {
@@ -120,52 +120,53 @@ public final class CraneGameTests {
     }
 
     /** Stop, ready, clear: the crane does it, no shell is lost, and a second lever shows the same. */
-    @GameTest(template = "empty", batch = "crane_lever", timeoutTicks = 4000)
+    @GameTest(template = "empty", batch = "lever_of_crane", timeoutTicks = 4000)
     public static void theLeverOrdersTheCrane(GameTestHelper helper) {
         BlockPos at = place(helper), one = at.offset(-7, 0, 0), two = at.offset(7, 0, 0);
         MachineFootEntity[] foot = new MachineFootEntity[1];
         ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
             foot[0] = buildStore(helper, at);
             for (BlockPos lever : List.of(one, two)) {
-                helper.getLevel().setBlockAndUpdate(lever, NeutronBlocks.CRANE_LEVER.get().defaultBlockState());
+                helper.getLevel().setBlockAndUpdate(lever, NeutronBlocks.MACHINE_LEVER.get().defaultBlockState());
             }
             click(helper, one, 0);
         }).thenExecuteAfter(40, () -> {
-            helper.assertTrue(foot[0].crane().order() == CraneWork.Order.STOP && !foot[0].crane().busy() && foot[0].crane().trays().isEmpty() && shows(helper, CraneLeverBlock.Place.STOP, one, two), "it stands");
+            helper.assertTrue(foot[0].crane().order() == CraneWork.Order.STOP && !foot[0].crane().busy() && foot[0].crane().trays().isEmpty() && shows(helper, MachineLeverBlock.Place.STOP, one, two), "it stands");
             click(helper, two, -.4);
         }).thenWaitUntil(() -> helper.assertTrue(rests(foot[0]) && onDeck(foot[0]) == 2, "the guns are fed and the cradles full: " + foot[0].crane().seen(helper.getLevel().getGameTime()))).thenExecute(() -> {
-            helper.assertTrue(shows(helper, CraneLeverBlock.Place.READY, one, two), "both levers show it");
+            helper.assertTrue(shows(helper, MachineLeverBlock.Place.READY, one, two), "both levers show it");
             click(helper, one, .4);
         }).thenWaitUntil(() -> helper.assertTrue(rests(foot[0]) && onDeck(foot[0]) == 0, "the deck is clear")).thenExecute(() -> {
             CraneWork crane = foot[0].crane();
             helper.assertTrue(crane.stored().size() + crane.deck().all().size() == 4 && crane.left().isEmpty(), "four are in the store: " + crane.stored() + crane.deck().all());
-            helper.assertTrue(shows(helper, CraneLeverBlock.Place.CLEAR, one, two), "both levers show it");
+            helper.assertTrue(shows(helper, MachineLeverBlock.Place.CLEAR, one, two), "both levers show it");
         }).thenSucceed();
     }
 
     /** Each lever orders only a crane of its own ship: one on the ground beside her does not, however near it is. */
-    @GameTest(template = "empty", batch = "crane_lever_aboard", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "lever_of_crane_aboard", timeoutTicks = 400)
     public static void aLeverOrdersTheCraneOfItsOwnShip(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = place(helper), ground = at.offset(0, 3, 0);
         MachineFootEntity[] foot = new MachineFootEntity[1];
-        CraneLeverEntity[] lever = new CraneLeverEntity[2];
+        MachineLeverEntity[] lever = new MachineLeverEntity[2];
         ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
             build(helper, at, new CompoundTag());
-            level.setBlockAndUpdate(at.offset(3, 0, 0), NeutronBlocks.CRANE_LEVER.get().defaultBlockState());
+            level.setBlockAndUpdate(at.offset(3, 0, 0), NeutronBlocks.MACHINE_LEVER.get().defaultBlockState());
         }).thenExecuteAfter(2, () -> {
             List<BlockPos> all = deck(at);
             all.addAll(List.of(at, at.offset(3, 0, 0)));
             ServerSubLevel ship = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, at, all, new BoundingBox3i(at.getX() - 8, at.getY() - 1, at.getZ() - 2, at.getX() + 8, at.getY(), at.getZ() + 18)));
             BlockPos aboard = ship.getPlot().getCenterBlock();
-            level.setBlockAndUpdate(ground, NeutronBlocks.CRANE_LEVER.get().defaultBlockState());
+            level.setBlockAndUpdate(ground, NeutronBlocks.MACHINE_LEVER.get().defaultBlockState());
             foot[0] = (MachineFootEntity) level.getBlockEntity(aboard);
-            lever[0] = (CraneLeverEntity) level.getBlockEntity(aboard.offset(3, 0, 0));
-            lever[1] = (CraneLeverEntity) level.getBlockEntity(ground);
+            lever[0] = (MachineLeverEntity) level.getBlockEntity(aboard.offset(3, 0, 0));
+            lever[1] = (MachineLeverEntity) level.getBlockEntity(ground);
         }).thenExecuteAfter(2, () -> {
-            lever[1].order(CraneWork.Order.STOP);
+            lever[1].click(CraneWork.Order.STOP, null);
             helper.assertTrue(foot[0].crane().order() == CraneWork.Order.READY, "the one on the ground orders nothing aboard");
-            helper.assertTrue(lever[0].order(CraneWork.Order.CLEAR) && foot[0].crane().order() == CraneWork.Order.CLEAR, "the one aboard does");
+            lever[0].click(CraneWork.Order.CLEAR, null);
+            helper.assertTrue(foot[0].crane().order() == CraneWork.Order.CLEAR, "the one aboard does");
             level.setBlockAndUpdate(ground, Blocks.AIR.defaultBlockState());
         }).thenSucceed();
     }
