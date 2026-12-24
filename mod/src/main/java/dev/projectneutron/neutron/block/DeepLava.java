@@ -2,6 +2,8 @@ package dev.projectneutron.neutron.block;
 
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.item.NeutronItems;
+import java.util.EnumSet;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
@@ -74,6 +76,20 @@ public abstract class DeepLava extends LavaFluid {
         return (!there.blocksMotion() || there.getFluidState().getType() instanceof DeepLava) && !Shapes.mergedFaceOccludes(state.getCollisionShape(level, pos), there.getCollisionShape(level, pos.relative(side)), side);
     }
 
+    /** Whether a gutter is one block wide where it goes on to these sides: two of them beside each other have something solid in the corner between them. */
+    private static boolean narrow(Level level, BlockPos pos, Set<Direction> ways) {
+        for (Direction side : ways) {
+            Direction next = side.getClockWise();
+            if (ways.contains(next)) {
+                BlockState corner = SubLevelAdapter.getNeighborState(level, pos, pos.relative(side).relative(next));
+                if (!corner.blocksMotion()) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     /** What belongs at `pos`, by what stands around it. */
     @Override
     protected FluidState getNewLiquid(Level level, BlockPos pos, BlockState state) {
@@ -82,11 +98,12 @@ public abstract class DeepLava extends LavaFluid {
         if (!covered && above.getFluidState().getType().isSame(this)) {
             return getFlowing(8, true);
         }
-        int most = 0, run = REACH + 1, ways = 0;
+        int most = 0, run = REACH + 1;
+        Set<Direction> ways = EnumSet.noneOf(Direction.class);
         for (Direction side : Direction.Plane.HORIZONTAL) {
             BlockState there = SubLevelAdapter.getNeighborState(level, pos, pos.relative(side));
             if (open(level, pos, state, side, there)) {
-                ways++;
+                ways.add(side);
                 FluidState from = there.getFluidState();
                 if (from.getType().isSame(this)) {
                     most = Math.max(most, from.getAmount());
@@ -94,7 +111,7 @@ public abstract class DeepLava extends LavaFluid {
                 }
             }
         }
-        if (covered && ways <= 2 && run <= REACH) {
+        if (covered && run <= REACH && narrow(level, pos, ways)) {
             return getFlowing(run < REACH ? FULL : LAST, false).setValue(RUN, run);
         }
         int left = most - getDropOff(level);

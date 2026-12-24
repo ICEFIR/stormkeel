@@ -170,26 +170,48 @@ public final class DeepLavaGameTests {
             .thenWaitUntil(() -> cells.stream().skip(1).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "the whole reach should drain; at " + cell + " stands " + helper.getBlockState(cell)))).thenSucceed();
     }
 
-    /** Through a hole in its side it runs two blocks out onto a floor at its own height, and the gutter behind the hole runs dry but for two blocks. */
+    /** Through a hole in its side it runs three blocks out over an open floor, and the gutter behind the hole stays full. */
     @GameTest(template = "empty", batch = "deep_lava_side", timeoutTicks = 900)
-    public static void aBrokenSideLeaksTwoBlocks(GameTestHelper helper) {
+    public static void aBrokenSideLeaksThreeBlocks(GameTestHelper helper) {
         List<BlockPos> cells = way(new BlockPos(1, 30, 1), "e".repeat(12));
         cut(helper, cells);
-        BlockPos hole = cells.get(6).south(), from = hole.offset(-6, 0, 0), to = hole.offset(6, 0, 6);
+        BlockPos hole = cells.get(6).south(), from = hole.offset(-6, 0, 1), to = hole.offset(6, 0, 7);
         clearAfter(helper, from.offset(0, -4, 0), to.above(2));
         BlockPos.betweenClosed(from.below(), to.below()).forEach(at -> helper.setBlock(at, Blocks.STONE));
         helper.startSequence().thenWaitUntil(() -> lava(helper, cells.getLast())).thenExecuteAfter(REST, () -> helper.setBlock(hole, Blocks.AIR)).thenExecuteAfter(400, () -> {
+            helper.assertTrue(run(helper, hole) == 7, "the hole is a gutter too, not " + helper.getBlockState(hole));
             for (BlockPos at : BlockPos.betweenClosed(from, to)) {
-                int away = at.distManhattan(hole);
-                int left = helper.getBlockState(at).getFluidState().getAmount(), wanted = at.getZ() == hole.getZ() ? (away == 0 ? 3 : 0) : away == 1 ? 1 : 0;
+                int away = at.distManhattan(hole), left = helper.getBlockState(at).getFluidState().getAmount(), wanted = Math.max(0, 7 - 2 * away);
                 helper.assertTrue(left == wanted, away + " blocks from the hole it is " + left + " deep, not " + wanted);
             }
-            int[] behind = {5, 3, 1, 0, 0, 0, 0};
-            for (int i = 6; i < cells.size(); i++) {
-                helper.assertTrue(helper.getBlockState(cells.get(i)).getFluidState().getAmount() == behind[i - 6], "behind the hole cell " + i + " holds " + helper.getBlockState(cells.get(i)));
+            for (int i = 1; i < cells.size(); i++) {
+                helper.assertTrue(run(helper, cells.get(i)) == i, "cell " + i + " holds " + helper.getBlockState(cells.get(i)));
             }
             rests(helper, cells);
         }).thenSucceed();
+    }
+
+    /** Two streams that meet go on as one, and a covered room more than one block wide is no gutter. */
+    @GameTest(template = "empty", batch = "deep_lava_meeting", timeoutTicks = 900)
+    public static void streamsMeetAndGoOn(GameTestHelper helper) {
+        List<BlockPos> cells = way(new BlockPos(1, 30, 1), "eee" + "s".repeat(10));
+        BlockPos other = cells.get(3).east(3);
+        cells.addAll(way(other, "ww"));
+        cut(helper, cells);
+        helper.setBlock(other, source());
+        List<BlockPos> room = new ArrayList<>(way(new BlockPos(1, 34, 1), "e".repeat(12)));
+        room.addAll(way(room.get(1).south(), "e".repeat(11)));
+        cut(helper, room);
+        helper.startSequence().thenWaitUntil(() -> lava(helper, cells.get(13))).thenExecuteAfter(REST, () -> {
+            for (int i = 1; i <= 13; i++) {
+                helper.assertTrue(run(helper, cells.get(i)) == i, "cell " + i + " holds " + helper.getBlockState(cells.get(i)));
+            }
+            rests(helper, cells);
+            helper.assertTrue(helper.getBlockState(room.get(6)).isAir(), "in a room two blocks wide it should run as in the open, not to " + helper.getBlockState(room.get(6)));
+        }).thenExecute(() -> {
+            helper.setBlock(cells.getFirst(), Blocks.STONE);
+            helper.setBlock(other, Blocks.STONE);
+        }).thenWaitUntil(() -> cells.stream().filter(cell -> !cell.equals(cells.getFirst()) && !cell.equals(other)).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "it should drain, also at " + cell))).thenSucceed();
     }
 
     /** On an open floor it covers what the game's own lava covers. */
