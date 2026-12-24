@@ -3,11 +3,12 @@ package dev.projectneutron.neutron.client;
 import dev.projectneutron.neutron.block.LavaFields;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.sound.NeutronSounds;
-import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
@@ -23,15 +24,17 @@ import org.joml.Vector3d;
 
 /** What one hears of deep lava: one quiet loop for each of the {@link LavaFields} near by, however many blocks it has, and a last gulp when one runs dry. */
 final class LavaSound {
-    /** Ticks from one look at the blocks to the next. */
+    /** Ticks from the beginning of one look at the blocks to the next. */
     private static final int LOOK = 10;
-    /** So many fields sound at once, the loudest. */
+    /** So many loops sound at once, those that fade out counted. */
     private static final int VOICES = 3;
     /** How fast a loop swells and fades, for a tick, and how fast it goes over to another place. */
-    private static final float SWELL = 0.05f, TURN = 0.2f;
+    private static final double SWELL = 0.05, TURN = 0.2;
+    /** So much louder a field must be to take the place of one that sounds already. */
+    private static final double CLEARLY = 0.1;
 
     private static final LavaFields FIELDS = new LavaFields();
-    private static final Map<LavaFields.Field, Voice> LOOPS = new HashMap<>();
+    private static final Map<Integer, Voice> LOOPS = new HashMap<>();
     private static @Nullable Level heardIn;
     private static int ticks;
 
@@ -42,44 +45,46 @@ final class LavaSound {
         private final Level level;
         private BlockPos block;
         private Vec3 from;
-        private float wanted;
+        /** How loud it would be if it were the only one. */
+        private double alone;
 
-        private Voice(Level level, SoundEvent sound, boolean loop, BlockPos block, LavaFields.Tone tone, float pitch) {
+        private Voice(Level level, SoundEvent sound, boolean loop, LavaFields.Tone tone, float pitch) {
             super(sound, SoundSource.BLOCKS, SoundInstance.createUnseededRandom());
             this.level = level;
             this.looping = loop;
             this.attenuation = Attenuation.NONE;
-            this.block = block;
+            this.block = tone.block();
             this.from = tone.from();
             this.pitch = pitch;
             this.volume = loop ? 0 : (float) tone.loud();
-            this.wanted = volume;
-            place();
+            tick();
         }
 
-        private void place() {
+        private void follow(@Nullable LavaFields.Tone tone) {
+            double wanted = tone == null ? 0 : tone.loud();
+            alone += Math.clamp(wanted - alone, -SWELL, SWELL);
+            if (wanted > 0) {
+                block = tone.block();
+                from = from.lerp(tone.from(), TURN);
+            }
+        }
+
+        private void end() {
+            stop();
+            Minecraft.getInstance().getSoundManager().stop(this);
+        }
+
+        private void share(double share) {
+            volume = (float) (alone * share);
+        }
+
+        @Override
+        public void tick() {
             SubLevelAdapter.View seen = SubLevelAdapter.viewOf(level, block);
             Vector3d off = seen.turn().transform(new Vector3d(from.x - block.getX(), from.y - block.getY(), from.z - block.getZ()));
             x = seen.corner().x + off.x;
             y = seen.corner().y + off.y;
             z = seen.corner().z + off.z;
-        }
-
-        private void follow(BlockPos block, LavaFields.Tone tone, double share) {
-            wanted = (float) (tone.loud() * share);
-            if (tone.loud() > 0) {
-                this.block = block;
-                from = volume == 0 ? tone.from() : from.lerp(tone.from(), TURN);
-            }
-        }
-
-        @Override
-        public void tick() {
-            volume += Math.clamp(wanted - volume, -SWELL, SWELL);
-            place();
-            if (looping && wanted == 0 && volume <= 0) {
-                stop();
-            }
         }
 
         @Override
@@ -88,8 +93,8 @@ final class LavaSound {
         }
     }
 
-    /** What each of these fields gives of its own loudness, so that all together are no louder than the loudest would be alone. */
-    static double share(List<Double> loud) {
+    /** What each of these gives of its own loudness, so that all together are no louder than the loudest would be alone. */
+    static double share(Collection<Double> loud) {
         double sum = 0, most = 0;
         for (double one : loud) {
             sum += one * one;
@@ -98,9 +103,19 @@ final class LavaSound {
         return sum == 0 ? 0 : most / Math.sqrt(sum);
     }
 
+    /** Which fields are to sound: the loudest, but one that sounds already gives way only to one that is clearly louder. */
+    static List<Integer> chosen(Map<Integer, Double> loud, Set<Integer> sounding) {
+        return loud.keySet().stream().filter(field -> loud.get(field) > 0)
+            .sorted(Comparator.comparingDouble((Integer field) -> -loud.get(field) - (sounding.contains(field) ? CLEARLY : 0)).thenComparing(field -> field)).limit(VOICES).toList();
+    }
+
     static void onClientTick(ClientTickEvent.Post event) {
         Minecraft game = Minecraft.getInstance();
         if (game.level == null || game.isPaused()) {
+            return;
+        }
+        if (game.options.getSoundSourceVolume(SoundSource.MASTER) <= 0 || game.options.getSoundSourceVolume(SoundSource.BLOCKS) <= 0) {
+            forget();   // the game loses track of a loop that is turned off, so it begins anew when it is turned on
             return;
         }
         if (heardIn != game.level) {
@@ -108,42 +123,38 @@ final class LavaSound {
             heardIn = game.level;
         }
         Vec3 ear = game.gameRenderer.getMainCamera().getPosition();
-        if (ticks++ % LOOK == 0) {
-            Map<LavaFields.Field, LavaFields.Tone> before = new HashMap<>();
-            Map<LavaFields.Field, BlockPos> first = new HashMap<>();
-            FIELDS.fields().forEach(field -> {
-                before.put(field, field.at(game.level, ear));
-                first.put(field, field.first());
-            });
-            // Pipes that run dry together make one gulp, not the same one twice over.
-            FIELDS.look(game.level, ear).stream().filter(dry -> before.get(dry).loud() > 0).max(Comparator.comparingDouble(dry -> before.get(dry).loud())).ifPresent(
-                dry -> game.getSoundManager().play(new Voice(game.level, NeutronSounds.LAVA_DRAIN.get(), false, first.get(dry), before.get(dry), 1)));
-            LOOPS.values().removeIf(voice -> voice.isStopped() || !game.getSoundManager().isActive(voice));   // the game itself ends all sounds when its volume or its packs change
-        }
-        Map<LavaFields.Field, LavaFields.Tone> tones = new HashMap<>();
-        FIELDS.fields().forEach(field -> tones.put(field, field.at(game.level, ear)));
-        List<LavaFields.Field> loudest = new ArrayList<>(tones.keySet());
-        loudest.removeIf(field -> tones.get(field).loud() == 0);
-        loudest.sort(Comparator.comparingDouble(field -> -tones.get(field).loud()));
-        loudest = loudest.subList(0, Math.min(VOICES, loudest.size()));
-        double share = share(loudest.stream().map(field -> tones.get(field).loud()).toList());
-        for (Map.Entry<LavaFields.Field, Voice> loop : LOOPS.entrySet()) {
-            if (!loudest.contains(loop.getKey())) {
-                loop.getValue().follow(loop.getKey().first(), LavaFields.Tone.NONE, 0);
+        if (ticks++ % LOOK == 0 || FIELDS.isLooking()) {
+            LavaFields.Tone dry = FIELDS.look(game.level, ear);
+            if (dry != null) {
+                game.getSoundManager().play(new Voice(game.level, NeutronSounds.LAVA_DRAIN.get(), false, dry, 1));
             }
         }
-        for (LavaFields.Field field : loudest) {
-            Voice loop = LOOPS.get(field);
-            if (loop == null) {
-                if (ticks % LOOK != 1) {
-                    continue;   // it was just looked at whether the last one still plays
-                }
-                loop = new Voice(game.level, NeutronSounds.LAVA_FLOW.get(), true, field.first(), tones.get(field), 0.94f + 0.12f * game.level.random.nextFloat());   // no two alike, or two streams would beat against each other
+        if (ticks % LOOK == 0) {
+            LOOPS.values().removeIf(loop -> !game.getSoundManager().isActive(loop));   // the game itself ends all sounds when its packs change
+        }
+        Map<Integer, LavaFields.Tone> tones = new HashMap<>();
+        FIELDS.fields().forEach(field -> tones.put(field.id(), field.at(game.level, ear)));
+        Map<Integer, Double> loud = new HashMap<>();
+        tones.forEach((field, tone) -> loud.put(field, tone.loud()));
+        List<Integer> chosen = chosen(loud, LOOPS.keySet());
+        LOOPS.forEach((field, loop) -> loop.follow(chosen.contains(field) ? tones.get(field) : null));
+        LOOPS.values().removeIf(loop -> {
+            boolean over = loop.alone <= 0;
+            if (over) {
+                loop.end();
+            }
+            return over;
+        });
+        for (int field : chosen) {
+            if (!LOOPS.containsKey(field) && LOOPS.size() < VOICES) {
+                Voice loop = new Voice(game.level, NeutronSounds.LAVA_FLOW.get(), true, tones.get(field), 0.94f + 0.12f * game.level.random.nextFloat());   // no two alike, or two streams would beat against each other
+                loop.follow(tones.get(field));
                 LOOPS.put(field, loop);
                 game.getSoundManager().play(loop);
             }
-            loop.follow(field.first(), tones.get(field), share);
         }
+        double share = share(LOOPS.values().stream().map(loop -> loop.alone).toList());
+        LOOPS.values().forEach(loop -> loop.share(share));
     }
 
     static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
@@ -152,7 +163,7 @@ final class LavaSound {
     }
 
     private static void forget() {
-        LOOPS.values().forEach(loop -> Minecraft.getInstance().getSoundManager().stop(loop));
+        LOOPS.values().forEach(Voice::end);
         LOOPS.clear();
         FIELDS.forget();
     }

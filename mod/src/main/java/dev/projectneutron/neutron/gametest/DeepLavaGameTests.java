@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -759,7 +760,7 @@ public final class DeepLavaGameTests {
         ServerSubLevel[] body = new ServerSubLevel[1];
         LavaFields heard = new LavaFields();
         Supplier<Vec3> ear = () -> body[0] == null ? dock.above(4).getCenter() : SubLevelAdapter.outOfPlot(level, body[0].getPlot().getCenterBlock().above(4).getCenter());   // it falls
-        List<LavaFields.Field> dry = new ArrayList<>();
+        List<LavaFields.Tone> dry = new ArrayList<>();
         Runnable left = () -> ship.keySet().forEach(at -> helper.assertTrue(level.getBlockState(dock.offset(at)).isAir(), "left behind at the dock, at " + at + ": " + level.getBlockState(dock.offset(at))));
         helper.startSequence().thenWaitUntil(() -> lava(helper, cells.getLast())).thenExecuteAfter(REST, () -> {
             heard.look(level, ear.get());
@@ -774,13 +775,13 @@ public final class DeepLavaGameTests {
             }
             body[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, ship.keySet().stream().map(dock::offset).toList(), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ()));
             left.run();   // at once, and on every tick from now on: it would burn whoever stands at the dock
-            helper.assertTrue(heard.look(level, ear.get()).isEmpty(), "a ship that took its lava along ran nothing dry");
+            helper.assertTrue(heard.look(level, ear.get()) == null, "a ship that took its lava along ran nothing dry");
             helper.onEachTick(left);
         }).thenExecuteAfter(2 * REST, () -> {
             BlockPos home = body[0].getPlot().getCenterBlock();
             heard.look(level, ear.get());
-            helper.assertTrue(heard.fields().size() == 1 && heard.fields().getFirst().size() == cells.size() && home.distManhattan(heard.fields().getFirst().first()) < 40, "aboard there should be one field of " + cells.size());
-            helper.onEachTick(() -> dry.addAll(heard.look(level, ear.get())));
+            helper.assertTrue(heard.fields().size() == 1 && heard.fields().getFirst().size() == cells.size() && home.distManhattan(heard.fields().getFirst().at(level, ear.get()).block()) < 40, "aboard there should be one field of " + cells.size());
+            helper.onEachTick(() -> Optional.ofNullable(heard.look(level, ear.get())).ifPresent(dry::add));
             ship.forEach((at, state) -> {
                 BlockPos there = home.offset(at);
                 helper.assertTrue(level.getBlockState(there) == state, "aboard at " + at + " stands " + level.getBlockState(there) + ", not " + state);
@@ -913,46 +914,89 @@ public final class DeepLavaGameTests {
         helper.setBlock(buried, source());
         LavaFields fields = new LavaFields();
         Vec3 ear = pool.offset(1, 2, 1).getCenter();
-        helper.assertTrue(fields.look(helper.getLevel(), helper.absoluteVec(ear)).isEmpty(), "nothing has run dry");
-        Map<Integer, LavaFields.Field> bySize = new HashMap<>();
-        fields.fields().forEach(field -> bySize.put(field.size(), field));
+        helper.assertTrue(fields.look(helper.getLevel(), helper.absoluteVec(ear)) == null, "nothing has run dry");
+        Map<Integer, LavaFields.Field> bySize = bySize(fields);
         helper.assertTrue(bySize.keySet().equals(Set.of(10, 3, 1)) && fields.fields().size() == 3, "a pool with its corner, a pipe and one block should be three fields, not of " + bySize.keySet());
-        LavaFields.Field open = bySize.get(10), glass = bySize.get(3);
+        LavaFields.Field open = bySize.get(10);
         helper.assertTrue(Math.abs(loud(helper, open, ear) - (1 - 2.0 / LavaFields.HEARD)) < 0.01, "two blocks above the pool it is " + loud(helper, open, ear));
         helper.assertTrue(open.at(helper.getLevel(), helper.absoluteVec(ear)).from().distanceTo(helper.absoluteVec(pool.offset(1, 0, 1).getCenter())) < 0.6, "over the middle of a pool it should come from below");
         Vec3 beside = pipe.offset(0, 1, 2).getCenter();
         fields.look(helper.getLevel(), helper.absoluteVec(beside));
-        helper.assertTrue(fields.fields().containsAll(bySize.values()), "a field should stay the same one when it is looked at again");
+        Map<Integer, LavaFields.Field> again = bySize(fields);
+        bySize.forEach((size, field) -> helper.assertTrue(again.get(size).id() == field.id(), "the field of " + size + " should stay the same one"));
+        LavaFields.Field glass = again.get(3);
         helper.assertTrue(Math.abs(loud(helper, glass, beside) - LavaFields.BEHIND_GLASS * (1 - 2.0 / LavaFields.HEARD)) < 0.01, "two blocks beside the pipe it is " + loud(helper, glass, beside));
         helper.assertTrue(loud(helper, glass, pipe.getCenter().add(0, 0, LavaFields.HEARD + 1)) == 0, "too far to be heard");
-        helper.assertTrue(loud(helper, bySize.get(1), buried.above(2).getCenter()) == 0, "one hears no lava within a wall");
+        helper.assertTrue(loud(helper, again.get(1), buried.above(2).getCenter()) == 0, "one hears no lava within a wall");
+        helper.setBlock(pool.offset(3, 1, 3), Blocks.AIR);
+        BlockPos.betweenClosed(pool.offset(1, 0, 0), pool.offset(1, 0, 2)).forEach(at -> helper.setBlock(at, Blocks.STONE));
+        helper.setBlock(pool, Blocks.STONE);
+        fields.look(helper.getLevel(), helper.absoluteVec(ear));
+        helper.assertTrue(fields.fields().stream().anyMatch(field -> field.id() == open.id() && field.size() == 3) && fields.fields().stream().map(LavaFields.Field::id).distinct().count() == 4, "of a pool that falls in two the larger part goes on as the pool");
         helper.succeed();
     }
 
-    /** When its spring is closed a field is told of once. Neither walking away nor ladling out a pool is that. */
-    @GameTest(template = "empty", batch = "deep_lava_dry", timeoutTicks = 900)
+    private static Map<Integer, LavaFields.Field> bySize(LavaFields fields) {
+        Map<Integer, LavaFields.Field> out = new HashMap<>();
+        fields.fields().forEach(field -> out.put(field.size(), field));
+        return out;
+    }
+
+    /** One closed spring is told of once, also if the ways it fed are not equally long. Neither walking away nor ladling out a pool is that. */
+    @GameTest(template = "empty", batch = "deep_lava_dry", timeoutTicks = 1600)
     public static void aFieldThatRunsDryIsToldOnce(GameTestHelper helper) {
-        List<BlockPos> cells = way(new BlockPos(1, 30, 1), "e".repeat(10));
+        BlockPos spring = new BlockPos(8, 30, 1);
+        List<BlockPos> cells = new ArrayList<>(way(spring, "e".repeat(14)));
+        cells.addAll(way(spring.west(), "w".repeat(5)));
         cut(helper, cells);
         BlockPos pool = new BlockPos(1, 40, 1);
         clearAfter(helper, pool.offset(-1, -1, -1), pool.offset(6, 1, 1));
         BlockPos.betweenClosed(pool.offset(-1, -1, -1), pool.offset(6, 0, 1)).forEach(at -> helper.setBlock(at, Blocks.STONE));
         BlockPos.betweenClosed(pool, pool.east(5)).forEach(at -> helper.setBlock(at, source()));
         LavaFields fields = new LavaFields();
-        Vec3 ear = helper.absoluteVec(cells.get(5).above(5).getCenter());
-        List<LavaFields.Field> dry = new ArrayList<>();
-        helper.startSequence().thenWaitUntil(() -> lava(helper, cells.getLast())).thenExecuteAfter(REST, () -> {
-            dry.addAll(fields.look(helper.getLevel(), ear));
+        Vec3 ear = helper.absoluteVec(spring.above(5).getCenter());
+        List<LavaFields.Tone> dry = new ArrayList<>();
+        Runnable look = () -> Optional.ofNullable(fields.look(helper.getLevel(), ear)).ifPresent(dry::add);
+        Runnable empty = () -> cells.stream().skip(1).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "it should drain at " + cell));
+        helper.startSequence().thenWaitUntil(() -> cells.forEach(cell -> lava(helper, cell))).thenExecuteAfter(REST, () -> {
+            look.run();
             helper.assertTrue(fields.fields().size() == 2, "a gutter and a pool, not " + fields.fields().size());
-            dry.addAll(fields.look(helper.getLevel(), ear.add(0, 200, 0)));
-            helper.assertTrue(fields.fields().isEmpty(), "from so far there should be none");
-            dry.addAll(fields.look(helper.getLevel(), ear));
+            helper.assertTrue(fields.look(helper.getLevel(), ear.add(0, 200, 0)) == null && fields.fields().isEmpty(), "from so far there should be none");
+            look.run();
             BlockPos.betweenClosed(pool, pool.east(5)).forEach(at -> helper.setBlock(at, Blocks.AIR));
-            dry.addAll(fields.look(helper.getLevel(), ear));
+            look.run();
             helper.assertTrue(dry.isEmpty() && fields.fields().size() == 1, "nothing ran dry yet");
-            helper.onEachTick(() -> dry.addAll(fields.look(helper.getLevel(), ear)));
-            helper.setBlock(cells.getFirst(), Blocks.STONE);
-        }).thenWaitUntil(() -> cells.stream().skip(1).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "it should drain at " + cell))).thenExecuteAfter(REST, () -> helper.assertTrue(dry.size() == 1, "it ran dry once and was told " + dry.size() + " times")).thenSucceed();
+            helper.onEachTick(look);
+            helper.setBlock(spring, Blocks.STONE);
+        }).thenWaitUntil(empty).thenExecuteAfter(2 * REST, () -> {
+            helper.assertTrue(dry.size() == 1 && dry.getFirst().loud() > 0, "it ran dry once and was told " + dry.size() + " times");
+            helper.setBlock(spring, source());
+        }).thenWaitUntil(() -> cells.forEach(cell -> lava(helper, cell))).thenExecuteAfter(REST, () -> helper.setBlock(spring, Blocks.STONE)).thenWaitUntil(empty)
+            .thenExecuteAfter(REST, () -> helper.assertTrue(dry.size() == 2, "filled again it runs dry again, told " + dry.size() + " times")).thenSucceed();
+    }
+
+    /** No tick has to go through all of it. */
+    @GameTest(template = "empty", batch = "deep_lava_bits")
+    public static void aVeryLargeFieldIsLookedAtBitByBit(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos low = helper.absolutePos(new BlockPos(0, 60, 0)), high = low.offset(39, 9, 39);
+        BlockPos.betweenClosed(low, high).forEach(at -> level.setBlock(at, source(), Block.UPDATE_CLIENTS));
+        LavaFields fields = new LavaFields();
+        Vec3 ear = low.offset(20, 12, 20).getCenter();
+        int ticks = 0;
+        for (int looks = 0; looks < 5; looks++) {
+            List<Long> times = new ArrayList<>();
+            do {
+                long begin = System.nanoTime();
+                fields.look(level, ear);
+                times.add(System.nanoTime() - begin);
+            } while (fields.isLooking());
+            ticks = times.size();
+            Neutron.LOGGER.info("deep lava, a look at {} blocks: {}", fields.fields().getFirst().size(), times.stream().map(ns -> String.format("%.2f", ns / 1e6)).toList());
+        }
+        BlockPos.betweenClosed(low, high).forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+        helper.assertTrue(fields.fields().size() == 1 && fields.fields().getFirst().size() == 16000 && ticks >= 8, "it took " + ticks + " ticks for " + fields.fields().size() + " fields");
+        helper.succeed();
     }
 
     private static IFluidHandler tank(GameTestHelper helper, BlockPos at) {

@@ -18,6 +18,8 @@ import dev.ryanhcode.sable.sublevel.plot.LevelPlot;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import it.unimi.dsi.fastutil.HashCommon;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongList;
 import net.minecraft.core.BlockPos;
@@ -55,7 +57,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.LongConsumer;
 import java.util.function.Predicate;
@@ -224,25 +225,42 @@ public final class SubLevelAdapter {
     }
 
     /**
-     * Every loaded block of a kind within a cube around a place in the world, on the ground and aboard every ship as it lies now, with its
-     * place in the level. It costs little where there is none, for a chunk knows by sections what kinds it has.
+     * The blocks of a kind in a cube of the ground or of one ship.
+     *
+     * @param low  the cube's lowest corner in the level
+     * @param wide its sides, in blocks
+     * @param ear  the place in the world it was asked for, as seen from there
      */
-    public static void eachNear(Level level, Vec3 world, int reach, Predicate<BlockState> kind, BiConsumer<BlockPos, BlockState> visit) {
-        eachIn(level, world, reach, (x, z) -> isTerrain(level, new BlockPos(x << 4, 0, z << 4)) ? level.getChunkSource().getChunkNow(x, z) : null, kind, visit);
-        SubLevelContainer container = SubLevelContainer.getContainer(level);
-        if (container == null) {
-            return;
-        }
-        for (SubLevel subLevel : container.getAllSubLevels()) {
-            if (!subLevel.isRemoved() && subLevel.boundingBox().toMojang().inflate(reach).contains(world)) {
-                LevelPlot plot = subLevel.getPlot();
-                eachIn(level, poseNow(subLevel).transformPositionInverse(world), reach, (x, z) -> plot.getChunk(plot.toLocal(new ChunkPos(x, z))), kind, visit);
-            }
+    public record Near(BlockPos low, int wide, Vec3 ear, IntList places, List<BlockState> states) {
+        /** The number of a block within the cube, as in {@code places}; one more along x adds 1, along y {@code wide} and along z {@code wide * wide}. */
+        public BlockPos at(int place) {
+            return low.offset(place % wide, place / wide % wide, place / wide / wide);
         }
     }
 
-    private static void eachIn(Level level, Vec3 middle, int reach, BiFunction<Integer, Integer, LevelChunk> chunks, Predicate<BlockState> kind, BiConsumer<BlockPos, BlockState> visit) {
-        BlockPos low = BlockPos.containing(middle).offset(-reach, -reach, -reach), high = low.offset(2 * reach, 2 * reach, 2 * reach);
+    /**
+     * Every loaded block of a kind for at least so far around a place in the world, on the ground and aboard every ship as it lies now; it loads
+     * nothing. Where there is none it costs little, for a chunk knows by sections what kinds it has.
+     */
+    public static List<Near> near(Level level, Vec3 world, int reach, Predicate<BlockState> kind) {
+        List<Near> found = new ArrayList<>();
+        nearIn(level, world, reach, (x, z) -> isTerrain(level, new BlockPos(x << 4, 0, z << 4)) ? level.getChunkSource().getChunkNow(x, z) : null, kind, found);
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container != null) {
+            for (SubLevel subLevel : container.getAllSubLevels()) {
+                if (!subLevel.isRemoved() && subLevel.boundingBox().toMojang().inflate(reach).contains(world)) {
+                    LevelPlot plot = subLevel.getPlot();
+                    nearIn(level, poseNow(subLevel).transformPositionInverse(world), reach, (x, z) -> plot.getChunk(plot.toLocal(new ChunkPos(x, z))), kind, found);
+                }
+            }
+        }
+        return found;
+    }
+
+    private static void nearIn(Level level, Vec3 ear, int reach, BiFunction<Integer, Integer, LevelChunk> chunks, Predicate<BlockState> kind, List<Near> found) {
+        int wide = 2 * reach + 1;
+        BlockPos low = BlockPos.containing(ear).offset(-reach, -reach, -reach), high = low.offset(wide - 1, wide - 1, wide - 1);
+        Near near = new Near(low, wide, ear, new IntArrayList(), new ArrayList<>());
         for (int chunkX = low.getX() >> 4; chunkX <= high.getX() >> 4; chunkX++) {
             for (int chunkZ = low.getZ() >> 4; chunkZ <= high.getZ() >> 4; chunkZ++) {
                 LevelChunk chunk = chunks.apply(chunkX, chunkZ);
@@ -255,11 +273,15 @@ public final class SubLevelAdapter {
                     for (BlockPos at : BlockPos.betweenClosed(BlockPos.max(low, corner), BlockPos.min(high, corner.offset(15, 15, 15)))) {
                         BlockState state = section.getBlockState(at.getX() & 15, at.getY() & 15, at.getZ() & 15);
                         if (kind.test(state)) {
-                            visit.accept(at.immutable(), state);
+                            near.places.add(at.getX() - low.getX() + wide * (at.getY() - low.getY() + wide * (at.getZ() - low.getZ())));
+                            near.states.add(state);
                         }
                     }
                 }
             }
+        }
+        if (!near.places.isEmpty()) {
+            found.add(near);
         }
     }
 
