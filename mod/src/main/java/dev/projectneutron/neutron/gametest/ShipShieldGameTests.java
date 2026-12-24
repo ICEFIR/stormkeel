@@ -404,6 +404,12 @@ public final class ShipShieldGameTests {
     }
 
     /**
+     * So far beside the gap no straight way of the blast leads through it. Up to 8 blocks from it some still do, to blocks in the very plane of
+     * the sheets. Whether those go hangs on where in the world the test stands, as the rough edge of a hole does.
+     */
+    private static final double BESIDE = -12.0;
+
+    /**
      * A great shell bursts on bedrock right outside the sheets of a dwarven ship that lies on a platform. Before a gap the blast
      * reaches the glass inside, but only on straight ways through that gap; before a sheet it does not. One that comes from far
      * calls a sheet, which then holds the blast at the same gap. None of it costs the shield anything.
@@ -431,7 +437,7 @@ public final class ShipShieldGameTests {
             ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, all, new BoundingBox3i(dock.getX() - 45, dock.getY(), dock.getZ() - 2, dock.getX() + 45, dock.getY() + 6, dock.getZ() + 2));
         }).thenIdle(30);
         record Blow(String what, double beside, double from, boolean getsIn) {}
-        for (Blow blow : List.of(new Blow("before a gap", 0.0, 6.0, true), new Blow("before a sheet", -6.0, 6.0, false), new Blow("before a gap, from far", 0.0, 45.0, false))) {
+        for (Blow blow : List.of(new Blow("before a gap", 0.0, 6.0, true), new Blow("before a sheet", BESIDE, 6.0, false), new Blow("before a gap, from far", 0.0, 45.0, false))) {
             List<BlockPos> glass = new ArrayList<>();
             BlockPos[] bedrock = new BlockPos[1];
             Vec3[] middle = new Vec3[1];
