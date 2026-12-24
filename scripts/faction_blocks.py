@@ -1082,25 +1082,23 @@ def brass_plate() -> Tile:
     return _tones(BASE["brass"], [[round(k / 0.05) * 0.05 for k in row] for row in out])   # few shades, as the game's own tiles have
 
 
-def brass_window_joined(joined: int) -> Tile:
-    """Small lights between thin bars, each brightest in its middle and deeper towards the bars. Windows side by side have one brass frame
-    round all of them, and inside it bars of one width, whether they lie within a block or between two."""
+def brass_window() -> Tile:
+    """Four small lights in a brass frame, each brightest in its middle and deeper towards the bars."""
     frame, bar = {"up": (1.34, 1.14, 1.0), "left": (1.34, 1.14, 1.0), "right": (0.70, 0.86, 0.86), "down": (0.70, 0.86, 0.86)}, 0.74
     rim, warm, heart = (0.88, 0.46, 0.10), (0.98, 0.64, 0.20), (1.0, 0.82, 0.46)
-    ends = [(3, 1)[bool(joined & bit)] for bit in (8, 1)], [FINE - (3, 1)[bool(joined & bit)] for bit in (2, 4)]   # where the lights begin and end, across and down
     tones, light = [[bar] * FINE for _ in range(FINE)], {}
     for y in range(FINE):
         for x in range(FINE):
-            depth, side = _edge(joined, x, y, FINE)
+            depth, side = _edge(0, x, y, FINE)
             if depth < 3:
                 tones[y][x] = frame[side][depth]
-            elif all(low <= v < 15 or 17 <= v < high for v, low, high in zip((x, y), *ends)):
+            elif all(3 <= v < 15 or 17 <= v < FINE - 3 for v in (x, y)):
                 far = []
-                for v, low, high in zip((x, y), *ends):
-                    a, b = (low, 15) if v < 15 else (17, high)
+                for v in (x, y):
+                    a, b = (3, 15) if v < 15 else (17, FINE - 3)
                     far.append(abs(v + 0.5 - (a + b) / 2) / ((b - a) / 2))
                 t = max(far)
-                top = y == ends[0][1] or y == 17
+                top = y in (3, 17)
                 a, b, k = (warm, rim, 1.0 if top else 0.45) if top or t > 0.88 else (heart, warm, 0.0 if t < 0.45 else 0.5 if t < 0.66 else 1.0)
                 light[x, y] = rgba(tuple(p + (q - p) * k for p, q in zip(a, b)))
     out = [list(row) for row in _tones(BASE["brass"], tones).pixels()]
@@ -1485,7 +1483,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "bolted_steel": lambda: bolted(0, STEEL),
         "brass_hoop": lambda: forged_hoop(10, BASE["brass"], False),
         "brass_plate": brass_plate,
-        "brass_window": lambda: brass_window_joined(0),
+        "brass_window": brass_window,
         "clock_dial": clock_dial,
         "clock_hand": clock_hand,
         "clock_rim": clock_rim,
@@ -1524,7 +1522,6 @@ JOINED: dict[str, Callable[[int], Tile]] = {
     "amberglass_pane": lambda k: amberglass(k, False),
     "bolted_steel": lambda k: bolted(k, STEEL),
     "brass_hoop": lambda k: forged_hoop(k, BASE["brass"], False),
-    "brass_window": brass_window_joined,
     "bronze_trim": bronze_trim_joined,
     "clearglass": clearglass,
     "crystal_window": crystal_window,
