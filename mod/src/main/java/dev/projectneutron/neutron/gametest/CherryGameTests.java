@@ -239,7 +239,7 @@ public final class CherryGameTests {
     @GameTest(template = "empty", batch = "cherry_ship", timeoutTicks = 200)
     public static void aTreeStaysWholeAboardAShip(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0)), foot = dock.offset(4, 1, 4);
+        BlockPos dock = SubLevelGameTests.dock(helper), foot = dock.offset(4, 1, 4);
         FaeCherry.Kind kind = FaeCherry.kinds().get("lunarel");
         Map<BlockPos, BlockState> before = new HashMap<>();
         for (BlockPos p : BlockPos.betweenClosed(dock, dock.offset(8, 0, 8))) {

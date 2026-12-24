@@ -26,9 +26,28 @@ final class LightBrake {
         this.there = new boolean[faces.length];
     }
 
-    /** The one that a machine has already, as long as it is drawn from the same model; after a reload that is another one, with other faces. */
+    /**
+     * The one that a machine has already, as long as it is drawn from the same model; after a reload that is another one, with other faces. If the
+     * machine has more parts now, such as the shells of a crane, it grows and remembers all that it knew.
+     */
     static LightBrake of(@Nullable LightBrake was, Object model, int parts, IntUnaryOperator faces) {
-        return was != null && was.model == model && was.faces.length == parts ? was : new LightBrake(model, IntStream.range(0, parts).map(faces).toArray());
+        if (was != null && was.model == model && was.faces.length >= parts) {
+            return was;
+        }
+        int old = was != null && was.model == model ? was.faces.length : 0;
+        LightBrake out = new LightBrake(model, IntStream.range(0, parts).map(i -> i < old ? was.faces[i] : faces.applyAsInt(i)).toArray());
+        if (old > 0) {
+            System.arraycopy(was.light, 0, out.light, 0, old);
+            System.arraycopy(was.there, 0, out.there, 0, old);
+            out.next = was.next;
+            out.last = was.last;
+        }
+        return out;
+    }
+
+    /** How many it knows. */
+    int parts() {
+        return faces.length;
     }
 
     /**

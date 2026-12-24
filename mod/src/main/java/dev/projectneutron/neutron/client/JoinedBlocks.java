@@ -13,6 +13,7 @@ import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.EvenSlopeBlock;
 import dev.projectneutron.neutron.block.LanternGlassBlock;
+import dev.projectneutron.neutron.block.UprightPaneBlock;
 import dev.projectneutron.neutron.block.WindowGlass;
 import dev.projectneutron.neutron.block.WindowJoins;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -77,6 +78,7 @@ final class JoinedBlocks {
         for (String glass : List.of("amberglass", "amberglass_pane", "clearglass")) {
             new Glass(glass).register(glass);
         }
+        new Upright("clearglass").register("clearglass_upright_diagonal");
         new Window("faeglass").register("faeglass").register("faeglass_steep_slope").register("faeglass_shallow_slope").register("faeglass_diagonal");
         new Joined("crystal_window", "crystal_window_glow").register("crystal_window");
         new Joined(Stream.of("calm", "amber", "gold").flatMap(tone -> Stream.of("petal_glass_" + tone, "petal_glass_" + tone + "_glint")).toArray(String[]::new)).register("petal_glass");
@@ -365,6 +367,25 @@ final class JoinedBlocks {
         int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
             int tile = super.finish(joined, pos, face, right, up);
             return tile == DOWN_RIGHT || tile == DOWN_LEFT ? Pane.INSIDE : tile;
+        }
+    }
+
+    /** The same glass upright from corner to corner; `UprightPaneBlock` says which pane is the next. */
+    static class Upright extends Glass {
+        Upright(String texture) {
+            super(texture);
+        }
+
+        @Override
+        public CTContext buildContext(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face, ContextRequirement requirement) {
+            CTContext near = new CTContext();
+            if (face.getAxis().isVertical()) {
+                return near;   // it has no such face
+            }
+            Direction right = right(face);
+            BiPredicate<Direction, BlockPos> goes = (to, from) -> UprightPaneBlock.joins(state, SubLevelAdapter.getNeighborState(level, pos, to.getAxis().isVertical() ? from.relative(to) : UprightPaneBlock.beside(state, from, to)));
+            show(near, finish(joined((f, to) -> goes.test(to, pos), (f, up, side) -> goes.test(up, pos) && goes.test(side, pos) && goes.test(up, UprightPaneBlock.beside(state, pos, side)), face, Direction.UP), pos, face, right, Direction.UP));
+            return near;
         }
     }
 }

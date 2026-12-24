@@ -180,22 +180,25 @@ class MachineDriveTest {
         String machine = "{\"foot\": [0, 0, 0], \"parts\": [{\"name\": \"base\", \"parent\": null, \"mesh\": \"base\", \"hinge\": [0, 0, 0]}, {\"name\": \"wheel\", \"parent\": \"base\", \"mesh\": \"base\", \"hinge\": [0, 0, 0], \"axis\": [1, 0, 0], \"turn\": [-180, 180]}]}";
         String moves = "{\"format\": 1, \"machine\": \"m\", \"rest\": {\"wheel\": 0}, \"sequences\": {" + loop("turn", 0, 360, "\"loop\": true, ") + "}}";
         Map<ResourceLocation, String> files = new TreeMap<>();
+        Map<ResourceLocation, Machine> machines = new TreeMap<>();
+        Map<ResourceLocation, MachineMoves> does = new TreeMap<>();
         List<String> wrong = List.of("{\"loop\": \"turn\"}", "[]", "", "null", "3", "{", "\"turn\"", "{\"loop\": []}", "{\"loop\": null}", "{\"loop\": {\"a\": 1}}", "{\"loop\": \"spin\"}");
         for (int k = 0; k <= wrong.size(); k++) {
             ResourceLocation id = ResourceLocation.fromNamespaceAndPath("drivetest", "m" + k);
             if (k > 0) {      // the first one belongs to no machine
-                Machines.learn(id, machine, moves);
+                machines.put(id, Machine.read(id.toString(), json(machine)));
+                does.put(id, MachineMoves.read(machines.get(id), json(moves)));
             }
             files.put(id, k < wrong.size() ? wrong.get(k) : "{\"loop\": \"turn\"}");
         }
         for (var kind : List.of(new ServerFiles<Object>("machine_drives", MachineDrive::read, "none"), new ServerFiles<Object>("machine_guns", MachineGuns::read, "none"))) {
-            kind.apply(files, null, null);
+            kind.take(kind.check(new Machines.Texts(files, Map.of()), machines, does));
             for (int k = 0; k < wrong.size(); k++) {
                 assertEquals("none", kind.of(ResourceLocation.fromNamespaceAndPath("drivetest", "m" + k)), wrong.get(k));
             }
         }
         ServerFiles<MachineDrive> drives = new ServerFiles<>("machine_drives", MachineDrive::read, MachineDrive.NONE);
-        drives.apply(files, null, null);
+        drives.take(drives.check(new Machines.Texts(files, Map.of()), machines, does));
         assertEquals("turn", drives.of(ResourceLocation.fromNamespaceAndPath("drivetest", "m" + wrong.size())).loop());
     }
 }

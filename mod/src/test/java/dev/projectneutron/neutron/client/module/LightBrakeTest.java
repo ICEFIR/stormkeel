@@ -7,7 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 class LightBrakeTest {
@@ -104,5 +109,49 @@ class LightBrakeTest {
             assertArrayEquals(light, was);
             assertEquals(0, Arrays.compare(light, apply(brake, light, 0)), "the clock may be set back");
         }
+    }
+
+    /** A shell more or less is no reason to make all meshes anew in one picture. */
+    @Test
+    void itGrowsWithoutForgetting() {
+        Object model = new Object();
+        LightBrake brake = LightBrake.of(null, model, 3, i -> 1500);
+        boolean[] drawn = {true, true, true};
+        brake.apply(new int[] {1, 1, 1}, drawn, 1);
+        LightBrake more = LightBrake.of(brake, model, 5, i -> 1500);
+        assertEquals(5, more.parts());
+        int[] lit = {9, 9, 9, 4, 0};
+        more.apply(lit, new boolean[] {true, true, true, true, false}, 2);
+        assertArrayEquals(new int[] {9, 1, 1, 4, 0}, lit, "the old ones wait their turn, and the new one has its light at once");
+        assertSame(more, LightBrake.of(more, model, 4, i -> 1500), "it does not shrink");
+        assertNotSame(more, LightBrake.of(more, new Object(), 5, i -> 1500));
+    }
+
+    /** Through many changes by chance no two have one place, and nobody's changes. */
+    @Test
+    void aShellKeepsItsPlace() {
+        Slots slots = new Slots();
+        Random chance = new Random(5);
+        Set<Integer> there = new TreeSet<>();
+        Map<Integer, Integer> had = new HashMap<>();
+        int most = 0;
+        for (int round = 0; round < 3000; round++) {
+            for (int k = chance.nextInt(4); k > 0; k--) {
+                int id = 1 + chance.nextInt(400);
+                if (!there.remove(id) && there.size() < 40) {
+                    there.add(id);
+                }
+            }
+            most = Math.max(most, there.size());
+            slots.keep(there);
+            had.keySet().retainAll(there);
+            Set<Integer> taken = new HashSet<>();
+            for (int id : there) {
+                assertTrue(taken.add(slots.of(id)) && slots.of(id) < slots.size());
+                assertEquals(had.getOrDefault(id, slots.of(id)), slots.of(id));
+                had.put(id, slots.of(id));
+            }
+        }
+        assertEquals(most, slots.size(), "never more places than there were shells at once");
     }
 }
