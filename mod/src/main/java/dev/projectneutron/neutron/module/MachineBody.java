@@ -207,11 +207,8 @@ final class MachineBody {
         return solid;
     }
 
-    /** What is solid of it for somebody, see {@link Moved#around}, if the ship is there. */
-    List<Turned> solid(Pose ship, AABB person) {
-        if (Arrays.stream(came).anyMatch(at -> tick - at < Moving.NEW)) {
-            return Moved.around(still(ship), person).stream().flatMap(part -> part.to().of(part.boxes()).stream()).toList();
-        }
+    /** The same if the ship is somewhere else. */
+    List<Turned> solid(Pose ship) {
         return ship.equals(shown) ? solid : moving(ship, now, ship, now).stream().flatMap(part -> part.to().of(part.boxes()).stream()).toList();
     }
 

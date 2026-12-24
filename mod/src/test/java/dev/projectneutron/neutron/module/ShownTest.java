@@ -9,8 +9,10 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
@@ -114,21 +116,46 @@ class ShownTest {
     }
 
     /**
-     * A player's own game is ahead and shows the part before it hears that the machine waits. Until then it is not there for whoever is in it, however they
-     * move; for everybody else it is as solid as any, and also for them once they are out.
+     * A player's own game is ahead and shows a part before it hears that the machine waits. Whoever is in a box is not pushed by it. They may go out, but
+     * no deeper, and once they are out it is as solid as any; the box beside it always is.
      */
     @Test
-    void whoIsInWhatHasJustComeIsNotPushedByIt() {
-        AABB inside = new AABB(4.2, 0, -0.3, 4.8, 1.8, 0.3);
-        List<AABB> raw = List.of(new AABB(3, 0, -1, 6, 3, 1));
-        for (int age = 0; age < Moving.NEW; age++) {
-            List<Moving> parts = List.of(new Moving(raw, AT, AT, age));
-            Vec3 step = new Vec3(0.01, 0, 0);
-            assertEquals(step, Moved.walk(AIR, solid(Moved.around(parts, inside)), inside, step), "tick " + age);
-            assertEquals(1, Moved.around(parts, inside.move(0, 0, 3)).size());
+    void whoIsInABoxMayOnlyGoOut() {
+        List<Turned> boxes = solid(List.of(new Moving(List.of(new AABB(3, 0, -1, 6, 3, 1), new AABB(6, 0, -1, 7, 3, 1)), AT, AT)));
+        AABB middle = new AABB(4.2, 0, -0.3, 4.8, 1.8, 0.3), edge = new AABB(2.42, 0, -0.3, 3.02, 1.8, 0.3);
+        assertEquals(Vec3.ZERO, Moved.walk(AIR, boxes, middle, Vec3.ZERO), "nobody is thrown out");
+        assertEquals(1.5, Moved.walk(AIR, boxes, middle, new Vec3(0, 0, 1.5)).z, 1e-9, "they walk out to the side");
+        assertEquals(0, Moved.walk(AIR, boxes, edge, new Vec3(0.5, 0, 0)).x, 1e-6, "from the edge nobody walks through it");
+        Vec3 along = Moved.walk(AIR, boxes, edge, new Vec3(0.3, 0, 0.3));
+        assertTrue(Math.abs(along.x) < 0.02 && along.z > 0.29, "but along it: " + along);
+        assertEquals(-0.5, Moved.walk(AIR, boxes, edge, new Vec3(-0.5, 0, 0)).x, 1e-9);
+        AABB out = middle.move(0, 0, 1.5);
+        assertTrue(Moved.walk(AIR, boxes, out, new Vec3(0, 0, -1.5)).z > -0.25, "once out it is solid again");
+    }
+
+    /** By chance, against a plain look at the end of each step: nobody comes deeper into any box than they were, and nobody goes further than they want and are pushed. */
+    @Test
+    void nobodyWalksDeeperIntoAnything() {
+        Random chance = new Random(11);
+        for (int round = 0; round < 4000; round++) {
+            List<AABB> all = new ArrayList<>();
+            for (int k = 1 + chance.nextInt(3); k > 0; k--) {
+                double x = chance.nextDouble() * 4 - 2, z = chance.nextDouble() * 4 - 2;
+                all.add(new AABB(x, 0, z, x + 0.5 + 2 * chance.nextDouble(), 3, z + 0.5 + 2 * chance.nextDouble()));
+            }
+            List<Turned> boxes = solid(List.of(new Moving(all, AT, AT)));
+            AABB person = new AABB(-0.3, 0, -0.3, 0.3, 1.8, 0.3);
+            for (int step = 0; step < 12; step++) {
+                Vec3 way = new Vec3(chance.nextDouble() * 0.6 - 0.3, 0, chance.nextDouble() * 0.6 - 0.3), went = Moved.walk(AIR, boxes, person, way);
+                AABB then = person.move(went);
+                for (Turned box : boxes) {
+                    double was = Moved.deep(List.of(box), person), is = Moved.deep(List.of(box), then);
+                    assertTrue(is <= Math.max(was, Moved.PLAY) + 1e-3, "round " + round + ": from " + was + " deep to " + is);
+                }
+                assertTrue(went.length() <= 1.5 * way.length() + 0.05, "round " + round + ": wants " + way + " and goes " + went);
+                person = then;
+            }
         }
-        assertEquals(1, Moved.around(List.of(new Moving(raw, AT, AT, Moving.NEW)), inside).size(), "in the long run nobody stays in it");
-        assertEquals(1, Moved.around(List.of(new Moving(raw, AT, AT)), inside).size());
     }
 
     private static List<Turned> solid(List<Moving> parts) {

@@ -154,8 +154,13 @@ public final class Moved {
         return walk(world, world, boxes, person, way);
     }
 
-    /** The same if the boxes push them back through another world than the one they walk in. */
-    static Vec3 walk(World world, World pushed, List<Turned> boxes, AABB person, Vec3 way) {
+    /**
+     * The same if the boxes push them back through another world than the one they walk in. Whoever is in a box already, for it has just come or they were
+     * caught, is not pushed by it: they go out of it, but no deeper, and once they are out it is solid for them as all others are.
+     */
+    static Vec3 walk(World world, World pushed, List<Turned> all, AABB person, Vec3 way) {
+        List<Turned> in = new ArrayList<>(), boxes = new ArrayList<>();
+        all.forEach(box -> (cuts(List.of(box), person) ? in : boxes).add(box));
         AABB at = person;
         int bits = Math.max(1, (int) Math.ceil(way.length() / BIT));
         for (int i = 0; i < bits; i++) {
@@ -164,14 +169,45 @@ public final class Moved {
             if (free == null && deep(boxes, next) <= deep(boxes, at)) {
                 free = next;   // who is caught may always get out by themselves
             }
-            if (free == null) {
+            free = free == null ? null : noDeeper(pushed, in, at, free);
+            if (free == null || cuts(boxes, free) && deep(boxes, free) > deep(boxes, at)) {
                 break;
             }
             at = free;
+            for (Turned box : List.copyOf(in)) {
+                if (!cuts(List.of(box), at)) {
+                    in.remove(box);
+                    boxes.add(box);
+                }
+            }
         }
         Vec3 went = at.getMinPosition().subtract(person.getMinPosition());
         // The game takes the smallest difference for a bump, and that ends a jump.
         return new Vec3(same(went.x, way.x), same(went.y, way.y), same(went.z, way.z));
+    }
+
+    /** Somebody in these boxes goes from one place to the next: back as far as they came deeper into any. Null if there is no room for that. */
+    private static @Nullable AABB noDeeper(World world, List<Turned> in, AABB from, AABB to) {
+        AABB at = to;
+        for (int i = 0; i < 6; i++) {
+            Vec3 back = null;
+            for (Turned box : in) {
+                double was = deep(List.of(box), from), is = deep(List.of(box), at);
+                if (is > was + 1e-6 && (back == null || is - was > back.length())) {
+                    back = out(box, at).normalize().scale(is - was);
+                }
+            }
+            if (back == null) {
+                return at;
+            }
+            at = at.move(world.go(at, back));
+        }
+        for (Turned box : in) {
+            if (deep(List.of(box), at) > deep(List.of(box), from) + 1e-6) {
+                return null;
+            }
+        }
+        return at;
     }
 
     private static double same(double went, double way) {
@@ -213,8 +249,9 @@ public final class Moved {
     }
 
     /**
-     * What is solid for somebody: not a part that has just appeared in them. The server lets none do that, but a player's own game is some ticks ahead and
-     * shows it before it hears that the machine waits.
+     * What pushes somebody when parts move: not one that has just appeared in them, though another part moves meanwhile. The server lets none do that, but a
+     * player's own game is some ticks ahead and shows it before it hears that the machine waits. In walking they are held by {@link #walk} all the same. A
+     * part that was there long before has really caught them, and pushes them out.
      */
     static List<Moving> around(List<Moving> parts, AABB person) {
         return parts.stream().filter(part -> part.age >= Moving.NEW || !cuts(part.from.of(part.boxes), person)).toList();
