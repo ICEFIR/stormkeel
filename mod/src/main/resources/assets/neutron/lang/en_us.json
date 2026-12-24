@@ -414,5 +414,18 @@
   "block.neutron.emberlit_holdstone": "Emberlit Holdstone",
   "block.neutron.emberlit_holdstone_bricks": "Emberlit Holdstone Bricks",
   "block.neutron.dark_iron_wedge": "Dark Iron Wedge",
-  "block.neutron.dark_bronze_wedge": "Dark Bronze Wedge"
+  "block.neutron.dark_bronze_wedge": "Dark Bronze Wedge",
+  "block.neutron.clearglass_upright_diagonal": "Clearglass Upright Diagonal",
+  "block.neutron.hewn_stone": "Hewn Stone",
+  "block.neutron.hewn_stone_stairs": "Hewn Stone Stairs",
+  "block.neutron.hewn_stone_slab": "Hewn Stone Slab",
+  "block.neutron.hewn_stone_upright_slab": "Hewn Stone Upright Slab",
+  "block.neutron.hewn_stone_slope": "Hewn Stone Slope",
+  "block.neutron.hewn_stone_wedge": "Hewn Stone Wedge",
+  "block.neutron.dark_hewn_stone": "Dark Hewn Stone",
+  "block.neutron.dark_hewn_stone_stairs": "Dark Hewn Stone Stairs",
+  "block.neutron.dark_hewn_stone_slab": "Dark Hewn Stone Slab",
+  "block.neutron.dark_hewn_stone_upright_slab": "Dark Hewn Stone Upright Slab",
+  "block.neutron.dark_hewn_stone_slope": "Dark Hewn Stone Slope",
+  "block.neutron.dark_hewn_stone_wedge": "Dark Hewn Stone Wedge"
 }

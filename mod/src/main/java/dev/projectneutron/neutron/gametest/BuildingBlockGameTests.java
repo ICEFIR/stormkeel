@@ -124,6 +124,7 @@ public final class BuildingBlockGameTests {
         "brass_window_pane",
         "chalk_marks",
         "clearglass",
+        "clearglass_upright_diagonal",
         "crew_cloth",
         "crimson_canvas",
         "crimson_canvas_slab",
