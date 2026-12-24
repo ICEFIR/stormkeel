@@ -400,7 +400,11 @@ public final class MachineMovesGameTests {
         player.setGameMode(GameType.SPECTATOR);
         player.teleportTo(at.getX() + 0.5, at.getY() + 3, at.getZ() + 0.5);
         EmbeddedChannel wire = (EmbeddedChannel) player.connection.getConnection().channel();
-        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.getChunkSource().chunkMap.getPlayers(new ChunkPos(at), false).contains(player), "the player must be sent the chunk")).thenExecuteAfter(2, () -> {
+        helper.startSequence().thenWaitUntil(() -> {
+            // As a client does. Without it the game sends one batch of chunks and then no more, and whether this one was ready in time is chance.
+            player.connection.chunkSender.onChunkBatchReceivedByClient(64);
+            helper.assertTrue(level.getChunkSource().chunkMap.getPlayers(new ChunkPos(at), false).contains(player), "the player must be sent the chunk");
+        }).thenExecuteAfter(2, () -> {
             heard(wire, at);
             Machines.learn(CRANE, CRANE_MACHINE, CRANE_MOVES.replace("from rack", "off the deck"));
             MachineRacks.learn(CRANE, "{\"deck\": {\"filled\": \"set down\", \"emptied\": \"taken\"}}");
