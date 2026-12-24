@@ -7,4 +7,7 @@ public interface BlocksMark {
      * can hide another.
      */
     long neutron$blocksMark();
+
+    /** The same for every change by which light may pass where it did not, or no longer. */
+    long neutron$shapesMark();
 }

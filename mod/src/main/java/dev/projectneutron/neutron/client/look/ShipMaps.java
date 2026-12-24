@@ -1,0 +1,175 @@
+package dev.projectneutron.neutron.client.look;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
+
+/**
+ * The maps of the ships nearby, one for each in her own frame, so that a ship that turns needs no new one. All of them share one
+ * {@link MapRoom}: a ship that does not fit gets coarser cells, and one that fits not even so gets no map and casts no shadow.
+ */
+final class ShipMaps {
+    /** So many ships cast shadows, first those that look the largest: a fleet has many small pieces nearby. */
+    static final int SHIPS = 8;
+    private static final double FAR = 512.0;
+    /** So long, in nanoseconds, blocks may be read in one frame. */
+    static final long READS = 400_000L;
+    /** The same until all chunks of all ships are gone through again. */
+    static final long AGAIN = 250_000_000L;
+
+    /**
+     * A ship as she is at a refresh.
+     *
+     * @param self    the ship itself: another one with the same name is new
+     * @param low     the lowest and {@code high} the highest block she may have where she is stored
+     * @param columns her chunks by their place
+     * @param aboard  from a place in the world to the same place where she is stored, as she stands when it is asked
+     */
+    record Ship(UUID id, Object self, BlockPos low, BlockPos high, Map<Long, ShipMap.Column> columns, UnaryOperator<Vec3> aboard) {}
+
+    /** One ship as the shadow step needs her in this frame. {@code size}: of her map, in cells. */
+    record Seen(int cells, int coarse, Vector3f size, Matrix4f toCells) {}
+
+    private record Known(Object self, ShipMap map) {}
+
+    private final MapCard card;
+    private final int widest;
+    private final LongSupplier clock;
+    private final Map<UUID, Known> maps = new HashMap<>();
+    private @Nullable Object level;
+    private List<Ship> ships = List.of();
+    private long next;
+    private boolean fresh = true;
+    private boolean due;
+    private int turn;
+
+    ShipMaps(MapCard card, int widest, LongSupplier clock) {
+        this.card = card;
+        this.widest = widest;
+        this.clock = clock;
+    }
+
+    /** Another level, or none: what is held belongs to the one before and goes. To be told before anything else, also when no shadow is wanted. */
+    void at(@Nullable Object now) {
+        if (level != now) {
+            release();
+            level = now;
+        }
+    }
+
+    /** Whether the next {@link #look} will make or fill maps, so that the card has to be asked for faults. To be asked before each. */
+    boolean asks() {
+        due = fresh || clock.getAsLong() - next >= 0;
+        return due || maps.values().stream().anyMatch(known -> known.map.hasWork());
+    }
+
+    /**
+     * Brings the maps up to date. Binds textures of three dimensions on the active unit.
+     *
+     * @param all  every ship there is; asked four times a second
+     * @param view from the world, seen from the eye, into the camera's space
+     */
+    List<Seen> look(Supplier<List<Ship>> all, Vec3 eye, Matrix4f view) {
+        long start = clock.getAsLong();
+        if (due) {
+            due = false;
+            next = start + AGAIN;
+            fresh = false;
+            refresh(all.get(), eye);
+        }
+        read(start);
+        Matrix4f back = new Matrix4f(view).invert();
+        List<Seen> seen = new ArrayList<>();
+        for (Ship ship : ships) {
+            Known known = maps.get(ship.id);
+            if (known != null) {
+                ShipMap map = known.map;
+                seen.add(new Seen(map.cells, map.coarse, new Vector3f(map.bits.wide, map.bits.high, map.bits.deep).mul(2.0f), toCells(ship, map, eye, back)));
+            }
+        }
+        return seen;
+    }
+
+    private void refresh(List<Ship> all, Vec3 eye) {
+        ships = all.stream().filter(ship -> away(ship, eye) <= FAR)
+            .sorted(Comparator.comparingDouble(ship -> (away(ship, eye) + 16.0) / extent(ship))).limit(SHIPS).toList();
+        Set<UUID> wanted = new HashSet<>();
+        ships.forEach(ship -> wanted.add(ship.id));
+        for (Ship ship : ships) {
+            Known known = maps.get(ship.id);
+            if (known != null && (known.self != ship.self || !known.map.holds(ship.low, ship.high))) {
+                wanted.remove(ship.id);
+            }
+        }
+        List.copyOf(maps.keySet()).stream().filter(id -> !wanted.contains(id)).forEach(id -> maps.remove(id).map.delete());
+        for (Ship ship : ships) {
+            Known known = maps.get(ship.id);
+            if (known == null) {
+                int[] size = ShipMap.size(ship.low, ship.high);
+                long taken = maps.values().stream().mapToLong(one -> one.map.room).sum();
+                int scale = MapRoom.scale(size[0], size[1], size[2], MapRoom.ALL - taken, widest);
+                if (scale == 0) {
+                    continue;
+                }
+                known = new Known(ship.self, new ShipMap(card, ship.low, ship.high, scale));
+                maps.put(ship.id, known);
+            }
+            known.map.refresh(ship.columns);
+        }
+    }
+
+    /** The ships take turns, and each frame another one begins: however much one of them has to be read, the last gets on too. */
+    private void read(long start) {
+        List<ShipMap> all = ships.stream().map(ship -> maps.get(ship.id)).filter(known -> known != null).map(Known::map).toList();
+        if (all.stream().noneMatch(ShipMap::hasWork)) {
+            return;
+        }
+        do {
+            turn = (turn + 1) % all.size();
+            all.get(turn).readOne();
+        } while (clock.getAsLong() - start < READS && all.stream().anyMatch(ShipMap::hasWork));
+        card.check("a ship's map");
+    }
+
+    private static double extent(Ship ship) {
+        return Vec3.atLowerCornerOf(ship.high.subtract(ship.low)).length() + 1.0;
+    }
+
+    private static double away(Ship ship, Vec3 eye) {
+        return Math.sqrt(AABB.encapsulatingFullBlocks(ship.low, ship.high).distanceToSqr(ship.aboard.apply(eye)));
+    }
+
+    /** Worked out in doubles, and counted from the map's corner before it becomes a float, for ships are stored millions of blocks away. */
+    private static Matrix4f toCells(Ship ship, ShipMap map, Vec3 eye, Matrix4f back) {
+        Vec3 start = ship.aboard.apply(eye), from = start.subtract(Vec3.atLowerCornerOf(map.zero));
+        Vec3 x = ship.aboard.apply(eye.add(1, 0, 0)).subtract(start), y = ship.aboard.apply(eye.add(0, 1, 0)).subtract(start), z = ship.aboard.apply(eye.add(0, 0, 1)).subtract(start);
+        return new Matrix4f().scaling(2.0f / map.scale).mul(new Matrix4f(
+            (float) x.x, (float) x.y, (float) x.z, 0.0f, (float) y.x, (float) y.y, (float) y.z, 0.0f,
+            (float) z.x, (float) z.y, (float) z.z, 0.0f, (float) from.x, (float) from.y, (float) from.z, 1.0f)).mul(back);
+    }
+
+    /** Holds nothing any more: no map, no chunk, no level. The next look reads all ships anew. */
+    void release() {
+        List<Known> gone = List.copyOf(maps.values());
+        maps.clear();
+        ships = List.of();
+        level = null;
+        fresh = true;
+        gone.forEach(known -> known.map.delete());
+    }
+}
