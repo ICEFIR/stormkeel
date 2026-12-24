@@ -10,13 +10,13 @@ jobs:
     name: Docs & Workflow Tooling Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The game's own models and those its tests read lie in Git LFS. Only those: the whole store is far larger.
       - run: git lfs install --local && git lfs pull --include "mod/src/main/resources/**,mod/src/test/resources/**"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: extractions/setup-just@v2
+      - uses: extractions/setup-just@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: python3 -m pip install numpy pillow scipy
       - run: python3 scripts/docs-check.py
@@ -31,7 +31,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Unit tests
         run: cargo test --manifest-path sim/Cargo.toml
@@ -45,11 +45,11 @@ jobs:
     name: NeoForge Mod + Live JNI Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The game's own models and those its tests read lie in Git LFS. Only those: the whole store is far larger.
       - run: git lfs install --local && git lfs pull --include "mod/src/main/resources/**,mod/src/test/resources/**"
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
