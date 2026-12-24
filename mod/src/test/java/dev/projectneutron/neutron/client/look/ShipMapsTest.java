@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.projectneutron.neutron.client.look.ShipMaps.Seen;
 import dev.projectneutron.neutron.client.look.ShipMaps.Ship;
+import dev.projectneutron.neutron.client.module.DrawnSolids;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -407,6 +408,56 @@ class ShipMapsTest {
         map.delete();
         assertEquals(4096, room.left());
         assertEquals(0, card.held.size());
+    }
+
+    @Test
+    void aPartOfAMachineThatHidesCastsNoShadowUntilItIsBack() {
+        DrawnThing.Mesh still = FakeThing.plate(0, 0, 4, 4, 1), raw = FakeThing.plate(8, 8, 12, 12, 9);
+        Matrix4f[] places = {new Matrix4f(), new Matrix4f()};
+        FakeThing machine = new FakeThing(new BlockPos(0, 64, 0));
+        machine.box = new AABB(0, 64, 0, 15, 79, 15);
+        Ship one = ship(UUID.randomUUID(), new Object(), 0, Map.of(), List.of(machine));
+        for (boolean shown : new boolean[] {true, false, true}) {
+            machine.now = DrawnSolids.standing(places, i -> i == 0 || shown, i -> i == 0 ? still : raw);   // nothing has moved
+            Seen seen = settled(one);
+            assertEquals(shown, solidAt(seen, 10, 8, 10), "the part that hides");
+            assertTrue(solid(seen) >= (shown ? 128 : 64) && solid(seen) <= (shown ? 1000 : 500), solid(seen) + " cells");
+        }
+    }
+
+    @Test
+    void filesReadAnewHalfwayLeaveNothingOfTheOldMesh() {
+        FakeThing thing = new FakeThing(new BlockPos(0, 64, 0)).with(FakeThing.plate(0, 0, 60, 60, 5), new Matrix4f());
+        thing.box = new AABB(0, 64, 0, 63, 79, 63);
+        Ship one = new Ship(UUID.randomUUID(), new Object(), new BlockPos(0, 64, 0), new BlockPos(63, 79, 63), Map.of(), () -> List.of(thing), place -> place);
+        int all = maps.layersLeft();
+        frame(one);
+        frame(one);
+        frame(one);
+        assertTrue(maps.layersLeft() < all, "it is at work on the old one");
+        thing.with(FakeThing.plate(0, 0, 4, 4, 12), new Matrix4f());
+        maps.release();
+        assertEquals(all, maps.layersLeft());
+        pace = 0;
+        for (int i = 0; i < 4; i++) {
+            Seen seen = look(one).getFirst();
+            assertFalse(FakeMapCard.solid(card.held.get(seen.cells()), 60, 10, 60), "the old mesh");
+        }
+        assertTrue(solid(look(one).getFirst()) > 0, "the new one");
+    }
+
+    @Test
+    void whatWaitsUnusedForLongGoes() {
+        maps.at("sea");
+        look(ship(UUID.randomUUID(), new Object(), 0, 1, columns(0, 1)));
+        now += ShipMaps.WAITS - 1;
+        maps.pause();
+        assertEquals(2, card.held.size(), "whoever only dips under finds the shadows again");
+        now++;
+        maps.pause();
+        assertTrue(maps.isEmpty() && card.held.isEmpty());
+        maps.at("sea");
+        assertEquals(1, look(ship(UUID.randomUUID(), new Object(), 0, 1, columns(0, 1))).size(), "and they come back");
     }
 
     @Test

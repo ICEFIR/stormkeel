@@ -7,6 +7,8 @@ import dev.projectneutron.neutron.module.StillModelEntity;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
+import java.util.function.IntFunction;
+import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -89,11 +91,19 @@ public final class DrawnSolids {
         }
         long tick = foot.getLevel().getGameTime();
         Matrix4f[] parts = foot.placesAt(faces.machine(), tick);
+        List<DrawnThing.Piece> pieces = standing(parts, i -> foot.shows(faces.machine(), i), i -> new Faces(faces.shape(i).solid()));
+        new TreeMap<>(foot.thingsAt(parts, tick)).forEach((thing, place) -> pieces.add(new DrawnThing.Piece(new Faces(faces.shapeOfThing(thing).solid()), place)));
+        return pieces;
+    }
+
+    /** The parts of a machine that are there to be drawn. One that is hidden keeps its place, for things may hang on it. */
+    public static List<DrawnThing.Piece> standing(Matrix4f[] parts, IntPredicate shows, IntFunction<DrawnThing.Mesh> mesh) {
         List<DrawnThing.Piece> pieces = new ArrayList<>();
         for (int i = 0; i < parts.length; i++) {
-            pieces.add(new DrawnThing.Piece(new Faces(faces.shape(i).solid()), parts[i]));
+            if (shows.test(i)) {
+                pieces.add(new DrawnThing.Piece(mesh.apply(i), parts[i]));
+            }
         }
-        new TreeMap<>(foot.thingsAt(parts, tick)).forEach((thing, place) -> pieces.add(new DrawnThing.Piece(new Faces(faces.shapeOfThing(thing).solid()), place)));
         return pieces;
     }
 

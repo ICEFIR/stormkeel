@@ -21,6 +21,7 @@ import dev.projectneutron.neutron.module.StillModelEntity;
 import dev.projectneutron.neutron.net.NeutronNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -71,6 +72,7 @@ public final class NeutronClientMod {
         modEventBus.addListener(PetalParticle::register);
         modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new MachineModels()));
         modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new StillModels()));
+        modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener((ResourceManagerReloadListener) OwnShader::onReload));   // after both, as they come in this order
         StillModelEntity.changed = StillModels::changed;
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MACHINE_FOOT_ENTITY.get(), context -> new MachineRenderer()));
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.STILL_MODEL_ENTITY.get(), context -> new StillModelRenderer()));

@@ -31,6 +31,8 @@ final class ShipMaps {
     static final long READS = 400_000L;
     /** The same until all chunks of all ships are gone through again. */
     static final long AGAIN = 250_000_000L;
+    /** So long, in nanoseconds, maps wait unused, as when the watcher dives. Then they go, for meanwhile nobody sees which ships have gone. */
+    static final long WAITS = 5_000_000_000L;
     /** So far beyond her blocks, in blocks, a map may reach for the sake of wings and barrels. */
     private static final int BEYOND = 48;
 
@@ -58,6 +60,7 @@ final class ShipMaps {
     private @Nullable Object level;
     private List<Ship> ships = List.of();
     private long next;
+    private long looked;
     private boolean fresh = true;
     private boolean due;
     private boolean sends;
@@ -77,6 +80,23 @@ final class ShipMaps {
         }
     }
 
+    /** To be told in each frame that wants no shadows, though the level is the same. */
+    void pause() {
+        if (!(maps.isEmpty() && ships.isEmpty()) && clock.getAsLong() - looked >= WAITS) {
+            release();
+        }
+    }
+
+    /** How many sections of drawn parts are free. */
+    int layersLeft() {
+        return partRoom.left();
+    }
+
+    /** Whether nothing of any level is held. */
+    boolean isEmpty() {
+        return maps.isEmpty() && ships.isEmpty() && level == null;
+    }
+
     /** Whether the next {@link #look} will make or fill maps, so that the card has to be asked for faults. To be asked before each. */
     boolean asks() {
         due = fresh || clock.getAsLong() - next >= 0;
@@ -92,6 +112,7 @@ final class ShipMaps {
      */
     List<Seen> look(Supplier<List<Ship>> all, Vec3 eye, Matrix4f view) {
         long start = clock.getAsLong();
+        looked = start;
         if (due) {
             due = false;
             next = start + AGAIN;
