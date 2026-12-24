@@ -140,15 +140,7 @@ final class ShipTargets implements ShipsForWeapons {
     private static void destroy(ServerShip ship, Collection<BlockPos> blocks) {
         List<ItemEntity> stacks = new ArrayList<>();
         for (Entity fallen : ship.host.catchNewEntities(() -> blocks.forEach(pos -> {
-            // Most blocks let go of what they hold by themselves. Shulker boxes keep it in their item, and hives their bees.
-            BlockEntity holder = ship.host.getBlockEntity(pos);
-            if (holder instanceof ShulkerBoxBlockEntity box) {
-                Containers.dropContents(ship.host, pos, box);
-                box.clearContent();
-            } else if (holder instanceof BeehiveBlockEntity hive) {
-                hive.emptyAllLivingFromHive(null, hive.getBlockState(), BeehiveBlockEntity.BeeReleaseStatus.EMERGENCY);
-            }
-            ship.host.removeBlock(pos, false);
+            takeOut(ship.host, pos);
         }))) {
             if (fallen instanceof ItemEntity item) {
                 stacks.stream().filter(stack -> !item.getItem().isEmpty()).forEach(stack -> moveInto(stack, item));
@@ -160,6 +152,19 @@ final class ShipTargets implements ShipsForWeapons {
             }
         }
         stacks.forEach(stack -> letIn(ship, stack));
+    }
+
+    /** Takes a block out of a level. It drops nothing, but lets go of what it holds. */
+    static void takeOut(ServerLevel level, BlockPos pos) {
+        // Most blocks do that by themselves. Shulker boxes keep it in their item, and hives their bees.
+        BlockEntity holder = level.getBlockEntity(pos);
+        if (holder instanceof ShulkerBoxBlockEntity box) {
+            Containers.dropContents(level, pos, box);
+            box.clearContent();
+        } else if (holder instanceof BeehiveBlockEntity hive) {
+            hive.emptyAllLivingFromHive(null, hive.getBlockState(), BeehiveBlockEntity.BeeReleaseStatus.EMERGENCY);
+        }
+        level.removeBlock(pos, false);
     }
 
     /** If another mod does not want it aboard, it goes to the world. */

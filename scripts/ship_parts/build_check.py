@@ -68,6 +68,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "line": (HELD, {"down": ("true", "false")} | dict.fromkeys(("up", *SIDES), _OFF) | _DRY),
     "half_line": (HELD, {"face": ("down", "up", *SIDES), "side": (*SIDES, "up", "down"), "corner": _OFF} | _DRY),
     "cut_crystal": (PARTIAL, {"facing": ("up", "down", *SIDES)} | _DRY),
+    **dict.fromkeys(("gun_coil", "gun_coil_half"), (PARTIAL, {"facing": ("up", "down", *SIDES), "along": ("z", "x", "y"), "glow": tuple("01234")})),   # its winding ends half a pixel before the edge
     "crystal_spire": (PARTIAL, {"facing": ("up", "down", *SIDES), "part": ("shaft", "base", "tip")} | _DRY),
     "crystal_blade": (PARTIAL, {"facing": SIDES, "turned": _OFF, "part": ("bud", "foot", "shaft", "shoulder", "tip")} | _DRY),
     **{name: (PARTIAL, {"facing": SIDES, "mirrored": _OFF, "piece": tuple(map(str, range(len(pieces))))} | _DRY) for name, pieces in PIECES.items()},
@@ -187,7 +188,7 @@ def role(state: str) -> str:
 
 @lru_cache(maxsize=None)
 def boxes(state: str) -> list[np.ndarray]:
-    """What a solid or partial block or a chain fills, as spans of x, y and z in sixteenths of its cell."""
+    """What a solid or partial block or a chain fills, as spans of x, y and z in sixteenths of its cell; a winding ends on half a one."""
     plain, kin, s = read(state)
     flat, up = (0, 16), s.get("half") == "top" or s.get("type") == "top"
     near, far = ((8, 16), (0, 8)) if up else ((0, 8), (8, 16))
@@ -229,6 +230,9 @@ def boxes(state: str) -> list[np.ndarray]:
         out = [(turns, flat, (16 - r, 16), (4 * n, 4 * n + 4)) if steep else (turns, flat, (12 - 4 * n, 16 - 4 * n), (0, r)) for n, r in enumerate(reach)]
     elif kin == "sail":
         out = [(turns, flat, (6, 10), flat)] if s["facing"] in SIDES else [(0, flat, flat, (6, 10))]
+    elif kin in ("gun_coil", "gun_coil_half"):
+        (axis, to), back = WAYS[s["facing"]], 8 if kin == "gun_coil_half" else 0
+        out = [(0, *(((back, 15.5) if to > 0 else (0.5, 16 - back)) if n == axis else flat for n in range(3)))]
     elif kin in ("cut_crystal", "crystal_spire", "petal_hinge"):
         axis, to = WAYS[s["facing"]] if "facing" in s else ("xzy".index(s["axis"]), 1)
         out = []
@@ -259,12 +263,12 @@ def boxes(state: str) -> list[np.ndarray]:
 
 @lru_cache(maxsize=None)
 def patch(state: str, axis: int, side: int) -> np.ndarray:
-    """Which of the 16 x 16 pixels on one side of its cell a block fills, also in part; nothing for what cannot carry."""
-    out = np.zeros((16, 16), bool)
+    """Which of the 16 x 16 pixels on one side of its cell a block fills; nothing for what cannot carry. A chain holds on with its half pixels too, but half a pixel shuts no gap."""
+    out, (less, more) = np.zeros((16, 16), bool), (floor, ceil) if read(state)[1] == "chain" else (ceil, floor)
     for box in boxes(state):
         if box[axis][side] == 16 * side:
             (a, b), (c, d) = np.delete(box, axis, 0)
-            out[floor(a):ceil(b), floor(c):ceil(d)] = True
+            out[less(a):more(b), less(c):more(d)] = True
     return out
 
 
