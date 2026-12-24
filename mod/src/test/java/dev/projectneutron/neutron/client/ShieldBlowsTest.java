@@ -45,6 +45,15 @@ class ShieldBlowsTest {
         assertEquals(0.0, ShieldBlows.degrees(5.2f) + ShieldBlows.degrees(7.1f));
     }
 
+    /** The client notices a new world by itself, before the server has told its shields. */
+    @Test
+    void nothingIsLeftOfAWorldThatIsGone() {
+        ShieldBlows.add(5.0f, 1.0);
+        ShieldBlows.add(7.0f, 1.0);
+        ShellRenderer.forget();
+        assertEquals(0.0, ShieldBlows.degrees(5.1f) + ShieldBlows.degrees(7.1f));
+    }
+
     @Test
     void gunsAndShieldsTogetherShakeNoMoreThanTheGreatestShot() {
         double most = CameraShake.degrees(1.0f, 0.0);

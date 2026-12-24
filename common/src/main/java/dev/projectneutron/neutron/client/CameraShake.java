@@ -75,6 +75,7 @@ final class CameraShake {
     /** The world it came from is gone. */
     static void forget() {
         COMING.clear();
+        ShieldBlows.forget();
         before = now = 0.0;
     }
 }
