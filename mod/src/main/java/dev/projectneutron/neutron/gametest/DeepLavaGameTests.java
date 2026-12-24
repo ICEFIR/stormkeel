@@ -1,0 +1,257 @@
+package dev.projectneutron.neutron.gametest;
+
+import com.mojang.authlib.GameProfile;
+import com.simibubi.create.AllBlocks;
+import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.DeepLava;
+import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.item.NeutronItems;
+import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
+import dev.ryanhcode.sable.companion.math.BoundingBox3i;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+/** Lava led through covered gutters runs far, drains wholly and rests; in the open it is like any lava. */
+@GameTestHolder(Neutron.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class DeepLavaGameTests {
+    private static final int REST = 40;   // ticks after which anything still moving would show
+
+    private DeepLavaGameTests() {}
+
+    private static BlockState source() {
+        return NeutronBlocks.DEEP_LAVA.get().defaultBlockState();
+    }
+
+    /** Cells that follow each other, each one step from the last: `e`, `w`, `n`, `s` along a gutter and `d` down. */
+    private static List<BlockPos> way(BlockPos from, String steps) {
+        List<BlockPos> out = new ArrayList<>(List.of(from));
+        for (char step : steps.toCharArray()) {
+            BlockPos last = out.getLast();
+            out.add(switch (step) {
+                case 'e' -> last.east();
+                case 'w' -> last.west();
+                case 'n' -> last.north();
+                case 's' -> last.south();
+                default -> last.below();
+            });
+        }
+        return out;
+    }
+
+    /** Cuts the cells out of solid stone and pours lava into the first. */
+    private static void cut(GameTestHelper helper, List<BlockPos> cells) {
+        for (BlockPos cell : cells) {
+            BlockPos at = helper.absolutePos(cell);
+            helper.getLevel().setChunkForced(SectionPos.blockToSectionCoord(at.getX()), SectionPos.blockToSectionCoord(at.getZ()), true);   // the runner lets go of it after the batch
+            for (BlockPos wall : BlockPos.betweenClosed(cell.offset(-1, -1, -1), cell.offset(1, 1, 1))) {
+                if (!cells.contains(wall)) {
+                    helper.setBlock(wall, Blocks.STONE);
+                }
+            }
+        }
+        cells.forEach(cell -> helper.setBlock(cell, Blocks.AIR));
+        helper.setBlock(cells.getFirst(), source());
+    }
+
+    private static FluidState lava(GameTestHelper helper, BlockPos cell) {
+        FluidState there = helper.getBlockState(cell).getFluidState();
+        helper.assertTrue(there.getType() instanceof DeepLava, "no lava at " + cell + ", there stands " + helper.getBlockState(cell));
+        return there;
+    }
+
+    private static int run(GameTestHelper helper, BlockPos cell) {
+        FluidState there = lava(helper, cell);
+        return there.isSource() ? 0 : there.getValue(DeepLava.RUN);
+    }
+
+    private static void rests(GameTestHelper helper, List<BlockPos> cells) {
+        ServerLevel level = helper.getLevel();
+        for (BlockPos cell : cells) {
+            BlockPos at = helper.absolutePos(cell);
+            helper.assertFalse(level.getFluidTicks().hasScheduledTick(at, level.getFluidState(at).getType()), "the lava at " + cell + " should rest, " + helper.getBlockState(cell));
+        }
+    }
+
+    /** As in a hall: down a pipe of eight blocks, two blocks on, round a corner, down three steps and along to a wall. Every foot counts anew. */
+    @GameTest(template = "empty", batch = "deep_lava_hall", timeoutTicks = 1600)
+    public static void aGutterLeadsLavaRoundACornerAndDownAStairAndDrains(GameTestHelper helper) {
+        String steps = "e" + "d".repeat(8) + "ee" + "ssss" + "sd" + "sd" + "sd" + "s".repeat(12);
+        List<BlockPos> cells = way(new BlockPos(1, 30, 1), steps);
+        cut(helper, cells);
+        List<BlockState> settled = new ArrayList<>();
+        helper.startSequence().thenWaitUntil(() -> lava(helper, cells.getLast())).thenExecuteAfter(REST, () -> {
+            int counted = 0;
+            for (int i = 1; i < cells.size(); i++) {
+                counted = steps.charAt(i - 1) == 'd' ? 0 : counted + 1;
+                helper.assertTrue(run(helper, cells.get(i)) == counted, "cell " + i + " should be number " + counted + " from its foot, not " + helper.getBlockState(cells.get(i)));
+            }
+            rests(helper, cells);
+            cells.forEach(cell -> settled.add(helper.getBlockState(cell)));
+        }).thenExecuteAfter(REST, () -> {
+            for (int i = 0; i < cells.size(); i++) {
+                helper.assertTrue(helper.getBlockState(cells.get(i)) == settled.get(i), "cell " + i + " changed at rest");
+            }
+            helper.setBlock(cells.getFirst(), Blocks.STONE);
+        }).thenWaitUntil(() -> cells.stream().skip(1).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "without its source the gutter should drain; at " + cell + " stands " + helper.getBlockState(cell))))
+            .thenSucceed();
+    }
+
+    /** It ends after its reach. Where the cover is broken it loses two levels a block, as in the open, and closing the cover brings it back. */
+    @GameTest(template = "empty", batch = "deep_lava_reach", timeoutTicks = 2400)
+    public static void aGutterHasAReachAndABrokenCoverLeaksLittle(GameTestHelper helper) {
+        List<BlockPos> cells = way(new BlockPos(1, 30, 1), "e".repeat(DeepLava.REACH + 3));
+        cut(helper, cells);
+        BlockPos hole = cells.get(10).above();
+        Runnable full = () -> {
+            for (int i = 0; i < cells.size(); i++) {
+                if (i <= DeepLava.REACH) {
+                    helper.assertTrue(run(helper, cells.get(i)) == i, "cell " + i + " holds " + helper.getBlockState(cells.get(i)));
+                } else {
+                    helper.assertTrue(helper.getBlockState(cells.get(i)).isAir(), "it ran on to cell " + i);
+                }
+            }
+            rests(helper, cells);
+        };
+        helper.startSequence().thenWaitUntil(() -> lava(helper, cells.get(DeepLava.REACH))).thenExecuteAfter(REST, () -> {
+            full.run();
+            helper.setBlock(hole, Blocks.AIR);
+        }).thenWaitUntil(() -> {
+            int[] left = {5, 3, 1};
+            for (int i = 10; i < cells.size(); i++) {
+                BlockState there = helper.getBlockState(cells.get(i));
+                helper.assertTrue(i < 13 ? there.getFluidState().getAmount() == left[i - 10] : there.isAir(), "behind the hole cell " + i + " holds " + there);
+            }
+        }).thenExecuteAfter(REST, () -> {
+            helper.assertTrue(helper.getBlockState(hole).isAir(), "lava should not rise through the hole");
+            rests(helper, cells);
+            helper.setBlock(hole, Blocks.STONE);
+        }).thenWaitUntil(full).thenSucceed();
+    }
+
+    /** On an open floor it covers what the game's own lava covers. */
+    @GameTest(template = "empty", batch = "deep_lava_open", timeoutTicks = 600)
+    public static void inTheOpenItRunsAsFarAsLava(GameTestHelper helper) {
+        BlockPos ours = new BlockPos(5, 30, 5), games = ours.above(8);
+        for (BlockPos middle : List.of(ours, games)) {
+            for (BlockPos at : BlockPos.betweenClosed(middle.offset(-5, -1, -5), middle.offset(5, -1, 5))) {
+                helper.setBlock(at, Blocks.STONE);
+                BlockPos there = helper.absolutePos(at);
+                helper.getLevel().setChunkForced(SectionPos.blockToSectionCoord(there.getX()), SectionPos.blockToSectionCoord(there.getZ()), true);
+            }
+        }
+        helper.setBlock(ours, source());
+        helper.setBlock(games, Blocks.LAVA);
+        helper.startSequence().thenExecuteAfter(240, () -> {
+            int wet = 0;
+            for (BlockPos at : BlockPos.betweenClosed(ours.offset(-5, 0, -5), ours.offset(5, 0, 5))) {
+                FluidState one = helper.getBlockState(at).getFluidState(), other = helper.getBlockState(at.above(8)).getFluidState();
+                helper.assertTrue(one.getAmount() == other.getAmount(), "at " + at.subtract(ours) + " ours is " + one.getAmount() + " deep and lava " + other.getAmount());
+                wet += one.isEmpty() ? 0 : 1;
+            }
+            helper.assertTrue(wet == 25, "it covers " + wet + " blocks");
+        }).thenSucceed();
+    }
+
+    /** It burns who is in it and nobody above its cover. */
+    @GameTest(template = "empty", batch = "deep_lava_burns", timeoutTicks = 200)
+    public static void itBurnsOnlyWhoTouchesIt(GameTestHelper helper) {
+        BlockPos pool = new BlockPos(2, 30, 2), covered = pool.east(4);
+        for (BlockPos cell : List.of(pool, covered)) {
+            cut(helper, List.of(cell));
+        }
+        helper.setBlock(pool.above(), Blocks.AIR);
+        Pig in = helper.spawnWithNoFreeWill(EntityType.PIG, pool.above()), on = helper.spawnWithNoFreeWill(EntityType.PIG, covered.above(2));
+        helper.startSequence().thenExecuteAfter(30, () -> {
+            helper.assertTrue(in.isOnFire() && in.getHealth() < in.getMaxHealth(), "a pig in the lava should burn; its health is " + in.getHealth());
+            helper.assertTrue(!on.isOnFire() && on.getHealth() == on.getMaxHealth(), "a pig on the cover should not");
+        }).thenSucceed();
+    }
+
+    /** A bucket pours it and takes it up, Create's tank holds it, what asks for lava finds it, and water turns it to stone. */
+    @GameTest(template = "empty", batch = "deep_lava_handled", timeoutTicks = 200)
+    public static void bucketsTanksAndWaterTakeItAsLava(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos floor = new BlockPos(2, 30, 2), at = floor.above(), tank = floor.east(6);
+        helper.setBlock(floor, Blocks.STONE);
+        Player player = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "[lava]"));
+        Vec3 feet = helper.absoluteVec(Vec3.atBottomCenterOf(at.above()));
+        player.moveTo(feet.x, feet.y, feet.z, 0, 90);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(NeutronItems.DEEP_LAVA_BUCKET.get()));
+        ItemStack left = player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND).getObject();
+        helper.assertTrue(left.is(Items.BUCKET) && helper.getBlockState(at) == source(), "the bucket is " + left + " and there stands " + helper.getBlockState(at));
+        helper.assertTrue(helper.getBlockState(at).getFluidState().is(FluidTags.LAVA) && NeutronBlocks.RUNNING_DEEP_LAVA_FLUID.get().is(FluidTags.LAVA), "it should count as lava");
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BUCKET));
+        ItemStack full = player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND).getObject();
+        helper.assertTrue(full.is(NeutronItems.DEEP_LAVA_BUCKET.get()) && helper.getBlockState(at).isAir(), "the bucket should hold it, not " + full);
+        helper.setBlock(tank, AllBlocks.FLUID_TANK.get());
+        helper.setBlock(at, source());
+        helper.setBlock(at.east(), Blocks.WATER);
+        helper.startSequence().thenExecuteAfter(5, () -> {
+            helper.assertTrue(helper.getBlockState(at).is(Blocks.OBSIDIAN), "water should turn it to obsidian, not " + helper.getBlockState(at));
+            IFluidHandler holds = level.getCapability(Capabilities.FluidHandler.BLOCK, helper.absolutePos(tank), null);
+            helper.assertTrue(holds != null && holds.fill(new FluidStack(NeutronBlocks.DEEP_LAVA_FLUID.get(), 1000), IFluidHandler.FluidAction.EXECUTE) == 1000, "a tank should take a bucket of it");
+        }).thenSucceed();
+    }
+
+    /** A ship takes a running gutter along: every block stays as it was, and nothing ticks there. Without its source it drains aboard too. */
+    @GameTest(template = "empty", batch = "deep_lava_ship", timeoutTicks = 800)
+    public static void aGutterRunsOnAboardAShip(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        List<BlockPos> cells = way(new BlockPos(2, 40, 2), "eeededsss");
+        cut(helper, cells);
+        Map<BlockPos, BlockState> ship = new HashMap<>();
+        BlockPos dock = helper.absolutePos(cells.getFirst());
+        ServerSubLevel[] body = new ServerSubLevel[1];
+        helper.startSequence().thenWaitUntil(() -> lava(helper, cells.getLast())).thenExecuteAfter(REST, () -> {
+            BlockPos low = dock, high = dock;
+            for (BlockPos cell : cells) {
+                for (BlockPos at : BlockPos.betweenClosed(cell.offset(-1, -1, -1), cell.offset(1, 1, 1))) {
+                    BlockPos there = helper.absolutePos(at);
+                    ship.put(there.subtract(dock), level.getBlockState(there));
+                    low = BlockPos.min(low, there);
+                    high = BlockPos.max(high, there);
+                }
+            }
+            body[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, ship.keySet().stream().map(dock::offset).toList(), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ()));
+        }).thenExecuteAfter(2 * REST, () -> {
+            BlockPos home = body[0].getPlot().getCenterBlock();
+            ship.forEach((at, state) -> {
+                BlockPos there = home.offset(at);
+                helper.assertTrue(level.getBlockState(there) == state, "aboard at " + at + " stands " + level.getBlockState(there) + ", not " + state);
+                helper.assertFalse(level.getFluidTicks().hasScheduledTick(there, state.getFluidState().getType()), "it should rest aboard at " + at);
+            });
+            level.setBlock(home, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+        }).thenWaitUntil(() -> {
+            BlockPos home = body[0].getPlot().getCenterBlock();
+            ship.forEach((at, state) -> helper.assertTrue(at.equals(BlockPos.ZERO) || level.getBlockState(home.offset(at)).getFluidState().isEmpty(), "aboard it should drain, also at " + at));
+        }).thenSucceed();
+    }
+}

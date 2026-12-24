@@ -103,6 +103,9 @@ KINDS: dict[str, Kind] = {
     "glow": Kind("window", "minecraft:shroomlight"),
     "core": Kind("core", "minecraft:shroomlight"),
     "lava": Kind("lava", "minecraft:magma_block"),
+    "deep_lava": Kind("lava", "neutron:deep_lava[level=0]"),   # the liquid: a source, a covered gutter, and a fall; in the game it runs by itself
+    "deep_lava_gutter": Kind("lava", "neutron:deep_lava[level=1,run=1]"),
+    "deep_lava_fall": Kind("lava", "neutron:deep_lava[level=8]"),
     **{name: Kind(name, _forge_lava(look)) for name, look in LOOKS.items()},
     "crack": Kind("crack", "neutron:ember_seam[facing=down]"),      # a dark plate with one glowing line along its foot
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine

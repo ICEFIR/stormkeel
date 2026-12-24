@@ -104,7 +104,7 @@ class Models:
     def _plate(self, state: str) -> tuple[int, str, tuple[plated.Side, ...]]:
         """Over how many blocks the picture of a state runs, the sheet of its rim if it has one, and its sides in the game's axes."""
         plain, _, _ = state.partition("[")
-        if self.thin(plain) or _split(plain)[1] in ("water", "lava", "still_water") or not (entries := self._entries(state)):
+        if self.thin(plain) or _split(plain)[1] in ("water", "lava", "deep_lava", "still_water") or not (entries := self._entries(state)):
             return 1, "", ()
         blocks, rim = self.files.plate(entries[0][0]["model"])
         return blocks, rim, tuple(plated.side(_game(f.corners)) for f in self.faces(state)) if blocks > 1 or rim else ()
@@ -151,8 +151,8 @@ class Models:
         boxes = next((k for k in BOXES if name.endswith("_" + k) or name == k), "")
         if name.endswith("_wall_hanging_sign") or boxes:
             return self._boxed(name, boxes, dict(p.split("=") for p in rest.rstrip("]").split(",")) if rest else {})
-        if name in ("water", "lava"):
-            tex = f"minecraft:block/{name}_still"
+        if name in ("water", "lava", "deep_lava"):
+            tex = "neutron:block/deep_lava_pool_0_0" if name == "deep_lava" else f"minecraft:block/{name}_still"
             c = _corners(np.zeros(3), np.array([1, 14 * P, 1]), "up")
             return [Face(_blender(c), _up(_flat(c, "up")), tex, "water" if name == "water" else "", "", True)]
         if name == "still_water":
@@ -225,7 +225,7 @@ class Models:
     def _full(self, state: str) -> bool:
         """Whether a block hides everything behind it: a whole cube without a hole."""
         name = _split(state.partition("[")[0])[1]
-        if name in ("water", "lava", "still_water") or "leaves" in name or "glass" in name:
+        if name in ("water", "lava", "deep_lava", "still_water") or "leaves" in name or "glass" in name:
             return False
         sides = set()
         for f in self.faces(state):
