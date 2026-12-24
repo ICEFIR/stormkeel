@@ -479,16 +479,24 @@ public final class CraneWork {
         return true;
     }
 
-    /** Finds a place on deck for what is left over: its old one, or the first one from which a grab could fetch it. True if any found one. */
+    /**
+     * Finds a place for what is left over: its old one, the store, or the first one on deck from which a grab could fetch it. True if any found one.
+     * All shells are of one size: where one has found nothing on the whole deck, the next need not look.
+     */
     private boolean lay(CraneField field) {
-        return left.removeIf(shell -> lay(field, shell));
+        boolean room = true;
+        List<Shell> all = List.copyOf(left);
+        left.clear();
+        for (Shell shell : all) {
+            if (!(reached(field, shell.x(), shell.y(), shell.z()) && settle(shell, Place.DECK, 0) || settle(shell, Place.STORE, 0) || room && (room = lay(field, shell)))) {
+                settle(shell, Place.LEFT, 0);
+            }
+        }
+        return left.size() < all.size();
     }
 
     private boolean lay(CraneField field, Shell shell) {
         CraneShape shape = kind.shape();
-        if (reached(field, shell.x(), shell.y(), shell.z()) && settle(shell, Place.DECK, 0) || settle(shell, Place.STORE, 0)) {
-            return true;
-        }
         for (double x = Math.ceil(shape.near()); x <= shape.far(); x++) {
             for (double y = Math.ceil(-shape.side()); y <= shape.side(); y++) {
                 double z = field.top(x - kind.shellLong(), x + kind.shellLong(), y - kind.shellRound(), y + kind.shellRound()) + kind.lies();
