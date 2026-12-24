@@ -288,6 +288,11 @@ public record MachineClock(int run, String sequence, double value, double pace, 
         return new MachineClock(tag.getInt("run"), tag.getString("sequence"), value, pace, tag.contains("since") ? tag.getLong("since") : ASLEEP, released, fired, tag.getLong("print"), tag.hasUUID("who") ? tag.getUUID("who") : null, under);
     }
 
+    /** The same so many ticks later: the time in between has not been. */
+    MachineClock shifted(long ticks) {
+        return new MachineClock(run, sequence, value, pace, since + ticks, released, fired, print, who, under);
+    }
+
     MachineClock wake(long now) {
         return since == ASLEEP ? new MachineClock(run, sequence, value, pace, now, released, fired, print, who, under) : this;
     }

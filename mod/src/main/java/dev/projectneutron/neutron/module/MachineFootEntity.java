@@ -41,7 +41,13 @@ import org.joml.Vector3f;
  */
 public final class MachineFootEntity extends BlockEntity {
     private @Nullable ResourceLocation machine;
+    /** Ticks a machine waits for somebody without room, and how long it must have gone on before it waits again. */
+    private static final int PATIENCE = 20;
+
     private final MachineRun run = new MachineRun();
+    private final MachineBody body = new MachineBody(this);
+    private int waited, clear;
+    private boolean tries;
     /** From the middle of the foot's underside to that of the machine, everything pointing north. */
     private final Vector3f shift = new Vector3f();
     private final Set<String> loaded = new TreeSet<>(), full = new TreeSet<>();
@@ -77,17 +83,32 @@ public final class MachineFootEntity extends BlockEntity {
 
     /** Whether the joint that a click sets going is on its way. */
     public boolean runs() {
-        return joints().first() != null && joints().goes(joints().first(), level.getGameTime());
+        return joints().first() != null && joints().goes(joints().first(), run.time(level.getGameTime()));
     }
 
     /** Where every part of the machine stands at a tick, counted from the corner of this block. Drawing and touching ask the same. */
     public Matrix4f[] placesAt(Machine of, double tick) {
-        return places(of, run.at(of, moves(), tick));
+        return places(of, values(of, tick));
     }
 
-    private Matrix4f[] places(Machine of, Map<Integer, Double> joints) {
+    /** The value of every joint that leads, whatever moves it. */
+    Map<Integer, Double> values(Machine of, double tick) {
+        return run.at(of, moves(), tick);
+    }
+
+    /** The moment that {@link #placesDrawn} shows; what the machine carries is asked for the same one. */
+    public double drawnAt(float partial) {
+        return body.drawnAt(partial);
+    }
+
+    /** The same for drawing: between the last tick and this one, as the people on it are drawn. */
+    public Matrix4f[] placesDrawn(Machine of, float partial) {
+        return body.drawn(of, partial);
+    }
+
+    Matrix4f[] places(Machine of, Map<Integer, Double> values) {
         Matrix4f frame = frame(of);
-        Matrix4f[] places = MachinePose.of(of, joints);
+        Matrix4f[] places = MachinePose.of(of, values);
         for (Matrix4f place : places) {
             frame.mul(place, place);
         }
@@ -124,7 +145,8 @@ public final class MachineFootEntity extends BlockEntity {
     public void run(boolean on) {
         String first = joints().first();
         if (first != null && run.free(moves(), first)) {
-            tell(on ? joints().again(first, level.getGameTime()) : joints().stop(first, level.getGameTime()));
+            long now = run.time(level.getGameTime());
+            tell(on ? joints().again(first, now) : joints().stop(first, now));
         }
     }
 
@@ -139,14 +161,50 @@ public final class MachineFootEntity extends BlockEntity {
         return true;
     }
 
+    /** Whether it stands still for somebody who has no room. */
+    public boolean waiting() {
+        return run.waiting();
+    }
+
+    MachineBody body() {
+        return body;
+    }
+
+    /** Server only: if it waits, it goes on as far as this tick, to see whether there is room by now. {@link #waits} must follow. */
+    void tryOn(long tick) {
+        tries = run.waiting();
+        run.goOn(tick - 1);
+    }
+
+    /** Whether it has waited long enough for somebody without room to look for a place where to put them. */
+    boolean outOfPatience() {
+        return waited >= PATIENCE;
+    }
+
+    /** Server only: stays where it was a tick before, or goes on. `blocked`: there is somebody without room. */
+    void waits(boolean waits, boolean blocked, long tick) {
+        if (waits) {
+            run.waitAt(tick - 1);
+            waited++;
+        }
+        clear = blocked ? 0 : clear + 1;
+        if (clear >= PATIENCE) {
+            waited = 0;
+        }
+        tell(waits != tries);
+    }
+
     /** Whether the world has to hear once more where it is, see {@link MachineFeet}. */
     boolean moved() {
         return run.moved();
     }
 
-    /** Whether a goal may move this joint now. A gun asks this of its barrel before it fires. */
-    public boolean free(String joint) {
-        return run.free(moves(), joint);
+    /**
+     * Server only: whether a joint may be thrown to a place now. A gun asks this of its barrel before it fires, for once fired a kick cannot
+     * wait. Not if a sequence holds the joint, somebody holds the machine, or the kick would leave somebody without room or push them over an edge.
+     */
+    public boolean mayKick(String joint, double goal) {
+        return !waiting() && run.free(moves(), joint) && MachineManners.mayKick(body, joint, goal);
     }
 
     /** Server only: runs a sequence of the machine's file, or the first way to do what an order asks, see {@link MachineOrders}. {@link #hinders} says what may keep it from that. */
@@ -380,6 +438,7 @@ public final class MachineFootEntity extends BlockEntity {
             shots.clear();
         }
         MachineFeet.remove(this);
+        MachinePeople.forget(body);
     }
 
     private static double finite(double v) {

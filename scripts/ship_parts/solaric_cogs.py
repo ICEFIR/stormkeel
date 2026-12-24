@@ -15,6 +15,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ship_parts import forged
+from ship_parts.block_grid import KINDS
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.koldrun_works import gear_train
 from ship_parts.motion import Node
@@ -214,7 +215,7 @@ def glow() -> np.ndarray:
     return np.dstack([*(np.full(r.shape, c) for c in WARM), 255 * full]).round().astype(np.uint8)
 
 
-SMOOTH = {("forged_steel", "soot"): "cog_iron", ("forged_brass", ""): "cog_brass", ("forged_dark_brass", ""): "cog_dark_brass"}   # metal that goes on to all sides
+SMOOTH = {("forged_steel", "soot"): "cog_iron", ("forged_steel", "plain"): "smooth_steel", ("forged_brass", ""): "cog_brass", ("forged_dark_brass", ""): "cog_dark_brass"}   # metal that goes on to all sides
 
 
 def _metal(kind: str, look: str = "") -> np.ndarray:
@@ -262,9 +263,22 @@ class _Own:
         return False
 
 
+def smooth(kind: str, look: str = "") -> Look:
+    """A forged metal without the frame that a single block of it has."""
+    return Look(f"neutron:{kind}" + (f"[temper={look}]" if look else ""), tile=f"neutron:block/{SMOOTH[kind, look]}")
+
+
+def still_looks() -> dict[str, Look]:
+    """What the small parts of a Solaric ship wear as still models: the metals of her hull, which go on over a part as they do over many
+    blocks. The tile of a whole block, squeezed onto a rod or a pipe, makes a busy grid. The tips of teeth are whole blocks and keep theirs."""
+    brass, dark, steel = smooth("forged_brass"), smooth("forged_dark_brass"), smooth("forged_steel", "plain")
+    metal = {"plate": brass, "bright": brass, "aged": dark, "forged_dark_brass": dark, "steel": steel, "forged_steel plain": steel}
+    lit = {"amber": 15, "lantern": 15}
+    return {k: Look(v.cube or v.other, lit.get(k, 0)) for k, v in KINDS.items() if v.cube or v.other} | {"oak_dk": Look("minecraft:dark_oak_planks")} | metal
+
+
 def machine(mirrored: bool = False) -> PartModel:
     """The pair as the game loads it; the small wheel follows the large one."""
-    smooth = lambda kind, look="": Look(f"neutron:{kind}" + (f"[temper={look}]" if look else ""), tile=f"neutron:block/{SMOOTH[kind, look]}")
     looks: dict[str, Look | Sheet] = {"iron": smooth("forged_steel", "soot"), "brass": smooth("forged_brass")}
     meshes = {"cog bearings": bearings("iron", "brass")}
     for w, p in zip(WHEELS, places()):

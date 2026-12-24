@@ -381,5 +381,6 @@
   "block.neutron.bare_blue_light_band": "Bare Blue Light Band",
   "block.neutron.round_rim": "Round Rim",
   "block.neutron.round_steps": "Round Steps",
-  "block.neutron.round_foot": "Round Foot"
+  "block.neutron.round_foot": "Round Foot",
+  "block.neutron.still_model": "Still Models"
 }

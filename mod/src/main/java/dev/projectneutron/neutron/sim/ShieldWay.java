@@ -3,39 +3,44 @@ package dev.projectneutron.neutron.sim;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * The way a shot takes in one tick as seen from the middle of a shield. A ball looks the same however it is turned, so only
- * the shield's place counts. Off the axis of a turning ship that place moves on an arc, which is cut into straight pieces.
+ * The way a shot takes in one tick as seen from a shield. A ball looks the same however it is turned, so only its place counts,
+ * and the way is seen along the axes of the world. Every other body turns with its ship, so there it is seen along hers. What
+ * bends in those eyes is cut into straight pieces.
  */
 final class ShieldWay {
     private ShieldWay() {}
 
-    /** Where the shot is, seen from there, at the beginning of the tick, between the pieces, and at the end. */
-    static Vec3[] seen(ShipMotion motion, Vec3 center, Vec3 start, Vec3 end) {
-        int pieces = motion.pieces(center);
+    /** Where the shot is, seen from the shield's block, at the beginning of the tick, between the pieces, and at the end. */
+    static Vec3[] seen(ShipMotion motion, ShieldBody body, Vec3 center, Vec3 start, Vec3 end) {
+        boolean ball = body.isBall();
+        int pieces = ball ? motion.pieces(center) : motion.pieces(start, end);
         Vec3[] seen = new Vec3[pieces + 1];
         for (int i = 0; i <= pieces; i++) {
             double time = (double) i / pieces;
-            seen[i] = start.lerp(end, time).subtract(motion.worldAt(center, time));
+            Vec3 shot = start.lerp(end, time);
+            seen[i] = ball ? shot.subtract(motion.worldAt(center, time)) : motion.onShipAt(shot, time).subtract(center);
         }
         return seen;
+    }
+
+    /** Where in the world a place is that was seen like this at that time. */
+    static Vec3 inWorld(ShipMotion motion, ShieldBody body, Vec3 center, Vec3 seen, double time) {
+        return body.isBall() ? motion.worldAt(center, time).add(seen) : motion.worldAt(center.add(seen), time);
+    }
+
+    /** The same place on the ship. */
+    static Vec3 onShip(ShipMotion motion, ShieldBody body, Vec3 center, Vec3 seen, double time) {
+        return body.isBall() ? motion.onShipAt(inWorld(motion, body, center, seen, time), time) : center.add(seen);
     }
 
     /**
      * After which share of the way it comes in, or infinity. Rust decides who is hit; this only says how far a shot may fly
      * that something else is going to stop first, or not.
      */
-    static double entry(Vec3[] seen, double radius) {
+    static double entry(Vec3[] seen, ShieldBody body) {
         int pieces = seen.length - 1;
         for (int i = 0; i < pieces; i++) {
-            Vec3 from = seen[i];
-            Vec3 way = seen[i + 1].subtract(from);
-            double length = way.lengthSqr();
-            double inward = -from.dot(way);
-            if (inward <= 0.0 || from.length() < radius * (1.0 - 1.0e-6)) {
-                continue;
-            }
-            double half = (radius * radius - from.cross(way).lengthSqr() / length) / length;
-            double t = half > 0.0 ? Math.max(0.0, inward / length - Math.sqrt(half)) : Double.POSITIVE_INFINITY;
+            double t = body.entry(seen[i], seen[i + 1]);
             if (t <= 1.0) {
                 return (i + t) / pieces;
             }
