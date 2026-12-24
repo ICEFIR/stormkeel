@@ -297,6 +297,7 @@ class Placed:
     planned: int = 0                                                   # floors and walls inside that nobody has placed yet
     cap: int = CAP
     feet: dict[Cell, tuple[str, tuple[float, float, float]]] = field(default_factory=dict)   # which machine a foot carries, and how far it stands off
+    carried: set[str] = field(default_factory=set)                     # the drawn parts that those machines show
 
 
 @dataclass
