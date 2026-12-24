@@ -54,6 +54,7 @@
   "assets/neutron/blockstates/dark_bronze_stairs.json",
   "assets/neutron/blockstates/dark_bronze_upright_slab.json",
   "assets/neutron/blockstates/dark_iron.json",
+  "assets/neutron/blockstates/dark_iron_chain.json",
   "assets/neutron/blockstates/dark_iron_ladder.json",
   "assets/neutron/blockstates/dark_iron_slab.json",
   "assets/neutron/blockstates/dark_iron_slope.json",
@@ -471,6 +472,7 @@
   "assets/neutron/models/block/dark_bronze_stairs_outer.json",
   "assets/neutron/models/block/dark_bronze_upright_slab.json",
   "assets/neutron/models/block/dark_iron.json",
+  "assets/neutron/models/block/dark_iron_chain.json",
   "assets/neutron/models/block/dark_iron_ladder.json",
   "assets/neutron/models/block/dark_iron_slab.json",
   "assets/neutron/models/block/dark_iron_slab_top.json",
@@ -1135,6 +1137,7 @@
   "assets/neutron/models/item/dark_bronze_stairs.json",
   "assets/neutron/models/item/dark_bronze_upright_slab.json",
   "assets/neutron/models/item/dark_iron.json",
+  "assets/neutron/models/item/dark_iron_chain.json",
   "assets/neutron/models/item/dark_iron_ladder.json",
   "assets/neutron/models/item/dark_iron_slab.json",
   "assets/neutron/models/item/dark_iron_slope.json",
@@ -1380,6 +1383,7 @@
   "assets/neutron/textures/block/dark_bronze_rim.png",
   "assets/neutron/textures/block/dark_bronze_tile.png",
   "assets/neutron/textures/block/dark_iron.png",
+  "assets/neutron/textures/block/dark_iron_chain.png",
   "assets/neutron/textures/block/dark_iron_ladder.png",
   "assets/neutron/textures/block/dark_iron_rim.png",
   "assets/neutron/textures/block/dark_iron_tile.png",
@@ -1716,6 +1720,7 @@
   "data/neutron/loot_table/blocks/dark_bronze_stairs.json",
   "data/neutron/loot_table/blocks/dark_bronze_upright_slab.json",
   "data/neutron/loot_table/blocks/dark_iron.json",
+  "data/neutron/loot_table/blocks/dark_iron_chain.json",
   "data/neutron/loot_table/blocks/dark_iron_ladder.json",
   "data/neutron/loot_table/blocks/dark_iron_slab.json",
   "data/neutron/loot_table/blocks/dark_iron_slope.json",
@@ -1936,6 +1941,7 @@
   "data/neutron/recipe/dark_bronze_upright_slab.json",
   "data/neutron/recipe/dark_bronze_upright_slab_from_stonecutting.json",
   "data/neutron/recipe/dark_iron.json",
+  "data/neutron/recipe/dark_iron_chain.json",
   "data/neutron/recipe/dark_iron_ladder.json",
   "data/neutron/recipe/dark_iron_slab.json",
   "data/neutron/recipe/dark_iron_slab_from_stonecutting.json",
@@ -2319,7 +2325,8 @@
    "neutron:copper_shingle_upright_slab",
    "neutron:weathered_copper_shingle_upright_slab",
    "neutron:clock_face",
-   "neutron:great_clock_face"
+   "neutron:great_clock_face",
+   "neutron:dark_iron_chain"
   ],
   "data/minecraft/tags/block/mineable/axe.json": [
    "neutron:tool_board",
@@ -2427,7 +2434,8 @@
    "neutron:old_bronze",
    "neutron:old_bronze_slope",
    "neutron:copper_shingle_upright_slab",
-   "neutron:weathered_copper_shingle_upright_slab"
+   "neutron:weathered_copper_shingle_upright_slab",
+   "neutron:dark_iron_chain"
   ],
   "data/minecraft/tags/block/stairs.json": [
    "neutron:riveted_iron_stairs",
@@ -2599,6 +2607,7 @@
   "block.neutron.dark_bronze_stairs",
   "block.neutron.dark_bronze_upright_slab",
   "block.neutron.dark_iron",
+  "block.neutron.dark_iron_chain",
   "block.neutron.dark_iron_ladder",
   "block.neutron.dark_iron_slab",
   "block.neutron.dark_iron_slope",
