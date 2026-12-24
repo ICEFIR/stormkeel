@@ -14,16 +14,26 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class LevelChunkMixin implements BlocksMark {
     @Unique
     private long neutron$mark;
+    @Unique
+    private long neutron$shapes;
 
     @Override
     public long neutron$blocksMark() {
         return neutron$mark;
     }
 
+    @Override
+    public long neutron$shapesMark() {
+        return neutron$shapes;
+    }
+
     @ModifyExpressionValue(method = "setBlockState", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/LevelChunkSection;setBlockState(IIILnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/world/level/block/state/BlockState;"))
     private BlockState neutron$markBlocks(BlockState old, BlockPos pos, BlockState state, boolean isMoving) {
         if (old.isAir() != state.isAir()) {
             neutron$mark++;
+        }
+        if (old != state && (old.canOcclude() || state.canOcclude())) {
+            neutron$shapes++;
         }
         return old;
     }

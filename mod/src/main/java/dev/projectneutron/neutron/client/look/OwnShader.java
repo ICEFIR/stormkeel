@@ -51,7 +51,8 @@ public final class OwnShader {
             1.0f / lens.m00(), 1.0f / lens.m11(), lens.m22(), lens.m32(),
             event.getModelViewMatrix().transformDirection(hour.way()).normalize(), event.getModelViewMatrix().transformDirection(new Vector3f(0.0f, 1.0f, 0.0f)), hour.low() * dry, hour.night(),
             seen * dry, sky ? mc.gameRenderer.getRenderDistance() : 0.0f,
-            blind(camera) ? 0.0f : Mth.lerp(seen, 1.0f, hour.glow()), full
+            blind(camera) ? 0.0f : Mth.lerp(seen, 1.0f, hour.glow()), full,
+            level, camera.getPosition(), event.getModelViewMatrix()
         );
     }
 

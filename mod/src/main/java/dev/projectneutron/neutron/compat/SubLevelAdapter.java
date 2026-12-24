@@ -4,6 +4,7 @@ import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.sim.NeutronWorldSavedData;
+import dev.ryanhcode.sable.companion.math.BoundingBox3ic;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -250,6 +251,35 @@ public final class SubLevelAdapter {
             return new View(pose.transformPosition(corner), pose.orientation());
         }
         return new View(corner, new Quaterniond());
+    }
+
+    /**
+     * A ship as she is drawn in this frame.
+     *
+     * @param low    her lowest block where she is stored, and {@code high} her highest
+     * @param aboard from a place in the world to the same place where she is stored
+     */
+    public record DrawnShip(UUID id, BlockPos low, BlockPos high, List<LevelChunk> chunks, UnaryOperator<Vec3> aboard) {}
+
+    /** Every ship a client knows, as long as she has blocks. Render thread. */
+    public static List<DrawnShip> shipsDrawn(Level level) {
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        List<DrawnShip> ships = new ArrayList<>();
+        if (container == null) {
+            return ships;
+        }
+        for (SubLevel ship : container.getAllSubLevels()) {
+            BoundingBox3ic box = ship.getPlot().getBoundingBox();
+            if (ship.isRemoved() || box == null || box.maxX() < box.minX() || box.maxY() < box.minY() || box.maxZ() < box.minZ()) {
+                continue;
+            }
+            Pose3dc pose = poseNow(ship);
+            ships.add(new DrawnShip(
+                ship.getUniqueId(), new BlockPos(box.minX(), box.minY(), box.minZ()), new BlockPos(box.maxX(), box.maxY(), box.maxZ()),
+                ship.getPlot().getLoadedChunks().stream().map(PlotChunkHolder::getChunk).toList(), pose::transformPositionInverse
+            ));
+        }
+        return ships;
     }
 
     /** Local point of a world position, at the current physics pose. Null when the sub-level is no longer loaded. */

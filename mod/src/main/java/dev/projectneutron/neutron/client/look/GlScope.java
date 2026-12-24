@@ -16,7 +16,7 @@ import java.nio.ByteBuffer;
  * functions would change all of them. What it remembers of the two is true again at the end.
  */
 final class GlScope implements AutoCloseable {
-    static final int TEXTURES = 4;
+    static final int TEXTURES = 7;
     /** Samplers of their own came with OpenGL 3.3, and the game asks only for 3.2. */
     private static final boolean SAMPLERS = GL.getCapabilities().OpenGL33 || GL.getCapabilities().GL_ARB_sampler_objects;
 
@@ -26,7 +26,12 @@ final class GlScope implements AutoCloseable {
     private final int corners = GL33C.glGetInteger(GL33C.GL_VERTEX_ARRAY_BINDING);
     private final int active = GL33C.glGetInteger(GL33C.GL_ACTIVE_TEXTURE);
     private final int[] textures = new int[TEXTURES];
+    private final int[] deepTextures = new int[TEXTURES];
     private final int[] samplers = new int[TEXTURES];
+    /** How pictures are read from memory: from which buffer, and with which gaps. */
+    private static final int[] READING = {GL33C.GL_UNPACK_ALIGNMENT, GL33C.GL_UNPACK_ROW_LENGTH, GL33C.GL_UNPACK_IMAGE_HEIGHT, GL33C.GL_UNPACK_SKIP_PIXELS, GL33C.GL_UNPACK_SKIP_ROWS, GL33C.GL_UNPACK_SKIP_IMAGES, GL33C.GL_UNPACK_SWAP_BYTES};
+    private final int[] reading = new int[READING.length];
+    private final int readBuffer = GL33C.glGetInteger(GL33C.GL_PIXEL_UNPACK_BUFFER_BINDING);
     private final int[] view = new int[4];
     private final boolean blends = GL33C.glIsEnabledi(GL33C.GL_BLEND, 0);
     private final boolean testsDepth = GL33C.glIsEnabled(GL33C.GL_DEPTH_TEST);
@@ -47,9 +52,15 @@ final class GlScope implements AutoCloseable {
         for (int i = 0; i < TEXTURES; i++) {
             RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + i);
             textures[i] = GL33C.glGetInteger(GL33C.GL_TEXTURE_BINDING_2D);
+            deepTextures[i] = GL33C.glGetInteger(GL33C.GL_TEXTURE_BINDING_3D);
             samplers[i] = SAMPLERS ? GL33C.glGetInteger(GL33C.GL_SAMPLER_BINDING) : 0;
             sampler(i, 0); // one that another mod has left there would change how we read
         }
+        for (int i = 0; i < READING.length; i++) {
+            reading[i] = GL33C.glGetInteger(READING[i]);
+            GL33C.glPixelStorei(READING[i], i == 0 ? 1 : 0);
+        }
+        GL33C.glBindBuffer(GL33C.GL_PIXEL_UNPACK_BUFFER, 0);
         BufferUploader.reset();
         GL33C.glDisablei(GL33C.GL_BLEND, 0);
         RenderSystem.disableDepthTest();
@@ -70,8 +81,13 @@ final class GlScope implements AutoCloseable {
         for (int i = 0; i < TEXTURES; i++) {
             RenderSystem.activeTexture(GL33C.GL_TEXTURE0 + i);
             GlStateManager._bindTexture(textures[i]);
+            GL33C.glBindTexture(GL33C.GL_TEXTURE_3D, deepTextures[i]);
             sampler(i, samplers[i]);
         }
+        for (int i = 0; i < READING.length; i++) {
+            GL33C.glPixelStorei(READING[i], reading[i]);
+        }
+        GL33C.glBindBuffer(GL33C.GL_PIXEL_UNPACK_BUFFER, readBuffer);
         RenderSystem.activeTexture(active);
         GlStateManager._glUseProgram(program);
         BufferUploader.reset();
