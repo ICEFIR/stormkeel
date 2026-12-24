@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import dev.projectneutron.neutron.sim.NeutronSimManager;
+import dev.projectneutron.neutron.sim.BlockChanges;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -22,7 +22,7 @@ abstract class BlockChangeMixin {
     @ModifyExpressionValue(method = "setBlockState", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/LevelChunkSection;setBlockState(IIILnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/world/level/block/state/BlockState;"))
     private BlockState neutron$tellRounds(BlockState old, BlockPos pos, BlockState state, boolean isMoving) {
         if (!old.is(state.getBlock()) && level instanceof ServerLevel server) {
-            NeutronSimManager.getInstance().onBlockReplaced(server, pos);
+            BlockChanges.tell(server, pos);
         }
         return old;
     }
