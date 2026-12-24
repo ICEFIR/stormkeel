@@ -1,0 +1,471 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_alone"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "north": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_alone",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "true",
+        "east": "false",
+        "south": "false",
+        "west": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_n"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "true",
+        "south": "false",
+        "west": "false",
+        "north": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_n",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "false",
+        "east": "true",
+        "south": "false",
+        "west": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_e"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "false",
+        "south": "true",
+        "west": "false",
+        "north": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_e",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "true",
+        "east": "true",
+        "south": "false",
+        "west": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_ne"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "true",
+        "south": "true",
+        "west": "false",
+        "north": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_ne",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "false",
+        "east": "false",
+        "south": "true",
+        "west": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_s"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "false",
+        "south": "false",
+        "west": "true",
+        "north": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_s",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "true",
+        "east": "false",
+        "south": "true",
+        "west": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_ns"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "true",
+        "south": "false",
+        "west": "true",
+        "north": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_ns",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "false",
+        "east": "true",
+        "south": "true",
+        "west": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_es"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "false",
+        "south": "true",
+        "west": "true",
+        "north": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_es",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "true",
+        "east": "true",
+        "south": "true",
+        "west": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_nes"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "true",
+        "south": "true",
+        "west": "true",
+        "north": "false"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_nes",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_w"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "north": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_w",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "true",
+        "east": "false",
+        "south": "false",
+        "west": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_nw"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "true",
+        "south": "false",
+        "west": "false",
+        "north": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_nw",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "false",
+        "east": "true",
+        "south": "false",
+        "west": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_ew"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "false",
+        "south": "true",
+        "west": "false",
+        "north": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_ew",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "true",
+        "east": "true",
+        "south": "false",
+        "west": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_new"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "true",
+        "south": "true",
+        "west": "false",
+        "north": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_new",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "false",
+        "east": "false",
+        "south": "true",
+        "west": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_sw"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "false",
+        "south": "false",
+        "west": "true",
+        "north": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_sw",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "true",
+        "east": "false",
+        "south": "true",
+        "west": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_nsw"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "true",
+        "south": "false",
+        "west": "true",
+        "north": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_nsw",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "false",
+        "east": "true",
+        "south": "true",
+        "west": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_esw"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "false",
+        "south": "true",
+        "west": "true",
+        "north": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_esw",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "riser": "none|north|east|south|west",
+        "north": "true",
+        "east": "true",
+        "south": "true",
+        "west": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_nesw"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "riser": "none|north|east|south|west",
+        "east": "true",
+        "south": "true",
+        "west": "true",
+        "north": "true"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_nesw",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "riser": "north"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_riser"
+      }
+    },
+    {
+      "when": {
+        "riser": "east"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_riser",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "riser": "south"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_riser",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "riser": "west"
+      },
+      "apply": {
+        "model": "neutron:block/heat_glass_lid_riser",
+        "y": 270
+      }
+    }
+  ]
+}

@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 import gzip
 from itertools import product
+from math import ceil, floor
 import re
 import struct
 from typing import NamedTuple
@@ -20,6 +21,7 @@ from typing import NamedTuple
 import numpy as np
 
 from block_meshes import PIECES, round_body
+import chains
 from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
@@ -57,6 +59,10 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "ladder": (HELD, _FLAT | _DRY),
     "machine_foot": (PARTIAL, _FLAT),
     "fluid": (FLUID, {"level": ("0",)}),
+    "lid": (PARTIAL, {"axis": ("z", "x"), "riser": ("none", *SIDES)} | _ARMS),
+    "riser": (PARTIAL, {"facing": ("north", "east", "south", "west")}),
+    "pipe": (PARTIAL, {"up": _OFF, "down": _OFF, "ring": _OFF, "filled": _OFF}),
+    "deep_lava": (FLUID, {"level": ("0", "1", "6", "8"), "run": tuple(map(str, range(33)))}),   # a source, a gutter, its last block, a fall; the game counts `run` anew
     "still_water": (FLUID, {"axis": ("z", "x"), "look": ("plain", "faint", "glimmer", "bright", "gold")}),   # it would not run out, but a pond without a wall looks like jelly
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
     "line": (HELD, {"down": ("true", "false")} | dict.fromkeys(("up", *SIDES), _OFF) | _DRY),
@@ -86,6 +92,7 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "neutron:gold_trim": {"axis": ("y", "x", "z")},
     "neutron:forge_frame": {"axis": ("z", "x"), "opening": ("up", "down", "left", "right", "up_left", "up_right", "down_left", "down_right"), "plate": ("first", "second")},
     "neutron:heat_glass": {"axis": ("z", "x"), "gleam": ("0", "1", "2", "3")} | dict.fromkeys(("left", "right", "up", "down", "turned"), _OFF),
+    "neutron:heat_glass_floor": {"axis": ("z", "x")} | _ARMS,
     "neutron:holdstone_pillar": {"axis": ("y", "x", "z")},
     "neutron:honeyglass": {"axis": ("y", "x", "z")},
     "neutron:kindled_heat_glass": {"axis": ("z", "x"), "gleam": ("0", "1", "2", "3")} | dict.fromkeys(("left", "right", "up", "down", "turned"), _OFF),
@@ -115,8 +122,10 @@ def family(plain: str) -> str:
         return "fluid"
     if plain not in listed():
         raise KeyError(f"{plain} is not in the material table: enter it in KINDS or LINES of block_grid.py and run `python3 scripts/ship_parts/game_blocks.py`; {ASK}")
-    if plain == "neutron:still_water":
-        return "still_water"
+    if plain.startswith(("neutron:heat_glass_lid", "neutron:heat_glass_riser", "neutron:heat_glass_pipe")):
+        return plain.rpartition("_")[2]
+    if plain in ("neutron:deep_lava", "neutron:still_water"):
+        return plain.removeprefix("neutron:")
     if plain in FURNITURE:
         return "cube" if fills_its_cell(plain) else "thing"
     if plain in _FULL:
@@ -186,6 +195,12 @@ def boxes(state: str) -> list[np.ndarray]:
     turns, arms = SIDES.index(way) if way in SIDES else 0, [(n, s[k]) for n, k in enumerate(SIDES) if s.get(k, "false") not in ("false", "none")]
     if kin == "cube" or "double" in (s.get("type"), s.get("side")):
         out = [(0, flat, flat, flat)]
+    elif kin == "lid":
+        out = [(0, flat, flat, (0, 2))] + ([(SIDES.index(s["riser"]), flat, (14, 16), flat)] if s["riser"] != "none" else [])
+    elif kin == "riser":
+        out = [(turns, flat, (14, 16), flat)]
+    elif kin == "pipe":
+        out = [(n, flat, (15, 16), flat) for n in range(4)]
     elif kin == "machine_foot":
         out = [(0, flat, flat, (0, 4))]
     elif kin == "slab":
@@ -230,7 +245,8 @@ def boxes(state: str) -> list[np.ndarray]:
     elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
         out = [((turns + 2) % 4, flat, (13, 16), flat)]
     elif kin == "chain":
-        thin = (4, 12) if state.startswith("neutron:dark_iron_chain") else (7, 9)
+        wide = chains.WIDTH.get(plain.removeprefix("neutron:"), 3)   # as wide as it is, to the half pixel
+        thin = (8 - wide / 2, 8 + wide / 2)
         out = [(0, *((flat if a == s["axis"] else thin) for a in "xzy"))]
     else:
         out = []
@@ -243,12 +259,12 @@ def boxes(state: str) -> list[np.ndarray]:
 
 @lru_cache(maxsize=None)
 def patch(state: str, axis: int, side: int) -> np.ndarray:
-    """Which of the 16 x 16 pixels on one side of its cell a block fills; nothing for what cannot carry."""
+    """Which of the 16 x 16 pixels on one side of its cell a block fills, also in part; nothing for what cannot carry."""
     out = np.zeros((16, 16), bool)
     for box in boxes(state):
         if box[axis][side] == 16 * side:
             (a, b), (c, d) = np.delete(box, axis, 0)
-            out[a:b, c:d] = True
+            out[floor(a):ceil(b), floor(c):ceil(d)] = True
     return out
 
 
@@ -637,6 +653,8 @@ def check(ship: Placed) -> Report:
         if role(state) == FLUID:
             for axis, way in ((0, -1), (0, 1), (1, -1), (1, 1), (2, -1)):
                 n = everything.get(beside(cell, axis, way))
+                if axis == 2 and n and state.startswith("neutron:deep_lava") and n.startswith("neutron:heat_glass_pipe"):
+                    continue   # a pipe takes the lava that stands on it
                 if n is None or read(n)[0] != read(state)[0] and not patch(n, axis, int(way < 0)).all():
                     spill.append(f"{state} of {owner[cell]} runs out, {spot(cell)}")
                     break

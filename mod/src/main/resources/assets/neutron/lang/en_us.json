@@ -397,5 +397,14 @@
   "block.neutron.gun_coil": "Gun Coil",
   "block.neutron.gun_coil_half": "Gun Coil Half",
   "subtitles.neutron.weapon.great_gun_near": "Great gun fires",
-  "subtitles.neutron.weapon.great_gun_far": "Great gun rolls in the distance"
+  "subtitles.neutron.weapon.great_gun_far": "Great gun rolls in the distance",
+  "block.neutron.heat_glass_floor": "Heat Glass Floor",
+  "block.neutron.deep_lava": "Deep Lava",
+  "item.neutron.deep_lava_bucket": "Deep Lava Bucket",
+  "block.neutron.heat_glass_lid": "Heat Glass Lid",
+  "block.neutron.heat_glass_riser": "Heat Glass Riser",
+  "block.neutron.heat_glass_pipe": "Heat Glass Pipe",
+  "block.neutron.pearl_chain": "Pearl Chain",
+  "block.neutron.crystal_chain": "Crystal Chain",
+  "block.neutron.studded_steel_chain": "Studded Steel Chain"
 }

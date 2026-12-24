@@ -16,10 +16,11 @@ import numpy as np
 
 import joins_table
 from block_meshes import blade_parts
+import chains
 from ship_parts.block_grid import BLADES, FITTED, LINES, ROUNDS, STEP, Blocks, Kind, _outline, reaches
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, Still, adrift, boxes, check, hovering, family, links, read, role, structure, surface, unheld
-from ship_parts.clearance import Matter
+from ship_parts.build_check import CORNERS, FACES, EFFECTS, Body, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, Still, adrift, boxes, check, hovering, family, links, read, role, structure, surface, unheld
+from ship_parts.clearance import Matter, meets
 from ship_parts.koldrun_escort import escort
 from ship_parts.koldrun_parts import Ship
 from ship_parts.motion import Node
@@ -82,6 +83,21 @@ class BuildCheck(unittest.TestCase):
         self.assertIn("1 blocks", check(ship(*gap, ((0, 0, 2), "minecraft:chain[axis=x]"))).faults[WHOLE][0])
         self.assertIn("1 blocks", check(ship(*gap, ((0, 0, 2), LAVA))).faults[WHOLE][0])
         self.assertTrue(check(Placed("nothing")).faults[WHOLE])
+
+    def test_a_part_may_not_even_graze_a_chain(self) -> None:
+        """Half a pixel of a chain with an odd width lies in the outermost strip, on each side and whichever way it runs; a part beside it is free."""
+        for name, wide in chains.WIDTH.items():
+            edge = wide / 2
+            for along, axis in enumerate("xzy"):   # the game's names of a ship's axes
+                body = Body({(0, 0, 0): f"neutron:{name}[axis={axis}]"}, [])
+                for across in {0, 1, 2} - {along}:
+                    for side in (-1, 1):
+                        for over, hits in ((-0.25, True), (0.25, False)):
+                            low, high = np.full(3, 7.5), np.full(3, 8.5)
+                            low[along], high[along] = 4, 5
+                            low[across], high[across] = sorted((8 + side * (edge + over), 8 + side * (edge + 1)))
+                            probe = Matter({(6, 4): (low + CORNERS * (high - low))[None, FACES] / 16})
+                            self.assertEqual(hits, meets(probe, body.blocks(low / 16, high / 16)), (name, axis, across, side, over))
 
     def test_a_chain_ties_its_two_ends_whatever_their_size_and_order(self) -> None:
         for x in range(6):
@@ -520,6 +536,14 @@ class BuildCheck(unittest.TestCase):
         pool = [b for b in tub(IRON) if b[1] != LAVA and b[0] != (-2, 0, 1)] + pond   # a pond of two looks
         self.assertTrue(check(ship(*pool, moving=[])).ok, check(ship(*pool, moving=[])).text())
         self.one(ship(*[b for b in pool if b[0] != (-2, 1, 1)], moving=[]), FLUID)
+
+    def test_only_deep_lava_may_stand_on_a_pipe(self) -> None:
+        ring, pipe = [(0, -1), (0, 1), (-1, 0), (1, 0)], "neutron:heat_glass_pipe[down=false,filled=true,ring=false,up=false]"
+        well = lambda lava: [((x + 1, y, z), IRON) for x, y in ring for z in (1, 2)] + [((1, 0, 1), pipe), ((1, 0, 2), lava)]
+        good = ship(*well("neutron:deep_lava[level=0]"), moving=[])
+        self.assertTrue(check(good).ok, check(good).text())
+        self.one(ship(*well(LAVA), moving=[]), FLUID)
+        self.one(ship(*[b for b in well("neutron:deep_lava[level=0]") if b[0] != (0, 0, 2)], moving=[]), FLUID)
 
     def test_what_no_block_accounts_for_and_the_limit(self) -> None:
         m = BlockMesh()
