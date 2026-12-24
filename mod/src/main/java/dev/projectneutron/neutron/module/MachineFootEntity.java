@@ -2,6 +2,8 @@ package dev.projectneutron.neutron.module;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.compat.Ships;
+import dev.projectneutron.neutron.crane.CraneKind;
+import dev.projectneutron.neutron.crane.CraneWork;
 import dev.projectneutron.neutron.sim.Launch;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
@@ -13,7 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -50,14 +51,14 @@ public final class MachineFootEntity extends BlockEntity {
     private boolean tries;
     /** From the middle of the foot's underside to that of the machine, everything pointing north. */
     private final Vector3f shift = new Vector3f();
-    private final Set<String> loaded = new TreeSet<>(), full = new TreeSet<>();
+    private final Set<String> loaded = new TreeSet<>();
     /**
      * What runs has passed a mark that could not be carried out, because a file was refused just then. Nothing that it still does counts, even if the
-     * file is good again by its next mark: a gun must not get a shell that no rack gave, nor the other way round.
+     * file is good again by its next mark: a gun must not get a shell that no tray gave, nor the other way round.
      */
     private boolean spoiled;
-    /** On a player's side, the sequences that empty the racks that are full. Their things lie there. */
-    private List<String> emptiers = List.of();
+    /** Its crane, if it has one, with all shells of the deck. */
+    private final CraneSeat seat = new CraneSeat();
     /** Shots that wait for the next tick, by the name of their gun. */
     private final Map<String, Launch> shots = new HashMap<>();
 
@@ -81,6 +82,21 @@ public final class MachineFootEntity extends BlockEntity {
         return level == null ? null : Machines.moves(level, machine);
     }
 
+    private @Nullable MachineCrane craneFile() {
+        return level == null ? null : Machines.crane(level, machine);
+    }
+
+    /** Null if this machine has none. For looking only: the server changes it here, and tells everybody. */
+    public @Nullable CraneWork crane() {
+        return level == null ? null : seat.of(craneFile(), run.time(level.getGameTime()), level.isClientSide);
+    }
+
+    /** Whether a joint belongs to the crane, which alone moves it. */
+    private boolean ofCrane(String joint) {
+        MachineCrane file = craneFile();
+        return file != null && file.joints().contains(joint);
+    }
+
     /** Whether the joint that a click sets going is on its way. */
     public boolean runs() {
         return joints().first() != null && joints().goes(joints().first(), run.time(level.getGameTime()));
@@ -93,7 +109,12 @@ public final class MachineFootEntity extends BlockEntity {
 
     /** The value of every joint that leads, whatever moves it. */
     Map<Integer, Double> values(Machine of, double tick) {
-        return run.at(of, moves(), tick);
+        Map<Integer, Double> out = run.at(of, moves(), tick);
+        CraneWork crane = crane();
+        if (crane != null) {
+            out.putAll(MachineMoves.joints(of, craneFile().values(crane.at(run.time(tick)))));
+        }
+        return out;
     }
 
     /** The moment that {@link #placesDrawn} shows; what the machine carries is asked for the same one. */
@@ -120,30 +141,11 @@ public final class MachineFootEntity extends BlockEntity {
         return places;
     }
 
-    /**
-     * What lies in the racks that are full, by the index of the thing. While the sequence runs that empties a rack, that alone says where its things
-     * are: a player hears a little late that the rack is empty.
-     */
-    private Map<Integer, MachineMoves.Hold> lying() {
-        MachineMoves moves = moves();
-        Map<Integer, MachineMoves.Hold> out = new HashMap<>();
-        if (moves != null) {
-            (level.isClientSide ? emptiers : MachineRacks.FILES.of(machine).emptiers(full)).stream().filter(emptier -> !clock().runs(emptier)).forEach(emptier -> MachineRacks.lying(moves, emptier).forEach(load -> out.put(load.thing(), load.holds().getFirst())));
-        }
-        return out;
-    }
-
-    /** What it carries and what lies in its racks at a tick, by the index of the thing: the way from the thing's middle to the corner of this block. `places` are those of the same tick. */
+    /** What it carries at a tick, by the index of the thing: the way from the thing's middle to the corner of this block. `places` are those of the same tick. */
     public Map<Integer, Matrix4f> thingsAt(Matrix4f[] places, double tick) {
         Map<Integer, Matrix4f> out = new HashMap<>();
-        Map<Integer, MachineMoves.Hold> held = new HashMap<>(run.carries(moves(), tick));
-        lying().forEach((thing, hold) -> {
-            if (held.values().stream().noneMatch(other -> MachineRacks.same(other, hold))) {     // what has just been set down there is still drawn by its sequence
-                held.putIfAbsent(thing, hold);
-            }
-        });
         Machine of = Machines.get(level, machine);
-        held.forEach((thing, hold) -> {
+        run.carries(moves(), tick).forEach((thing, hold) -> {
             if (of != null && shows(of, hold.by())) {
                 out.put(thing, new Matrix4f(places[hold.by()]).mul(hold.way()));
             }
@@ -151,10 +153,73 @@ public final class MachineFootEntity extends BlockEntity {
         return out;
     }
 
+    /** A shell of the crane as one sees it. @param thing the index of the thing it looks like, `place`: as in {@link #thingsAt}, `next`: whether the crane is on its way to fetch it */
+    public record Shown(int id, int thing, Matrix4f place, boolean next) {}
+
+    /** Every shell that lies on deck, hangs in the crane or waits in a tray. */
+    public List<Shown> shellsAt(Machine of, Matrix4f[] places, double tick) {
+        CraneWork crane = crane();
+        if (crane == null) {
+            return List.of();
+        }
+        MachineCrane file = craneFile();
+        Matrix4f frame = frame(of);
+        Set<Integer> next = crane.wanted(run.time(tick));
+        return crane.seen(run.time(tick)).stream().filter(one -> {
+            int part = one.grab() >= 0 ? of.part(file.grabs().get(one.grab()).lift().joint()) : one.tray() >= 0 ? file.tray() : 0;
+            return shows(of, part);
+        }).map(one -> {
+            Matrix4f place;
+            if (one.grab() >= 0) {
+                place = new Matrix4f(places[of.part(file.grabs().get(one.grab()).lift().joint())]).translate(file.hangs().get(one.grab()));
+            } else if (one.tray() >= 0) {
+                CraneKind kind = file.kind();
+                place = new Matrix4f(places[file.tray()]).translate(file.inMachine(kind.x(), kind.trays().get(one.tray()), kind.tray()).sub(of.parts().get(file.tray()).hinge()));
+            } else {
+                place = new Matrix4f(frame).translate(file.inMachine(one.shell().x(), one.shell().y(), one.shell().z()));
+            }
+            return new Shown(one.shell().id(), file.thing(), place, next.contains(one.shell().id()));
+        }).toList();
+    }
+
+    /** Server only: lays a new shell on deck, on whatever stands there. Returns its number; 0 if there is no room, or the crane is just taking hold of another one. */
+    public int lay(String kind, double x, double y) {
+        CraneWork crane = crane();
+        Machine of = Machines.get(level, machine);
+        if (crane == null || of == null || !crane.cut(run.time(level.getGameTime()))) {
+            return 0;
+        }
+        CraneKind is = craneFile().kind();
+        double under = new CraneSeat.Sight(this, of, craneFile()).field().top(x - is.shellLong(), x + is.shellLong(), y - is.shellRound(), y + is.shellRound());
+        int id = crane.put(kind, x, y, under + is.lies());
+        seat.stirred();
+        tell(true);
+        return id;
+    }
+
+    /** Server only: puts a new shell into the store of the crane. Returns its number; 0 if there is no store or no room in it. */
+    public int stock(String kind) {
+        CraneWork crane = crane();
+        int id = crane == null ? 0 : crane.stock(kind);
+        seat.stirred();
+        tell(id > 0);
+        return id;
+    }
+
+    /** Server only: what the lever of the crane says, see {@link CraneLeverBlock}. */
+    public boolean order(CraneWork.Order order) {
+        CraneWork crane = crane();
+        if (crane == null) {
+            return false;
+        }
+        seat.stirred();
+        return tell(crane.order(order));
+    }
+
     /** Server only: sets the first joint going, or stops it. Not while a sequence holds it. */
     public void run(boolean on) {
         String first = joints().first();
-        if (first != null && run.free(moves(), first)) {
+        if (first != null && run.free(moves(), first) && !ofCrane(first)) {
             long now = run.time(level.getGameTime());
             tell(on ? joints().again(first, now) : joints().stop(first, now));
         }
@@ -163,7 +228,7 @@ public final class MachineFootEntity extends BlockEntity {
     /** Server only: one joint goes there so fast. False if this machine has no such joint, or another one or a sequence drives it. */
     public boolean send(Machine of, String joint, double goal, double pace) {
         int part = of.part(joint);
-        if (part < 0 || !Joints.leads(of, part) || !run.free(moves(), joint)) {
+        if (part < 0 || !Joints.leads(of, part) || !run.free(moves(), joint) || ofCrane(joint) || crane() != null && craneFile().needs().containsKey(joint) && crane().inTrays(run.time(level.getGameTime()))) {
             return false;
         }
         Machine.Part p = of.parts().get(part);
@@ -183,7 +248,7 @@ public final class MachineFootEntity extends BlockEntity {
     /** Server only: if it waits, it goes on as far as this tick, to see whether there is room by now. {@link #waits} must follow. */
     void tryOn(long tick) {
         tries = run.waiting();
-        run.goOn(tick - 1);
+        seat.shift(run.goOn(tick - 1));
     }
 
     /** Whether it has waited long enough for somebody without room to look for a place where to put them. */
@@ -206,7 +271,7 @@ public final class MachineFootEntity extends BlockEntity {
 
     /** Whether the world has to hear once more where it is, see {@link MachineFeet}. */
     boolean moved() {
-        return run.moved();
+        return run.moved() || crane() != null && crane().busy();
     }
 
     /**
@@ -217,7 +282,7 @@ public final class MachineFootEntity extends BlockEntity {
         return !waiting() && run.free(moves(), joint) && MachineManners.mayKick(body, joint, goal);
     }
 
-    /** Server only: runs a sequence of the machine's file, or the first way to do what an order asks, see {@link MachineOrders}. {@link #hinders} says what may keep it from that. */
+    /** Server only: runs a sequence of the machine's file, see {@link #hinders} for what may keep it from that. */
     public boolean start(String sequence) {
         return start(sequence, null);
     }
@@ -225,31 +290,24 @@ public final class MachineFootEntity extends BlockEntity {
     /** @param who called for it. If a gun goes off in it, that was their shot. */
     public boolean start(String sequence, @Nullable Entity who) {
         MachineMoves moves = moves();
-        String way = MachineOrders.FILES.of(machine).ways(sequence).stream().filter(s -> why(s) == null).findFirst().orElse(null);
-        if (way != null && clock().idle()) {
+        boolean may = hinders(sequence) == null;
+        if (may && clock().idle()) {
             spoiled = false;
         }
-        return way != null && tell(run.start(moves, way, who == null ? null : who.getUUID(), level.getGameTime()));
+        return may && tell(run.start(moves, sequence, who == null ? null : who.getUUID(), level.getGameTime()));
     }
 
-    /** Server only: why this sequence cannot start now, or no way to do what an order asks, for a log or a player; null if it can. */
+    /** Server only: why this sequence cannot start now, for a log or a player; null if it can. */
     public @Nullable String hinders(String sequence) {
-        List<String> ways = MachineOrders.FILES.of(machine).ways(sequence);
-        if (ways.size() == 1) {
-            return why(ways.getFirst());
-        }
-        return ways.stream().anyMatch(way -> why(way) == null) ? null : ways.stream().map(way -> way + ": " + why(way)).collect(Collectors.joining("; "));
-    }
-
-    private @Nullable String why(String sequence) {
         MachineMoves moves = moves();
         if (moves == null) {
             return "this machine does nothing by itself";
         }
-        for (ServerFiles<?> files : List.of(MachineGuns.FILES, MachineRacks.FILES, MachineOrders.FILES)) {
-            if (files.refuses(machine)) {
-                return "its file in " + files.folder() + " cannot be used";
-            }
+        if (MachineGuns.FILES.refuses(machine)) {
+            return "its file in " + MachineGuns.FILES.folder() + " cannot be used";
+        }
+        if (Machines.refusesCrane(machine)) {
+            return "its file in machine_cranes cannot be used";
         }
         MachineGuns guns = MachineGuns.FILES.of(machine);
         MachineMoves.Sequence asked = moves.sequences().get(sequence);
@@ -258,9 +316,22 @@ public final class MachineFootEntity extends BlockEntity {
             why = guns.hinders(asked, loaded);
         }
         if (why == null) {
-            why = MachineRacks.FILES.of(machine).hinders(asked, full);
+            why = craneHinders(asked);
         }
         return why != null || !guns.fires(asked) || aground() ? why : "guns do not fire aboard a flying ship yet";
+    }
+
+    /** The guns want full trays, and nothing of theirs moves while a grab is in one. */
+    private @Nullable String craneHinders(@Nullable MachineMoves.Sequence asked) {
+        CraneWork crane = asked == null ? null : crane();
+        if (crane == null) {
+            return null;
+        }
+        MachineCrane file = craneFile();
+        if (asked.name().equals(file.run()) && crane.trays().size() < file.kind().trays().size()) {
+            return "a tray is empty";
+        }
+        return asked.moves().keySet().stream().anyMatch(file.needs()::containsKey) && crane.inTrays(run.time(level.getGameTime())) ? "the crane is at the trays" : null;
     }
 
     /** Whether this very foot stands in the world and not aboard a ship, whose blocks lie elsewhere than one sees them. Rounds start on the ground only, so far. */
@@ -272,11 +343,6 @@ public final class MachineFootEntity extends BlockEntity {
     /** The names of the guns that have a shell in them. */
     public Set<String> loaded() {
         return Collections.unmodifiableSet(loaded);
-    }
-
-    /** Server only: the names of the racks that are full. */
-    public Set<String> full() {
-        return Collections.unmodifiableSet(full);
     }
 
     /** Server only: 1 forward, 0 stops, -1 back. */
@@ -297,11 +363,16 @@ public final class MachineFootEntity extends BlockEntity {
         return moves != null && tell(run.leave(moves, level.getGameTime()));
     }
 
-    /** Every tick of the server. A mark that fires may load a gun or let it off, or fill or empty a rack, see {@link MachineGuns} and {@link MachineRacks}. */
+    /** Every tick of the server. A mark that fires may load a gun or let it off, see {@link MachineGuns}, or empty the trays of the crane. */
     List<MachineClock.Fired> tick() {
         long now = level.getGameTime();
         String loop = MachineDrive.FILES.of(machine).loop();
         tell(run.follow(moves(), loop, loop == null ? 0 : Drives.pace((ServerLevel) level, this), now));
+        MachineCrane file = craneFile();
+        Machine of = Machines.get(level, machine);
+        if (file != null && of != null && !run.waiting()) {
+            tell(seat.tick(this, of, file, run.time(now), run.rests(moves(), file.needs(), now)));
+        }
         MachineRun.Ticked ticked = run.tick(moves(), now);
         tell(ticked.told());
         if (!ticked.fires().isEmpty()) {
@@ -314,13 +385,19 @@ public final class MachineFootEntity extends BlockEntity {
     private void passed(MachineClock.Fired fired) {
         Machine of = Machines.get(level, machine);
         String mark = fired.mark().name();
-        if (MachineGuns.FILES.refuses(machine) || MachineRacks.FILES.refuses(machine)) {
+        if (MachineGuns.FILES.refuses(machine) || Machines.refusesCrane(machine)) {
             spoiled = true;
         }
         if (spoiled) {
             return;
         }
-        tell(MachineRacks.FILES.of(machine).passed(mark, full));
+        CraneWork crane = crane();
+        if (crane != null && craneFile().mark().equals(mark)) {
+            for (int tray = 0; tray < craneFile().kind().trays().size(); tray++) {
+                tell(crane.feed(tray) != null);
+            }
+            seat.stirred();
+        }
         for (MachineGuns.Gun gun : of == null ? List.<MachineGuns.Gun>of() : MachineGuns.FILES.of(machine).guns()) {
             boolean loads = gun.loaded().equals(mark) && loaded.add(gun.name()), fires = gun.fired().equals(mark) && loaded.contains(gun.name()) && !shots.containsKey(gun.name());
             if (!loads && !fires) {
@@ -388,7 +465,7 @@ public final class MachineFootEntity extends BlockEntity {
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         write(tag, run.save(moves(), level == null ? 0 : level.getGameTime()));
-        names(tag, "full", full);
+        tag.put("crane", seat.save(level == null ? 0 : run.time(level.getGameTime())));
         if (spoiled) {
             tag.putBoolean("spoiled", true);
         }
@@ -423,10 +500,8 @@ public final class MachineFootEntity extends BlockEntity {
         run.load(tag);
         loaded.clear();
         loaded.addAll(names(tag, "loaded"));
-        full.clear();
-        full.addAll(names(tag, "full"));
+        seat.read(tag.getCompound("crane"));
         spoiled = tag.getBoolean("spoiled");
-        emptiers = names(tag, "emptiers");
         if (level != null) {
             run.wake(level.getGameTime());   // written into one that stands already
         }
@@ -459,7 +534,10 @@ public final class MachineFootEntity extends BlockEntity {
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
         write(tag, run.tell(moves(), level == null ? 0 : level.getGameTime()));
-        names(tag, "emptiers", MachineRacks.FILES.of(machine).emptiers(full));
+        CraneWork crane = crane();
+        if (crane != null) {
+            tag.put("crane", crane.tell());
+        }
         return tag;
     }
 
