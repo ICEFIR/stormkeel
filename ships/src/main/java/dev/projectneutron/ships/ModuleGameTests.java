@@ -1,5 +1,6 @@
 package dev.projectneutron.ships;
 
+import dev.projectneutron.neutron.gametest.Awake;
 import dev.projectneutron.ships.NeutronShips;
 import java.util.List;
 import net.minecraft.gametest.framework.GameTest;
@@ -22,6 +23,13 @@ public final class ModuleGameTests {
         for (String unwanted : List.of("sable", "neutron")) {
             helper.assertFalse(ModList.get().isLoaded(unwanted), unwanted + " must not be here");
         }
+        helper.succeed();
+    }
+
+    /** Where a test happens to stand must not decide what it finds. */
+    @GameTest(template = "empty", batch = "land_around")
+    public static void theLandRoundEveryTestRuns(GameTestHelper helper) {
+        Awake.mustRunAround(helper);
         helper.succeed();
     }
 }

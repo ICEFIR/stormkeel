@@ -573,7 +573,6 @@ public final class ShipGroundGameTests {
         ServerShip ship = ships.create(Level.END, new Vec3(3000, 200, 3000), SIZE);
         fill(ship, BlockPos.ZERO, new BlockPos(7, 3, 7), Blocks.STONE);
         helper.startSequence()
-            .thenIdle(40) // Another test counts the ships of this dimension at its beginning.
             .thenExecute(() -> launch(helper, ship, Course.fly(Vec3.ZERO, new Quaterniond())))
             .thenIdle(2)
             .thenExecute(() -> {

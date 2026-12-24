@@ -9,32 +9,64 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.fml.util.ObfuscationReflectionHelper;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 /**
- * Land that runs. In a chunk that does not tick nothing falls, flies, flows or is counted, and the game waits for the few chunks of a
- * test's own room only. Whatever moves further out needs {@link #land} first.
+ * Land that runs. In a chunk that does not tick nothing falls, flies, flows or is counted, much is not found and a ship is put away. All land within
+ * {@link #AROUND} blocks of a test's room runs from its start to its end. Whatever goes further out needs {@link #land} first, and a test that needs
+ * sleeping land goes far away.
  */
 public final class Awake {
     private static final long PATIENCE = TimeUnit.SECONDS.toNanos(30);
     private static final TicketType<Long> TICKET = TicketType.create("neutron_game_test", Long::compare);
     private static final int TICKS = 2;   // the distance at which everything in the chunk itself ticks
 
+    /** So many blocks round the room of every test run by themselves. */
+    public static final int AROUND = 64;
+
     private static long tickets;
+    /** What is held now, by ticket, and how to let go of it. */
+    private static final Map<Long, Runnable> HELD = new HashMap<>();
 
     private Awake() {}
 
     /** Holds every chunk between two corners until the test ends, and returns when all of them run. No two tests share a hold. */
     public static void land(GameTestHelper helper, BlockPos from, BlockPos to) {
-        ServerLevel level = helper.getLevel();
+        until(helper, helper.getLevel(), held(helper.testInfo, from, to));
+    }
+
+    private static List<ChunkPos> held(GameTestInfo test, BlockPos from, BlockPos to) {
+        ServerLevel level = test.getLevel();
         List<ChunkPos> chunks = ChunkPos.rangeClosed(new ChunkPos(from), new ChunkPos(to)).toList();
         long ticket = tickets++;
         chunks.forEach(chunk -> level.getChunkSource().addRegionTicket(TICKET, chunk, TICKS, ticket, true));
-        whenOver(helper, () -> chunks.forEach(chunk -> level.getChunkSource().removeRegionTicket(TICKET, chunk, TICKS, ticket, true)));
-        until(helper, level, chunks);
+        HELD.put(ticket, () -> chunks.forEach(chunk -> level.getChunkSource().removeRegionTicket(TICKET, chunk, TICKS, ticket, true)));
+        whenOver(test, () -> {
+            if (HELD.remove(ticket) instanceof Runnable release) {
+                release.run();
+            }
+        });
+        return chunks;
+    }
+
+    /** All tests have been stopped, and none of them will say so. */
+    public static void letGo() {
+        HELD.values().forEach(Runnable::run);
+        HELD.clear();
+    }
+
+    /** For every test as its room is made. @return whether all land around it runs by now */
+    public static BooleanSupplier around(GameTestInfo test) {
+        AABB land = landOf(test);
+        List<ChunkPos> chunks = held(test, BlockPos.containing(land.getMinPosition()), BlockPos.containing(land.getMaxPosition()));
+        return () -> chunks.stream().allMatch(chunk -> runs(test.getLevel(), chunk));
     }
 
     public static void land(GameTestHelper helper, BlockPos around, int reach) {
@@ -58,6 +90,17 @@ public final class Awake {
         }
     }
 
+    private static AABB landOf(GameTestInfo test) {
+        return test.getStructureBounds().inflate(AROUND, 0, AROUND);
+    }
+
+    /** The first thing in a test of each mod: all that {@link #around} promises runs, though nobody asked for it. */
+    public static void mustRunAround(GameTestHelper helper) {
+        AABB land = landOf(helper.testInfo);
+        List<ChunkPos> asleep = ChunkPos.rangeClosed(new ChunkPos(BlockPos.containing(land.getMinPosition())), new ChunkPos(BlockPos.containing(land.getMaxPosition()))).filter(chunk -> !runs(helper.getLevel(), chunk)).toList();
+        helper.assertTrue(asleep.isEmpty(), "land beside a test does not run: " + asleep);
+    }
+
     public static boolean runs(ServerLevel level, ChunkPos chunk) {
         return level.isPositionEntityTicking(chunk.getWorldPosition()) && level.areEntitiesLoaded(chunk.toLong());
     }
@@ -69,7 +112,11 @@ public final class Awake {
 
     /** Once a test has ended, well or not. */
     public static void whenOver(GameTestHelper helper, Runnable then) {
-        helper.testInfo.addListener(new GameTestListener() {
+        whenOver(helper.testInfo, then);
+    }
+
+    private static void whenOver(GameTestInfo test, Runnable then) {
+        test.addListener(new GameTestListener() {
             @Override
             public void testStructureLoaded(GameTestInfo test) {}
 

@@ -70,6 +70,13 @@ public final class NeutronGameTests {
         helper.succeed();
     }
 
+    /** Where a test happens to stand must not decide what it finds. */
+    @GameTest(template = "empty", batch = "land_around")
+    public static void theLandRoundEveryTestRuns(GameTestHelper helper) {
+        Awake.mustRunAround(helper);
+        helper.succeed();
+    }
+
     @GameTest(template = "empty")
     public static void rustSimLiveAndAllBlocksPlaceable(GameTestHelper helper) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
