@@ -298,6 +298,10 @@ final class FlightSystem {
         return !breaking.isEmpty();
     }
 
+    int stillToBreak() {
+        return breaking.awaited();
+    }
+
     FlightWork lastWork() {
         return work;
     }

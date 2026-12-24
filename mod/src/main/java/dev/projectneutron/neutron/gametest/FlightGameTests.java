@@ -334,10 +334,16 @@ public final class FlightGameTests {
             stands -> NeoForge.EVENT_BUS.addListener(swap), // just when it is asked, down to the last block
             stands -> wall.stream().map(ChunkPos::new).distinct().forEach(chunk -> NeutronSimManager.getInstance().onChunkUnload(new ChunkEvent.Unload(level.getChunk(chunk.x, chunk.z))))
         );
+        ModuleGameTests.whenOver(helper, () -> { // also if it fails: nobody else's blocks may be protected, and no wall may stand beside the next test
+            NeoForge.EVENT_BUS.unregister(protection);
+            NeoForge.EVENT_BUS.unregister(swap);
+            wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+        });
         GameTestSequence steps = ticking(helper, muzzle);
         for (int i = 0; i < changes.size(); i++) {
             int change = i;
             List<BlockPos> stands = new ArrayList<>();
+            int[] waits = new int[1];
             steps.thenExecute(() -> {
                 wall.clear();
                 wall.addAll(glassBefore(level, muzzle));
@@ -345,6 +351,7 @@ public final class FlightGameTests {
             }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> {
                 helper.assertTrue(inTheAir() == 0 && NeutronSimManager.getInstance().isBreakingBlocks(), "its hole must grow");
             }).thenExecute(() -> {
+                waits[0] = NeutronSimManager.getInstance().blocksStillToBreak(); // how many hangs on the place: the edge of a hole is rough
                 changes.get(change).accept(stands);
                 wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).forEach(stands::add);
             }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
@@ -352,7 +359,7 @@ public final class FlightGameTests {
                 NeoForge.EVENT_BUS.unregister(swap);
                 int later = gone(level, stands);
                 wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
-                helper.assertTrue(change == 0 ? later > 50 : later == 0, "change " + change + ": " + later + " blocks went after it");
+                helper.assertTrue(waits[0] > 0 && later == (change == 0 ? waits[0] : 0), "change " + change + ": " + later + " blocks went after it, of " + waits[0] + " that waited");
             });
         }
         steps.thenSucceed();
