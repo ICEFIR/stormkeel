@@ -265,6 +265,9 @@ pub struct GunSpec {
     pub lowest_deg: f32,
     pub highest_deg: f32,
     pub reload_seconds: f32,
+    /// How wide the hole is that a round drills, and the ball that it tears where it gets stuck.
+    pub bore_blocks: f32,
+    pub blast_blocks: f32,
 }
 
 impl GunSpec {
@@ -650,7 +653,9 @@ impl BalanceConfig {
             for (name, v) in [("muzzle_speed", gun.muzzle_speed), ("penetration", gun.penetration), ("damage", gun.damage), ("shell_hull", gun.shell_hull)] {
                 check_f32(&format!("gun {} {name}", gun.key), v, 1.0, 100_000.0)?;
             }
-            let turns = [("turn_deg_per_s", gun.turn_deg_per_s, 0.1, 3600.0), ("traverse_deg", gun.traverse_deg, 0.0, 180.0), ("reload_seconds", gun.reload_seconds, 0.0, 600.0)];
+            let turns = [("turn_deg_per_s", gun.turn_deg_per_s, 0.1, 3600.0), ("traverse_deg", gun.traverse_deg, 0.0, 180.0), ("reload_seconds", gun.reload_seconds, 0.0, 600.0),
+                // The game looks at every block in the cube around such a ball.
+                ("bore_blocks", gun.bore_blocks, 1.0, 9.0), ("blast_blocks", gun.blast_blocks, 0.0, 15.0)];
             for (name, v, least, most) in turns.into_iter().chain([("lowest_deg", gun.lowest_deg, -90.0, 90.0), ("highest_deg", gun.highest_deg, gun.lowest_deg, 90.0)]) {
                 check_f32(&format!("gun {} {name}", gun.key), v, least, most)?;
             }

@@ -9,15 +9,21 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -36,6 +42,7 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * The game's side of rounds in the air. Rust flies them and decides what they do ({@code flights.rs}); here somebody looks
@@ -68,6 +75,17 @@ final class FlightSystem {
     private static final int MOST_WAITING = NeutronFlightsPayload.MOST;
     /** So many launches always find room. */
     private static final int KEPT_FOR_LAUNCHES = 64 * FlightCommands.FOR_LAUNCH;
+    /**
+     * Blocks that go in one tick, for all rounds together. What is more waits for the next, so a salvo never stops the game.
+     */
+    static final int MOST_BROKEN = 400;
+    /** When so many blocks wait to go, which takes ten ticks, new holes find no room and rounds get stuck. */
+    static final int MOST_AWAITED = 10 * MOST_BROKEN;
+    /** So many places all holes of one tick together look at: the balls of more than fifty great guns. */
+    private static final int MOST_TRIED = 40_000;
+    /** A hole gets so many blocks larger in a tick: one of seven blocks width is there after three or four. */
+    private static final int HOLE_GROWS = 40;
+    private static final int TOLD_ONE_IN = 8;
     /** A round is thick: it still hits a body so far beside its way. */
     private static final double BODY_MARGIN = 0.1;
 
@@ -88,6 +106,9 @@ final class FlightSystem {
         final boolean missile;
         final int gun;
         final int targetId;
+        final GunHoles holes;
+        /** Where it went through a block last. */
+        @Nullable Vec3 lastBroken;
         int generation;
         boolean burns;
         int ticksSinceTold;
@@ -99,6 +120,8 @@ final class FlightSystem {
         /** Its last way: where it began and led to. */
         Vec3 from = Vec3.ZERO;
         Vec3 to = Vec3.ZERO;
+        /** The blocks on it that it may break. */
+        final Map<BlockPos, Asked> mayBreak = new HashMap<>(2);
         /** The blocks that Rust was told of on it. */
         List<Contact> contacts = List.of();
 
@@ -111,6 +134,7 @@ final class FlightSystem {
             this.missile = false;
             this.gun = launch.gun();
             this.targetId = 0;
+            this.holes = GunHoles.of(launch.gun());
         }
 
         Round(MissileLaunch launch, int space, int targetId) {
@@ -122,6 +146,7 @@ final class FlightSystem {
             this.missile = true;
             this.gun = 0;
             this.targetId = targetId;
+            this.holes = new GunHoles(1.0, 0.0);
         }
     }
 
@@ -146,8 +171,36 @@ final class FlightSystem {
     /** Launches come first: a gun that is hit in the same tick must not have its round any more. */
     private final List<Runnable> answered = new ArrayList<>();
     private final List<Runnable> decided = new ArrayList<>();
-    /** The blocks that may be broken in this tick, and what they were when that was asked. */
-    private final Map<ServerLevel, Map<BlockPos, BlockState>> allowed = new HashMap<>();
+    private record Place(ServerLevel level, BlockPos block) {}
+
+    /**
+     * A block that a hit breaks. All is decided at the hit: what stands there, whether somebody may break it, and whether a
+     * shield is between. Most go at once. For one that has to wait, the same must still be true when its turn comes.
+     *
+     * @param was    what stood there. Its state may change, as that of a pane does when the one beside it goes
+     * @param told   whether it is heard and seen to break
+     * @param hit    where the round was
+     * @param inside the shields that stood round it there, by number
+     * @param tick   when it was decided
+     */
+    private record Break(Place at, Block was, boolean told, @Nullable Entity shooter, Vec3 hit, IntSet inside, long tick) {}
+
+    private final BreakQueue<Place, Break> breaking = new BreakQueue<>(MOST_AWAITED);
+    /** Places looked at for the holes of this tick. */
+    private int tried;
+    /** A block on the way of a round, from before somebody is asked whether it may be broken until it is decided whether it goes. */
+    private static final class Asked {
+        final BlockState was;
+        /** Another block has come there since, or its chunk has gone. */
+        boolean changed;
+
+        Asked(BlockState was) {
+            this.was = was;
+        }
+    }
+
+    /** Those of this tick. Rounds that meet the same block share it. */
+    private final Map<Place, Asked> asked = new HashMap<>();
     /** Those of them that Rust has broken by now. */
     private final Map<ServerLevel, Set<BlockPos>> broken = new HashMap<>();
     /** What players in each dimension have to know of this tick. */
@@ -165,6 +218,7 @@ final class FlightSystem {
     private FlightWork work = new FlightWork(0, 0, 0, 0);
     private int waysSearched;
     private int blocksWalked;
+    private long ticks;
     private long workNanos;
     private long lastWorkNanos;
 
@@ -182,7 +236,8 @@ final class FlightSystem {
         ways.clear();
         answered.clear();
         decided.clear();
-        allowed.clear();
+        breaking.clear();
+        asked.clear();
         broken.clear();
         news.clear();
     }
@@ -211,6 +266,10 @@ final class FlightSystem {
         return flying.size();
     }
 
+    boolean isBreaking() {
+        return !breaking.isEmpty();
+    }
+
     FlightWork lastWork() {
         return work;
     }
@@ -225,7 +284,6 @@ final class FlightSystem {
     /** @param runs false while the game is frozen; then every round stands still, and nothing is launched */
     void queue(NativeSimBridge bridge, boolean runs) {
         long start = System.nanoTime();
-        allowed.clear();
         broken.clear();
         waysSearched = 0;
         blocksWalked = 0;
@@ -318,6 +376,7 @@ final class FlightSystem {
     private void find(Round round, Way way) {
         finds.clear();
         shields.clear();
+        round.mayBreak.clear();
         seenTo = 1.0;
         ServerLevel level = round.level;
         LoadedTerrain terrain = new LoadedTerrain(level);
@@ -348,11 +407,16 @@ final class FlightSystem {
 
     private boolean findBlock(Round round, LoadedTerrain terrain, BlockPos block, BlockState state, BlockHitResult hit, double share) {
         ServerLevel level = round.level;
+        if (breaking.hasPassed(new Place(level, block))) {
+            return true; // another one has been here
+        }
         boolean own = round.own.test(block);
         Armour armour = Armour.of(state, terrain, block);
         if (!own && armour.isBreakable()) {
-            if (BreakPermission.given(level, block, state, round.shooter)) {
-                allowed.computeIfAbsent(level, l -> new HashMap<>()).put(block, state);
+            // Noted before somebody is asked, as they may change it just then.
+            Asked at = asked.computeIfAbsent(new Place(level, block), p -> new Asked(state));
+            if (!breaking.isFull() && BreakPermission.given(level, block, state, round.shooter) && !at.changed) {
+                round.mayBreak.put(block, at);
             } else {
                 armour = Armour.NEVER;
             }
@@ -465,7 +529,16 @@ final class FlightSystem {
                     tellHit(round, NeutronFlightsPayload.BROKE, Contact.with(round.contacts, block), round.to.subtract(round.from));
                     broken.computeIfAbsent(round.level, l -> new HashSet<>()).add(block);
                     round.news = NeutronFlightsPayload.FLIES_ON; // where the block stood, players let it wait
-                    decided.add(() -> breakBlock(round.level, round.shooter, block));
+                    Asked at = round.mayBreak.get(block);
+                    if (at != null) {
+                        Vec3 way = round.to.subtract(round.from);
+                        Vec3 on = middleOn(block, round.from, way);
+                        round.lastBroken = on;
+                        decided.add(() -> pass(round, block, at));
+                        if (round.holes.bore() > 1.0) {
+                            decided.add(() -> tear(round, on, round.holes.bore(), () -> GunHoles.beside(block, on, way, round.holes.bore())));
+                        }
+                    }
                 }
             }
             case NativeSimBridge.EVT_BODY_HIT -> {
@@ -488,7 +561,16 @@ final class FlightSystem {
                     flying.remove(event.tagOrBloc());
                     targets.release(round.targetId);
                     if (slot == NeutronFlightsPayload.STOPPED) {
-                        tellHit(round, NeutronFlightsPayload.STUCK, contactAt(round, event), round.to.subtract(round.from));
+                        Contact stuck = contactAt(round, event);
+                        tellHit(round, NeutronFlightsPayload.STUCK, stuck, round.to.subtract(round.from));
+                        // One that has nothing left after its last block bursts there, though its way goes on a little.
+                        Vec3 middle = stuck != null ? round.from.lerp(round.to, stuck.share()) : round.lastBroken;
+                        if (middle != null && round.holes.blast() > 0.0) {
+                            decided.add(() -> {
+                                tear(round, middle, round.holes.blast(), () -> GunHoles.ball(middle, round.holes.blast()));
+                                showBlast(round.level, middle, round.holes.blast());
+                            });
+                        }
                     }
                     // In this event the lower half is not the slot but the reason.
                     newsOf(round).ends().add(new NeutronFlightsPayload.End(
@@ -498,6 +580,117 @@ final class FlightSystem {
             }
             default -> { }
         }
+    }
+
+    /** The place on its way that is nearest to the middle of a block. */
+    private static Vec3 middleOn(BlockPos block, Vec3 from, Vec3 way) {
+        return from.add(way.scale(Vec3.atCenterOf(block).subtract(from).dot(way) / way.lengthSqr()));
+    }
+
+    /** A block that a round went through. Rust has said that no shield was between, and somebody that it may be broken. */
+    private void pass(Round round, BlockPos block, Asked asked) {
+        if (!asked.changed && round.level.isLoaded(block)) {
+            Place at = new Place(round.level, block);
+            Vec3 hit = Vec3.atCenterOf(block);
+            breaking.addPassed(at, new Break(at, asked.was.getBlock(), true, round.shooter, hit, shieldsRound(round.level, hit), ticks));
+        }
+    }
+
+    /**
+     * Decides what else goes, the nearest first, as far as there is room. Only one block in some is heard and seen to break:
+     * a hundred at once are one bang.
+     *
+     * @param hit where the round was
+     */
+    private void tear(Round round, Vec3 hit, double width, Supplier<List<GunHoles.Around>> blocks) {
+        tried += GunHoles.looksAt(width);
+        if (breaking.isFull() || tried > MOST_TRIED) {
+            return;
+        }
+        ServerLevel level = round.level;
+        IntSet inside = shieldsRound(level, hit);
+        BreakQueue.Hole<Place, Break> hole = breaking.open(HOLE_GROWS);
+        int told = 0;
+        for (GunHoles.Around around : blocks.get()) {
+            BlockPos block = around.block();
+            BlockState state = level.isLoaded(block) ? level.getBlockState(block) : Blocks.AIR.defaultBlockState();
+            if (state.isAir() || state.getBlock() instanceof LiquidBlock) {
+                continue;
+            }
+            Armour armour = Armour.of(state, level, block);
+            if (!armour.isBreakable() || !around.goes(armour.material()) || manager.isSheltered(level, hit, Vec3.atCenterOf(block), inside)) {
+                continue;
+            }
+            Place at = new Place(level, block);
+            Break job = new Break(at, state.getBlock(), told % TOLD_ONE_IN == 0, round.shooter, hit, inside, ticks);
+            // It waits already while somebody is asked, so it is noticed if they change it.
+            if (breaking.add(hole, at, job)) {
+                if (BreakPermission.given(level, block, state, round.shooter)) {
+                    told++;
+                } else {
+                    breaking.callOff(at);
+                }
+            } else if (breaking.isFull()) {
+                return;
+            }
+        }
+    }
+
+    private void carryOut(Break job) {
+        ServerLevel level = job.at.level;
+        BlockPos block = job.at.block;
+        if (!level.isLoaded(block)) {
+            return;
+        }
+        if (job.tick != ticks) {
+            BlockState state = level.getBlockState(block);
+            if (manager.isSheltered(level, job.hit, Vec3.atCenterOf(block), job.inside) || !BreakPermission.given(level, block, state, job.shooter)) {
+                return;
+            }
+        }
+        if (!breaking.awaits(job.at, job) || !level.getBlockState(block).is(job.was)) {
+            return; // it has changed, maybe only just now by somebody who was asked
+        }
+        if (job.told) {
+            level.destroyBlock(block, false, job.shooter);
+        } else {
+            level.setBlockAndUpdate(block, level.getFluidState(block).createLegacyBlock());
+        }
+    }
+
+    private IntSet shieldsRound(ServerLevel level, Vec3 at) {
+        IntSet all = new IntOpenHashSet(2);
+        manager.shieldsRound(level, at, all::add);
+        return all;
+    }
+
+    /** Another block stands there now. */
+    void replaced(ServerLevel level, BlockPos block) {
+        if (breaking.awaitsAny() || !asked.isEmpty()) {
+            Place at = new Place(level, block);
+            breaking.callOff(at);
+            if (asked.remove(at) instanceof Asked before) {
+                before.changed = true;
+            }
+        }
+    }
+
+    /** What still had to go in this chunk stays, or in the whole level. */
+    void forget(ServerLevel level, @Nullable ChunkPos chunk) {
+        if (breaking.awaitsAny() || !asked.isEmpty()) {
+            Predicate<Place> gone = at -> at.level == level && (chunk == null || chunk.equals(new ChunkPos(at.block)));
+            breaking.callOffAll(gone);
+            asked.forEach((at, before) -> before.changed |= gone.test(at));
+            asked.keySet().removeIf(gone);
+        }
+    }
+
+    /** Plain fire and smoke until the blow has a look of its own. */
+    private static void showBlast(ServerLevel level, Vec3 at, double width) {
+        double side = width / 4.0;
+        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, at.x, at.y, at.z, 1, 0.0, 0.0, 0.0, 0.0);
+        level.sendParticles(ParticleTypes.LARGE_SMOKE, at.x, at.y, at.z, 60, side, side, side, 0.05);
+        level.playSound(null, at.x, at.y, at.z, SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS, 8.0f, 0.6f);
     }
 
     /** The block at which a round was stopped or thrown off, if it was one: a round that is spent ends anywhere. */
@@ -541,14 +734,6 @@ final class FlightSystem {
         );
     }
 
-    /** Only what stood there when it was asked whether it may be broken: something else may have come in its place since. */
-    private void breakBlock(ServerLevel level, @Nullable Entity shooter, BlockPos block) {
-        BlockState was = allowed.getOrDefault(level, Map.of()).get(block);
-        if (was != null && level.getBlockState(block) == was) {
-            level.destroyBlock(block, false, shooter);
-        }
-    }
-
     private static void hurt(ServerLevel level, @Nullable Entity shooter, int id, float damage) {
         Entity body = level.getEntityOrPart(id);
         if (body != null) {
@@ -556,14 +741,24 @@ final class FlightSystem {
         }
     }
 
-    /** Changes the world. Only when no answer of Rust is being read, as an explosion may ask shields. */
-    void carryOut() {
+    /**
+     * Changes the world. Only when no answer of Rust is being read, as an explosion may ask shields.
+     *
+     * @param runs false while the game is frozen; then what still has to go waits too
+     */
+    void carryOut(boolean runs) {
         long start = System.nanoTime();
+        ticks++;
+        tried = 0;
         List<Runnable> now = new ArrayList<>(answered);
         now.addAll(decided);
         answered.clear();
         decided.clear();
         now.forEach(Runnable::run);
+        asked.clear();
+        if (runs) {
+            breaking.work(MOST_BROKEN, this::carryOut);
+        }
         lastWorkNanos = workNanos + System.nanoTime() - start;
     }
 }
