@@ -1,0 +1,28 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:rimmed",
+  "textures": {
+    "rim": "neutron:block/dark_hewn_stone_rim",
+    "particle": "neutron:block/dark_hewn_stone"
+  },
+  "base": {
+    "parent": "minecraft:block/block",
+    "loader": "neutron:picture",
+    "blocks": 16,
+    "textures": {
+      "all": "neutron:block/dark_hewn_stone",
+      "particle": "neutron:block/dark_hewn_stone"
+    },
+    "shape": {
+      "parent": "minecraft:block/block",
+      "loader": "neoforge:obj",
+      "model": "neutron:models/block/slope_bottom.obj",
+      "textures": {
+        "side": "neutron:block/dark_hewn_stone",
+        "slant": "neutron:block/dark_hewn_stone",
+        "end": "neutron:block/dark_hewn_stone",
+        "particle": "neutron:block/dark_hewn_stone"
+      }
+    }
+  }
+}

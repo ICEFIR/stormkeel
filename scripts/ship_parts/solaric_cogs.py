@@ -15,7 +15,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ship_parts import forged
-from ship_parts.block_grid import KINDS
+from ship_parts.block_grid import KINDS, LANTERNS
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.koldrun_works import gear_train
 from ship_parts.motion import Node
@@ -275,7 +275,7 @@ def still_looks() -> dict[str, Look]:
     blocks. The tile of a whole block, squeezed onto a rod or a pipe, makes a busy grid. The tips of teeth are whole blocks and keep theirs."""
     brass, dark, steel = smooth("forged_brass"), smooth("forged_dark_brass"), smooth("forged_steel", "plain")
     metal = {"plate": brass, "bright": brass, "aged": dark, "forged_dark_brass": dark, "steel": steel, "forged_steel plain": steel}
-    lit = {"amber": 15, "lantern": 15}
+    lit = dict.fromkeys(("amber", *LANTERNS), 15)
     return {k: Look(v.cube or v.other, lit.get(k, 0)) for k, v in KINDS.items() if v.cube or v.other} | {"oak_dk": Look("minecraft:dark_oak_planks")} | metal
 
 

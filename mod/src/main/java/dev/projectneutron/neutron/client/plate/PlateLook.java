@@ -4,17 +4,17 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.client.ShipLight;
 import dev.projectneutron.neutron.module.Plate;
 import dev.projectneutron.neutron.module.PlateMesh;
 import dev.projectneutron.neutron.module.Plates;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -43,14 +43,15 @@ public final class PlateLook {
         Map<Plate, Set<BlockPos>> bodies = new HashMap<>();   // asked here, for other threads draw
         here.forEach(plate -> bodies.put(plate, plate.fills().keySet().stream().filter(at -> !level.isLoaded(at) || level.getBlockState(at).is(NeutronBlocks.MODULE_BODY.get())).collect(Collectors.toSet())));
         if (!here.isEmpty()) {
+            ShipLight.Chunks chunks = ShipLight.Chunks.round(level, origin);
             event.addRenderer(context -> {
                 VertexConsumer out = context.getOrCreateChunkBuffer(RenderType.solid());
-                here.forEach(plate -> draw(plate, here, bodies.get(plate), room, context.getRegion(), context.getPoseStack(), out));
+                here.forEach(plate -> draw(plate, here, bodies.get(plate), room, chunks, context.getRegion(), context.getPoseStack(), out));
             });
         }
     }
 
-    private static void draw(Plate plate, List<Plate> others, Set<BlockPos> bodies, AABB room, BlockAndTintGetter level, PoseStack pose, VertexConsumer out) {
+    private static void draw(Plate plate, List<Plate> others, Set<BlockPos> bodies, AABB room, ShipLight.Chunks chunks, BlockAndTintGetter region, PoseStack pose, VertexConsumer out) {
         boolean gilded = plate.look.is(BuildingBlocks.GILDED_CERAMIC.get());   // white in the middle, with a band of gold round it
         TextureAtlasSprite face = sprite(gilded ? BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState() : plate.look), edge = gilded ? sprite(BuildingBlocks.GOLD_TRIM.get().defaultBlockState()) : face;
         for (PlateMesh.Face each : PlateMesh.of(plate, others, gilded)) {
@@ -65,7 +66,7 @@ public final class PlateLook {
                 continue;   // another section draws it
             }
             float shade = (float) Math.min(1, n.x * n.x * 0.6 + n.y * n.y * (3 + n.y) / 4 + n.z * n.z * 0.8);   // the game's brightness, between its values for the six directions
-            int light = light(level, middle, n), count = each.at().length;
+            int light = chunks.brightest(region, before(middle, n), home), count = each.at().length;
             TextureAtlasSprite sprite = each.skin() == PlateMesh.Skin.EDGE ? edge : face;
             for (int k = 1; k + 1 < count; k += 2) {
                 for (int i : new int[] {0, k, k + 1, Math.min(k + 2, count - 1)}) {
@@ -93,14 +94,12 @@ public final class PlateLook {
         return Math.clamp(x, 0.004f, 0.996f);
     }
 
-    /** The brightest of three places before a face: one of them may lie inside a block that the plate runs into. */
-    private static int light(BlockAndTintGetter level, Vector3d middle, Vector3d normal) {
-        int block = 0, sky = 0;
+    /** Three places before the middle of a face, the brightest of which lights it: one of them may lie inside a block that the plate runs into. */
+    static List<BlockPos> before(Vector3d middle, Vector3d normal) {
+        List<BlockPos> places = new ArrayList<>(3);
         for (double off : new double[] {0.1, 0.6, 1.1}) {
-            int here = LevelRenderer.getLightColor(level, BlockPos.containing(middle.x + off * normal.x, middle.y + off * normal.y, middle.z + off * normal.z));
-            block = Math.max(block, LightTexture.block(here));
-            sky = Math.max(sky, LightTexture.sky(here));
+            places.add(BlockPos.containing(middle.x + off * normal.x, middle.y + off * normal.y, middle.z + off * normal.z));
         }
-        return LightTexture.pack(block, sky);
+        return places;
     }
 }

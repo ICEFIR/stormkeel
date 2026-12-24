@@ -4,7 +4,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonPrimitive;
-import dev.projectneutron.neutron.module.MachineMoves.Mark;
 import dev.projectneutron.neutron.module.MachineMoves.Sequence;
 import java.math.BigDecimal;
 import java.util.List;
@@ -54,7 +53,7 @@ public record MachineGuns(List<Gun> guns) {
         for (Gun gun : guns) {
             int count = 0;
             for (Sequence run = s; run != null; run = moves.host(run.name())) {
-                count += (has(run, gun.loaded) ? 1 : 0) + (has(run, gun.fired) ? 1 : 0);
+                count += (run.tells(gun.loaded) ? 1 : 0) + (run.tells(gun.fired) ? 1 : 0);
             }
             check(count <= 1, machine, gun.name + " would be loaded or fired more than once while " + s.name() + " runs");
         }
@@ -84,7 +83,7 @@ public record MachineGuns(List<Gun> guns) {
     }
 
     private static String mark(Machine machine, @Nullable MachineMoves moves, JsonElement name) {
-        check(moves != null && moves.sequences().values().stream().anyMatch(s -> has(s, name.getAsString())), machine, "no sequence has a mark for the server called " + name);
+        check(moves != null && moves.sequences().values().stream().anyMatch(s -> s.tells(name.getAsString())), machine, "no sequence has a mark for the server called " + name);
         return name.getAsString();
     }
 
@@ -94,24 +93,20 @@ public record MachineGuns(List<Gun> guns) {
         }
     }
 
-    private static boolean has(Sequence s, String mark) {
-        return s.marks().stream().filter(Mark::server).anyMatch(m -> m.name().equals(mark));
-    }
-
     /** Why this sequence may not start as the guns are, for a log or a player; null if it may. `loaded`: the names of those that are. */
     public @Nullable String hinders(@Nullable Sequence s, Set<String> loaded) {
         if (s == null) {
             return null;
         }
-        List<Gun> fires = guns.stream().filter(gun -> has(s, gun.fired)).toList();
+        List<Gun> fires = guns.stream().filter(gun -> s.tells(gun.fired)).toList();
         if (!fires.isEmpty() && fires.stream().noneMatch(gun -> loaded.contains(gun.name))) {
             return "no gun is loaded";
         }
-        return guns.stream().filter(gun -> has(s, gun.loaded) && loaded.contains(gun.name)).findFirst().map(gun -> gun.name + " is loaded already").orElse(null);
+        return guns.stream().filter(gun -> s.tells(gun.loaded) && loaded.contains(gun.name)).findFirst().map(gun -> gun.name + " is loaded already").orElse(null);
     }
 
     boolean fires(@Nullable Sequence s) {
-        return s != null && guns.stream().anyMatch(gun -> has(s, gun.fired));
+        return s != null && guns.stream().anyMatch(gun -> s.tells(gun.fired));
     }
 
     static final ServerFiles<MachineGuns> FILES = new ServerFiles<>("machine_guns", MachineGuns::read, NONE);

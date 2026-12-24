@@ -18,7 +18,7 @@ sys.path.insert(0, str(SCRIPTS))
 import building_blocks as bb  # noqa: E402
 import faction_blocks as fb  # noqa: E402
 import generate_assets as gen  # noqa: E402
-from ship_parts import fae_queen_quad_guns as quad_guns  # noqa: E402
+from ship_parts import fae_queen_bow_line, fae_queen_tiles, fae_queen_wing_skin, fae_queen_quad_guns as quad_guns  # noqa: E402
 from ship_parts.game_textures import GameFiles  # noqa: E402
 from ship_parts.block_grid import written  # noqa: E402
 from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFACES  # noqa: E402
@@ -273,7 +273,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_shapes_cost_and_give_what_vanilla_players_expect(self) -> None:
         made = bb.recipes()
-        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("steep_slope", 4, 8, 2), ("shallow_slope", 4, 8, 2), ("slope", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
+        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("steep_slope", 4, 8, 2), ("shallow_slope", 4, 8, 2), ("slope", 3, 6, 2), ("wedge", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
             for m in (m for m in bb.BLOCKS if shape in m.shapes):
                 r = made[f"neutron:{bb.block_id(m, shape)}"]
                 self.assertEqual((cells, count), (r["grid"].count(bb.full_block(m)), r["count"]), r)
@@ -281,12 +281,12 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_slopes_are_closed_solids_of_the_right_size(self) -> None:
         """Every edge is walked once each way, so no face is missing or inside out, and the volume is that of the outline."""
-        for (shape, half), volume in {("steep_slope", "lower"): 0.75, ("steep_slope", "upper"): 0.25, ("shallow_slope", "lower"): 0.25, ("shallow_slope", "upper"): 0.75, ("slope", "bottom"): 0.5, ("slope", "top"): 0.5}.items():
+        for (shape, half), volume in {("steep_slope", "lower"): 0.75, ("steep_slope", "upper"): 0.25, ("shallow_slope", "lower"): 0.25, ("shallow_slope", "upper"): 0.75, ("slope", "bottom"): 0.5, ("slope", "top"): 0.5, ("wedge", "full"): 0.5, ("wedge", "lower"): 0.25, ("wedge", "upper"): 0.25}.items():
             with self.subTest(shape=shape, half=half):
                 points: list[tuple[float, ...]] = []
                 edges: dict[tuple[tuple[float, ...], tuple[float, ...]], int] = {}
                 size = 0.0
-                for line in bb.slope_mesh(shape, half, False).splitlines():
+                for line in (bb.wedge_mesh(half) if shape == "wedge" else bb.slope_mesh(shape, half, False)).splitlines():
                     kind, _, rest = line.partition(" ")
                     if kind == "v":
                         points.append(tuple(map(float, rest.split())))
@@ -450,10 +450,11 @@ class BuildingBlocks(unittest.TestCase):
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {}), *r.get("children", {}).values()) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
         for renderer in (p for folder in ("mod", "common") for p in (SCRIPTS.parent / folder / "src/main/java").rglob("*Renderer.java")):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
-        used |= {look.tile.removeprefix("neutron:block/") for look in quad_guns.LOOKS.values()}  # and what turns on a ship names its tiles in its looks
+        for part in (quad_guns, fae_queen_tiles, fae_queen_bow_line):   # and the own models of a ship name their tiles in their looks
+            used |= {look.tile.removeprefix("neutron:block/") for look in part.LOOKS.values()}
         pond = {name for name, (module, _) in gen.WATER.items() if module == "still_water"}   # a liquid, not a building block: see test_still_water
         pool = {name for name, (sheet, _) in gen.LAVA.items() if sheet.startswith("liquid/")}   # another: see test_deep_lava
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) - pool | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS) | set(gen.FORGE_WINDOWS), used)
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) - pool | set(gen.WATER) - pond | set(gen.WIDE) | set(gen.RIMS) | set(gen.FORGE_WINDOWS), used - set(fae_queen_wing_skin.pictures()))   # the wings draw their own, see test_fae_queen_wing_skin
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""

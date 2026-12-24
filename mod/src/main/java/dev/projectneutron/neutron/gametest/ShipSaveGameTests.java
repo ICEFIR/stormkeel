@@ -48,6 +48,7 @@ public final class ShipSaveGameTests {
     /** A small ship: a deck of nine blocks, a chest with a diamond, and the foot of a machine whose joint stands at 7. */
     private static ServerSubLevel ship(GameTestHelper helper, BlockPos at) {
         ServerLevel level = helper.getLevel();
+        Awake.land(helper, at, 16);
         ModuleGameTests.whenOver(helper, () -> BlockPos.betweenClosed(at.offset(-1, -1, -1), at.offset(3, 8, 3)).forEach(p -> away(level, p)));
         BlockPos.betweenClosed(at, at.offset(2, 0, 2)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
         level.setBlockAndUpdate(at.offset(1, 1, 1), Blocks.CHEST.defaultBlockState());

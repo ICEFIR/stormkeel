@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.sim;
 
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -59,6 +60,17 @@ public record ShieldBody(Vec3 middle, Vec3 half, boolean isBall, @Nullable Shiel
     /** Whether a place is sheltered by it. */
     public boolean holds(Vec3 place) {
         return sheets != null ? sheets.holds(place.subtract(middle)) : inHalves(place.subtract(middle)).lengthSqr() <= 1.0;
+    }
+
+    /**
+     * Whether it keeps a blow away from a place. Sheets do if one of them lies between the two, as for a shot; so a blow reaches
+     * through a gap. An oval shelters all that is in it, unless the blow had come through it already.
+     *
+     * @param pushes   how far each sheet is from its place now
+     * @param cameThrough whether it stood round the blow when that came
+     */
+    boolean covers(Vec3 blow, Vec3 place, Vec2[] pushes, boolean cameThrough) {
+        return sheets != null ? sheets.entry(blow.subtract(middle), place.subtract(middle), pushes) <= 1.0 : !cameThrough && holds(place);
     }
 
     /** Straight out from it at a place on it, or from the sheet with this number if it has any. */

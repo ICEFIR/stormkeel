@@ -5,9 +5,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
@@ -146,6 +150,21 @@ public abstract class Ships {
 
     /** Where a point aboard, counted as in {@link Spot}, is drawn in this frame; null if the ship is not there. */
     public abstract @Nullable Vec3 drawnAt(Level level, long ship, Vec3 aboard);
+
+    /** World hit point and outward unit normal of a client ray clip (projecting ship hits into world space). */
+    public record WorldHit(Vec3 point, Vec3 normal) {}
+
+    /**
+     * Clips a world-space ray against terrain (and any ship in this engine), returning world coordinates and face
+     * normal, or {@code null} on miss.
+     */
+    public @Nullable WorldHit clipWorld(Level level, Vec3 from, Vec3 to) {
+        BlockHitResult hit = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+        if (hit.getType() == HitResult.Type.MISS) {
+            return null;
+        }
+        return new WorldHit(hit.getLocation(), Vec3.atLowerCornerOf(hit.getDirection().getNormal()));
+    }
 
     /** The player has left the server. */
     public abstract void forgetAll();

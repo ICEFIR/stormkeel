@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:clearglass"
+  },
+  "result": {
+    "id": "neutron:clearglass_upright_diagonal",
+    "count": 2
+  }
+}

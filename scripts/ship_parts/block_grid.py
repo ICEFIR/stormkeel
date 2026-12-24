@@ -58,6 +58,7 @@ def _forge_lava(look: Look) -> str:
 KINDS: dict[str, Kind] = {
     "brick": _family("wall", "neutron:holdstone_brick"),  # our own taupe stone
     "worn": Kind("wall", "neutron:holdstone_bricks"),
+    **{f"{look} {kind}": Kind(tile, f"neutron:{look}_{stone}") for look in ("firelit", "emberlit") for kind, tile, stone in (("ashlar", "rib", "holdstone"), ("brick", "wall", "holdstone_bricks"))},   # the same stone near a great fire
     "ashlar": _family("rib", "neutron:holdstone_brick", "neutron:holdstone"),
     "carved": Kind("rib", "neutron:holdstone_pillar"),
     "tile": _family("base", "create:cut_scoria", "create:cut_scoria"),
@@ -79,10 +80,12 @@ KINDS: dict[str, Kind] = {
     "hull_lt": _family("hull_lt", "minecraft:deepslate_tile")._replace(half="neutron:deepslate_tile_upright_slab"),
     "shade": Kind("bore", "minecraft:blackstone"),
     "pane": Kind("window", "neutron:hearth_window"),
+    "hearth": Kind("window", "neutron:hearth_window"),   # the same as a wall that shines: no room behind it turns it into glass
     "lantern_glass": Kind("window", "neutron:lantern_glass[facing=?]"),   # burns towards its facing, clear from the other side; a picture shows the back of its fire there
     "basalt": _family("basalt", "minecraft:polished_blackstone_brick"),
     "sea": Kind("basalt_dk", "minecraft:polished_deepslate", "minecraft:polished_deepslate_slab"),   # on maps
     "basalt_worn": Kind("basalt_lt", "minecraft:cracked_polished_blackstone_bricks"),
+    "dark ceiling": Kind("basalt_dk", "minecraft:polished_deepslate"),   # calm from far away, where blackstone looks like a net
     "basalt_dk": _family("basalt_dk", "minecraft:blackstone", "minecraft:blackstone"),
     "banner": Kind("banner", "neutron:crimson_canvas", "neutron:crimson_canvas_slab", half="neutron:crimson_canvas_upright_slab"),
     "teal": Kind("teal", "neutron:teal_canvas", "neutron:teal_canvas_slab", half="neutron:teal_canvas_upright_slab"),
@@ -111,9 +114,13 @@ KINDS: dict[str, Kind] = {
     "deep_lava_fall": Kind("lava", "neutron:deep_lava[level=8]"),
     **{name: Kind(name, _forge_lava(look)) for name, look in LOOKS.items()},
     "crack": Kind("crack", "neutron:ember_seam[facing=down]"),      # a dark plate with one glowing line along its foot
+    "crack_up": Kind("crack", "neutron:ember_seam[facing=up]"),  # and along its head
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine
     "ember": Kind("ember", "neutron:ember_line[glow=dull]"),
     "honey": Kind("honey", "neutron:honeyglass"),
+    # Windings of an electric gun at rest. The barrel lies across their facing, so along x until they are turned. They look out to one side, up or, on a plate that fills the rest of the block, down.
+    "coil": Kind("coil", other="neutron:gun_coil_half[facing=?,along=?,glow=0]"), "coil_up": Kind("coil", other="neutron:gun_coil_half[facing=up,along=?,glow=0]"),
+    "coil_down": Kind("coil", other="neutron:gun_coil[facing=down,along=?,glow=0]"),
     "clearglass": Kind("clearglass", "neutron:clearglass"),   # where one has to see what happens outside
     "amberglass": Kind("amberglass", "neutron:amberglass", other="neutron:amberglass_pane"),   # window glass; one frame runs round a whole window
     "cyan": Kind("cyan", "neutron:quenchglass[axis=?]"),
@@ -127,6 +134,7 @@ KINDS: dict[str, Kind] = {
     "heat_glass_pipe_ring": Kind("amberglass", "neutron:heat_glass_pipe[filled=true,ring=true]"),   # with a ring at its foot
     "forge_frame": Kind("iron_dk", "neutron:forge_frame[axis=?]"),   # round both; it turns to the glass by itself
     "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
+    "flame rune": Kind("iron_dk", "neutron:rune_plate[orientation=?,sign=flame,lit=true]"),   # a framed lamp for a wall or a post; only its facing side glows
     "sign": Kind("sign", "neutron:ember_line[glow=dark]"),   # a great rune at rest, and in use
     "sign_lit": Kind("sign_lit", "neutron:ember_line[glow=lit]"),
     "bars": Kind("iron_dk", other="create:andesite_bars"),
@@ -143,7 +151,6 @@ KINDS: dict[str, Kind] = {
     "ladder": Kind("timber", other="minecraft:ladder[facing=?]"),   # it looks away from the wall it hangs on, and so do ours
     "iron_ladder": Kind("iron_dk", other="neutron:dark_iron_ladder[facing=?]"),
     "pearl_ladder": Kind("ivory_hi", other="neutron:pearl_ladder[facing=?]"),
-    "rungs": Kind("iron_dk", other="create:andesite_ladder[facing=?]"),   # the same of dark iron
 }
 
 
@@ -183,6 +190,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
 }
 
 
+LANTERNS = ("lantern", "brass_lantern")   # stand on a block or hang from one
 LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line", "neutron:light_band", "neutron:light_band_half", "neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:bare_blue_light_band", "neutron:wide_blue_light_band")  # thin lines on a surface, see `lines`
 # Small models with a form of their own, by the block and the part `block_meshes` draws. They stand, or hang when `top`; a hinge lies along its facing.
 FITTED = {"cut_crystal": ("cut_crystal", ""), **{f"spire_{part}": ("crystal_spire", part) for part in ("base", "shaft", "tip")}, **{f"hinge_{part}": ("petal_hinge", part) for part in ("axle", "drum")}}
@@ -442,15 +450,16 @@ class Blocks:
         if b.shape != "wall":
             return {COMPASS[f]: "true" for f in arms}
         above = (cell[0], cell[1], cell[2] + 1)
-        out = {COMPASS[f]: "tall" if self._covers(above, f) else "low" for f in arms}
-        n, e, w, so = ((NORTH in arms), (EAST in arms), (WEST in arms), (SOUTH in arms))
         over = self._at(above)
-        if over.shape == "wall" and self.links(above)["up"] == "true" or not arms or n != so or e != w:
+        joins = self.links(above) if over.shape == "wall" or reaches(over) else {}   # asked once: twice for each block of a high wall would double with every course
+        out = {COMPASS[f]: "tall" if self._covers(over, f, joins) else "low" for f in arms}
+        n, e, w, so = ((NORTH in arms), (EAST in arms), (WEST in arms), (SOUTH in arms))
+        if over.shape == "wall" and joins["up"] == "true" or not arms or n != so or e != w:
             up = True
         elif any(all(out.get(COMPASS[f]) == "tall" for f in pair) for pair in ((NORTH, SOUTH), (EAST, WEST))):
             up = False
         else:
-            up = self._covers(above, None)
+            up = self._covers(over, None, joins)
         return out | {"up": "true" if up else "false"}
 
     def _windows(self) -> dict[Cell, dict[str, str]]:
@@ -536,9 +545,9 @@ class Blocks:
             return len(on) > 2 and bool(np.ptp(on[:, 2]) > 0)
         return any(abs(box[axis][edge > 0] - max(edge, 0)) < 1e-6 for box, _ in _outline(b, self.links(cell)))
 
-    def _covers(self, cell: Cell, f: int | None) -> bool:
-        """Whether the block above a wall rests on its arm on side f, or on its post."""
-        b = self._at(cell)
+    @staticmethod
+    def _covers(b: Block, f: int | None, joins: dict[str, str]) -> bool:
+        """Whether the block above a wall, with its own `joins`, rests on the wall's arm on side f, or on its post."""
         if b is AIR:
             return False
         if b.shape in ("cube", "slab", "stairs", "corner"):
@@ -546,8 +555,8 @@ class Blocks:
         if b.shape == "slope":   # the lowest of its four steps ends short of its open side
             return not b.top and f != b.facing
         if b.shape == "wall" or reaches(b):
-            return f is None or COMPASS[f] in self.links(cell)
-        return f is None and ((b.kind == "chain" or b.kind in chains.WIDTH) or b.kind == "lantern" and not b.top)
+            return f is None or COMPASS[f] in joins
+        return f is None and ((b.kind == "chain" or b.kind in chains.WIDTH) or b.kind in LANTERNS and not b.top)
 
 
 PANES = ("heat_glass", "kindled_glass")
@@ -560,7 +569,8 @@ COMPASS = ("south", "east", "north", "west")  # game names of SOUTH, EAST, NORTH
 
 # A block id may leave a property open, as in `minecraft:barrel[facing=?]`; these fill it from how the block is placed.
 _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facing in (EAST, WEST) else "z", "half": lambda b: "top" if b.top else "bottom",
-         "riser": lambda b: COMPASS[(b.facing + 2) % 4], "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing])}
+         "orientation": lambda b: COMPASS[b.facing] + "_up", "riser": lambda b: COMPASS[(b.facing + 2) % 4], "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing]),
+         "along": lambda b: "z" if b.facing in (EAST, WEST) else "x"}
 
 
 _HANDED = re.compile(r"=((?:inner_|outer_)?)(left|right)\b")   # a hinge, a half of a double chest, a corner of stairs
@@ -609,7 +619,7 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s |= {"facing": COMPASS[b.facing], "open": "true"}
     elif b.kind in ("grate", "iron_board"):
         s |= {"facing": COMPASS[b.facing], "half": "top" if b.kind == "grate" else "bottom"}
-    elif b.kind == "lantern":
+    elif b.kind in LANTERNS:
         s["hanging"] = "true" if b.top else "false"
     elif (b.kind == "chain" or b.kind in chains.WIDTH):
         s["axis"] = "y"
@@ -753,7 +763,7 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts = [((full, (13 * p, 1), full), tile)] + [(((p, 1 - p), (12.4 * p, 13 * p), (z * p, (z + 1.5) * p)), "iron_dk") for z in (3, 11)]
     elif b.kind == "shutter":  # an open trapdoor folded flat against the wall behind it
         parts = [((full, (13 * p, 1), full), tile), (((3 * p, 13 * p), (12.4 * p, 13 * p), (7 * p, 9 * p)), "iron_dk")]
-    elif b.kind == "lantern":
+    elif b.kind in LANTERNS:
         z = p if b.top else 0
         parts = [(((5 * p, 11 * p), (5 * p, 11 * p), (z + p, z + 6 * p)), tile), (((4.7 * p, 11.3 * p), (4.7 * p, 11.3 * p), (z, z + p)), "iron_dk"),
                  (((4.7 * p, 11.3 * p), (4.7 * p, 11.3 * p), (z + 6 * p, z + 7 * p)), "iron_dk"), (((6 * p, 10 * p), (6 * p, 10 * p), (z + 7 * p, z + 9 * p)), "iron_dk")]
@@ -769,11 +779,17 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts = [((x, mid, (0, 10 * p)), tile) for x in side] + [((mid, y, z), tile) for y in side for z in ((8 * p, 1), (0, 2 * p))] + [((mid, mid, z), tile) for z in ((0, 3 * p), (7 * p, 11 * p), (15 * p, 1))]
     elif (plain := b.kind.partition("[")[0]) in FURNITURE:
         parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, *(b.kind.partition(f"{word}=")[2].partition(",")[0].rstrip("]") for word in ("facing", "axis")))]
+    elif b.kind == "coil":
+        parts = [((full, (4 * p, 8 * p), full), "iron_black"), (((3 * p, 13 * p), (p / 2, 4 * p), full), tile)]
+    elif b.kind == "coil_up":
+        parts = [((full, full, (8 * p, 12 * p)), "iron_black"), (((3 * p, 13 * p), full, (12 * p, 15.5 * p)), tile)]
+    elif b.kind == "coil_down":
+        parts = [((full, full, (4 * p, 1)), "iron_black"), (((3 * p, 13 * p), full, (p / 2, 4 * p)), tile)]
     elif b.kind == "machine_foot":
         parts = [((full, full, (0, 4 * p)), tile)]
     elif b.kind == "pearl_ladder":   # rungs alone, each let into the wall at both ends
         parts = [(box, tile) for z in (0, 4, 8, 12) for box in (((3 * p, 13 * p), (14 * p, 15 * p), (z * p, (z + 1) * p)), ((3 * p, 4 * p), (15 * p, 1), (z * p, (z + 1) * p)), ((12 * p, 13 * p), (15 * p, 1), (z * p, (z + 1) * p)))]
-    elif b.kind in ("ladder", "iron_ladder", "rungs"):
+    elif b.kind in ("ladder", "iron_ladder"):
         parts = [((x, (14 * p, 15 * p), full), tile) for x in ((2 * p, 4 * p), (12 * p, 14 * p))] + [(((p, 15 * p), (15 * p, 1), (z * p, (z + 2) * p)), tile) for z in (1, 5, 9, 13)]
     else:
         raise KeyError(f"no outline for {b}")
