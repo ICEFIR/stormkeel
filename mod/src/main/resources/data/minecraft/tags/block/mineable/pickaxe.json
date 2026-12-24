@@ -203,6 +203,10 @@
     "neutron:gun_coil_half",
     "neutron:pearl_chain",
     "neutron:crystal_chain",
-    "neutron:studded_steel_chain"
+    "neutron:studded_steel_chain",
+    "neutron:firelit_holdstone",
+    "neutron:firelit_holdstone_bricks",
+    "neutron:emberlit_holdstone",
+    "neutron:emberlit_holdstone_bricks"
   ]
 }

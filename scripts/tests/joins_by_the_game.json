@@ -1,7 +1,6 @@
 {
 "asked": {
 "create:andesite_bars": 16,
-"create:andesite_ladder": 4,
 "create:brass_block": 1,
 "create:cogwheel": 3,
 "create:copper_valve_handle": 6,
@@ -181,11 +180,15 @@
 "neutron:dusk_rib_upright_slab": 5,
 "neutron:ember_line": 3,
 "neutron:ember_seam": 6,
+"neutron:emberlit_holdstone": 1,
+"neutron:emberlit_holdstone_bricks": 1,
 "neutron:faeglass": 1,
 "neutron:faeglass_diagonal": 4,
 "neutron:faeglass_pane": 16,
 "neutron:faeglass_shallow_slope": 8,
 "neutron:faeglass_steep_slope": 8,
+"neutron:firelit_holdstone": 1,
+"neutron:firelit_holdstone_bricks": 1,
 "neutron:forge_frame": 32,
 "neutron:forge_lava": 5,
 "neutron:forge_lava_stream": 4,

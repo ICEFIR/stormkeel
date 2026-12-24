@@ -115,6 +115,10 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> UMBER_BRONZE = block("umber_bronze", BuildingBlocks::bronze);
     public static final DeferredBlock<Block> HOLDSTONE = block("holdstone", BuildingBlocks::holdstone);
     public static final DeferredBlock<Block> HOLDSTONE_BRICKS = block("holdstone_bricks", BuildingBlocks::holdstone);
+    public static final DeferredBlock<Block> FIRELIT_HOLDSTONE = block("firelit_holdstone", BuildingBlocks::holdstone);
+    public static final DeferredBlock<Block> FIRELIT_HOLDSTONE_BRICKS = block("firelit_holdstone_bricks", BuildingBlocks::holdstone);
+    public static final DeferredBlock<Block> EMBERLIT_HOLDSTONE = block("emberlit_holdstone", BuildingBlocks::holdstone);
+    public static final DeferredBlock<Block> EMBERLIT_HOLDSTONE_BRICKS = block("emberlit_holdstone_bricks", BuildingBlocks::holdstone);
     public static final DeferredBlock<RotatedPillarBlock> HOLDSTONE_PILLAR = add("holdstone_pillar", RotatedPillarBlock::new, BuildingBlocks::holdstone);
     public static final DeferredBlock<HoneyglassBlock> HONEYGLASS =
         add("honeyglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 8));

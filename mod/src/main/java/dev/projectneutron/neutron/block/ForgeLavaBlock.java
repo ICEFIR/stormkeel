@@ -30,6 +30,11 @@ public class ForgeLavaBlock extends Block {
             this.light = light;
         }
 
+        /** Lava that lies open: not set, nor the fire behind a window. */
+        boolean isOpen() {
+            return this == LAKE || this == RIM;
+        }
+
         @Override
         public String getSerializedName() {
             return id;
