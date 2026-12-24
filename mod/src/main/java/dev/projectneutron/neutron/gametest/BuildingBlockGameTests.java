@@ -952,7 +952,7 @@ public final class BuildingBlockGameTests {
             for (boolean wet : new boolean[] {false, true}) {
                 BlockState state = chain.defaultBlockState().setValue(BlockStateProperties.AXIS, axis).setValue(BlockStateProperties.WATERLOGGED, wet), thin = Blocks.CHAIN.withPropertiesOf(state);
                 helper.getLevel().setBlock(at, state, Block.UPDATE_CLIENTS);
-                helper.assertTrue(helper.getBlockState(middle) == state && state.getFluidState().equals(thin.getFluidState()) && state.getSoundType() == thin.getSoundType(), state + " is not as " + thin);
+                helper.assertTrue(helper.getBlockState(middle) == state && state.getFluidState().equals(thin.getFluidState()) && state.getSoundType() == thin.getSoundType() && state.isSolid() == thin.isSolid(), state + " is not as " + thin);
                 AABB box = state.getShape(helper.getLevel(), at).bounds();
                 for (Direction.Axis way : Direction.Axis.values()) {
                     helper.assertTrue(box.min(way) == (way == axis ? 0 : 3.5 / 16) && box.max(way) == (way == axis ? 1 : 12.5 / 16), state + " fills " + box);
