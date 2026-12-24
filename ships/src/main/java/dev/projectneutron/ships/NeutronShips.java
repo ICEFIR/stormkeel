@@ -1,6 +1,8 @@
 package dev.projectneutron.ships;
 
 import com.mojang.logging.LogUtils;
+import dev.projectneutron.neutron.client.ClientLives;
+import dev.projectneutron.neutron.life.ServerLives;
 import dev.projectneutron.ships.client.ClientShips;
 import dev.projectneutron.ships.client.HelmControls;
 import java.util.List;
@@ -18,9 +20,11 @@ public final class NeutronShips {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public NeutronShips(IEventBus modBus) {
+        ServerLives.register();
         ServerShips.register();
         ShipBlocks.register(modBus);
         if (FMLEnvironment.dist.isClient()) {
+            ClientLives.register(modBus);
             ClientShips.register();
             HelmControls.register(modBus);
         }

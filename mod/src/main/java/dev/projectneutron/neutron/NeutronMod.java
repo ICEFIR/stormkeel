@@ -15,6 +15,7 @@ import dev.projectneutron.neutron.flora.FaeDecor;
 import dev.projectneutron.neutron.flora.FaeFlora;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
 import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.life.ServerLives;
 import dev.projectneutron.neutron.module.BodyWork;
 import dev.projectneutron.neutron.module.Drives;
 import dev.projectneutron.neutron.module.MachineFeet;
@@ -24,6 +25,7 @@ import dev.projectneutron.neutron.module.MachineRiders;
 import dev.projectneutron.neutron.module.Machines;
 import dev.projectneutron.neutron.module.Plates;
 import dev.projectneutron.neutron.net.NeutronNetworking;
+import dev.projectneutron.neutron.reading.FaeReading;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.server.level.ServerLevel;
@@ -52,6 +54,7 @@ public final class NeutronMod {
         FaeFlora.register(modEventBus);
         FaeDecor.register(modEventBus);
         FaeCherry.register(modEventBus);
+        FaeReading.register(modEventBus);
         LineMovement.register();
         OrnamentBlock.registerMovement();
         modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(DeepLava::meetWater));
@@ -64,6 +67,7 @@ public final class NeutronMod {
         SubLevelAdapter.registerShipListener(ship -> {
             simManager.releaseShip(ship);
             Turbines.releaseShip(ship);
+            ServerLives.endShip(ship);
         });
         simManager.tellPlayersToo(Turbines::tell);
         simManager.tellPlayersToo(MachineRiders::tell);
@@ -86,6 +90,7 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(MachineFeet::onServerStopping);
         NeoForge.EVENT_BUS.addListener(MachineFeet::onLevelUnload);
         NeoForge.EVENT_BUS.addListener(MachinePeople::onLevelUnload);
+        NeoForge.EVENT_BUS.addListener(MachineRiders::onLevelUnload);
         NeoForge.EVENT_BUS.addListener(Drives::onLevelUnload);
         NeoForge.EVENT_BUS.addListener((BlockEvent.NeighborNotifyEvent event) -> {
             if (event.getLevel() instanceof ServerLevel level) {

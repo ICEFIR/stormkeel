@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "PPP",
+    "NBN",
+    "PPP"
+  ],
+  "key": {
+    "P": {
+      "item": "neutron:pearl_slab"
+    },
+    "N": {
+      "item": "minecraft:gold_nugget"
+    },
+    "B": {
+      "item": "minecraft:chiseled_bookshelf"
+    }
+  },
+  "result": {
+    "id": "neutron:fae_bookshelf",
+    "count": 2
+  }
+}

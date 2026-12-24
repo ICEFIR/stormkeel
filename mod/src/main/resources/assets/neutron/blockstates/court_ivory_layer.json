@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "half=bottom": {
+      "model": "neutron:block/fae_reading/court_ivory_layer"
+    },
+    "half=top": {
+      "model": "neutron:block/fae_reading/court_ivory_layer_top"
+    }
+  }
+}

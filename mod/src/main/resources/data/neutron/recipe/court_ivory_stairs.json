@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X  ",
+    "XX ",
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:court_ivory"
+    }
+  },
+  "result": {
+    "id": "neutron:court_ivory_stairs",
+    "count": 4
+  }
+}

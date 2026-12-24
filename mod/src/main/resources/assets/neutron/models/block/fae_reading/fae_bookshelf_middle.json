@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "neutron:block/fae_reading_gold",
+    "gold": "neutron:block/fae_reading_gold",
+    "night": "neutron:block/fae_reading_night"
+  },
+  "elements": [
+    {"from": [0.0, 0.0, 5.5], "to": [16.0, 1.0, 14.5], "faces": {"north": {"uv": [0.0, 15.0, 16.0, 16.0], "texture": "#gold"}, "up": {"uv": [16.0, 14.5, 0.0, 5.5], "texture": "#gold"}, "down": {"uv": [0.0, 5.5, 16.0, 14.5], "texture": "#gold", "cullface": "down"}}},
+    {"from": [0.0, 8.0, 5.5], "to": [16.0, 9.0, 14.5], "faces": {"north": {"uv": [0.0, 7.0, 16.0, 8.0], "texture": "#gold"}, "up": {"uv": [16.0, 14.5, 0.0, 5.5], "texture": "#gold"}, "down": {"uv": [0.0, 5.5, 16.0, 14.5], "texture": "#gold"}}},
+    {"from": [0.0, 0.0, 14.5], "to": [16.0, 16.0, 16.0], "faces": {"north": {"uv": [0.0, 0.0, 16.0, 16.0], "texture": "#night"}, "south": {"uv": [0.0, 0.0, 16.0, 16.0], "texture": "#night", "cullface": "south"}}}
+  ]
+}

@@ -174,6 +174,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> WHITE_CERAMIC = block("white_ceramic", BuildingBlocks::ceramic);
     public static final DeferredBlock<Block> PEARL = block("pearl", BuildingBlocks::ceramic);
     public static final DeferredBlock<Block> PEARL_TILES = block("pearl_tiles", BuildingBlocks::ceramic);
+    public static final DeferredBlock<Block> COURT_IVORY = block("court_ivory", BuildingBlocks::ceramic);
+    public static final DeferredBlock<Block> PALE_IVORY = block("pale_ivory", BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GILDED_CERAMIC = add("gilded_ceramic", RotatedPillarBlock::new, BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GOLD_TRIM = add("gold_trim", RotatedPillarBlock::new, BuildingBlocks::gold);
     public static final DeferredBlock<Block> VERMILION_INLAY = block("vermilion_inlay", BuildingBlocks::inlay);
@@ -300,6 +302,8 @@ public final class BuildingBlocks {
         add("white_ceramic_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::ceramic);
         add("white_ceramic_shallow_slope", p -> new SlopeBlock(SlopeBlock.Pitch.SHALLOW, p), BuildingBlocks::ceramic);
         stairsAndSlab(PEARL, BuildingBlocks::ceramic);
+        stairsAndSlab(COURT_IVORY, BuildingBlocks::ceramic);
+        add("court_ivory_upright_slab", UprightSlabBlock::new, BuildingBlocks::ceramic);
         stairsAndSlab(PEARL_TILES, BuildingBlocks::ceramic);
         add("pearl_upright_slab", UprightSlabBlock::new, BuildingBlocks::ceramic);
         add("vermilion_inlay_slab", SlabBlock::new, BuildingBlocks::inlay);

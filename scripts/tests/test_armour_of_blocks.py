@@ -17,7 +17,7 @@ from ship_parts.game_blocks import listed
 
 LIST = "mod/src/main/resources/data/neutron/data_maps/block/armour.json"
 LIGHT = 1
-SHAPE = re.compile(r"_(slab|upright_slab|stairs|wall|slope|steep_slope|shallow_slope|diagonal|pane)$")
+SHAPE = re.compile(r"_(slab|upright_slab|stairs|wall|wedge|slope|steep_slope|shallow_slope|diagonal|upright_diagonal|pane)$")
 # Our shapes of blocks that are not ours.
 OF_OTHERS = {"neutron:deepslate_tile_upright_slab": "minecraft:deepslate_tiles", "neutron:weathered_copper_shingle_upright_slab": "create:waxed_weathered_copper_shingles"}
 

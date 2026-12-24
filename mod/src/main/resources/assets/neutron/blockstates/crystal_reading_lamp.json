@@ -1,0 +1,64 @@
+{
+  "variants": {
+    "facing=north,wall=false": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp"
+    },
+    "facing=north,aside=middle,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_middle"
+    },
+    "facing=north,aside=left,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_left"
+    },
+    "facing=north,aside=right,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_right"
+    },
+    "facing=east,wall=false": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp",
+      "y": 90
+    },
+    "facing=east,aside=middle,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_middle",
+      "y": 90
+    },
+    "facing=east,aside=left,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_left",
+      "y": 90
+    },
+    "facing=east,aside=right,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_right",
+      "y": 90
+    },
+    "facing=south,wall=false": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp",
+      "y": 180
+    },
+    "facing=south,aside=middle,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_middle",
+      "y": 180
+    },
+    "facing=south,aside=left,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_left",
+      "y": 180
+    },
+    "facing=south,aside=right,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_right",
+      "y": 180
+    },
+    "facing=west,wall=false": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp",
+      "y": 270
+    },
+    "facing=west,aside=middle,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_middle",
+      "y": 270
+    },
+    "facing=west,aside=left,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_left",
+      "y": 270
+    },
+    "facing=west,aside=right,wall=true": {
+      "model": "neutron:block/fae_reading/crystal_reading_lamp_wall_right",
+      "y": 270
+    }
+  }
+}

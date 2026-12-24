@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "GGG",
+    "GCG",
+    "G G"
+  ],
+  "key": {
+    "G": {
+      "item": "minecraft:gold_block"
+    },
+    "C": {
+      "item": "neutron:crystal_panel"
+    }
+  },
+  "result": {
+    "id": "neutron:fae_ring_door",
+    "count": 2
+  }
+}

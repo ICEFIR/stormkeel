@@ -47,3 +47,27 @@ def tiles(size: int = 32) -> Any:
     line = np.where(left < 1 / 32, 0.915, np.where((left < 1 / 16) & (size > 16), 0.975, 1))
     out *= np.minimum(line[None, :], line[:, None])[..., None]
     return (np.clip(out, 0, 1) * 255).round().astype(np.uint8)
+
+
+IVORY, VEIN = (0.955, 0.948, 0.938), (0.80, 0.70, 0.56)   # a warm stone, kept a little cool for the same lamps
+PALE, FAINT = (1.0, 0.992, 0.972), (0.93, 0.88, 0.80)      # the same stone for ceilings, as light as it can be
+
+
+def ivory(size: int = 32, stone: tuple[float, ...] = IVORY, veins: tuple[float, ...] = VEIN) -> Any:
+    """Veined ivory for floors and walls, `size` pixels a block: slabs of 2 by 2 blocks with a soft joint, each cut from another place of the stone, so that its fine veins end at its edge."""
+    import numpy as np
+    wide = size * BLOCKS
+    v, u = (np.mgrid[0:wide, 0:wide] + 0.5) / size
+    a, b = u // 2, v // 2
+    own = lambda k: np.mod(np.sin(a * 12.9898 + b * 78.233 + k * 37.719) * 43758.5453, 1)   # one number for each slab
+    turn = own(1) * 2 * np.pi
+    x, y = (u % 2 - 1) * np.cos(turn) - (v % 2 - 1) * np.sin(turn), (u % 2 - 1) * np.sin(turn) + (v % 2 - 1) * np.cos(turn)
+    bent = 0.16 * np.sin(3.1 * y + 9 * own(2)) + 0.07 * np.sin(7.7 * y + 6 * own(3)) + 0.03 * np.sin(17 * y + 5 * own(4))
+    vein = np.exp(-(((x - 0.9 * own(5) + 0.45 + bent) / 0.030) ** 2)) * (own(6) > 0.25) + 0.6 * np.exp(-(((x + 0.7 * y + own(7) - 0.5 + 1.4 * bent) / 0.022) ** 2)) * (own(8) > 0.55)
+    vein *= 0.45 + 0.35 * np.sin(2.3 * y + 6 * own(9))
+    cloud = 0.012 * np.sin(2.1 * x + 3 * y + 6 * own(10)) + 0.022 * (own(11) - 0.5)
+    vein = np.round(np.clip(vein, 0, 1) * 8) / 8 * 0.55
+    out = (np.array(stone) + (np.array(veins) - np.array(stone)) * vein[..., None]) * (1 + np.round(cloud * 100) / 100)[..., None]
+    left = 2 - u % 2, 2 - v % 2
+    out *= np.minimum(*(np.where(e < 1 / 32, 0.86, np.where(e < 1 / 16, 0.95, 1)) for e in left))[..., None]
+    return (np.clip(out, 0, 1) * 255).round().astype(np.uint8)

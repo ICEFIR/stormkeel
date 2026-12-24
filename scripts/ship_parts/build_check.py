@@ -26,7 +26,7 @@ from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
 from ship_parts.contact import CLEARANCE, Lumps, lumps, places, through, touch as meet
-from ship_parts.furniture import FURNITURE, SIDES as FROM_SOUTH, fills, whole as fills_its_cell
+from ship_parts.furniture import FURNITURE, SIDES as FROM_SOUTH, fills, holder, whole as fills_its_cell
 from ship_parts.game_blocks import listed
 from ship_parts.lines import strands as line_strands
 from ship_parts.solaric_blocks import SOLARIC
@@ -51,6 +51,8 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "trapdoor": (PARTIAL, _FLAT | {"half": ("bottom", "top"), "open": _OFF, "powered": ("false",)} | _DRY),
     **dict.fromkeys(("steep", "shallow"), (PARTIAL, _FLAT | {"half": ("lower", "upper")} | _DRY)),
     "diagonal": (PARTIAL, _FLAT | _DRY),
+    "upright_diagonal": (PARTIAL, _FLAT | _DRY),
+    "wedge": (PARTIAL, _FLAT | {"half": ("full", "lower", "upper")} | _DRY),
     "slope": (PARTIAL, _FLAT | {"half": ("bottom", "top")} | _DRY),
     "sail": (PARTIAL, {"facing": (*SIDES, "up", "down")}),
     "door": (HELD, _FLAT | {"half": ("lower", "upper"), "hinge": ("left", "right"), "open": _OFF, "powered": ("false",)}),
@@ -138,7 +140,7 @@ def family(plain: str) -> str:
     if plain.partition(":")[2] in FAMILIES and plain.startswith("neutron:"):
         return plain.partition(":")[2]
     end = "upright" if plain.endswith("_upright_slab") else plain.rpartition("_")[2].rpartition(":")[2]
-    end = next((k for k in ("steep", "shallow") if plain.endswith(f"_{k}_slope")), end)
+    end = next((k for k in ("steep", "shallow") if plain.endswith(f"_{k}_slope")), "upright_diagonal" if plain.endswith("_upright_diagonal") else end)
     if end not in FAMILIES:
         raise KeyError(f"nobody has said what kind of block {plain} is: enter its family in FAMILIES of build_check.py, with its states, its shape in `boxes` and what holds it; {ASK}")
     return end
@@ -222,6 +224,11 @@ def boxes(state: str) -> list[np.ndarray]:
         out = [(turns, flat, (0, 3), flat)] if s["open"] == "true" else [(0, flat, flat, (13, 16) if up else (0, 3))]
     elif kin == "slope":  # as `EvenSlopeBlock` has them
         out = [(turns, flat, (2 + 4 * n, 16), (12 - 4 * n, 16 - 4 * n) if up else (4 * n, 4 * n + 4)) for n in range(4)]
+    elif kin == "wedge":   # the four steps that a body feels, as `WedgeBlock` has them: how far from the wall it faces, and how far they reach from the other one
+        z, steps = {"full": (0, 16), "lower": (0, 8), "upper": (8, 16)}[s["half"]], [((n, n + 4), 14 - n) for n in range(0, 16, 4)]
+        out = [(0, *{"south": ((0, r), (a, b)), "east": ((16 - b, 16 - a), (0, r)), "north": ((16 - r, 16), (16 - b, 16 - a)), "west": ((a, b), (16 - r, 16))}[way], z) for (a, b), r in steps]
+    elif kin == "upright_diagonal":   # as `UprightPaneBlock` has them
+        out = [(0, (n, n + 4), (12 - n, 16 - n) if way in ("north", "south") else (n, n + 4), flat) for n in range(0, 16, 4)]
     elif kin == "diagonal":
         out = [(turns, flat, (n, n + 4), (n, n + 4)) for n in range(0, 16, 4)]
     elif kin in SLOPES:  # the four steps that a body feels, as `SlopeBlock` has them: how far each reaches from the back, or up
@@ -245,7 +252,7 @@ def boxes(state: str) -> list[np.ndarray]:
     elif kin in PIECES:
         out = [(turns, x, (16 - z[1], 16 - z[0]), (0, high)) for x, z, high in round_body(kin, int(s["piece"]), s["mirrored"] == "true")]
     elif kin == "thing":
-        out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, way or "", s.get("axis", ""))]
+        out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, s)]
     elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
         out = [((turns + 2) % 4, flat, (13, 16), flat)]
     elif kin == "chain":
@@ -425,6 +432,8 @@ def sturdy(state: str, side: str) -> bool:
         turn = 2 if s["open"] == "false" else 1 if s["hinge"] == "left" else 3
         return side == SIDES[(SIDES.index(s["facing"]) + turn) % 4]
     axis, end = {"north": (1, 1), "south": (1, 0), "east": (0, 1), "west": (0, 0)}[side]
+    if kin == "wedge":   # both of its walls hold, though the steps that a body feels fill only one
+        return s["half"] == "full" and side in (s["facing"], SIDES[SIDES.index(s["facing"]) - 1])
     return stops(state) and bool(patch(state, axis, end).all())
 
 
@@ -523,9 +532,12 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
     def holds(cell: Cell) -> bool:
         plain, kin, s = read(cells[cell])
         if kin == "thing":
-            axis, way = (2, 1) if FURNITURE[plain].held == "floor" else WAYS[s["facing"]]
+            axis, way = WAYS[holder(plain, s)]
+            if s.get("aside", "middle") != "middle":   # on the pillar of a shelf, which stands back
+                back, _, at = read(cells[n]) if (n := beside(cell, axis, way)) in cells else ("", "", {})
+                return back == "neutron:fae_bookshelf" and at["facing"] == s["facing"] and at[s["aside"]] == "true"
             under = cells.get(beside(cell, 2, -1), "")
-            return carries(cell, axis, -way) or s.get("sunk", "0") != "0" and bool(under) and read(under)[1] == "slab"   # let down onto half a block
+            return carries(cell, axis, way) or s.get("sunk", "0") != "0" and bool(under) and read(under)[1] == "slab"   # let down onto half a block
         if kin in ("line", "half_line"):  # each of its strands for itself: one that falls off leaves another block behind
             faces = [strand.face for strand in line_strands({cell: cells[cell]}, cell)] if kin == "half_line" else [way for way in WAYS if s[way] == "true"]
             return bool(faces) and all((n := beside(cell, *WAYS[face])) in cells and surface(cells[n], face) for face in faces)

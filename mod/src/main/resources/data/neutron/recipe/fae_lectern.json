@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "NLN",
+    " P "
+  ],
+  "key": {
+    "P": {
+      "item": "neutron:pearl"
+    },
+    "N": {
+      "item": "minecraft:gold_nugget"
+    },
+    "L": {
+      "item": "minecraft:lectern"
+    }
+  },
+  "result": {
+    "id": "neutron:fae_lectern",
+    "count": 1
+  }
+}

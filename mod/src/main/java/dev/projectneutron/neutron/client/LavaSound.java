@@ -2,6 +2,8 @@ package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.block.LavaFields;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.life.Held;
+import dev.projectneutron.neutron.life.Scope;
 import dev.projectneutron.neutron.sound.NeutronSounds;
 import java.util.Collection;
 import java.util.Comparator;
@@ -35,7 +37,7 @@ final class LavaSound {
 
     private static final LavaFields FIELDS = new LavaFields();
     private static final Map<Integer, Voice> LOOPS = new HashMap<>();
-    private static @Nullable Level heardIn;
+    private static final Held<Level> HEARD_IN = new Held<>(Scope.CLIENT_WORLD, "where lava is heard");
     private static int ticks, rest;
 
     private LavaSound() {}
@@ -118,9 +120,9 @@ final class LavaSound {
             forget();   // the game loses track of a loop that is turned off, so it begins anew when it is turned on
             return;
         }
-        if (heardIn != game.level) {
+        if (HEARD_IN.get() != game.level) {
             forget();
-            heardIn = game.level;
+            HEARD_IN.set(game.level);
         }
         Vec3 ear = game.gameRenderer.getMainCamera().getPosition();
         ticks++;
@@ -162,7 +164,7 @@ final class LavaSound {
 
     static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         forget();
-        heardIn = null;
+        HEARD_IN.clear();
     }
 
     private static void forget() {
