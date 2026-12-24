@@ -51,6 +51,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -707,15 +708,33 @@ public final class ModuleGameTests {
     }
 
     static ServerSubLevel launch(GameTestHelper helper, BlockPos at) {
-        ServerLevel level = helper.getLevel();
-        Set<BlockPos> all = new LinkedHashSet<>();
         BlockPos low = at.offset(-12, -14, -14), high = at.offset(12, 14, 12);
-        BlockPos.betweenClosed(low, high).forEach(p -> {
-            if (!level.getBlockState(p).isAir()) {
-                all.add(p.immutable());
-            }
-        });
-        return ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, at, all, new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
+        return ship(helper, SubLevelAssemblyHelper.assembleBlocks(helper.getLevel(), at, around(helper.getLevel(), at), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
+    }
+
+    /** What a ship made here takes along. */
+    private static Set<BlockPos> around(ServerLevel level, BlockPos at) {
+        return BlockPos.betweenClosedStream(at.offset(-12, -14, -14), at.offset(12, 14, 12)).filter(p -> !level.getBlockState(p).isAir()).map(BlockPos::immutable).collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /** The same for a test in which the ship shall not fall: she lies on a floor of her own from the start. */
+    static ServerSubLevel launchAtRest(GameTestHelper helper, BlockPos at) {
+        BoundingBox box = BoundingBox.encapsulatingPositions(around(helper.getLevel(), at)).orElseThrow();
+        ServerSubLevel ship = launch(helper, at);
+        floorUnder(helper, new BlockPos(box.minX(), box.minY(), box.minZ()), new BlockPos(box.maxX(), box.maxY(), box.maxZ()));
+        return ship;
+    }
+
+    /**
+     * A floor right under a ship that was made of the blocks from `low` to `high`. Without it she comes down on the invisible cages round the places of
+     * all tests. They stand ten blocks apart, and a ship over the first of a row has none to one side: she tips over there, and which test is the first
+     * changes with every new one.
+     */
+    static void floorUnder(GameTestHelper helper, BlockPos low, BlockPos high) {
+        ServerLevel level = helper.getLevel();
+        List<BlockPos> floor = BlockPos.betweenClosedStream(low.offset(-3, -1, -3), new BlockPos(high.getX() + 3, low.getY() - 1, high.getZ() + 3)).map(BlockPos::immutable).filter(p -> level.getBlockState(p).isAir()).toList();
+        whenOver(helper, () -> floor.forEach(p -> level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
+        floor.forEach(p -> level.setBlock(p, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS));
     }
 
     static void nothingLeft(GameTestHelper helper, BlockPos at) {
