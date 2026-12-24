@@ -14,7 +14,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
@@ -99,11 +98,19 @@ public class HeatGlassBlock extends TransparentBlock {
         return gone;
     }
 
-    /** Glass that lost its neighbour ends there. It never joins one by itself, so that what was built keeps its panes. */
-    @Override
-    protected BlockState updateShape(BlockState state, Direction side, BlockState other, LevelAccessor level, BlockPos pos, BlockPos at) {
-        BooleanProperty on = goesOn(state.getValue(AXIS), side);
-        return on != null && !joins(state, other) ? state.setValue(on, false) : state;
+    /**
+     * What the client draws: a pane whose neighbour is gone, as after a blast, ends there. The state itself keeps what was built, so that a
+     * window may be put together in any order, block after block.
+     */
+    public static BlockState shown(BlockGetter level, BlockPos pos, BlockState state) {
+        BlockState out = state;
+        for (Direction side : Direction.values()) {
+            BooleanProperty on = goesOn(state.getValue(AXIS), side);
+            if (on != null && state.getValue(on) && !((HeatGlassBlock) state.getBlock()).joins(state, SubLevelAdapter.getNeighborState(level, pos, pos.relative(side)))) {
+                out = out.setValue(on, false);
+            }
+        }
+        return out;
     }
 
     /** Where a block lies in its row or column of glass: its number from the start, and the length. */

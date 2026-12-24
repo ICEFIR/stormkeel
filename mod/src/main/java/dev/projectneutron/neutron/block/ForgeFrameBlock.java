@@ -113,7 +113,7 @@ public class ForgeFrameBlock extends Block {
         int across = 0, up = 0;
         for (Opening way : STRAIGHT) {
             BlockState other = SubLevelAdapter.getNeighborState(level, pos, pos.relative(side(axis, way)));
-            if (other.getBlock() instanceof HeatGlassBlock && other.getValue(HeatGlassBlock.AXIS) == axis) {
+            if (glass(other, axis)) {
                 return way;
             }
             if (other.is(this) && other.getValue(AXIS) == axis && !other.getValue(OPENING).corner()) {   // a beam that ends here
@@ -128,13 +128,19 @@ public class ForgeFrameBlock extends Block {
         return across != 0 && up != 0 ? Opening.of(across, up) : null;
     }
 
-    /** Turns to glass that is put beside it. A corner piece stays one. */
+    private static boolean glass(BlockState other, Direction.Axis axis) {
+        return other.getBlock() instanceof HeatGlassBlock && other.getValue(HeatGlassBlock.AXIS) == axis;
+    }
+
+    /** Turns to glass that is put beside it, unless there is glass already where it opens. */
     @Override
     protected BlockState updateShape(BlockState state, Direction side, BlockState other, LevelAccessor level, BlockPos pos, BlockPos at) {
         Direction.Axis axis = state.getValue(AXIS);
-        if (other.getBlock() instanceof HeatGlassBlock && other.getValue(HeatGlassBlock.AXIS) == axis) {
+        if (glass(other, axis)) {
+            Opening now = state.getValue(OPENING);
+            BlockPos before = pos.relative(HeatGlassBlock.right(axis), now.across).above(now.up);
             for (Opening way : STRAIGHT) {
-                if (side(axis, way) == side) {
+                if (side(axis, way) == side && !glass(SubLevelAdapter.getNeighborState(level, pos, before), axis)) {
                     return state.setValue(OPENING, way);
                 }
             }
