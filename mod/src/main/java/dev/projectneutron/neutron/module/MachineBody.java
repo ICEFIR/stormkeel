@@ -299,6 +299,11 @@ final class MachineBody {
         return kind;
     }
 
+    /** The one with this {@link #index}, wherever it stands in the list, for that has only what is there now; null if it is not. */
+    @Nullable Moving part(List<Moving> parts, int index) {
+        return index >= groups.size() ? null : parts.stream().filter(part -> part.boxes() == groups.get(index).boxes).findFirst().orElse(null);
+    }
+
     /** Which of its solid parts this is, the same on every computer; -1 if none, for the machine may be another one by now. */
     int index(Moving part) {
         for (int i = 0; i < groups.size(); i++) {

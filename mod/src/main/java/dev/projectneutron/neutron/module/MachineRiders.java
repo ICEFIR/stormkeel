@@ -102,7 +102,7 @@ public final class MachineRiders {
         private @Nullable Vec3 at;
         private int rests, held;
 
-        /** Once a tick. `seen` says where on the part they are if their word took so many ticks, there and back. */
+        /** Once a tick. `seen` says where on the part they are if their word took so many ticks, there and back; null if the part was not there then. For `late` it was. */
         Vec3 next(IntFunction<Vec3> seen, int late) {
             Vec3 now = seen.apply(late);
             if (at != null && now.closerThan(at, SAME)) {
@@ -111,7 +111,7 @@ public final class MachineRiders {
                 return at;
             }
             // One word that comes a tick early or late does not move somebody who stands still. If it goes on so, they have made a step.
-            if (at != null && rests >= RESTS && held < HOLDS && (seen.apply(late + 1).closerThan(at, SAME) || late > 0 && seen.apply(late - 1).closerThan(at, SAME))) {
+            if (at != null && rests >= RESTS && held < HOLDS && (there(seen.apply(late + 1)) || late > 0 && there(seen.apply(late - 1)))) {
                 held++;
                 return at;
             }
@@ -119,6 +119,10 @@ public final class MachineRiders {
             rests = 0;
             at = now;
             return now;
+        }
+
+        private boolean there(@Nullable Vec3 other) {
+            return other != null && other.closerThan(at, SAME);
         }
     }
 
@@ -306,8 +310,8 @@ public final class MachineRiders {
             return placeOf(player);
         }
         MachinePeople.On on = MachinePeople.on(one);
-        List<Moving> parts = on == null ? List.of() : on.body().still(on.body().ship(false));
-        return on == null || on.part() >= parts.size() ? null : new Place(on.body().foot().getBlockPos(), on.body().kind(), on.part(), parts.get(on.part()).to().in(one.position()));
+        Moving part = on == null ? null : on.body().part(on.body().still(on.body().ship(false)), on.part());
+        return part == null ? null : new Place(on.body().foot().getBlockPos(), on.body().kind(), on.part(), part.to().in(one.position()));
     }
 
     /**
@@ -321,13 +325,13 @@ public final class MachineRiders {
         int late = Math.round(player.connection.latency() / (float) A_TICK);
         Known was = KNOWN.get(player), known = null;
         for (MachineBody body : about) {
-            List<Moving> parts = body.ago(late);
-            for (int i = 0; i < parts.size(); i++) {
-                Pose at = parts.get(i).to();
-                if (Moved.stands(at.of(parts.get(i).boxes()), person, MachinePeople.TREAD)) {
+            for (Moving part : body.ago(late)) {
+                int i = body.index(part);
+                Pose at = part.to();
+                if (Moved.stands(at.of(part.boxes()), person, MachinePeople.TREAD)) {
                     known = was != null && was.on(body, i) ? was : new Known(body, i);
                     known.missed = 0;
-                } else if (known == null && was != null && was.on(body, i) && (!player.onGround() && MachinePeople.above(parts.get(i).boxes(), at.in(player.position())) || was.missed++ < Known.MISSES)) {
+                } else if (known == null && was != null && was.on(body, i) && (!player.onGround() && MachinePeople.above(part.boxes(), at.in(player.position())) || was.missed++ < Known.MISSES)) {
                     known = was;
                 }
             }
@@ -339,7 +343,7 @@ public final class MachineRiders {
         KNOWN.put(player, known);
         MachineBody body = known.body;
         int part = known.part;
-        return new Place(body.foot().getBlockPos(), known.kind, part, known.heard.next(ticks -> body.ago(ticks).get(part).to().in(player.position()), late));
+        return new Place(body.foot().getBlockPos(), known.kind, part, known.heard.next(ticks -> body.part(body.ago(ticks), part) instanceof Moving there ? there.to().in(player.position()) : null, late));
     }
 
     /** This part from the last tick to this one, with its ship; null if it is not there, or another machine is. */
@@ -347,8 +351,7 @@ public final class MachineRiders {
         if (!level.isLoaded(place.foot) || !(level.getBlockEntity(place.foot) instanceof MachineFootEntity foot) || !foot.body().ready() || foot.body().kind() != place.kind) {
             return null;
         }
-        List<Moving> parts = foot.body().moving(foot.body().ship(true), foot.body().ship(false));
-        return place.part < parts.size() ? parts.get(place.part) : null;
+        return foot.body().part(foot.body().moving(foot.body().ship(true), foot.body().ship(false)), place.part);
     }
 
     private static void show(LivingEntity one, Shown shown) {

@@ -591,7 +591,6 @@ public final class MachineGameTests {
         return all;
     }
 
-    /** A machine that is just there in the next tick waits its second like any other before anybody is put aside. */
     /** A raw barrel that is there from heat 1 to 2, and a finished one of the same size from 2 on. */
     private static final String HEAT = """
         {"foot": [0, 0, 0], "parts": [
@@ -641,6 +640,48 @@ public final class MachineGameTests {
         }).thenSucceed();
     }
 
+    /** A table that turns, and before it in the list a block that is there from heat 1 on. The table goes at heat 2. */
+    private static final String TABLE = """
+        {"foot": [0, 0, 0], "parts": [
+          {"name": "base", "parent": null, "mesh": "base", "hinge": [0, 0, 0]},
+          {"name": "heat", "parent": "base", "mesh": "base", "hinge": [0, 0, 0], "axis": [0, 1, 0], "slide": [0, 2]},
+          {"name": "block", "parent": "base", "mesh": "base", "hinge": [8, 0, 0]},
+          {"name": "table", "parent": "base", "mesh": "base", "hinge": [0, 0, 0], "axis": [0, 1, 0], "turn": [-180, 180]}],
+         "boxes": [{"part": "block", "from": [8, 0, -1], "to": [9, 1, 1]}, {"part": "table", "from": [-4, 0, -4], "to": [4, 1, 4]}],
+         "shown": {"block": ["heat", 1], "table": ["heat", 0, 2]}}""";
+
+    /** Others hear of the right part also while one before it in the list is not there, and when that one comes. */
+    @GameTest(template = "empty", batch = "machine_told_shown", timeoutTicks = 200)
+    public static void whoRidesIsToldOnTheirPartWhileAnotherIsHidden(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MachineFootEntity ground = machine(helper);
+        ResourceLocation id = ID.withSuffix("_table");
+        Machines.learn(id, TABLE, "");
+        MachineFootEntity foot = foot(level, ground.getBlockPos().offset(0, 0, 14), id);
+        Machine of = Machines.get(level, id);
+        ArmorStand one = someone(helper, foot, new Vec3(2.5, 2, 0));
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        whenOver(helper, () -> level.getServer().getPlayerList().remove(player));
+        player.setNoGravity(true);
+        Runnable along = () -> {
+            player.setPos(one.position());
+            player.setOnGround(true);
+        };
+        Runnable told = () -> {
+            along.run();
+            for (LivingEntity who : List.of(one, player)) {
+                MachineRiders.Place place = MachineRiders.now(who);
+                Vec3 there = place == null ? null : MachineRiders.world(level, place);
+                helper.assertTrue(there != null && place.part() == 1 && there.distanceTo(who.position()) < 0.2, who + " is told at " + place + ", which is " + there);
+            }
+        };
+        helper.startSequence().thenExecuteAfter(15, () -> foot.send(of, "table", 90, 1)).thenExecuteFor(5, along).thenExecuteFor(20, told).thenExecute(() -> foot.send(of, "heat", 1, 1)).thenExecuteFor(20, told).thenExecute(() -> {
+            helper.assertTrue(foot.shows(of, of.part("block")), "the block must be there by now");
+            foot.send(of, "heat", 2, 1);
+        }).thenExecuteFor(6, along).thenExecute(() -> helper.assertTrue(!foot.shows(of, of.part("table")) && MachineRiders.now(one) == null && MachineRiders.now(player) == null, "with the table their ride is over")).thenSucceed();
+    }
+
+    /** A machine that is just there in the next tick waits its second like any other before anybody is put aside. */
     @GameTest(template = "empty", batch = "machine_leap", timeoutTicks = 100)
     public static void aLeapWaitsItsSecondToo(GameTestHelper helper) {
         MachineFootEntity foot = machine(helper);
