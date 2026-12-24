@@ -26,12 +26,16 @@ import org.junit.jupiter.api.Test;
 class CraneWorkTest {
     static final CraneKind KIND = new CraneKind(CranePlannerTest.SHAPE, 2.5, 1, "iron", 8, 17, 11, List.of(-8.0, 0.0, 8.0));
 
+    /** The hatch as high as the deck, with cradles so close that shells lie in each other's way. */
+    static final CraneKind BESIDE = new CraneKind(CranePlannerTest.SHAPE, 2.5, 1, "iron", 8, 17, 11, List.of(-8.0, 0.0, 8.0),
+        List.of(new CraneKind.Spot(30, -15, 3), new CraneKind.Spot(30, -4, 3), new CraneKind.Spot(30, 15, 3), new CraneKind.Spot(46, 0, 3)), new CraneKind.Store(35, 3, List.of(-15.0, 0.0, 15.0)));
+
     /** What a reload may bring: longer shells, other ammunition, fewer grabs, a shorter crane. */
     static final List<CraneKind> KINDS = List.of(KIND, new CraneKind(CranePlannerTest.SHAPE, 3, 1.4, "iron", 8, 17, 11, List.of(-8.0, 0.0, 8.0)),
         new CraneKind(CranePlannerTest.SHAPE, 2.5, 1, "powder", 8, 17, 11, List.of(-8.0, 0.0, 8.0)),
         new CraneKind(new CraneShape(2, 8, 50, 15, 7, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13), 2.5, 1, "iron", 8, 17, 11, List.of(-8.0, 8.0)),
         new CraneKind(new CraneShape(3, 8, 30, 15, 8, 20, -9, 27, 19, 23, 3, 2, 3, 3, .5, .5, .5, 12, 5), 2.5, 1, "iron", 10, 15, 11, List.of(-9.0, 0.0, 9.0)),
-        new CraneKind(CranePlannerTest.SHAPE, 2.5, 1, "iron", 8, 17, 11, List.of(-8.0, 0.0, 8.0), spots(3, 24, 30), new CraneKind.Store(38, -6, List.of(-8.0, 0.0, 8.0))));
+        new CraneKind(CranePlannerTest.SHAPE, 2.5, 1, "iron", 8, 17, 11, List.of(-8.0, 0.0, 8.0), spots(3, 24, 30), new CraneKind.Store(38, -6, List.of(-8.0, 0.0, 8.0))), BESIDE);
 
     /** With twelve cradles and a store, whose hatch is at x 38. */
     static final CraneKind STORE = new CraneKind(CranePlannerTest.SHAPE, 2.5, 1, "iron", 8, 17, 11, List.of(-8.0, 0.0, 8.0), spots(3, 20, 26, 32, 46), new CraneKind.Store(38, -6, List.of(-8.0, 0.0, 8.0)));
@@ -282,6 +286,91 @@ class CraneWorkTest {
         assertEquals(all(crane, now), all(other, now));
     }
 
+    /** At every tick, also where a grab sets its shell down on a deck that is full and it is left over: the save has what there is a moment later. */
+    @Test
+    void aSaveAtAnyTickHasEveryShell() {
+        CraneKind wide = new CraneKind(new CraneShape(3, 8, 150, 15, 7, 26, -9, 27, 19, 23, 3, 2, 3, 3, .3, .25, .4, 12, 13), 2.5, 1, "iron", 8, 17, 11, List.of(-8.0, 0.0, 8.0), List.of(), new CraneKind.Store(35, 3, List.of(-8.0, 0.0, 8.0)));
+        CraneField far = new CraneField(0, -28, 160, 28);
+        for (int g = 0; g < 3; g++) {
+            crane = new CraneWork(wide);
+            for (int i = 0; i < 3; i++) {
+                crane.stock("iron");
+            }
+            long now = 0;
+            for (; crane.trays().size() < 3 || crane.busy(); now++) {
+                crane.tick(now);
+                crane.next(far, true, now);
+            }
+            crane.order(Order.CLEAR);
+            crane.put("powder", 20, 8 * g - 8, 3);
+            assertTrue(crane.next(far, true, now));
+            while (!crane.wanted(now).isEmpty() || !crane.cut(now)) {
+                now++;
+            }
+            assertEquals(1, crane.held().size());
+            int laid = 0;
+            for (double x = 45; laid < CraneShells.MOST; x += 5) {
+                for (double y = -14; y <= 14 && laid < CraneShells.MOST; y += 2) {
+                    laid += crane.put("iron", x, y, 3) > 0 ? 1 : 0;
+                }
+            }
+            assertTrue(crane.next(far, true, now));
+            Set<Integer> all = all(crane, now);
+            assertEquals(CraneShells.MOST + 4, all.size());
+            for (; crane.busy(); now++) {
+                assertEquals(all, all(CraneWork.read(wide, crane.save(now)), now), "saved at " + now);
+                crane.tick(now);
+                assertEquals(all, all(crane, now));
+            }
+            assertEquals(all, all(CraneWork.read(wide, crane.save(now)), now));
+            assertEquals(1, crane.left().size(), "the deck is full");
+        }
+    }
+
+    /** The shell under the hatch covers the cradle beside it until it is lifted. */
+    @Test
+    void aShellIsNotInItsOwnWay() {
+        store(0, Order.READY);
+        crane = new CraneWork(new CraneKind(STORE.shape(), 2.5, 1, "iron", 8, 17, 11, STORE.trays(), List.of(new CraneKind.Spot(30, -15, 3)), new CraneKind.Store(35, 3, List.of(-15.0, 0.0, 15.0))));
+        CraneField flat = new CraneField(0, -28, 60, 28);
+        for (int i = 0; i < 4; i++) {
+            crane.stock("iron");
+        }
+        for (int now = 0; now < 5000; now++) {
+            crane.tick(now);
+            crane.next(flat, true, now);
+        }
+        assertEquals(3, crane.trays().size());
+        assertTrue(crane.deck().all().stream().anyMatch(shell -> shell.x() == 30), "the cradle is filled: " + crane.deck().all());
+    }
+
+    /** Stopped low beside the hatch, and the shell it came for is taken away: it rises before one comes up there from the store. */
+    @Test
+    void noShellComesUpIntoTheCrane() {
+        crane = new CraneWork(new CraneKind(STORE.shape(), 2.5, 1, "iron", 8, 17, 11, STORE.trays(), List.of(), new CraneKind.Store(35, 3, List.of(-15.0, 0.0, 15.0))));
+        for (int i = 0; i < 3; i++) {
+            crane.stock("iron");
+        }
+        long now = run(0, true);
+        crane.feed(0);       // now only the first grab has work, and only its own place under the hatch serves it
+        int id = crane.put("iron", 31, -15, 3);
+        assertTrue(crane.next(field, true, now));
+        while (crane.at(now).grabs().getFirst().z() > 3.5) {
+            crane.tick(++now);
+        }
+        crane.order(Order.STOP);
+        crane.tick(now);
+        crane.take(id);
+        crane.stock("iron");
+        crane.order(Order.READY);
+        for (long end = now + 3000; now < end; now++) {
+            crane.tick(now);
+            crane.next(field, true, now);
+            assertTrue(clear(crane, new double[60][56], now), "it touches something at " + crane.at(now));
+        }
+        assertEquals(3, crane.trays().size());
+    }
+
     @Test
     void stopIsNotForgottenInASave() {
         for (int at = 0; at < 200; at++) {
@@ -419,6 +508,8 @@ class CraneWorkTest {
         crane.order(Order.READY);
         assertTrue(crane.next(field, true, 0));
         assertTrue(crane.busy());
+        crane.tick(1);
+        assertTrue(crane.busy(), "turned while it stood, the lever breaks nothing off");
         assertThrows(IllegalStateException.class, () -> crane.put("iron", 20, 0, 3));
     }
 
@@ -573,7 +664,7 @@ class CraneWorkTest {
     void livesByChance() {
         int[] did = new int[3];
         for (int life = 1; life <= 30; life++) {
-            live(new Random(life * 101L), life % 3 == 0 ? KIND : STORE, 5000, did);
+            live(new Random(life * 101L), List.of(KIND, STORE, STORE, BESIDE).get(life % 4), 5000, did);
         }
         assertTrue(did[0] > 60 && did[1] > 10 && did[2] > 5, "to the guns, onto a cradle and into the store came only " + Arrays.toString(did));
     }
