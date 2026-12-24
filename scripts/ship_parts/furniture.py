@@ -53,9 +53,9 @@ FURNITURE: dict[str, Piece] = {
     "neutron:kettle": Piece({"facing": SIDES, "sunk": ("0", "1", "2")} | DRY, (((3, 13), (3, 13), (0, 12)),), "floor", "iron_black", False),
     "neutron:mugs": Piece({"facing": SIDES, "mugs": ("1", "2", "3"), "sunk": ("0", "1", "2")} | DRY, (((1, 15), (1, 15), (0, 7)),), "floor", "hoop", False),
     "neutron:fae_bookshelf": Piece({"facing": SIDES, "top": ("true", "false"), "closed": NO} | ROW | {f"slot_{n}_occupied": NO for n in range(6)}, ((ALL, (5, 16), ALL),), tile="ceramic"),
-    "neutron:fae_bench": Piece({"facing": SIDES, "book": NO} | ROW | DRY, ((ALL, (0, 14), (0, 8)),), tile="ceramic"),
+    "neutron:fae_bench": Piece({"facing": SIDES, "book": NO} | ROW | DRY, ((ALL, ALL, (0, 8)),), tile="ceramic"),
     "neutron:fae_table": Piece({"facing": SIDES, "book": NO} | ROW, ((ALL, ALL, (12, 15)),), tile="ceramic"),
-    "neutron:fae_lectern": Piece({"facing": SIDES, "has_book": NO, "powered": ("false",)}, (((4, 12), (4, 12), (0, 14)), (ALL, (1, 14), (14, 16))), tile="ceramic"),
+    "neutron:fae_lectern": Piece({"facing": SIDES, "has_book": NO, "powered": ("false",)}, ((ALL, ALL, (0, 2)), ((4, 12), (4, 12), (2, 14)), (ALL, (1, 14), (14, 16))), tile="ceramic"),
     "neutron:crystal_reading_lamp": Piece({"facing": SIDES, "wall": NO, "aside": ("middle", "left", "right")}, (((4, 12), (4, 12), (0, 2)), ((7, 9), (7, 9), (2, 11)), ((3, 13), (3, 13), (11, 16))), "floor", "lamp"),
     "neutron:fae_stair": Piece({"facing": SIDES} | ROW, ((ALL, ALL, (0, 4)), (ALL, (4, 16), (4, 8)), (ALL, (8, 16), (8, 12)), (ALL, (12, 16), (12, 16))), tile="ivory"),
     "neutron:court_ivory_layer": Piece({"half": ("bottom", "top")}, ((ALL, ALL, (0, 1)),), "floor", "ivory"),
@@ -66,13 +66,30 @@ FURNITURE: dict[str, Piece] = {
 }
 
 
-def fills(plain: str, way: str = "", axis: str = "") -> tuple[tuple[Span, Span, Span], ...]:
+LAMP_ON_WALL = {"middle": (((5, 11), (10, 16), (4, 15)),), "left": (((0, 3), (14, 16), (4, 15)),), "right": (((13, 16), (14, 16), (4, 15)),)}   # beside the middle it hangs partly over the neighbours, which is left out
+
+
+def fills(plain: str, state: dict[str, str]) -> tuple[tuple[Span, Span, Span], ...]:
     """The boxes of a thing. What lies on a wall may lie on a floor or under a ceiling as well: then its front points `up` or `down`."""
+    way, axis = state.get("facing", ""), state.get("axis", "")
+    if state.get("wall") == "true":
+        return LAMP_ON_WALL[state.get("aside", "middle")]
+    if state.get("half") == "top":
+        return tuple((x, y, (16 - z[1], 16 - z[0])) for x, y, z in FURNITURE[plain].boxes)
     if axis in ("y", "z"):   # up in the game is z here, and its z runs across the ship
         return tuple((z, y, x) if axis == "y" else (y, x, z) for x, y, z in FURNITURE[plain].boxes)
     if way in ("up", "down"):
         return tuple((x, z, y if way == "down" else (16 - y[1], 16 - y[0])) for x, y, z in FURNITURE[plain].boxes)
     return FURNITURE[plain].boxes
+
+
+def holder(plain: str, state: dict[str, str]) -> str:
+    """The way in which the block lies that holds it, which it falls off without."""
+    if state.get("half") == "top":
+        return "up"
+    if FURNITURE[plain].held == "floor" and state.get("wall") != "true":
+        return "down"
+    return {"up": "down", "down": "up", "north": "south", "south": "north", "east": "west", "west": "east"}[state["facing"]]
 
 
 def whole(plain: str) -> bool:

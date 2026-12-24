@@ -182,11 +182,12 @@ public final class ReadingGameTests {
         var shape = helper.getLevel().getBlockState(at).getCollisionShape(helper.getLevel(), at);
         double before = 0;
         for (int k = 0; k < 4; k++) {
-            double top = shape.max(Direction.Axis.Y, 0.125 + k / 4.0, 0.5);
+            double top = shape.max(Direction.Axis.Y, 0.5, 0.125 + k / 4.0);
             helper.assertTrue(top > before && top - before <= 0.6, "step " + k + " rises from " + before + " to " + top);
             before = top;
         }
         helper.assertTrue(before == 1, "it ends at the next block, not at " + before);
+        helper.assertTrue(stair.isFaceSturdy(helper.getLevel(), at, Direction.EAST) && !stair.isFaceSturdy(helper.getLevel(), at, Direction.WEST), "its back holds a lamp, its front does not");
         helper.succeed();
     }
 

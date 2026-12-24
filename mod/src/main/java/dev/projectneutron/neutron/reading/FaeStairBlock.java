@@ -56,4 +56,10 @@ public final class FaeStairBlock extends RowBlock {
         out = state.getValue(Ends.LEFT) ? Shapes.or(out, parts[1]) : out;
         return state.getValue(Ends.RIGHT) ? Shapes.or(out, parts[2]) : out;
     }
+
+    /** The steps alone: the railing stands higher than the block, and with it no side would count as whole. */
+    @Override
+    protected VoxelShape getBlockSupportShape(BlockState state, BlockGetter level, BlockPos pos) {
+        return PARTS.get(state.getValue(FACING))[0];
+    }
 }
