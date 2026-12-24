@@ -134,12 +134,13 @@ def _laid(poly: np.ndarray, sides: dict[str, Side]) -> tuple[Side, np.ndarray, n
     return side, right / np.linalg.norm(right), down
 
 
-def _spread(poly: np.ndarray, sides: dict[str, Side], look: Look) -> list[Face]:
-    """A face with the look's spot of the picture spread over all of it."""
+def _spread(poly: np.ndarray, sides: dict[str, Side], look: Look, way: np.ndarray) -> list[Face]:
+    """A face with the look's spot of the picture spread over all of it, upright and never mirrored once `way` has turned the mesh into the model."""
     if np.linalg.norm(_normal(poly)) < THIN:
         return []
-    side, right, down = _laid(poly, sides)
-    at, low, high = np.column_stack([poly @ right, poly @ down]), np.array(look.spot[:2]), np.array(look.spot[2:])
+    there = poly @ way.T
+    side, right, down = _laid(there if np.linalg.det(way) > 0 else there[::-1], sides)
+    at, low, high = np.column_stack([there @ right, there @ down]), np.array(look.spot[:2]), np.array(look.spot[2:])
     uv = low + (at - at.min(0)) / np.ptp(at, 0) * (high - low)
     return [Face(side.texture, look.light, poly[at], uv[at]) for at in ([0, *range(i, min(i + 3, len(poly)))] for i in range(1, len(poly) - 1, 2))]
 
@@ -265,8 +266,10 @@ def _on_sheet(poly: np.ndarray, sheet: Sheet, name: str) -> Face:
     return Face(sheet.texture, sheet.light, poly, np.clip(uv, 0, 1))
 
 
-def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Textures) -> list[Face]:
-    """All faces of a mesh in whole tiles, in the game's axes. A material that names a block needs no entry in `looks`."""
+def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Textures, way: np.ndarray = np.eye(3)) -> list[Face]:
+    """All faces of a mesh in whole tiles, in the game's axes. A material that names a block needs no entry in `looks`. `way` is how the
+    mesh will be turned or mirrored in the model, in the ship's axes: a drawing on a whole face stands upright there."""
+    way = np.asarray(way, float)[np.ix_(GAME, GAME)]
     if lost := [m for m in mesh.materials() if m not in looks and ":" not in m]:
         raise KeyError(f"no block of the game is named for {', '.join(map(repr, lost))}")
     out = []
@@ -279,7 +282,7 @@ def _tiled(mesh: BlockMesh, looks: Mapping[str, Look | Sheet], textures: Texture
         for group in mesh.faces(m):
             for poly in group[..., GAME]:
                 for flat in _flat(poly):
-                    out += _spread(flat, sides, look) if look.spot else _cut(flat, sides, look.light)
+                    out += _spread(flat, sides, look, way) if look.spot else _cut(flat, sides, look.light)
     return out
 
 
@@ -545,7 +548,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         opaque: list[np.ndarray] = []
         for m in (m for m in mine if carrier(m) == n.name and m.mesh):
             flip = np.linalg.det(here[m.name][:3, :3]) < 0
-            for f in _tiled(drawn[m.mesh], looks, textures):
+            for f in _tiled(drawn[m.mesh], looks, textures, here[m.name][:3, :3]):
                 c = on(m, f.corners[:, np.argsort(GAME)])[:, GAME]
                 faces.append(f._replace(corners=c[::-1] if flip else c, uv=f.uv[::-1] if flip else f.uv))
             solids += [on(m, s)[..., GAME] for s in drawn[m.mesh].solids]
@@ -583,7 +586,7 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         here_too = lambda p, middle=middle: ((np.asarray(p, float) - middle) @ turn.T)[..., GAME]
         flip = np.linalg.det(turn) < 0
         faces = []
-        for f in _tiled(drawn[THING, k], looks, textures):
+        for f in _tiled(drawn[THING, k], looks, textures, turn):
             c = here_too(f.corners[:, np.argsort(GAME)])
             faces.append(f._replace(corners=c[::-1] if flip else c, uv=f.uv[::-1] if flip else f.uv))
         faces = _whole([f for f, gone in zip(faces, _unseen(faces, [here_too(s) for s in hiding[THING, k]])) if not gone])

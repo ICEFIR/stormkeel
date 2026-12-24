@@ -307,17 +307,22 @@ class PartModelTest(unittest.TestCase):
             self.assertAlmostEqual(np.linalg.norm(area(f.corners)), np.linalg.norm(area(np.column_stack([f.uv, np.zeros(len(f.uv))]))), 5)
 
     def test_a_spot_shows_one_drawing_whole_and_upright_on_every_face(self) -> None:
+        """Also where the model keeps the mirror image of its root, and on a part that is mirrored on another."""
         spot = (0.25, 0.5, 0.75, 1.0)
-        looks = {"stone": Look("made:white", 3, "made:block/stone", spot)}
-        faces = part_model("thing", [Node("thing", None, "thing")], "thing", {"thing": box((0, 1.3), (0, 0.7), (0, 2.6), "stone")}, looks, Plain(), {}).meshes["thing"]
-        self.assertEqual((len(faces), {(f.texture, f.light) for f in faces}), (6, {("made:block/stone", 3)}))
-        for f in faces:
-            self.assertEqual((*f.uv.min(0), *f.uv.max(0)), spot)
-            out = area(f.corners) / np.linalg.norm(area(f.corners))
-            across, down = (f.corners[f.uv[:, k] == spot[k + 2]].mean(0) - f.corners[f.uv[:, k] == spot[k]].mean(0) for k in (0, 1))
-            np.testing.assert_allclose(np.cross(down, across) / np.linalg.norm(np.cross(down, across)), out, atol=1e-9)   # seen from outside it is not mirrored
-            if abs(out[1]) < 0.5:
-                self.assertLess(down[1], -2.5)   # and it stands
+        looks, stone = {"stone": Look("made:white", 3, "made:block/stone", spot)}, box((0, 1.3), (0, 0.7), (0, 2.6), "stone")
+        for mirror in ("", "y", "z", "yz"):
+            root = [Node("thing", None, "stone", mirror=mirror)]
+            for nodes, mirrored in ((root, False), (root, True), ([Node("thing", None), Node("child", "thing", "stone", mirror=mirror)], False)):
+                with self.subTest(mirror=mirror, mirrored=mirrored, parts=len(nodes)):
+                    (faces,) = filter(None, part_model("thing", nodes, "thing", {"stone": stone}, looks, Plain(), {}, mirrored=mirrored).meshes.values())
+                    self.assertEqual((len(faces), {(f.texture, f.light) for f in faces}), (6, {("made:block/stone", 3)}))
+                    for f in faces:
+                        self.assertEqual((*f.uv.min(0), *f.uv.max(0)), spot)
+                        out = area(f.corners) / np.linalg.norm(area(f.corners))
+                        across, down = (f.corners[f.uv[:, k] == spot[k + 2]].mean(0) - f.corners[f.uv[:, k] == spot[k]].mean(0) for k in (0, 1))
+                        np.testing.assert_allclose(np.cross(down, across) / np.linalg.norm(np.cross(down, across)), out, atol=1e-9)   # seen from outside it is not mirrored
+                        if abs(out[1]) < 0.5:
+                            self.assertLess(down[1], -2.5)   # and it stands
 
     def test_what_cannot_be_is_refused(self) -> None:
         nodes, meshes = gun()
