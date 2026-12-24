@@ -43,6 +43,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Intersectiond;
 import org.joml.AxisAngle4d;
 import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
@@ -71,6 +72,8 @@ import java.util.function.UnaryOperator;
  * {@link NeutronWorldSavedData} keeps the numbers, and clients learn those they need from {@link NeutronShipIdsPayload}.
  */
 public final class SubLevelAdapter {
+    /** So far a body may lie in a space and still only touch it, in blocks. */
+    private static final double TOUCHING = 1.0e-3;
     /** Terrain: local coordinates are world coordinates. */
     public static final long MAIN_WORLD_SUBLEVEL_ID = 0L;
 
@@ -516,6 +519,19 @@ public final class SubLevelAdapter {
         }
         Pose3dc pose = subLevel instanceof ClientSubLevelAccess client ? client.renderPose() : subLevel.logicalPose();
         return pose.transformPositionInverse(world);
+    }
+
+    /** Whether a body reaches into a space of the block at {@code levelPos}, both as they really lie: on a turned ship the body stands askew to it. To touch is not enough. */
+    public static boolean reachesInto(Level level, BlockPos levelPos, AABB body, AABB space) {
+        return reachesInto(body, space.move(levelPos), world -> asSeenFrom(level, levelPos, world));
+    }
+
+    /** The same with whatever turns a place in the world into one beside the space. */
+    static boolean reachesInto(AABB body, AABB space, UnaryOperator<Vec3> seen) {
+        Vec3 there = body.getCenter(), at = seen.apply(there), off = at.subtract(space.getCenter());
+        Vec3 x = seen.apply(there.add(1, 0, 0)).subtract(at), y = seen.apply(there.add(0, 1, 0)).subtract(at), z = seen.apply(there.add(0, 0, 1)).subtract(at);
+        return Intersectiond.testObOb(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, space.getXsize() / 2 - TOUCHING, space.getYsize() / 2 - TOUCHING, space.getZsize() / 2 - TOUCHING,
+            off.x, off.y, off.z, x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, body.getXsize() / 2, body.getYsize() / 2, body.getZsize() / 2);
     }
 
     /** Which ship a place belongs to, or null for the ground. A ship that comes to lie where another one was has an id of its own. */

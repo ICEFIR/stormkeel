@@ -27,6 +27,7 @@ import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.material.LavaFluid;
 import net.minecraft.world.level.pathfinder.PathType;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.ticks.TickPriority;
@@ -90,9 +91,9 @@ public abstract class DeepLava extends LavaFluid {
         };
     }
 
-    /** For every block that holds it: the game burns only who stands in its own lava. */
-    static void burn(Entity entity) {
-        if (entity.isInFluidType(NeutronBlocks.DEEP_LAVA_TYPE.get())) {
+    /** For every block that holds it, with the space it fills there: the game burns only who stands in its own lava. Nobody is hurt by the glass that closes it in. */
+    static void burn(Level level, BlockPos pos, Entity entity, AABB space) {
+        if (entity.isInFluidType(NeutronBlocks.DEEP_LAVA_TYPE.get()) && SubLevelAdapter.reachesInto(level, pos, entity.getBoundingBox(), space)) {
             entity.lavaHurt();
         }
     }

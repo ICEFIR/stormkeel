@@ -8,9 +8,12 @@ import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
 
 /** {@link DeepLava} in the world. Its state also says how far along a covered gutter it lies. */
 public class DeepLavaBlock extends LiquidBlock {
+    private static final AABB CELL = new AABB(0, 0, 0, 1, 1, 1);
+
     DeepLavaBlock(Properties properties) {
         super(NeutronBlocks.DEEP_LAVA_FLUID.get(), properties);
         registerDefaultState(defaultBlockState().setValue(DeepLava.RUN, 0));
@@ -30,6 +33,6 @@ public class DeepLavaBlock extends LiquidBlock {
 
     @Override
     protected void entityInside(BlockState state, Level level, BlockPos pos, Entity entity) {
-        DeepLava.burn(entity);
+        DeepLava.burn(level, pos, entity, CELL);
     }
 }

@@ -35,6 +35,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.player.Player;
@@ -368,10 +369,11 @@ public final class DeepLavaGameTests {
         return laid == InteractionResult.PASS ? lids.use(player.level(), player, InteractionHand.MAIN_HAND).getResult() : laid;
     }
 
-    /** The block or liquid that a player looks at. */
-    private static BlockPos seen(Player player) {
+    /** What a player looks at, for a test that fails. */
+    private static String seen(Player player) {
         Vec3 eye = player.getEyePosition();
-        return player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange())), ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, player)).getBlockPos();
+        BlockHitResult hit = player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange())), ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, player));
+        return hit.getType() + " " + player.level().getBlockState(hit.getBlockPos()) + " at " + hit.getBlockPos() + ", with the eyes at " + eye;
     }
 
     /** On the ground and aboard: one walks along an open gutter, looks at the lava ahead and lays a lid over it; the lava runs on under them to the end. */
@@ -393,7 +395,17 @@ public final class DeepLavaGameTests {
                 BlockPos low = dock.offset(-1, -1, -1), high = dock.offset(cells.size(), 1, 1);
                 body[0] = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, dock, BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).filter(at -> !level.getBlockState(at).isAir()).toList(), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
             }
-        }).thenExecuteAfter(2 * REST, () -> {});
+        }).thenExecuteAfter(2 * REST, () -> {
+            if (aboard) {   // where the ship was made nothing may be left to look at instead
+                BlockPos.betweenClosed(dock.offset(-1, -1, -1), dock.offset(cells.size(), 1, 1)).forEach(at -> {
+                    if (!level.getBlockState(at).isAir()) {
+                        Neutron.LOGGER.info("deep lava, aboard: at the dock was left at {} {}", at.subtract(dock), level.getBlockState(at));
+                        level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    }
+                });
+                Neutron.LOGGER.info("deep lava, aboard: the ship has moved by {}, its deck looks to {}", world.apply(Vec3.atLowerCornerOf(home.get())).subtract(Vec3.atLowerCornerOf(dock)), world.apply(new Vec3(0, 1, 0)).subtract(world.apply(Vec3.ZERO)));
+            }
+        });
         for (int i = 1; i < cells.size(); i++) {
             int step = i;
             steps.thenWaitUntil(() -> {
@@ -403,7 +415,7 @@ public final class DeepLavaGameTests {
                 BlockPos lava = home.get().east(step);
                 Vec3 at = Vec3.atBottomCenterOf(lava).add(0, 0.1, 0);
                 InteractionResult laid = clickLid(player, world.apply(at.add(-1, 2.3, 0)), world.apply(at), step % 2 == 0);
-                helper.assertTrue(laid.consumesAction() && level.getBlockState(lava.above()).is(lid.getBlock()), "over block " + step + " stands " + level.getBlockState(lava.above()) + ", the click gave " + laid + "; one looked at " + seen(player).subtract(home.get()) + ", seen from there");
+                helper.assertTrue(laid.consumesAction() && level.getBlockState(lava.above()).is(lid.getBlock()), "over block " + step + " stands " + level.getBlockState(lava.above()) + ", the click gave " + laid + "; one looks at " + seen(player) + "; the lava is at " + lava + ", which is " + world.apply(at) + " in the world");
                 helper.assertTrue(level.getFluidState(lava).getType() instanceof DeepLava && player.getMainHandItem().getCount() == 20 - step, "one lid, and none into the lava itself");
             });
         }
@@ -474,7 +486,7 @@ public final class DeepLavaGameTests {
         helper.onEachTick(() -> {
             long now = System.nanoTime();
             most[0] = Math.max(most[0], DeepLava.looks(helper.getLevel()));
-            time[1] = Math.max(time[1], now - time[0]);
+            time[1] = DeepLava.looks(helper.getLevel()) < DeepLava.LOOKS ? time[1] : Math.max(time[1], now - time[0]);   // only ticks with all the search that one may hold
             time[0] = now;
             helper.assertTrue(DeepLava.looks(helper.getLevel().getServer().getLevel(Level.NETHER)) == 0, "another dimension has its own limit");
         });
@@ -591,6 +603,68 @@ public final class DeepLavaGameTests {
             helper.assertTrue(helper.getBlockState(foot).getValue(HeatGlassPipeBlock.FILLED), "the pipe should be full");
             helper.assertTrue(inside.isOnFire() || inside.isDeadOrDying(), "who is in it should burn; health " + inside.getHealth());
             inside.discard();
+        }).thenSucceed();
+    }
+
+    private static boolean unharmed(LivingEntity who) {
+        return !who.isOnFire() && who.getHealth() == who.getMaxHealth();
+    }
+
+    /** Pressed against the glass of a full pipe, or on its rim, nobody burns; who falls into its open end does. */
+    @GameTest(template = "empty", batch = "deep_lava_pipe_glass", timeoutTicks = 200)
+    public static void onlyWhoFallsIntoAPipeBurns(GameTestHelper helper) {
+        BlockPos pipe = new BlockPos(3, 30, 3);
+        clearAfter(helper, pipe.offset(-2, -1, -2), pipe.offset(2, 2, 2));
+        BlockState full = BuildingBlocks.HEAT_GLASS_PIPE.get().defaultBlockState().setValue(HeatGlassPipeBlock.FILLED, true);
+        BlockPos.betweenClosed(pipe.offset(-2, -1, -2), pipe.offset(2, -1, 2)).forEach(at -> helper.setBlock(at, Blocks.STONE));
+        List<Pig> pressed = new ArrayList<>();
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, pipe.relative(side));
+            pig.setPos(helper.absoluteVec(Vec3.atBottomCenterOf(pipe).add(Vec3.atLowerCornerOf(side.getNormal()).scale(0.5 + pig.getBbWidth() / 2))));
+            pressed.add(pig);
+        }
+        Pig rim = helper.spawnWithNoFreeWill(EntityType.PIG, pipe.above());
+        pressed.add(rim);
+        helper.onEachTick(() -> helper.getLevel().setBlock(helper.absolutePos(pipe), full, Block.UPDATE_CLIENTS));   // it would drain without a spring
+        Chicken[] falls = new Chicken[1];
+        helper.startSequence().thenExecuteAfter(REST, () -> {
+            pressed.forEach(pig -> helper.assertTrue(unharmed(pig), "glass should hurt nobody, but it did at " + pig.position().subtract(helper.absoluteVec(Vec3.atBottomCenterOf(pipe)))));
+            pressed.forEach(Pig::discard);
+            falls[0] = helper.spawn(EntityType.CHICKEN, pipe.above());
+        }).thenWaitUntil(() -> helper.assertTrue(falls[0].isOnFire() || falls[0].isDeadOrDying(), "who falls into the open end should burn, at " + falls[0].position()))
+            .thenExecute(() -> falls[0].discard()).thenSucceed();
+    }
+
+    /** The same aboard: beside the pipe one is unharmed, in it one burns, and so one does in open lava. */
+    @GameTest(template = "empty", batch = "deep_lava_pipe_ship", timeoutTicks = 400)
+    public static void aboardOnlyWhoIsInThePipeBurns(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(4, 3, 4)), low = dock.offset(-2, -1, -2), high = dock.offset(4, 1, 2);
+        BlockState full = BuildingBlocks.HEAT_GLASS_PIPE.get().defaultBlockState().setValue(HeatGlassPipeBlock.FILLED, true);
+        clearAfter(helper, new BlockPos(2, 2, 2), new BlockPos(8, 4, 6));
+        BlockPos.betweenClosed(low, new BlockPos(high.getX(), low.getY(), high.getZ())).forEach(at -> level.setBlock(at, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS));
+        level.setBlock(dock, full, Block.UPDATE_CLIENTS);
+        BlockPos pool = new BlockPos(3, 0, 0);
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            level.setBlock(dock.offset(pool).relative(side), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
+        level.setBlock(dock.offset(pool), source(), Block.UPDATE_CLIENTS);
+        ServerSubLevel ship = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, dock, BlockPos.betweenClosedStream(low, high).map(BlockPos::immutable).filter(at -> !level.getBlockState(at).isAir()).toList(), new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
+        BlockPos home = ship.getPlot().getCenterBlock();
+        Map<String, Vec3> places = Map.of("beside", new Vec3(0, 0, 0.5 + 0.2 + 0.002), "in the pipe", Vec3.ZERO, "in the lava", Vec3.atLowerCornerOf(pool));
+        Map<String, Chicken> who = new HashMap<>();
+        helper.startSequence().thenExecuteAfter(2 * REST, () -> places.forEach((name, at) -> {
+            Chicken one = helper.spawnWithNoFreeWill(EntityType.CHICKEN, new BlockPos(4, 6, 4));
+            whenOver(helper, one::discard);
+            who.put(name, one);
+        })).thenExecuteFor(REST, () -> {
+            level.setBlock(home, full, Block.UPDATE_CLIENTS);
+            places.forEach((name, at) -> who.get(name).setPos(ship.logicalPose().transformPosition(Vec3.atBottomCenterOf(home).add(at))));
+        }).thenExecute(() -> {
+            helper.assertTrue(unharmed(who.get("beside")), "aboard the glass should hurt nobody");
+            for (String name : List.of("in the pipe", "in the lava")) {
+                helper.assertFalse(unharmed(who.get(name)), "aboard one should burn " + name);
+            }
         }).thenSucceed();
     }
 
