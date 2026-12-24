@@ -3,6 +3,7 @@ uniform sampler2D picture;
 uniform sampler2D depths;
 uniform sampler2D near;   // what shines, blurred a little and a lot
 uniform sampler2D wide;
+uniform sampler2D reached; // 1 where the sun or the moon reaches a surface, 0 in the shadow of blocks
 uniform vec2 pixel;
 uniform vec4 lens;        // half the width and height one block away, and the two numbers that turn a depth into blocks
 uniform vec3 sunWay;      // seen from the camera; at night it is the moon's
@@ -42,7 +43,7 @@ void main() {
     vec3 seen = c;
     if (faded < 1.0) {
         float lit = guessLit(c);
-        seen = inLight(c, full && !sky && open > 0.0 ? turned(here, lit) : lit, low, night, open, shines(c));
+        seen = inLight(c, full && !sky && open > 0.0 ? turned(here, lit) : lit, texture(reached, at).r, low, night, open, shines(c));
     }
     if (faded > 0.0) {
         seen = mix(seen, skyOf(c, low, night), faded);   // land that fades into the sky has to fade into this one
