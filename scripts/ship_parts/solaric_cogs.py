@@ -230,11 +230,6 @@ def pictures() -> dict[str, np.ndarray]:
     return {name: _metal(*of) for of, name in SMOOTH.items()} | {f"cog_{w.name.replace(' ', '_')}": front(w) for w in WHEELS} | {"hall_glow": glow()}
 
 
-def across() -> dict[str, int]:
-    """How many blocks each drawing is wide."""
-    return dict.fromkeys(SMOOTH.values(), 1) | {f"cog_{w.name.replace(' ', '_')}": w.size for w in WHEELS} | {"hall_glow": GLOW}
-
-
 # --- The machine -------------------------------------------------------------------------------------------
 
 def nodes(name: str, at: tuple[float, float, float], turn: str, mirror: str = "") -> list[Node]:

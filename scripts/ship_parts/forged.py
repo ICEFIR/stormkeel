@@ -140,8 +140,9 @@ def plates(blocks) -> None:
     for c, b in blocks.cells.items():
         if b.shape == "cube" and b.kind in new:
             blocks.cells[c] = b._replace(kind=new[b.kind])
-            if c in (kept := getattr(blocks, "kept", {})):   # a door stays whole, in its new metal
-                kept[c] = kept[c][0], blocks.cells[c]
+            name, was = (kept := getattr(blocks, "kept", {})).get(c, (None, None))
+            if was == b:   # a door stays whole, in its new metal; where something else stands in it, the check must still find that
+                kept[c] = name, blocks.cells[c]
 
 
 def _runs(look: dict) -> dict:
