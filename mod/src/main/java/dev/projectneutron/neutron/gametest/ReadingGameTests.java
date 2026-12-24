@@ -205,6 +205,39 @@ public final class ReadingGameTests {
     }
 
     @GameTest(template = "empty", batch = "reading")
+    public static void aShelfFillsUpToTheCeiling(GameTestHelper helper) {
+        place(helper, POS, FaeReading.BOOKSHELF.get());
+        helper.assertTrue(!helper.getBlockState(POS).getValue(FaeBookshelfBlock.CLOSED), "nothing is above it");
+        helper.setBlock(POS.above(), Blocks.IRON_BLOCK);
+        helper.assertTrue(helper.getBlockState(POS).getValue(FaeBookshelfBlock.CLOSED), "a ceiling is right above");
+        helper.setBlock(POS.above(), Blocks.AIR);
+        helper.assertTrue(!helper.getBlockState(POS).getValue(FaeBookshelfBlock.CLOSED), "and gone again");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "reading")
+    public static void aLampHangsOnThePillarOfAShelf(GameTestHelper helper) {
+        BlockPos west = new BlockPos(1, 2, 1), east = west.east();
+        BlockState shelf = FaeReading.BOOKSHELF.get().defaultBlockState().setValue(HorizontalDirectionalBlock.FACING, Direction.SOUTH);
+        helper.setBlock(west, shelf);
+        helper.setBlock(east, shelf);
+        BooleanProperty left = (BooleanProperty) shelf.getBlock().getStateDefinition().getProperty("left"), right = (BooleanProperty) shelf.getBlock().getStateDefinition().getProperty("right");
+        helper.setBlock(west, shelf.setValue(right, false));
+        helper.setBlock(east, shelf.setValue(left, false));
+        BlockState lamp = FaeReading.LAMP.get().defaultBlockState().setValue(HorizontalDirectionalBlock.FACING, Direction.SOUTH).setValue(ReadingLampBlock.WALL, true);
+        for (BlockPos at : List.of(west.south(), east.south())) {
+            BlockPos place = helper.absolutePos(at);
+            helper.assertTrue(lamp.canSurvive(helper.getLevel(), place), "a pillar holds it");
+            helper.setBlock(at, Block.updateFromNeighbourShapes(lamp, helper.getLevel(), place));
+        }
+        helper.assertTrue(helper.getBlockState(west.south()).getValue(ReadingLampBlock.ASIDE) == ReadingLampBlock.Aside.LEFT, "from the south, the pillar of the first is on the left");
+        helper.assertTrue(helper.getBlockState(east.south()).getValue(ReadingLampBlock.ASIDE) == ReadingLampBlock.Aside.RIGHT, "and that of the second on the right");
+        helper.setBlock(west, Blocks.AIR);
+        helper.assertBlockPresent(Blocks.AIR, west.south());
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "reading")
     public static void everyPlaceTakesABookAndGivesItBack(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         for (Direction front : Direction.Plane.HORIZONTAL) {
