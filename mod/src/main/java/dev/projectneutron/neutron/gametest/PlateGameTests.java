@@ -10,6 +10,7 @@ import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.compat.LoadedTerrain;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.module.Fill;
 import dev.projectneutron.neutron.module.Fills;
@@ -22,6 +23,10 @@ import dev.projectneutron.neutron.module.Plate;
 import dev.projectneutron.neutron.module.PlatePlacement;
 import dev.projectneutron.neutron.module.WingShape.Pose;
 import dev.projectneutron.neutron.module.Plates;
+import dev.projectneutron.neutron.sim.Armour;
+import dev.projectneutron.neutron.sim.Launch;
+import dev.projectneutron.neutron.sim.NativeSimBridge;
+import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
@@ -78,6 +83,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Vector3d;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /** Armor plates between two edges: where they may stand, what holds them, and that they are saved, flown and taken away whole. Each test has its own place, high up. */
 @GameTestHolder(Neutron.MOD_ID)
@@ -313,6 +320,107 @@ public final class PlateGameTests {
     }
 
     /** What stops people are the cells, which stand out over the true side; so those are asked. */
+    /** To a shell a plate is what it is made of, and as thick as it is: massive iron holds a deck gun, thinner iron and massive ceramic do not. */
+    @GameTest(template = "empty", batch = "plate_shot", timeoutTicks = 1200)
+    public static void aPlateHoldsAsItsMaterialAndThickness(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos at = place(helper);
+        record Shot(Block look, int step, int material, boolean holds) {}
+        GameTestSequence steps = ShieldGameTests.ticking(helper, at, 32);
+        for (Shot shot : List.of(
+            new Shot(BuildingBlocks.RIVETED_IRON.get(), 3, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, true),
+            new Shot(BuildingBlocks.RIVETED_IRON.get(), Plate.NORMAL, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, false),
+            new Shot(BuildingBlocks.WHITE_CERAMIC.get(), 3, NativeSimBridge.MATERIAL_ABLATIVE_CRYSTAL_CERAMIC, false)
+        )) {
+            steps.thenExecute(() -> {
+                for (int x = 7; x <= 8; x++) {
+                    stone(level, at.offset(x, 0, 0));
+                    stone(level, at.offset(x, 5, 0));
+                }
+                built(helper, Plates.place(level, at.offset(8, 5, 0), at(at, 8, 1, 0, 8, 1, 4, 8, 5, 4, 8, 5, 0), Plate.STEPS[shot.step], shot.look.defaultBlockState()), "an upright plate, " + shot);
+                Set<Armour> armour = bodies(level, at).stream().map(body -> NeutronBlocks.MODULE_BODY.get().armourAt(level, body.getBlockPos())).collect(Collectors.toSet());
+                helper.assertTrue(armour.equals(Set.of(new Armour(shot.material, shot.step))), shot + ", but a shell finds " + armour);
+                manager.launch(new Launch(level, Vec3.atCenterOf(at.offset(-6, 2, 2)), new Vec3(1.0, 0.0, 0.0), 1, 1, own -> false, null, () -> true, result -> {}));
+            }).thenExecuteAfter(1, () -> helper.assertTrue(manager.roundsInTheAir() == 1, "it must fly")).thenWaitUntil(() -> {
+                helper.assertTrue(manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks(), "it must have hit");
+            }).thenExecuteAfter(FALLS, () -> {
+                int left = all(level, at).size();
+                clear(level, at);
+                helper.assertTrue(left == (shot.holds ? 1 : 0), shot + ", but " + left + " plates stand");
+            });
+        }
+        steps.thenSucceed();
+    }
+
+    /** Where two plates side by side share a space the thicker one counts, and of equal ones the one that was set first. */
+    @GameTest(template = "empty", batch = "plate_shared_armour")
+    public static void aSharedSpaceIsAsItsThickerPlate(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper);
+        Block iron = BuildingBlocks.RIVETED_IRON.get();
+        Block ceramic = BuildingBlocks.WHITE_CERAMIC.get();
+        record Pair(Block one, int oneStep, Block other, int otherStep, int material, int step) {}
+        for (Pair pair : List.of(
+            new Pair(iron, 1, ceramic, 1, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, 1), new Pair(ceramic, 1, iron, 1, NativeSimBridge.MATERIAL_ABLATIVE_CRYSTAL_CERAMIC, 1),
+            new Pair(iron, 0, ceramic, 2, NativeSimBridge.MATERIAL_ABLATIVE_CRYSTAL_CERAMIC, 2), new Pair(iron, 2, ceramic, 0, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, 2)
+        )) {
+            // They meet in the middle of a block.
+            BlockPos.betweenClosed(at.offset(0, 0, 4), at.offset(7, 0, 4)).forEach(p -> stone(level, p));
+            BlockPos.betweenClosed(at.offset(0, 3, 0), at.offset(7, 3, 0)).forEach(p -> stone(level, p));
+            built(helper, Plates.place(level, at.offset(3, 3, 0), at(at, 0, 1, 5, 3.5, 1, 5, 3.5, 4, 1, 0, 4, 1), Plate.STEPS[pair.oneStep], pair.one.defaultBlockState()), "one, " + pair);
+            built(helper, Plates.place(level, at.offset(7, 3, 0), at(at, 3.5, 1, 5, 7, 1, 5, 7, 4, 1, 3.5, 4, 1), Plate.STEPS[pair.otherStep], pair.other.defaultBlockState()), "the other, " + pair);
+            List<Armour> shared = bodies(level, at).stream().filter(body -> body.fills().parts().values().stream().filter(fill -> fill.solid() != 0).count() > 1)
+                .map(body -> NeutronBlocks.MODULE_BODY.get().armourAt(level, body.getBlockPos())).distinct().toList();
+            helper.assertTrue(shared.equals(List.of(new Armour(pair.material, pair.step))), pair + ", but in the spaces they share a shell finds " + shared);
+            clear(level, at);
+        }
+        helper.succeed();
+    }
+
+    /** A plate whose keeper lies in a chunk that is not loaded is a light hull, for a shell and for the hole of a great gun, and neither loads that chunk. */
+    @GameTest(template = "empty", batch = "plate_keeper_away", timeoutTicks = 1200)
+    public static void aShellLoadsNoKeeper(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0)).north(6000);
+        BlockPos keeper = at.east(400);
+        Supplier<Boolean> loaded = () -> level.getChunkSource().getChunkNow(keeper.getX() >> 4, keeper.getZ() >> 4) != null;
+        GameTestSequence steps = ShieldGameTests.ticking(helper, at, 32);
+        for (int gun = 1; gun <= 2; gun++) {
+            int which = gun;
+            // The great shell gets stuck in bedrock beside it, so only its hole reaches the plate.
+            BlockPos space = at.offset(12, 0, which == 1 ? 0 : 1);
+            BlockPos bedrock = at.offset(12, 0, 0);
+            steps.thenExecute(() -> {
+                helper.assertTrue(!loaded.get(), "the keeper's chunk may not be loaded yet");
+                if (which == 2) {
+                    level.setBlock(bedrock, Blocks.BEDROCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+                level.setBlock(space, NeutronBlocks.MODULE_BODY.get().defaultBlockState(), Block.UPDATE_CLIENTS);
+                BlockEntity body = level.getBlockEntity(space);
+                CompoundTag tag = body.saveWithoutMetadata(level.registryAccess());
+                tag.putLongArray("owners", new long[] {keeper.subtract(space).asLong()});
+                tag.putIntArray("numbers", new int[] {-1});
+                tag.putLongArray("solid", new long[] {-1L});
+                tag.putIntArray("weights", new int[] {4});
+                tag.putLongArray("claimed", new long[] {0L});
+                body.loadWithComponents(tag, level.registryAccess());
+                helper.assertTrue(NeutronBlocks.MODULE_BODY.get().armourAt(new LoadedTerrain(level), space) == null && !loaded.get(), "nobody can know what it is made of");
+                manager.launch(new Launch(level, Vec3.atCenterOf(at), new Vec3(1.0, 0.0, 0.0), which, 1, own -> false, null, () -> true, result -> {}));
+            }).thenExecuteAfter(1, () -> helper.assertTrue(manager.roundsInTheAir() == 1, "it must fly")).thenWaitUntil(() -> {
+                helper.assertTrue(manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks(), "it must have hit");
+            }).thenExecute(() -> {
+                boolean stands = !level.getBlockState(space).isAir();
+                level.setBlock(space, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                level.setBlock(bedrock, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                helper.assertTrue(!loaded.get(), "gun " + which + " has loaded the keeper's chunk");
+                helper.assertTrue(!stands, "a light hull must have gone, gun " + which);
+            });
+        }
+        steps.thenSucceed();
+    }
+
     @GameTest(template = "empty", batch = "plate_people")
     public static void nobodyIsWalledIn(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
