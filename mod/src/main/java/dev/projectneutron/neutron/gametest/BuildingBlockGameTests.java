@@ -467,6 +467,34 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** Canvas is a whole block to stand on and to look at, and daylight falls through three layers of it without loss. */
+    @GameTest(template = "empty", timeoutTicks = 600)
+    public static void daylightFallsThroughCanvas(GameTestHelper helper) {
+        List<String> cloth = Stream.of("red_canvas", "red_canvas_seam", "crimson_canvas", "teal_canvas", "ochre_canvas").flatMap(id -> Stream.of(id, id + "_slab", id + "_upright_slab")).toList();
+        BlockPos at = helper.absolutePos(POS);
+        for (String id : cloth) {
+            for (BlockState state : named(id).getStateDefinition().getPossibleStates()) {
+                boolean dry = !state.hasProperty(BlockStateProperties.WATERLOGGED) || !state.getValue(BlockStateProperties.WATERLOGGED);
+                helper.assertTrue(state.getFluidState().isEmpty() == dry && state.getLightBlock(helper.getLevel(), at) == (dry ? 0 : 1) && state.propagatesSkylightDown(helper.getLevel(), at) == dry && !state.useShapeForLightOcclusion(), state + " must let light through");
+                if (!id.endsWith("slab")) {
+                    helper.assertTrue(state.isSolidRender(helper.getLevel(), at) && state.isCollisionShapeFullBlock(helper.getLevel(), at), state + " must stay a whole block");
+                }
+            }
+        }
+        for (int x = 1; x <= 3; x++) {   // under any other roof this wide the middle has less than full daylight
+            for (int z = 1; z <= 3; z++) {
+                helper.setBlock(new BlockPos(x, 4, z), named("red_canvas"));
+                helper.setBlock(new BlockPos(x, 3, z), named("teal_canvas_slab"));
+                helper.setBlock(new BlockPos(x, 2, z), named("red_canvas_seam"));
+            }
+        }
+        BlockPos under = helper.absolutePos(new BlockPos(2, 1, 2));
+        helper.startSequence().thenIdle(40).thenWaitUntil(() -> {
+            int sky = helper.getLevel().getBrightness(LightLayer.SKY, under);
+            helper.assertTrue(sky == 15, "under three layers of canvas the sky gives " + sky);
+        }).thenSucceed();
+    }
+
     /** Once light has settled, wing glass has full daylight and its own glow at its foot and its tip. */
     @GameTest(template = "empty", timeoutTicks = 600)   // light takes longer beside a large ship in the same server
     public static void wingGlassIsLitFromFootToTip(GameTestHelper helper) {

@@ -80,6 +80,15 @@ public final class MachinePeople {
         MachineNear.set(level, all);
     }
 
+    /** On which of the solid parts of a machine somebody rides. */
+    record On(MachineBody body, int part) {}
+
+    static @Nullable On on(LivingEntity one) {
+        Ride ride = counts(one) ? RIDERS.get(one) : null;
+        int part = ride == null ? -1 : ride.on.index(ride.part);
+        return part < 0 ? null : new On(ride.on, part);
+    }
+
     static boolean counts(LivingEntity one) {
         return !one.isPassenger() && !one.noPhysics && !one.isSpectator() && one.isAlive();
     }
@@ -256,7 +265,12 @@ public final class MachinePeople {
             return null;
         }
         Vec3 there = part.from().in(one.position());
-        return part.boxes().stream().anyMatch(b -> b.inflate(0.3, 0, 0.3).expandTowards(0, JUMP, 0).contains(there)) ? part : null;
+        return above(part.boxes(), there) ? part : null;
+    }
+
+    /** Whether somebody whose feet are there, as seen from these boxes, may have jumped from them. */
+    static boolean above(List<AABB> boxes, Vec3 there) {
+        return boxes.stream().anyMatch(b -> b.inflate(0.3, 0, 0.3).expandTowards(0, JUMP, 0).contains(there));
     }
 
     /** By how much whoever rides on it turns, in the game's degrees. */

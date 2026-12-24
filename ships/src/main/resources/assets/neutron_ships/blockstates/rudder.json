@@ -1,0 +1,27 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "neutron_ships:block/rudder"
+    },
+    "facing=south": {
+      "model": "neutron_ships:block/rudder",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "neutron_ships:block/rudder",
+      "y": 270
+    },
+    "facing=east": {
+      "model": "neutron_ships:block/rudder",
+      "y": 90
+    },
+    "facing=up": {
+      "model": "neutron_ships:block/rudder",
+      "x": 270
+    },
+    "facing=down": {
+      "model": "neutron_ships:block/rudder",
+      "x": 90
+    }
+  }
+}

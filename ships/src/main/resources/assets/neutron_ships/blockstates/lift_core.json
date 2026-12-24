@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "neutron_ships:block/lift_core"
+    }
+  }
+}

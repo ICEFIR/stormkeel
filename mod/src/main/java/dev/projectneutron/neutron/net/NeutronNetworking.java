@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.net;
 
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.lab.NeutronLabService;
+import dev.projectneutron.neutron.module.MachineRiders;
 import dev.projectneutron.neutron.module.PlatePlacement;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -62,6 +63,7 @@ public final class NeutronNetworking {
             NeutronLabActionPayload.STREAM_CODEC,
             NeutronNetworking::handleLabActionOnServer
         );
+        registrar.playToClient(MachineRiders.Payload.TYPE, MachineRiders.Payload.CODEC, (payload, context) -> context.enqueueWork(() -> MachineRiders.accept(payload, context.player())));
         registrar.playToServer(PlatePlacement.TYPE, PlatePlacement.CODEC, (payload, context) -> context.enqueueWork(() -> payload.handle(context.player())));
     }
 
