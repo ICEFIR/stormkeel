@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.life;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
@@ -203,6 +204,39 @@ class LifetimeTest {
         keeper.get();
         Scope.SERVER.end();
         assertEquals(List.of("card", "older"), freed);
+    }
+
+    @Test
+    void anAnswerThatFailsLeavesNoStray() {
+        Full<Object> fails = (all, fresh) -> {
+            throw new IllegalStateException("cannot say");
+        };
+        LimitedList<Object> list = new LimitedList<>(world, 1, fails, freed::add);
+        LimitedMap<String, Object> map = new LimitedMap<>(world, 1, fails, freed::add);
+        list.add("a");
+        map.put("b", "b");
+        assertThrows(IllegalStateException.class, () -> list.add("c"));
+        assertThrows(IllegalStateException.class, () -> map.put("d", "d"));
+        assertEquals(List.of("c", "d"), freed);
+        assertEquals(2, list.size() + map.size());
+    }
+
+    @Test
+    void onlyTheThreadThatEndsAScopeMayAskForIt() throws ReflectiveOperationException, InterruptedException {
+        Field owner = Scope.class.getDeclaredField("owner");
+        owner.setAccessible(true);
+        Scope.RESOURCES.belongsHere();
+        try {
+            List<Class<?>> thrown = new ArrayList<>();
+            Thread loader = new Thread(() -> thrown.add(assertThrows(IllegalStateException.class, () -> keep(Scope.RESOURCES.get(), "a picture")).getClass()));
+            loader.start();
+            loader.join();
+            assertEquals(1, thrown.size());
+            assertEquals(List.of(), Scope.RESOURCES.get().left());
+        } finally {
+            Scope.RESOURCES.end();
+            owner.set(Scope.RESOURCES, null); // other tests may run on another thread
+        }
     }
 
     @Test

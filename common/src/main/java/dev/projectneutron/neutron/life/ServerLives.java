@@ -6,8 +6,11 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
 
 /**
  * Where the lifetimes of a server end: its own, that of each dimension, and that of each ship. All on the server thread.
@@ -36,6 +39,12 @@ public final class ServerLives {
     private ServerLives() {}
 
     public static void register() {
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ServerAboutToStartEvent event) -> {
+            Scope.SERVER.belongsHere();
+            if (FMLEnvironment.dist.isDedicatedServer()) {
+                Scope.GAME.belongsHere();
+            }
+        });
         // Last of all, as others still use what is theirs in the same event.
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (LevelEvent.Unload event) -> {
             if (event.getLevel() instanceof ServerLevel level && DIMENSIONS.ifMade() instanceof LimitedMap<ServerLevel, Dimension> open) {
@@ -84,7 +93,7 @@ public final class ServerLives {
     public static void endShip(long id) {
         LimitedMap<ServerLevel, Dimension> open = DIMENSIONS.ifMade();
         if (open != null) {
-            open.view().values().forEach(dimension -> {
+            List.copyOf(open.view().values()).forEach(dimension -> {
                 Ship ship = dimension.ships.get(id);
                 ends(() -> endAndRemove(dimension.ships, id, ship == null ? null : ship.life));
             });

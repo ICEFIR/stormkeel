@@ -47,7 +47,7 @@ public final class LimitedMap<K, V> {
             V before = all.put(key, value);
             goes = before == value ? null : before;
         } else {
-            goes = all.size() >= most ? full.goes(Collections.unmodifiableCollection(all.values()), value) : null;
+            goes = all.size() >= most ? full.goes(Collections.unmodifiableCollection(all.values()), value, gone) : null;
             if (goes != value) {
                 if (goes != null) {
                     V out = goes;

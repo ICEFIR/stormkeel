@@ -36,7 +36,7 @@ public final class LimitedList<T> {
             gone.accept(fresh); // by the thread that made it, as nobody else will know of it
             life.mustBeHere();
         }
-        T goes = life.isClosed() ? fresh : all.size() >= most ? full.goes(view(), fresh) : null;
+        T goes = life.isClosed() ? fresh : all.size() >= most ? full.goes(view(), fresh, gone) : null;
         if (goes != fresh) {
             if (goes != null) {
                 int at = 0;

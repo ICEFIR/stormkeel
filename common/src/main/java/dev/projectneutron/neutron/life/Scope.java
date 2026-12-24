@@ -24,13 +24,24 @@ public enum Scope implements Supplier<Lifetime> {
     private static final int OWNERS = 4096;
     private final String called;
     private volatile @Nullable Lifetime open;
+    private volatile @Nullable Thread owner;
 
     Scope(String called) {
         this.called = called;
     }
 
+    /** From now on only this thread may ask for it. Said once the thread that also ends it is there. */
+    public void belongsHere() {
+        owner = Thread.currentThread();
+    }
+
+    /** @throws IllegalStateException on any other thread than its own, before anything is made for it */
     @Override
     public synchronized Lifetime get() {
+        Thread only = owner;
+        if (only != null && only != Thread.currentThread()) {
+            throw new IllegalStateException(called + " belongs to the thread " + only.getName() + ", not to " + Thread.currentThread().getName());
+        }
         if (open == null || open.isOver()) {
             open = new Lifetime(called, OWNERS, null);
         }

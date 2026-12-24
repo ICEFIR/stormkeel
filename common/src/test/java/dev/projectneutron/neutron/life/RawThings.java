@@ -422,9 +422,14 @@ final class RawThings {
         return all;
     }
 
+    /** Our own classes are only read, never loaded: the game forbids that for mixins. */
     private boolean isLongLived(String name) {
+        String above = name;
+        while (classes.containsKey(above)) {
+            above = classes.get(above).superName;
+        }
         try {
-            for (Class<?> type = Class.forName(name.replace('/', '.'), false, RawThings.class.getClassLoader()); type != null; type = type.getSuperclass()) {
+            for (Class<?> type = Class.forName(above.replace('/', '.'), false, RawThings.class.getClassLoader()); type != null; type = type.getSuperclass()) {
                 if (LONG_LIVED.contains(type.getName().replace('.', '/'))) {
                     return true;
                 }

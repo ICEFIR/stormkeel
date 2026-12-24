@@ -19,8 +19,12 @@ public final class ClientLives {
 
     public static void register(IEventBus modEventBus) {
         // Registered first, so what others make of the new files comes after it.
-        modEventBus.addListener(EventPriority.HIGHEST, (RegisterClientReloadListenersEvent event) ->
-            event.registerReloadListener((ResourceManagerReloadListener) files -> ServerLives.ends(Scope.RESOURCES::end)));
+        modEventBus.addListener(EventPriority.HIGHEST, (RegisterClientReloadListenersEvent event) -> { // on the render thread
+            Scope.GAME.belongsHere();
+            Scope.RESOURCES.belongsHere();
+            Scope.CLIENT_WORLD.belongsHere();
+            event.registerReloadListener((ResourceManagerReloadListener) files -> ServerLives.ends(Scope.RESOURCES::end));
+        });
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (LevelEvent.Unload event) -> {
             if (event.getLevel() == Minecraft.getInstance().level) { // a ship may be a small world of its own
                 endWorld();

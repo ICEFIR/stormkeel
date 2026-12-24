@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.life;
 
 import java.util.Collection;
+import java.util.function.Consumer;
 import java.util.function.ToDoubleFunction;
 
 /**
@@ -11,6 +12,16 @@ import java.util.function.ToDoubleFunction;
 public interface Full<T> {
     /** @param all in the order they came; @return one of these, or the fresh one */
     T goes(Collection<T> all, T fresh);
+
+    /** The same, but if the question fails, nobody else would know of the fresh one. */
+    default T goes(Collection<T> all, T fresh, Consumer<? super T> gone) {
+        try {
+            return goes(all, fresh);
+        } catch (RuntimeException | Error e) {
+            gone.accept(fresh);
+            throw e;
+        }
+    }
 
     /** The new one is not taken. */
     static <T> Full<T> refuseNew() {
