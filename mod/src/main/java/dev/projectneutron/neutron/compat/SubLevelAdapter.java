@@ -203,10 +203,10 @@ public final class SubLevelAdapter {
         return getBlockState(level, MAIN_WORLD_SUBLEVEL_ID, neighborPos);
     }
 
-    /** Whether {@link #getNeighborState} finds what stands there without loading terrain. A ship loads none. */
-    public static boolean isNeighborLoaded(Level level, BlockPos levelPos, BlockPos neighborPos) {
-        boolean sameChunk = levelPos.getX() >> 4 == neighborPos.getX() >> 4 && levelPos.getZ() >> 4 == neighborPos.getZ() >> 4;
-        return sameChunk || SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel || level.hasChunkAt(neighborPos);
+    /** As {@link #getNeighborState}, but null if it stands in terrain that is not there yet: this loads none and waits for none. A ship is always there. */
+    public static @Nullable BlockState getLoadedNeighborState(Level level, BlockPos levelPos, BlockPos neighborPos) {
+        boolean terrain = isTerrain(level, levelPos) && isTerrain(level, neighborPos);
+        return terrain && level.getChunkSource().getChunkNow(neighborPos.getX() >> 4, neighborPos.getZ() >> 4) == null ? null : getNeighborState(level, levelPos, neighborPos);
     }
 
     /**

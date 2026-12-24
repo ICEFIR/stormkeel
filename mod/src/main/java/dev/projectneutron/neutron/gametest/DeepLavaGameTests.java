@@ -10,6 +10,7 @@ import dev.projectneutron.neutron.block.DeepLava;
 import dev.projectneutron.neutron.block.HeatGlassLidBlock;
 import dev.projectneutron.neutron.block.HeatGlassPipeBlock;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
@@ -38,6 +39,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -366,16 +368,56 @@ public final class DeepLavaGameTests {
             most[0] = Math.max(most[0], DeepLava.looks(helper.getLevel()));
             time[1] = Math.max(time[1], now - time[0]);
             time[0] = now;
+            helper.assertTrue(DeepLava.looks(helper.getLevel().getServer().getLevel(Level.NETHER)) == 0, "another dimension has its own limit");
         });
         helper.startSequence().thenWaitUntil(() -> all.forEach(cell -> lava(helper, cell))).thenExecute(() -> {
+            Neutron.LOGGER.info("deep lava, a large field fills: at most {} blocks looked at in a tick, the longest tick took {} ms", most[0], time[1] / 1_000_000);
+            helper.assertTrue(most[0] < 2 * DeepLava.LOOKS, "while it fills a tick looked at " + most[0] + " blocks");
             most[0] = 0;
             time[1] = 0;
             helper.setBlock(middle, Blocks.STONE);
         }).thenWaitUntil(() -> all.stream().filter(cell -> !cell.equals(middle)).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "it should drain, also at " + cell))).thenExecute(() -> {
-            Neutron.LOGGER.info("deep lava, a large field: at most {} blocks looked at in a tick, the longest tick took {} ms", most[0], time[1] / 1_000_000);
+            Neutron.LOGGER.info("deep lava, a large field drains: at most {} blocks looked at in a tick, the longest tick took {} ms", most[0], time[1] / 1_000_000);
             helper.assertTrue(most[0] >= DeepLava.LOOKS, "the field should reach the limit, or it proves nothing: " + most[0]);
             helper.assertTrue(most[0] < 2 * DeepLava.LOOKS, "a tick looked at " + most[0] + " blocks");
         }).thenSucceed();
+    }
+
+    /**
+     * A gutter between two springs, the nearer one in ground that is let go. It loads nothing: it counts from the farther spring, and by itself from the nearer
+     * one again once that is back. With the farther one closed meanwhile, whatever the nearer one may feed stays.
+     */
+    @GameTest(template = "empty", batch = "deep_lava_unloaded", timeoutTicks = 6000)
+    public static void itLoadsNoGroundAndAsksAgain(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos here = helper.absolutePos(new BlockPos(2, 40, 2));
+        BlockPos corner = helper.relativePos(new BlockPos((here.getX() >> 4 << 4) + 800, here.getY(), (here.getZ() >> 4 << 4) + 807));   // far from the chunks of all other tests
+        List<BlockPos> cells = way(corner.east(8), "e".repeat(42));   // chunk 0 stays; 1 ticks beside it, 2 is there, 3 with the near spring goes
+        BlockPos far = cells.getFirst(), near = cells.getLast(), at = corner.east(30), dry = corner.east(12);
+        int x = SectionPos.blockToSectionCoord(helper.absolutePos(corner).getX()), z = SectionPos.blockToSectionCoord(helper.absolutePos(corner).getZ());
+        Runnable gone = () -> helper.assertTrue(level.getChunkSource().getChunkNow(x + 3, z) == null, "the ground of the near spring must be gone");
+        cut(helper, cells);
+        helper.setBlock(near, source());
+        level.setChunkForced(x + 1, z, false);
+        level.setChunkForced(x + 2, z, false);
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(run(helper, at) == 20 && run(helper, dry) == 4, "each counts from the spring that is nearer")).thenExecuteAfter(4 * REST, () -> {
+            rests(helper, cells);
+            level.setChunkForced(x + 3, z, false);
+        }).thenWaitUntil(gone).thenExecute(() -> level.scheduleTick(helper.absolutePos(at), NeutronBlocks.RUNNING_DEEP_LAVA_FLUID.get(), 1)).thenExecuteAfter(REST, () -> {
+            gone.run();
+            helper.assertTrue(run(helper, at) == 22, "it should count from the far spring, not " + helper.getBlockState(at));
+            level.setChunkForced(x + 3, z, true);
+            helper.assertTrue(SubLevelAdapter.getLoadedNeighborState(level, helper.absolutePos(near.west(3)), helper.absolutePos(near)) == null, "nobody waits for ground that is only on its way");
+        }).thenWaitUntil(() -> helper.assertTrue(run(helper, at) == 20, "nobody touched it, and it should count from the near spring again")).thenExecute(() -> level.setChunkForced(x + 3, z, false)).thenWaitUntil(gone)
+            .thenExecute(() -> helper.setBlock(far, Blocks.STONE)).thenExecuteAfter(600, () -> {
+                gone.run();
+                helper.assertTrue(helper.getBlockState(dry).isAir(), "no spring can reach it here, there stands " + helper.getBlockState(dry));
+                lava(helper, at);
+                level.setChunkForced(x + 3, z, true);
+            }).thenExecuteAfter(300, () -> {
+                helper.assertTrue(run(helper, at) == 20, "the near spring feeds it, not " + helper.getBlockState(at));
+                helper.setBlock(near, Blocks.STONE);
+            }).thenWaitUntil(() -> cells.stream().filter(cell -> !cell.equals(far) && !cell.equals(near)).forEach(cell -> helper.assertTrue(helper.getBlockState(cell).isAir(), "it should drain, also at " + cell))).thenSucceed();
     }
 
     /** On an open floor it covers what the game's own lava covers. */

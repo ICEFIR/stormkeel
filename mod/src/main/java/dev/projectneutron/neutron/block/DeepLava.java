@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
@@ -28,6 +29,7 @@ import net.minecraft.world.level.material.LavaFluid;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.ticks.TickPriority;
 import net.neoforged.neoforge.common.NeoForgeMod;
 import net.neoforged.neoforge.common.SoundActions;
 import net.neoforged.neoforge.fluids.FluidInteractionRegistry;
@@ -46,17 +48,23 @@ public abstract class DeepLava extends LavaFluid {
     public static final IntegerProperty RUN = IntegerProperty.create("run", 0, REACH);
 
     /**
-     * So many blocks may all deep lava together look at in one tick while it follows its gutters; whatever has its turn after that waits for the next tick. A hall
-     * never comes near it, a very large field only drains more slowly. The block that reaches it still ends its own turn.
+     * So many blocks may the deep lava of one dimension look at in one tick while it follows its gutters; whatever has its turn after that comes first in the
+     * next tick. A hall never comes near it, a very large field only drains more slowly. The block that reaches it still ends its own turn.
      */
     public static final int LOOKS = 32768;
-    /** Ticks after which lava asks again whose way led into ground that is not loaded. */
+    /** Ticks after which lava asks again if a way led into ground that is not loaded. */
     private static final int ASK_AGAIN = 100;
-    /** What `way` says if it found no spring, and if one may lie in ground that is not loaded. */
-    private static final int NONE = REACH + 1, UNKNOWN = REACH + 2;
-    /** Blocks looked at in the tick `looksAt`, only ever touched by the server's own thread. */
-    private static int looks;
-    private static long looksAt;
+    private static final int NONE = REACH + 1;
+    /** What each dimension has looked at; only the server's own thread comes here. */
+    private static final Map<Level, Looks> LOOKED = new WeakHashMap<>();
+
+    private static final class Looks {
+        private long tick;
+        private int count;
+    }
+
+    /** The shortest way to a spring over loaded ground, or `NONE`, and whether ground that is not loaded may hold a shorter one. */
+    private record Way(int run, boolean unsure) {}
 
     /** A full gutter, and its last block, from which nothing runs on. */
     private static final int FULL = 7, LAST = 2;
@@ -114,22 +122,30 @@ public abstract class DeepLava extends LavaFluid {
         return true;
     }
 
-    /** How many blocks all deep lava has looked at in this tick. */
-    public static int looks(Level level) {
-        if (looksAt != level.getGameTime()) {
-            looksAt = level.getGameTime();
-            looks = 0;
+    private static Looks looked(Level level) {
+        Looks looks = LOOKED.computeIfAbsent(level, l -> new Looks());
+        if (looks.tick != level.getGameTime()) {
+            looks.tick = level.getGameTime();
+            looks.count = 0;
         }
         return looks;
     }
 
-    /** What stands at `pos` stays until the ground is loaded in which its spring may lie. */
-    private FluidState stay(Level level, BlockPos pos, BlockState state) {
-        FluidState now = state.getFluidState();
-        if (now.getType().isSame(this)) {
-            level.scheduleTick(pos, now.getType(), ASK_AGAIN);
+    /** How many blocks the deep lava of this dimension has looked at in this tick. */
+    public static int looks(Level level) {
+        return looked(level).count;
+    }
+
+    /** Whoever leaves the lava at `pos` as it is, or gives it a longer way, because some ground is not loaded, has it ask again later. */
+    private void askAgain(Level level, BlockPos pos, BlockState state) {
+        if (state.getFluidState().getType().isSame(this)) {
+            level.scheduleTick(pos, state.getFluidState().getType(), ASK_AGAIN);
         }
-        return now.getType().isSame(this) ? now : Fluids.EMPTY.defaultFluidState();
+    }
+
+    private FluidState stay(Level level, BlockPos pos, BlockState state) {
+        askAgain(level, pos, state);
+        return state.getFluidState().getType().isSame(this) ? state.getFluidState() : Fluids.EMPTY.defaultFluidState();
     }
 
     /** What belongs at `pos`, by what stands around it. */
@@ -156,21 +172,24 @@ public abstract class DeepLava extends LavaFluid {
             }
         }
         if (covered && narrow(level, pos, ways)) {
-            int run = way(level, pos, state, pos);
-            if (run == UNKNOWN) {
-                return stay(level, pos, state);
-            }
+            Way way = way(level, pos, state, pos);
+            int run = way.run;
             if (run <= REACH) {
+                if (way.unsure) {
+                    askAgain(level, pos, state);
+                }
                 return getFlowing(run < REACH ? FULL : LAST, false).setValue(RUN, run);
+            }
+            if (way.unsure) {
+                return stay(level, pos, state);
             }
         } else {
             for (Map.Entry<BlockPos, BlockState> from : gutter.entrySet()) {   // out of a gutter, but not back out of one that only this block feeds
-                int run = way(level, from.getKey(), from.getValue(), pos);
-                if (run == UNKNOWN) {
-                    return stay(level, pos, state);
-                }
-                if (run <= REACH) {
+                Way way = way(level, from.getKey(), from.getValue(), pos);
+                if (way.run <= REACH) {
                     most = Math.max(most, from.getValue().getFluidState().getAmount());
+                } else if (way.unsure) {
+                    return stay(level, pos, state);
                 }
             }
         }
@@ -186,31 +205,31 @@ public abstract class DeepLava extends LavaFluid {
     /**
      * The one rule of a gutter: a block of it holds lava as long as a spring, or the foot of a fall, is at most `REACH` blocks away along the gutter, and `RUN` is the
      * shortest such way. The way is followed block by block, without the block `but`, and never read from the neighbours' numbers, which may be out of date: so
-     * streams that meet keep the smaller number, a ring cannot feed itself, and what has no spring left goes. It loads no ground: `NONE` means there is no
-     * spring, `UNKNOWN` that the way went on into ground that is not loaded.
+     * streams that meet keep the smaller number, a ring cannot feed itself, and what has no spring left goes. It loads no ground and waits for none.
      */
-    private static int way(Level level, BlockPos pos, BlockState state, BlockPos but) {
+    private static Way way(Level level, BlockPos pos, BlockState state, BlockPos but) {
         Set<BlockPos> seen = new HashSet<>(List.of(pos, but));
         Map<BlockPos, BlockState> here = Map.of(pos, state);
-        looks(level);   // a new tick counts anew
+        Looks looks = looked(level);
         boolean beyond = false;
         for (int far = 1; far <= REACH && !here.isEmpty(); far++) {
             Map<BlockPos, BlockState> next = new HashMap<>();
+            boolean shorter = beyond;   // what is not loaded at this very distance could only be as near
             for (Map.Entry<BlockPos, BlockState> from : here.entrySet()) {
                 for (Direction side : Direction.Plane.HORIZONTAL) {
                     BlockPos at = from.getKey().relative(side);
                     if (seen.contains(at)) {
                         continue;
                     }
-                    if (!SubLevelAdapter.isNeighborLoaded(level, pos, at)) {
+                    looks.count++;
+                    BlockState there = SubLevelAdapter.getLoadedNeighborState(level, pos, at);
+                    if (there == null) {
                         beyond = true;
                         continue;
                     }
-                    looks++;
-                    BlockState there = SubLevelAdapter.getNeighborState(level, pos, at);
                     if (there.getFluidState().getType() instanceof DeepLava && open(level, from.getKey(), from.getValue(), side, there)) {
                         if (feeds(there.getFluidState())) {
-                            return far;
+                            return new Way(far, shorter);
                         }
                         if (there.getFluidState().getValue(RUN) > 0 && seen.add(at)) {
                             next.put(at, there);
@@ -220,14 +239,14 @@ public abstract class DeepLava extends LavaFluid {
             }
             here = next;
         }
-        return beyond ? UNKNOWN : NONE;
+        return new Way(NONE, beyond);
     }
 
-    /** Later, if all of it has looked at enough blocks in this tick. In a pipe only the lava goes when it no longer comes from above; the game would take the pipe with it. */
+    /** Later, but then before all others, if its dimension has looked at enough blocks in this tick. In a pipe only the lava goes when it no longer comes from above; the game would take the pipe with it. */
     @Override
     public void tick(Level level, BlockPos pos, FluidState state) {
         if (looks(level) >= LOOKS) {
-            level.scheduleTick(pos, state.getType(), 1);
+            level.scheduleTick(pos, state.getType(), 1, TickPriority.EXTREMELY_HIGH);
             return;
         }
         BlockState there = level.getBlockState(pos);
