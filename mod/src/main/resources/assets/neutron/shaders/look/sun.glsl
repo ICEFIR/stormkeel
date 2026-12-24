@@ -12,7 +12,7 @@ vec3 fuller(vec3 c, float by) {
     return max(most - (most - c) * (1.0 + by), 0.0);
 }
 
-// Times `by`, but what would get brighter than white bends towards it. Good up to twice as bright.
+// Times `by`, but what would get brighter than white bends towards it. Good up to twice as bright, for dark colours up to three times.
 vec3 times(vec3 c, vec3 by) {
     return c * by / (1.0 + c * c * max(by - 1.0, 0.0));
 }
@@ -29,12 +29,17 @@ float guessLit(vec3 c) {
     return smoothstep(0.25, 0.9, dot(c, vec3(0.3, 0.5, 0.2)));
 }
 
-vec3 inLight(vec3 c, float lit, float low, float night, float open, float shines) {
+// What the light makes of a face: turned away from it, turned to it but in the shadow of blocks, or shone on.
+vec3 face(float lit, float reached, vec3 away, vec3 shadow, vec3 shone) {
+    return mix(away, mix(shadow, shone, reached), lit);
+}
+
+vec3 inLight(vec3 c, float lit, float reached, float low, float night, float open, float shines) {
+    float most = max(c.r, max(c.g, c.b));
     float full = fullness(c);
     float gold = golden(c);
-    float reached = open * (1.0 - shines);                 // lamps and rooms have their own light
-    // What the low sun only brushes stays in the shade. Sun and moon change places at night 0.5, where neither shines.
-    float turned = mix(lit, lit * lit, low) * abs(1.0 - 2.0 * night);
+    float outside = open * (1.0 - shines);                 // lamps and rooms have their own light
+    float strong = abs(1.0 - 2.0 * night);                 // sun and moon change places at night 0.5, where neither shines
 
     // White has next to no colour and must not get one, what is strong already needs little, and the night is quiet.
     float more = 0.65 * smoothstep(0.08, 0.3, full) * (1.0 - full) * (1.0 - 0.8 * night) * (1.0 - 0.8 * gold);
@@ -43,15 +48,30 @@ vec3 inLight(vec3 c, float lit, float low, float night, float open, float shines
     // The game paints dusk violet. Pale things in the shade lose most of it, so that white stays pearl white.
     float pale = 1.0 - smoothstep(0.15, 0.35, full);
     float grey = dot(seen, vec3(0.3, 0.5, 0.2));
-    seen = mix(seen, grey * vec3(1.01, 1.0, 1.01), 0.65 * pale * low * (1.0 - night) * (1.0 - turned) * reached);
+    seen = mix(seen, grey * vec3(1.01, 1.0, 1.01), 0.75 * pale * low * (1.0 - night) * (1.0 - lit * lit * reached * strong) * outside);
 
-    vec3 shade = mix(mix(vec3(0.95, 0.98, 1.03), vec3(1.1), low), vec3(1.08, 1.12, 1.08), night);
-    vec3 sun = night > 0.5 ? vec3(1.16, 1.24, 1.24) : mix(vec3(1.16, 1.1, 1.0), vec3(1.7, 1.18, 0.6), low);
-    seen = times(seen, mix(vec3(1.0), shade * mix(vec3(1.0), sun, turned), reached));
+    // The shade is lit by the blue sky alone. In the evening the sun only brushes a deck, and there it colours little.
+    vec3 day = face(lit, reached, vec3(0.83, 0.89, 0.99), vec3(0.58, 0.65, 0.78), vec3(1.16, 1.09, 0.99));
+    vec3 evening = face(lit, reached, vec3(1.04, 1.05, 1.09), vec3(0.72, 0.73, 0.80), mix(vec3(1.22, 1.12, 0.98), vec3(1.95, 1.28, 0.64), lit * lit));
+    vec3 moon = face(lit, reached, vec3(1.35, 1.50, 1.38), vec3(1.30, 1.46, 1.36), vec3(2.25, 2.50, 2.05));
+    // That much green is there to calm the violet the game paints at night; on grey and brass it would show as green.
+    float blue = (c.b - c.r) / max(most, 0.001);
+    moon *= mix(vec3(1.0, 0.9, 1.05), vec3(1.0), smoothstep(0.0, 0.25, blue));
+    // What is bright at night has light of its own already. If it is warm as well, a lamp stands beside it, and it stays warm.
+    float bright = smoothstep(0.38, 0.65, most);
+    float warm = smoothstep(0.22, 0.42, most) * (1.0 - smoothstep(0.0, 0.25, blue));
+    moon = mix(mix(moon, vec3(1.05), bright), mix(vec3(1.75, 1.54, 1.30), vec3(1.25, 1.15, 1.0), bright), warm);
 
-    // Gold keeps the colour the game gives it; the evening sun only warms it a little, without making it brighter.
-    vec3 metal = c * mix(vec3(1.0), vec3(1.0, 0.96, 0.88), turned * low * (1.0 - night) * reached);
-    return mix(seen, metal, gold * (1.0 - shines));
+    vec3 between = mix(vec3(1.0), vec3(1.15, 1.18, 1.15), min(low + night, 1.0));
+    vec3 light = mix(between, night > 0.5 ? moon : mix(day, evening, low), strong);
+    // Blue crystal would turn green in golden light.
+    light = mix(light, vec3(1.0), 0.8 * smoothstep(0.35, 0.6, blue) * smoothstep(0.2, 0.4, most));
+
+    // Gold keeps the colour the game gives it: shadow darkens it, the evening sun warms it a little, and only the moon makes it brighter.
+    vec3 metal = face(lit, reached, vec3(1.0), mix(vec3(0.66, 0.70, 0.80), vec3(0.76, 0.74, 0.76), low), mix(vec3(1.0), vec3(1.04, 0.97, 0.86), low));
+    metal = mix(mix(vec3(1.0), metal, strong), light, night);
+    seen = mix(seen, c, gold * (1.0 - shines));
+    return times(seen, mix(vec3(1.0), mix(light, metal, gold), outside));
 }
 
 vec3 skyOf(vec3 c, float low, float night) {
