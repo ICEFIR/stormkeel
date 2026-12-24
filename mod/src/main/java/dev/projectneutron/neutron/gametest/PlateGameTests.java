@@ -89,6 +89,7 @@ public final class PlateGameTests {
 
     private static BlockPos place(GameTestHelper helper) {
         BlockPos at = helper.absolutePos(new BlockPos(2, 70, 2));
+        Awake.land(helper, at.offset(-8, 0, -8), at.offset(26, 0, 26));
         clear(helper.getLevel(), at);
         ModuleGameTests.whenOver(helper, () -> clear(helper.getLevel(), at));
         return at;
@@ -547,11 +548,6 @@ public final class PlateGameTests {
     public static void aDeployerReachesTheDrumBesideAPlate(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = place(helper), space = at.offset(2, 2, 3), machine = space.above(2);
-        for (int x = -16; x <= 16; x += 16) {
-            for (int z = -16; z <= 16; z += 16) {
-                level.setChunkForced(at.getX() + x >> 4, at.getZ() + z >> 4, true);   // machines stand still elsewhere
-            }
-        }
         stone(level, at.offset(2, 2, -1));
         stone(level, at.offset(2, 2, 4));
         stone(level, at.north());
