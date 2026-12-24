@@ -207,6 +207,8 @@
     "neutron:firelit_holdstone",
     "neutron:firelit_holdstone_bricks",
     "neutron:emberlit_holdstone",
-    "neutron:emberlit_holdstone_bricks"
+    "neutron:emberlit_holdstone_bricks",
+    "neutron:dark_iron_wedge",
+    "neutron:dark_bronze_wedge"
   ]
 }

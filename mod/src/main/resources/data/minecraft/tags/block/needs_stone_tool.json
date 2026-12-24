@@ -89,6 +89,8 @@
     "neutron:dark_bronze_upright_slab",
     "neutron:forge_frame",
     "neutron:gun_coil",
-    "neutron:gun_coil_half"
+    "neutron:gun_coil_half",
+    "neutron:dark_iron_wedge",
+    "neutron:dark_bronze_wedge"
   ]
 }

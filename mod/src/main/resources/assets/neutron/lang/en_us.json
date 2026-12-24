@@ -412,5 +412,7 @@
   "block.neutron.firelit_holdstone": "Firelit Holdstone",
   "block.neutron.firelit_holdstone_bricks": "Firelit Holdstone Bricks",
   "block.neutron.emberlit_holdstone": "Emberlit Holdstone",
-  "block.neutron.emberlit_holdstone_bricks": "Emberlit Holdstone Bricks"
+  "block.neutron.emberlit_holdstone_bricks": "Emberlit Holdstone Bricks",
+  "block.neutron.dark_iron_wedge": "Dark Iron Wedge",
+  "block.neutron.dark_bronze_wedge": "Dark Bronze Wedge"
 }

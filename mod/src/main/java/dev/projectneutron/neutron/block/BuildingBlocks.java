@@ -253,6 +253,7 @@ public final class BuildingBlocks {
             if (metal.startsWith("dark")) {
                 stairsAndSlab(plate, properties);
                 add(metal + "_upright_slab", UprightSlabBlock::new, properties);
+                add(metal + "_wedge", WedgeBlock::new, properties);
             } else if (metal.equals("worn_iron")) {
                 add(metal + "_slab", SlabBlock::new, properties);
             }

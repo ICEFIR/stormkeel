@@ -62,6 +62,9 @@ class RimsTest {
             if (state.startsWith("side=")) {
                 return back > -more;
             }
+            if (state.contains("half=full") || state.contains("half=lower") || state.contains("half=upper")) {   // a wedge: between its wall and the next one clockwise
+                return back + towards(way.getClockWise(), x, z) > -more && (state.contains("full") || (state.contains("upper") ? -low : low) > -more);
+            }
             if (state.contains("half=top")) {
                 low = -low;
             }
@@ -79,11 +82,11 @@ class RimsTest {
 
     private static List<Shape> shapes() {
         List<Shape> out = new ArrayList<>();
-        for (String block : List.of("dark_iron", "dark_iron_slab", "dark_iron_upright_slab", "dark_iron_stairs", "dark_iron_slope")) {
+        for (String block : List.of("dark_iron", "dark_iron_slab", "dark_iron_upright_slab", "dark_iron_stairs", "dark_iron_slope", "dark_iron_wedge")) {
             JsonObject variants = json("neutron:" + block, "blockstates").getAsJsonObject("variants");
             variants.keySet().forEach(state -> out.add(new Shape(out.size(), state, shape(variants.getAsJsonObject(state)))));
         }
-        assertEquals(1 + 3 + 5 + 40 + 8, out.size());
+        assertEquals(1 + 3 + 5 + 40 + 8 + 12, out.size());
         return out;
     }
 
@@ -138,7 +141,8 @@ class RimsTest {
     private static Rims.Side turned(List<Vector3f> corners, Quaternionf turn) {
         List<Vector3f> at = corners.stream().map(c -> turn.transform(new Vector3f(c).sub(0.5f, 0.5f, 0.5f)).add(0.5f, 0.5f, 0.5f)).toList();
         Vector3f way = Rims.Side.of(Direction.UP, at).normal();
-        return Rims.Side.of(Direction.getNearest(way.x, way.y, way.z), at);
+        return Rims.Side.of(Direction.Plane.HORIZONTAL.stream().filter(one -> Math.abs(way.y) < 1e-3f && Math.min(way.dot(one.step()), way.dot(one.getClockWise().step())) > 0.5f)
+            .findFirst().orElseGet(() -> Direction.getNearest(way.x, way.y, way.z)), at);   // the long side of a wedge says itself which of two it is
     }
 
     /** The sides of a mesh file. */

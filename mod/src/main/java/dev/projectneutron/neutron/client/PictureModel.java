@@ -99,7 +99,9 @@ public record PictureModel(int blocks, int light, @Nullable BlockModel shape) im
 
     /** Another model with the picture laid on by where each corner lies, however the model was turned. */
     private static final class Shaped extends BakedModelWrapper<BakedModel> {
-        private static final int CORNER = DefaultVertexFormat.BLOCK.getVertexSize() / 4, UV = DefaultVertexFormat.BLOCK.getOffset(VertexFormatElement.UV0) / 4;
+        private static final int CORNER = DefaultVertexFormat.BLOCK.getVertexSize() / 4, UV = DefaultVertexFormat.BLOCK.getOffset(VertexFormatElement.UV0) / 4, COLOR = DefaultVertexFormat.BLOCK.getOffset(VertexFormatElement.COLOR) / 4;
+        /** The game shades a side by where it looks, 0.8 to the north and south and 0.6 to the east and west. One that looks between them gets the middle, whichever it counts as. */
+        private static final int ASKEW = 0xFFB3B3B3;
 
         private final int blocks;
         private final TextureAtlasSprite sprite;
@@ -132,14 +134,19 @@ public record PictureModel(int blocks, int light, @Nullable BlockModel shape) im
             Vector3f[] at = new Vector3f[corners.length / CORNER];
             Arrays.setAll(at, i -> new Vector3f(Float.intBitsToFloat(corners[i * CORNER]), Float.intBitsToFloat(corners[i * CORNER + 1]), Float.intBitsToFloat(corners[i * CORNER + 2])));
             Vector3f normal = new Vector3f(at[2]).sub(at[0]).cross(new Vector3f(at[3]).sub(at[1])).normalize();
-            int columns = steps(blocks, normal.dot(right.step())), rows = steps(blocks, normal.dot(down.step()));
+            boolean upright = Math.abs(normal.y) < 1e-3f, askew = upright && quad.getDirection().getAxis().isHorizontal() && normal.dot(quad.getDirection().step()) < 0.99f;
+            // On the long side of a wedge one block of the picture lies stretched, so that its joints meet the straight walls at both ends.
+            int columns = upright ? blocks : steps(blocks, normal.dot(right.step())), rows = steps(blocks, normal.dot(down.step()));
             int column = along(right, pos, columns), row = along(down, pos, rows);
             for (int i = 0; i < at.length; i++) {
                 Vector3f p = at[i].sub(0.5f, 0.5f, 0.5f);
                 corners[i * CORNER + UV] = Float.floatToRawIntBits(sprite.getU((column + 0.5f + p.dot(right.step())) / columns));
                 corners[i * CORNER + UV + 1] = Float.floatToRawIntBits(sprite.getV((row + 0.5f + p.dot(down.step())) / rows));
+                if (askew) {
+                    corners[i * CORNER + COLOR] = ASKEW;
+                }
             }
-            return new BakedQuad(corners, quad.getTintIndex(), quad.getDirection(), sprite, quad.isShade(), quad.hasAmbientOcclusion());
+            return new BakedQuad(corners, quad.getTintIndex(), quad.getDirection(), sprite, quad.isShade() && !askew, quad.hasAmbientOcclusion());
         }
     }
 
