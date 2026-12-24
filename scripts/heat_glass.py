@@ -58,7 +58,7 @@ def glass() -> np.ndarray:
             p = np.zeros((size, size, 4))
             _lay(p, (214, 112, 34), np.full(row.shape, 0.27))
             _lay(p, (255, 206, 120), 0.12 * _soft(np.round(wave * 4) / 4, 0, 1.6))
-            _lay(p, (30, 14, 8), 0.42 * np.clip(1 - np.maximum(edge, 0) / 8, 0, 1) ** 1.5 * _soft(soot, -1.6, 1.0))   # soot by the frame, gone in the middle of a block
+            _lay(p, (30, 14, 8), 0.42 * np.clip(1 - np.maximum(edge, 0) / 7, 0, 1) ** 1.5 * _soft(soot, -1.6, 1.0))   # soot by the frame, gone in the middle of a block
             if gleam:                # two streaks down across the pane
                 along = (column + row + gleam * BLOCK) / (4 * BLOCK)
                 for at, thick in ((0.62, 0.075), (0.80, 0.025)):

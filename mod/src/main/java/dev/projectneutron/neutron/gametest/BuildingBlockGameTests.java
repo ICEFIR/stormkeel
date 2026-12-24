@@ -8,6 +8,8 @@ import com.simibubi.create.content.contraptions.StructureTransform;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
+import dev.projectneutron.neutron.block.ForgeFrameBlock;
+import dev.projectneutron.neutron.block.HeatGlassBlock;
 import dev.projectneutron.neutron.block.ClockFaceBlock;
 import dev.projectneutron.neutron.block.CogCrestBlock;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
@@ -130,9 +132,11 @@ public final class BuildingBlockGameTests {
         "gold_border",
         "gold_line",
         "hearth_window_pane",
+        "heat_glass",
         "honeyglass",
         "honeyglass_pane",
         "kettle",
+        "kindled_heat_glass",
         "lantern_glass",
         "light_band",
         "light_band_half",
@@ -161,8 +165,7 @@ public final class BuildingBlockGameTests {
         "vermilion_border",
         "vermilion_line",
         "wide_blue_light_band",
-        "wood_carving"
-    );
+        "wood_carving");
 
     /** Light of the blocks that have the same in every state; all others of that kind have none. */
     private static final Map<String, Integer> STEADY_LIGHT = Map.ofEntries(
@@ -465,6 +468,66 @@ public final class BuildingBlockGameTests {
         helper.assertTrue(!SashWindowBlock.joins(red, named("brass_sash_window").defaultBlockState().setValue(SashWindowBlock.FACING, Direction.SOUTH)), "cream and brass are two windows");
         helper.assertTrue(red.rotate(helper.getLevel(), helper.absolutePos(first), Rotation.CLOCKWISE_90).getValue(SashWindowBlock.FACING) == Direction.WEST, "must turn with a ship");
         helper.assertTrue(red.mirror(Mirror.LEFT_RIGHT).getValue(SashWindowBlock.FACING) == Direction.NORTH, "must turn in a mirror");
+        helper.succeed();
+    }
+
+    /** Laid block after block, heat glass cuts itself into few even panes; it does so again when one is broken, and glass that only loses its neighbour ends there. */
+    @GameTest(template = "empty")
+    public static void heatGlassCutsItselfIntoPanes(GameTestHelper helper) {
+        Block glass = BuildingBlocks.HEAT_GLASS.get();
+        BlockPos start = new BlockPos(0, 2, 2);
+        helper.setBlock(start.below(), Blocks.STONE);
+        click(helper, glass, start.below(), Direction.UP, new Vec3(0.5, 1, 0.5), NORTHWARD);
+        for (int i = 0; i < 4; i++) {   // whichever way the player looks meanwhile
+            click(helper, glass, start.east(i), Direction.EAST, new Vec3(1, 0.5, 0.5), 90);
+        }
+        helper.assertTrue(row(helper, start, 5).equals("[--][-]"), "five blocks gave " + row(helper, start, 5));
+        BlockPos second = start.east();
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        BlockState old = helper.getBlockState(second);
+        old.onDestroyedByPlayer(helper.getLevel(), helper.absolutePos(second), player, false, old.getFluidState());
+        helper.assertTrue(row(helper, start, 5).equals("o [-]"), "without its second block it is " + row(helper, start, 5));
+        helper.setBlock(start.east(4), Blocks.AIR);
+        helper.assertTrue(row(helper, start, 5).equals("o [] "), "without its last block it is " + row(helper, start, 5));
+        BlockState left = glass.defaultBlockState().setValue(HeatGlassBlock.LEFT, true).setValue(HeatGlassBlock.UP, true);
+        for (Rotation turn : Rotation.values()) {   // the side on which the pane goes on turns with a ship
+            BlockState turned = left.rotate(helper.getLevel(), helper.absolutePos(start), turn);
+            Direction right = HeatGlassBlock.right(turned.getValue(HeatGlassBlock.AXIS)), on = turned.getValue(HeatGlassBlock.LEFT) ? right.getOpposite() : right;
+            helper.assertTrue(on == turn.rotate(Direction.WEST) && turned.getValue(HeatGlassBlock.LEFT) != turned.getValue(HeatGlassBlock.RIGHT) && turned.getValue(HeatGlassBlock.UP), turn + " gave " + turned);
+        }
+        helper.succeed();
+    }
+
+    /** A row of heat glass from west to east: `[` and `]` begin and end a pane, `-` lies within it, `o` is one of its own. */
+    private static String row(GameTestHelper helper, BlockPos start, int length) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < length; i++) {
+            BlockState state = helper.getBlockState(start.east(i));
+            if (!(state.getBlock() instanceof HeatGlassBlock)) {
+                out.append(' ');
+            } else {
+                boolean left = state.getValue(HeatGlassBlock.LEFT), right = state.getValue(HeatGlassBlock.RIGHT);
+                out.append(left ? right ? '-' : ']' : right ? '[' : 'o');
+            }
+        }
+        return out.toString();
+    }
+
+    /** A forged frame turns to the glass beside it, goes on with the beam it is put against, and closes the corner between two beams. */
+    @GameTest(template = "empty")
+    public static void forgeFramesTurnToTheirWindow(GameTestHelper helper) {
+        Block frame = BuildingBlocks.FORGE_FRAME.get();
+        BlockPos foot = new BlockPos(2, 1, 2), glass = foot.above();
+        helper.setBlock(glass, BuildingBlocks.HEAT_GLASS.get());
+        BlockState below = click(helper, frame, glass, Direction.DOWN, new Vec3(0.5, 0, 0.5), 90);
+        helper.assertTrue(below.getValue(ForgeFrameBlock.OPENING) == ForgeFrameBlock.Opening.UP && below.getValue(ForgeFrameBlock.AXIS) == Direction.Axis.Z, "under the glass it is " + below);
+        BlockState beside = click(helper, frame, glass, Direction.WEST, new Vec3(0, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(beside.getValue(ForgeFrameBlock.OPENING) == ForgeFrameBlock.Opening.RIGHT, "left of the glass it is " + beside);
+        BlockState corner = click(helper, frame, foot, Direction.WEST, new Vec3(0, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(corner.getValue(ForgeFrameBlock.OPENING) == ForgeFrameBlock.Opening.UP_RIGHT, "between two beams it is " + corner);
+        BlockState on = click(helper, frame, foot, Direction.EAST, new Vec3(1, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(on.getValue(ForgeFrameBlock.OPENING) == ForgeFrameBlock.Opening.UP && on.getValue(ForgeFrameBlock.PLATE) == ForgeFrameBlock.Plate.SECOND, "beside a beam it is " + on);
+        helper.assertTrue(corner.rotate(helper.getLevel(), helper.absolutePos(foot), Rotation.CLOCKWISE_180).getValue(ForgeFrameBlock.OPENING) == ForgeFrameBlock.Opening.UP_LEFT, "must turn with a ship");
         helper.succeed();
     }
 

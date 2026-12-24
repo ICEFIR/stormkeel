@@ -1,6 +1,27 @@
 {
   "variants": {
-    "": {
+    "axis=x,gleam=0": {
+      "model": "neutron:block/kindled_heat_glass"
+    },
+    "axis=x,gleam=1": {
+      "model": "neutron:block/kindled_heat_glass"
+    },
+    "axis=x,gleam=2": {
+      "model": "neutron:block/kindled_heat_glass"
+    },
+    "axis=x,gleam=3": {
+      "model": "neutron:block/kindled_heat_glass"
+    },
+    "axis=z,gleam=0": {
+      "model": "neutron:block/kindled_heat_glass"
+    },
+    "axis=z,gleam=1": {
+      "model": "neutron:block/kindled_heat_glass"
+    },
+    "axis=z,gleam=2": {
+      "model": "neutron:block/kindled_heat_glass"
+    },
+    "axis=z,gleam=3": {
       "model": "neutron:block/kindled_heat_glass"
     }
   }
