@@ -57,10 +57,10 @@ public final class MissileRenderer {
         return ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "block/" + name);
     }
 
-    /** It is thrown out cold: only steam, no flame. */
+    /** It is thrown out cold: a short burst of light and splinters from the opening, no flame. */
     static void coldLaunch(ClientLevel level, Vec3 at, Vec3 dir, int id) {
         Vec3 way = unit(dir, new Vec3(0.0, 1.0, 0.0));
-        Effects.burst(level, LAUNCH, at.add(way.scale(Z_SHIFT)), way, 1.0f, id);
+        Effects.burst(level, LAUNCH, at, way, 1.0f, id);
     }
 
     private static Vec3 unit(Vec3 way, Vec3 otherwise) {
@@ -197,11 +197,11 @@ public final class MissileRenderer {
             Glow glow = Glow.in(buffers);
             PoseStack.Pose plumePose = pose.last();
             glow.jet(plumePose, 0.24f * scaleWide, nozzleZ, 3.6f * scaleLen, 0.12f,
-                new float[] {0.72f, 0.96f, 1.00f, 0.92f * scaleAlpha},
-                new float[] {1.00f, 0.78f, 0.28f, 0.0f});
+                new float[] {1.00f, 0.99f, 0.94f, 0.92f * scaleAlpha},
+                new float[] {0.42f, 0.90f, 1.00f, 0.0f});
             glow.jet(plumePose, 0.40f * scaleWide, nozzleZ, 2.4f * scaleLen, 0.12f,
-                new float[] {1.00f, 0.84f, 0.36f, 0.55f * scaleAlpha},
-                new float[] {0.95f, 0.42f, 0.12f, 0.0f});
+                new float[] {0.36f, 0.86f, 1.00f, 0.55f * scaleAlpha},
+                new float[] {0.18f, 0.55f, 1.00f, 0.0f});
             pose.popPose();
         }
         pose.popPose();

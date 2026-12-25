@@ -1,7 +1,9 @@
 {
   "weight": 0.1,
   "pieces": [
-    {"name": "core", "colour": "crystal", "count": 16, "along": [0.1, 0.4], "aside": 0.004, "born": 0.32, "grown": [0.08, 0.14], "life": [5, 15]},
-    {"name": "steam", "colour": "steam", "count": 18, "along": [0.2, 0.8], "aside": 0.05, "brake": 0.8, "rise": 0.006, "drift": 0.035, "born": 0.08, "grown": [0.5, 1.0], "life": [14, 72], "heart": 9, "shine": 1.0}
+    {"name": "ribbon", "colour": "band", "count": 4, "drift": 0.01, "ring": 1, "born": 0.46, "grown": 0.24, "life": 34, "shine": 1},
+    {"name": "splinters", "colour": "splinter", "count": 2, "along": [0, 0.01], "aside": 0.035, "brake": 0.93, "rise": -0.03, "born": 0.8, "grown": [0.8, 1.5], "life": [17, 33], "heart": 34},
+    {"name": "dust", "colour": "dust", "count": 48, "aside": [0.2, 0.45], "drift": 0.012, "born": 0.06, "grown": [0.045, 0.085], "life": [2, 20]},
+    {"name": "sleeve", "colour": "dust", "count": 32, "aside": [0.16, 0.85], "drift": 0.014, "born": 0.06, "grown": [0.04, 0.075], "life": [12, 56]}
   ]
 }

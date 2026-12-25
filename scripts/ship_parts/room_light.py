@@ -63,7 +63,7 @@ FULL = re.compile(r"""minecraft:(
 PASSES = re.compile(r"""minecraft:(
     .*_(leaves|stained_glass_pane|carpet|bed|banner|sign|button|pressure_plate|torch|door|candle|sapling|tulip|skull|(?<!piston_)head)
     | glass_pane | (soul_)?torch | soul_lantern | (trapped_|ender_)?chest | ladder | lever | (chipped_|damaged_)?anvil | grindstone | bell | cauldron | flower_pot | potted_.* | decorated_pot | brewing_stand | hopper | iron_bars | rail | tripwire_hook
-)|neutron:(dark_iron_ladder|pearl_ladder|sash_window|brass_sash_window|clock_face|great_clock_face|ceramic_barrel|fishing_net|dark_iron_chain|studded_steel_chain|pearl_chain|crystal_chain|vermilion_border|gold_border|petal_glass_panel|\w+_pane)""", re.VERBOSE)   # no floor to stand on, and light passes
+)|neutron:(dark_iron_ladder|pearl_ladder|sash_window|brass_sash_window|clock_face|great_clock_face|ceramic_barrel|fishing_net|dark_iron_chain|dark_iron_lamp_chain|studded_steel_chain|pearl_chain|crystal_chain|vermilion_border|gold_border|petal_glass_panel|\w+_pane)""", re.VERBOSE)   # no floor to stand on, and light passes
 HIDDEN = "minecraft:light"   # shines without a lamp that one could see
 REACH = 15   # no lamp shines farther
 LOW, GOOD, HIGH = 5, 7, 10   # no floor below the first; most of it between the other two

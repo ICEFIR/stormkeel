@@ -121,11 +121,16 @@ final class ShellRenderer {
         @Nullable Trail trail() {
             Vec3 from = MissileRenderer.nozzle(before, noseBefore), to = MissileRenderer.nozzle(at, nose);
             float length = (float) from.distanceTo(to);
-            if (!missile || !burns || length < 1.0e-4f) {
+            if (!missile || !burns || length < 1.0e-4f || isJump(to.subtract(from), length)) {
                 return null;
             }
             trailed += length;
             return new Trail(from, to, jet, thrust, trailed, id, pieces++);
+        }
+
+        /** After a pause of the server or the net a missile is put where it really is. It has not flown that way, so no trail may lie across it. */
+        private boolean isJump(Vec3 step, float length) {
+            return length > 2.0 * speed.length() / 20.0 + 1.0 || length > 1.0f && step.dot(speed) < 0.0;
         }
 
         Shell(int id, Vec3 at, Vec3 speed, boolean missile, boolean burns, Vec3 nose, Vec3 jet, float thrust) {

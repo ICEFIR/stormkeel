@@ -143,6 +143,7 @@ def family(plain: str) -> str:
         return plain.partition(":")[2]
     end = "upright" if plain.endswith("_upright_slab") else plain.rpartition("_")[2].rpartition(":")[2]
     end = next((k for k in ("steep", "shallow") if plain.endswith(f"_{k}_slope")), "upright_diagonal" if plain.endswith("_upright_diagonal") else end)
+    end = "wall" if end == "railing" else end   # to the game a railing of ours is a wall
     if end not in FAMILIES:
         raise KeyError(f"nobody has said what kind of block {plain} is: enter its family in FAMILIES of build_check.py, with its states, its shape in `boxes` and what holds it; {ASK}")
     return end

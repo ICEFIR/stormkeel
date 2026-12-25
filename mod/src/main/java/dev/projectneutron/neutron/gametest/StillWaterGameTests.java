@@ -5,6 +5,7 @@ import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingParts;
 import dev.projectneutron.neutron.block.StillWaterBlock;
 import dev.projectneutron.neutron.block.StillWaterBlock.Look;
+import dev.projectneutron.neutron.client.look.Immersion;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
@@ -87,6 +88,27 @@ public final class StillWaterGameTests {
         helper.setBlock(corner.offset(4, 1, 2), Blocks.AIR);
         helper.setBlock(corner.offset(2, 0, 2), Blocks.AIR);
         helper.startSequence().thenExecuteAfter(LONG, () -> only(helper, water, corner.offset(-2, -6, -2), corner.offset(6, 3, 6))).thenSucceed();
+    }
+
+    /** There the fog of the pond holds and our shader keeps its hands off. */
+    @GameTest(template = "empty", batch = "still_water_eye")
+    public static void anEyeIsInAPondOnlyBelowItsSurface(GameTestHelper helper) {
+        BlockPos low = new BlockPos(1, 20, 1), top = low.above(), spring = low.offset(2, 0, 0);
+        helper.setBlock(low, pond(Look.values()[0], Direction.Axis.X));
+        helper.setBlock(top, pond(Look.values()[0], Direction.Axis.X));
+        helper.setBlock(spring, Blocks.WATER);
+        eye(helper, low, 0.95, true);
+        eye(helper, top, 0.8, true);
+        eye(helper, top, 0.95, false);
+        eye(helper, top.above(), 0.1, false);
+        eye(helper, spring, 0.5, true);
+        eye(helper, spring.above(), 0.1, false);
+        helper.succeed();
+    }
+
+    private static void eye(GameTestHelper helper, BlockPos at, double high, boolean under) {
+        Vec3 place = helper.absoluteVec(Vec3.atLowerCornerOf(at).add(0.5, high, 0.5));
+        helper.assertTrue(Immersion.isBelowSurface(helper.getLevel(), place) == under, "an eye at " + high + " of block " + at + (under ? " is under water" : " is in the air"));
     }
 
     /** A space between blocks of a pond stays dry, and water that runs against a pond stops there. */

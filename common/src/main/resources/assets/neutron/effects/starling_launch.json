@@ -1,7 +1,7 @@
 {
-  "weight": 0.2,
+  "weight": 0.1,
   "pieces": [
-    {"name": "column", "colour": "steam", "count": 64, "along": [0.0, 0.9], "aside": 0.05, "rise": 0.01, "drift": 0.02, "born": 0.5, "grown": [0.8, 1.5], "life": [24, 50], "shine": 1.0},
-    {"name": "skirt", "colour": "steam", "count": 64, "along": [-0.05, 0.05], "ring": [0.25, 0.6], "rise": 0.012, "drift": 0.02, "born": 0.4, "grown": [0.7, 1.4], "life": [24, 56], "shine": 1.0}
+    {"name": "light", "colour": "splinter", "count": 12, "along": [0.05, 0.45], "ring": [0.1, 0.34], "brake": 0.75, "born": 0.55, "grown": [1.1, 1.9], "life": [5, 9]},
+    {"name": "splinters", "colour": "splinter", "count": 16, "along": [0.05, 0.6], "aside": 0.2, "brake": 0.88, "rise": -0.05, "born": 0.35, "grown": [0.35, 0.6], "life": [14, 27]}
   ]
 }

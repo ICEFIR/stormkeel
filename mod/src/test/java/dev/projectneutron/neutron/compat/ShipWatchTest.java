@@ -1,8 +1,10 @@
 package dev.projectneutron.neutron.compat;
 
 import dev.projectneutron.neutron.compat.ShipWatch.Asked;
+import dev.projectneutron.neutron.compat.ShipWatch.Away;
 import dev.projectneutron.neutron.compat.ShipWatch.Land;
 import dev.projectneutron.neutron.compat.ShipWatch.Lies;
+import dev.projectneutron.neutron.compat.ShipWatch.Step;
 import dev.projectneutron.neutron.life.Lifetime;
 import dev.projectneutron.neutron.life.Scope;
 import net.minecraft.core.HolderLookup;
@@ -15,6 +17,7 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -115,6 +118,36 @@ class ShipWatchTest {
         }
         assertEquals(50, asked.size(100_100));
         assertEquals(0, asked.size(100_300));
+    }
+
+    /** Two ships are wanted at once. The land of one is there, that of the other only comes, and at last not even that. */
+    @Test
+    void aShipWhoseLandIsThereDoesNotWaitForAnother() {
+        Away ready = new Away(new Lies(new Land(0, 0, 9, 1), Set.of())), other = new Away(new Lies(new Land(0, 5, 47, 52), Set.of()));
+        ShipWatch.want(ready, 1000);
+        ShipWatch.want(other, 1000);
+        assertEquals(Set.of(Step.THERE), other.next(1000, 0));
+        assertEquals(Set.of(Step.THERE), ready.next(1000, 19), "one chunk of hers is missing still");
+        assertEquals(Set.of(), other.next(1010, 700));
+        assertEquals(Set.of(Step.ALIVE), ready.next(1010, 20), "all of it is there, so she is brought back at once");
+        assertEquals(Set.of(), ready.next(1020, 20), "what was asked for is held for a while");
+        assertEquals(Set.of(Step.THERE), other.next(1100, 2303));
+        assertEquals(Set.of(Step.ALIVE), other.next(1110, 2304));
+    }
+
+    @Test
+    void whoDoesNotComeIsLeftAloneForAWhileAndThenTriedAgain() {
+        Away ship = new Away(new Lies(new Land(0, 0, 9, 1), Set.of()));
+        assertFalse(ship.isTried(0), "nobody wants her");
+        List<Long> tried = new ArrayList<>();
+        for (long now = 0; now < 4L * ShipWatch.PATIENCE; now += 10) {
+            ShipWatch.want(ship, now);
+            if (ship.isTried(now)) {
+                ship.next(now, 7);
+                tried.add(now);
+            }
+        }
+        assertTrue(tried.contains(0L) && tried.contains(ShipWatch.PATIENCE - 10L) && !tried.contains(ShipWatch.PATIENCE + 10L) && tried.contains(2L * ShipWatch.PATIENCE + 10));
     }
 
     private static CompoundTag record(int... land) {

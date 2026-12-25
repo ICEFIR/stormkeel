@@ -7,6 +7,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -482,6 +483,47 @@ public final class ShipIsolationGameTests {
         ObfuscationReflectionHelper.setPrivateValue(GameTestInfo.class, test, true, "placedStructure");
         ObfuscationReflectionHelper.setPrivateValue(GameTestInfo.class, test, true, "chunksLoaded");
         return test.startExecution(0);
+    }
+
+    /** Nothing has been written yet when the ship is dropped, as if another mod wrote late. All its blocks must reach the disk nevertheless. */
+    @GameTest(template = "empty", timeoutTicks = 1200)
+    public static void droppedShipStillReachesTheDisk(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        backFromDisk(helper, ships::drop);
+    }
+
+    /** The same if it was on its way to sleep already. */
+    @GameTest(template = "empty", timeoutTicks = 1200)
+    public static void shipDroppedInItsSleepStillReachesTheDisk(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        backFromDisk(helper, ship -> {
+            ships.unload(ship);
+            ships.drop(ship);
+        });
+    }
+
+    private static void backFromDisk(GameTestHelper helper, Consumer<ServerShip> dropped) {
+        ServerShips ships = ServerShips.get();
+        ServerShip ship = ships.create(helper.getLevel().dimension(), helper.absoluteVec(Vec3.ZERO), new Vec3i(20, 5, 5));
+        for (int x = 0; x < 20; x++) {
+            ship.host.setBlockAndUpdate(ship.at(x, 2, 2), Blocks.STONE.defaultBlockState());
+        }
+        Awake.until(helper, ship.host, ship.chunks());
+        ChunkMap map = ship.host.getChunkSource().chunkMap;
+        Map<Long, ChunkHolder> leaving = ObfuscationReflectionHelper.getPrivateValue(ChunkMap.class, map, "pendingUnloads");
+        ServerShips.Saved saved = ships.saveAndRead().stream().filter(each -> each.id() == ship.id).findAny().orElseThrow();
+        dropped.accept(ship);
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(chunksHeldNear(ship) == 0 && ship.chunks().stream().noneMatch(chunk -> leaving.containsKey(chunk.toLong())), "its chunks have not left yet"))
+            .thenExecute(() -> {
+                ship.chunks().forEach(chunk -> helper.assertTrue(map.read(chunk).join().isPresent(), "chunk " + chunk + " is not on disk"));
+                ServerShip again = ships.restore(saved);
+                for (int x = 0; x < 20; x++) {
+                    helper.assertTrue(again.host.getBlockState(again.at(x, 2, 2)).is(Blocks.STONE), "block " + x + " is lost");
+                }
+                ships.remove(again);
+            })
+            .thenSucceed();
     }
 
     /** As far as Minecraft's own ring would reach, and further. */

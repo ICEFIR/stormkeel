@@ -33,6 +33,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -193,17 +194,46 @@ public final class ShipWatch extends SavedData {
     /** A ship that is away. */
     public record Lies(Land land, Set<UUID> tied) {}
 
-    private static final class Away {
+    static final class Away {
         private final Lies lies;
         /** Ticks of the game: until when somebody wants her, since when, and when her land was last asked for, first to be there and then to live. */
         private long wanted = Long.MIN_VALUE, since, there, alive;
         /** So many chunks of her land were there at the last look. They may become fewer first, if she has only just been put away. */
         private long loaded;
 
-        private Away(Lies lies) {
+        Away(Lies lies) {
             this.lies = lies;
         }
+
+        /** Whether anything is asked for her now: somebody wants her, and it is not the time of rest after so many ticks in vain. */
+        boolean isTried(long now) {
+            if (now > wanted || (now - since) / PATIENCE % 2 == 1) {
+                loaded = 0;   // it is let go meanwhile
+                return false;
+            }
+            return true;
+        }
+
+        /** What to ask of her land: first that it is there, and that it lives only once all of it is there. No other ship has a say in it. */
+        Set<Step> next(long now, long there) {
+            if (there > loaded) {   // the land of a large ship takes its time, and as long as it comes she is not given up
+                since = now;
+            }
+            loaded = there;
+            Set<Step> all = EnumSet.noneOf(Step.class);
+            if (now - this.there >= AGAIN) {
+                this.there = now;
+                all.add(Step.THERE);
+            }
+            if (now - alive >= AGAIN && there == lies.land.chunks()) {
+                alive = now;
+                all.add(Step.ALIVE);
+            }
+            return all;
+        }
     }
+
+    enum Step { THERE, ALIVE }
 
     private final Lifetime life;
     private final LimitedMap<UUID, Here> here;
@@ -412,30 +442,19 @@ public final class ShipWatch extends SavedData {
                 }
             }
         }
-        if (now > one.wanted || (now - one.since) / PATIENCE % 2 == 1) {
-            one.loaded = 0;   // it is let go meanwhile
+        if (!one.isTried(now)) {
             return;
         }
         ServerChunkCache chunks = level.getChunkSource();
-        long loaded = land.count(at -> chunks.getChunkNow(at.x, at.z) != null);
-        if (loaded > one.loaded) {   // the land of a large ship takes its time, and as long as it comes she is not given up
-            one.since = now;
-        }
-        one.loaded = loaded;
-        if (now - one.there >= AGAIN) {
-            one.there = now;
-            land.all(at -> ask(level, at, 0, now, true));
-        }
-        if (now - one.alive >= AGAIN && loaded == land.chunks()) {
-            one.alive = now;
-            land.all(at -> ask(level, at, 1, now, true));
+        for (Step step : one.next(now, land.count(at -> chunks.getChunkNow(at.x, at.z) != null))) {
+            land.all(at -> ask(level, at, step == Step.ALIVE ? 1 : 0, now, true));
         }
         if ((now - one.since) % (2 * PATIENCE) >= PATIENCE - LOOK) {   // the last look before the rest
             Neutron.LOGGER.warn("The ship {} does not come back to chunk {}, {}; it is tried again after a while", id, land.x0, land.z0);
         }
     }
 
-    private static void want(Away one, long now) {
+    static void want(Away one, long now) {
         if (now > one.wanted) {   // nobody did, for a while at least
             one.since = now;
             one.loaded = 0;

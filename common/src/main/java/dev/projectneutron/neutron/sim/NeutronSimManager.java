@@ -114,6 +114,7 @@ public final class NeutronSimManager {
     private final ShieldSystem shields = new ShieldSystem(this);
     /** Most blocks that all rounds together break in a tick. */
     public static final int MOST_BROKEN = FlightSystem.MOST_BROKEN;
+    public static final int MOST_OF_A_SHIP = FlightSystem.MOST_OF_A_SHIP;
     private final FlightSystem flights = new FlightSystem(this);
     private final Map<ResourceKey<Level>, List<NeutronSimEventsPayload.AudioCueDto>> soundsToPlay = new HashMap<>();
     /** What else players are told of in every tick. */

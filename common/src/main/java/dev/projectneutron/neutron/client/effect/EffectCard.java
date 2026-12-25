@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
+import java.util.stream.IntStream;
 
 /**
  * Draws all pieces of a frame on the graphics card. Plain OpenGL 3.2, which is all the game asks for. By itself it draws them with our own light. A
@@ -35,7 +36,7 @@ import java.util.List;
  * draws them.
  */
 final class EffectCard {
-    private static final int CORNERS = 6, STEPS = 7, SIZE = 64;
+    private static final int CORNERS = 6, STEPS = 7, ROWS = STEPS + 1, SIZE = 64;
     /** Of the game's format for particles, in bytes. */
     private static final int CORNER = DefaultVertexFormat.PARTICLE.getVertexSize();
     /** Texture units: two of the game's for pictures, and three high ones that it does not use. */
@@ -119,7 +120,7 @@ final class EffectCard {
     private final int empty;
     private final int finished;
     private final int corners;
-    /** The shapes as drawn, and the same with all steps of falling apart below each other, for a pack's shader. */
+    /** The shapes as drawn, and for a pack's shader the same with all steps of falling apart below each other, and crystals in the last row. */
     private final int shapes;
     private final int steps;
     private final int depths;
@@ -173,7 +174,7 @@ final class EffectCard {
     private void draw(Lifetime life) {
         try (InputStream in = open("textures/effect/puffs.png"); NativeImage drawn = NativeImage.read(in); Lifetime untilGiven = life.within("the shapes", 2)) {
             NativeImage whole = untilGiven.keep(new NativeImage(SIZE, SIZE, false), NativeImage::close);
-            NativeImage apart = untilGiven.keep(new NativeImage(SIZE, SIZE * STEPS, false), NativeImage::close);
+            NativeImage apart = untilGiven.keep(new NativeImage(SIZE, SIZE * ROWS, false), NativeImage::close);
             if (drawn.getWidth() != SIZE || drawn.getHeight() != SIZE) {
                 throw new IOException("puffs.png has another size");
             }
@@ -185,17 +186,30 @@ final class EffectCard {
                         boolean there = light > 0 && goes >= 0.94 * 255.0 * step / (STEPS - 1);
                         apart.setPixelRGBA(x, y + step * SIZE, (there ? 0xFF000000 : 0) | light << 16 | light << 8 | light);
                     }
+                    int crystal = crystal(x, y);
+                    apart.setPixelRGBA(x, y + STEPS * SIZE, (crystal > 0 ? 0xFF000000 : 0) | crystal << 16 | crystal << 8 | crystal);
                 }
             }
             for (boolean all : new boolean[] {true, false}) {
                 GlStateManager._bindTexture(all ? shapes : steps);
-                GlStateManager._texImage2D(GL32C.GL_TEXTURE_2D, 0, GL32C.GL_RGBA8, SIZE, all ? SIZE : SIZE * STEPS, 0, GL32C.GL_RGBA, GL32C.GL_UNSIGNED_BYTE, null);
+                GlStateManager._texImage2D(GL32C.GL_TEXTURE_2D, 0, GL32C.GL_RGBA8, SIZE, all ? SIZE : SIZE * ROWS, 0, GL32C.GL_RGBA, GL32C.GL_UNSIGNED_BYTE, null);
                 (all ? whole : apart).upload(0, 0, 0, false);
                 exact();
             }
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** The last row for a pack's shader, as {@code finish} in {@code pieces.vsh} counts it: a splinter with an edge down the middle, plain light, and the core of a band, which has gaps. */
+    private static int crystal(int x, int y) {
+        if (y < SIZE / 2) {
+            double u = (x / 4 + 0.5) / 4.0 - 1.0, v = (y / 4 + 0.5) / 4.0 - 1.0;
+            return x >= SIZE / 2 ? 255 : Math.abs(u) + Math.abs(v) > 1.0 ? 0 : u > 0.0 ? 255 : 178;
+        }
+        int across = x / 4, along = y / 4;
+        boolean edge = across == 0 || across == 7;
+        return across < 8 && Handfuls.seed(across, along, 0) >= (edge ? 0.45 : 0.12) * 0x1000000 ? 255 : 0;
     }
 
     private static void exact() {
@@ -213,14 +227,15 @@ final class EffectCard {
         }
     }
 
+    /** @return so many corners they have */
     private int list(List<Handfuls.Shown> shown) {
         list.clear();
         for (Handfuls.Shown each : shown) {
-            list.put(each.at()).put(each.pieces()).put(each.grown()).put(0.0f);
+            list.put(each.at()).put(each.pieces()).put(each.grown()).put(each.clear());
         }
         GL32C.glBindBuffer(GL32C.GL_TEXTURE_BUFFER, buffers[1]);
         GL32C.glBufferData(GL32C.GL_TEXTURE_BUFFER, list.flip(), GL32C.GL_STREAM_DRAW);
-        return shown.size() * Handfuls.EACH * CORNERS;
+        return shown.stream().mapToInt(each -> each.group().each * CORNERS).sum();
     }
 
     private void tell(Program program, Frame frame, Vec3 origin) {
@@ -262,7 +277,7 @@ final class EffectCard {
 
     /** With our own light, into the picture that is bound. */
     void draw(List<Handfuls.Shown> shown, Frame frame, Vec3 origin) {
-        int many = list(shown);
+        list(shown);
         if (frame.soft) {
             copyDepths(Minecraft.getInstance().getMainRenderTarget());
         }
@@ -272,7 +287,28 @@ final class EffectCard {
         RenderSystem.activeTexture(GL32C.GL_TEXTURE0 + SHAPE_UNIT);
         GlStateManager._bindTexture(shapes);
         GlStateManager._glBindVertexArray(empty);
-        GL32C.glDrawArrays(GL32C.GL_TRIANGLES, 0, many);
+        for (Handfuls.Group group : Handfuls.Group.values()) {
+            if (group.isClear()) {
+                RenderSystem.enableBlend();
+                RenderSystem.blendFuncSeparate(GL32C.GL_SRC_ALPHA, GL32C.GL_ONE_MINUS_SRC_ALPHA, GL32C.GL_ZERO, GL32C.GL_ONE);      // the alpha of the picture stays
+            }
+            RenderSystem.depthMask(group != Handfuls.Group.CLEAR);
+            draw(own, shown, group);
+        }
+    }
+
+    /** All of one group, which lie side by side in the list. */
+    private static void draw(Program program, List<Handfuls.Shown> shown, Handfuls.Group group) {
+        int first = 0, many = 0;
+        for (Handfuls.Shown one : shown) {
+            first += one.group().compareTo(group) < 0 ? 1 : 0;
+            many += one.group() == group ? 1 : 0;
+        }
+        if (many > 0) {
+            GL32C.glUniform1i(program.at("each"), group.each);
+            GL32C.glUniform1i(program.at("first"), first);
+            GL32C.glDrawArrays(GL32C.GL_TRIANGLES, 0, many * group.each * CORNERS);
+        }
     }
 
     /** Hands finished pieces to whatever draws particles now: that of the shader pack. */
@@ -288,9 +324,14 @@ final class EffectCard {
         GL32C.glBindBufferBase(GL32C.GL_TRANSFORM_FEEDBACK_BUFFER, 0, corners);
         GL32C.glEnable(GL32C.GL_RASTERIZER_DISCARD);
         GL32C.glBeginTransformFeedback(GL32C.GL_TRIANGLES);
-        GL32C.glDrawArrays(GL32C.GL_TRIANGLES, 0, many);
-        GL32C.glEndTransformFeedback();
-        GL32C.glDisable(GL32C.GL_RASTERIZER_DISCARD);
+        try {
+            for (Handfuls.Group group : Handfuls.Group.values()) {
+                draw(finishing, shown, group);
+            }
+        } finally {      // or nothing at all would be drawn from now on, and nothing could be put back
+            GL32C.glEndTransformFeedback();
+            GL32C.glDisable(GL32C.GL_RASTERIZER_DISCARD);
+        }
         GL32C.glBindBufferBase(GL32C.GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
         GlStateManager._glUseProgram(0);
         RenderSystem.activeTexture(GL32C.GL_TEXTURE0 + SHAPE_UNIT);      // the lamps bind their picture on whichever unit is active
@@ -353,6 +394,8 @@ final class EffectCard {
         private final int active = GL32C.glGetInteger(GL32C.GL_ACTIVE_TEXTURE);
         private final int program = GL32C.glGetInteger(GL32C.GL_CURRENT_PROGRAM);
         private final boolean blends = GL32C.glIsEnabled(GL32C.GL_BLEND);
+        /** How it blends: for colours what is drawn and what is there, then the same for alpha. */
+        private final int[] blending = IntStream.of(GL32C.GL_BLEND_SRC_RGB, GL32C.GL_BLEND_DST_RGB, GL32C.GL_BLEND_SRC_ALPHA, GL32C.GL_BLEND_DST_ALPHA).map(GL32C::glGetInteger).toArray();
         private final boolean tests = GL32C.glIsEnabled(GL32C.GL_DEPTH_TEST);
         private final boolean culls = GL32C.glIsEnabled(GL32C.GL_CULL_FACE);
         private final boolean writes = GL32C.glGetBoolean(GL32C.GL_DEPTH_WRITEMASK);
@@ -423,14 +466,19 @@ final class EffectCard {
             GL32C.glBindBuffer(GL32C.GL_TRANSFORM_FEEDBACK_BUFFER, feedback);      // behind the other, which changes it too
             if (discards) {
                 GL32C.glEnable(GL32C.GL_RASTERIZER_DISCARD);
+            } else {
+                GL32C.glDisable(GL32C.GL_RASTERIZER_DISCARD);
             }
             for (int i = 0; i < UNPACK.length; i++) {
                 GlStateManager._pixelStore(UNPACK[i], unpack[i]);
             }
             RenderSystem.depthMask(writes);
             RenderSystem.depthFunc(compares);
+            RenderSystem.blendFuncSeparate(blending[0], blending[1], blending[2], blending[3]);
             if (blends) {
                 RenderSystem.enableBlend();
+            } else {
+                RenderSystem.disableBlend();
             }
             for (int i = 0; i < TARGETS; i++) {
                 if (blendsInto[i] != blends) {

@@ -477,6 +477,24 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:dark_iron_lamp_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:dark_iron_lamp": {
+      "default": {},
+      "light": {
+        "": 15
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:dark_iron_ladder": {
       "default": {
         "facing": "north"
@@ -3472,6 +3490,30 @@
       ],
       "result": "neutron:clearglass_upright_diagonal",
       "count": 2
+    },
+    "neutron:dark_iron_lamp_chain": {
+      "width": 1,
+      "grid": [
+        "neutron:dark_iron_chain"
+      ],
+      "result": "neutron:dark_iron_lamp_chain",
+      "count": 4
+    },
+    "neutron:dark_iron_lamp": {
+      "width": 3,
+      "grid": [
+        "neutron:blackened_iron",
+        "neutron:amberglass",
+        "neutron:blackened_iron",
+        "neutron:amberglass",
+        "minecraft:torch",
+        "neutron:amberglass",
+        "neutron:blackened_iron",
+        "neutron:amberglass",
+        "neutron:blackened_iron"
+      ],
+      "result": "neutron:dark_iron_lamp",
+      "count": 4
     },
     "neutron:dark_iron_ladder": {
       "width": 3,

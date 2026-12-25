@@ -500,5 +500,7 @@
   "block.neutron.pegged_oak": "Pegged Oak",
   "block.neutron.pegged_oak_stairs": "Pegged Oak Stairs",
   "block.neutron.pegged_oak_slab": "Pegged Oak Slab",
-  "block.neutron.fae_wall_case": "Fae Wall Case"
+  "block.neutron.fae_wall_case": "Fae Wall Case",
+  "block.neutron.dark_iron_lamp_chain": "Dark Iron Lamp Chain",
+  "block.neutron.dark_iron_lamp": "Dark Iron Lamp"
 }

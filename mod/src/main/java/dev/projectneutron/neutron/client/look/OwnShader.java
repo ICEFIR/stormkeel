@@ -6,6 +6,7 @@ import dev.projectneutron.neutron.compat.ShaderPacks;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.Mth;
@@ -15,6 +16,7 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.material.FogType;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -38,7 +40,7 @@ public final class OwnShader {
             return;
         }
         try (GlScope before = new GlScope()) {
-            SWITCH.draw(card -> {
+            SWITCH.finish(card -> {
                 card.draw(mc.getMainRenderTarget(), frame(mc, mc.level, event, LookOption.chosen() == LookOption.FULL));
                 plainLamps = card.plainLamps();
                 room = Math.max(card.indoors(), 1.0f - Mth.clampedMap(open, 0.45f, 0.9f, 0.0f, 1.0f));
@@ -75,7 +77,7 @@ public final class OwnShader {
      * @param below after sun, moon and stars: over what has set
      */
     public static void paintSky(ClientLevel level, Camera camera, Matrix4f view, Matrix4f lens, float partial, boolean below) {
-        if (camera.getFluidInCamera() == FogType.NONE && SWITCH.isOn()) {
+        if (isInAir(level, camera) && SWITCH.isOn()) {
             try (GlScope before = new GlScope()) {
                 SWITCH.draw(card -> card.sky(SkyNow.of(level, camera.getPosition(), partial), lens, view, below));
             }
@@ -98,6 +100,26 @@ public final class OwnShader {
         sky.mulPose(new Quaternionf(hour).rotateY((float) turn).mul(hour.conjugate(new Quaternionf())));
     }
 
+    /**
+     * The game's own fog hides everything at the view distance, ships too. While our light shines the land fades in our last step alone, where ships
+     * can be told from it. Not before that step has worked with this setting, or the land would end in a hard edge for a frame.
+     */
+    public static void onFog(ViewportEvent.RenderFog event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (event.getMode() == FogRenderer.FogMode.FOG_TERRAIN && mc.level != null && mc.level.dimensionType().hasSkyLight()
+            && event.getFarPlaneDistance() >= mc.gameRenderer.getRenderDistance() // else it is that of blindness or of a boss
+            && isInAir(mc.level, event.getCamera()) && SWITCH.isProven()) {
+            event.setNearPlaneDistance(1.0e7f);
+            event.setFarPlaneDistance(2.0e7f);
+            event.setCanceled(true); // only then the game takes the numbers
+        }
+    }
+
+    /** The game itself knows only its own water, lava and snow; a pond of ours has its own fog too. */
+    private static boolean isInAir(ClientLevel level, Camera camera) {
+        return camera.getFluidInCamera() == FogType.NONE && !Immersion.isBelowSurface(level, camera.getPosition());
+    }
+
     public static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         SWITCH.rest();
     }
@@ -115,7 +137,7 @@ public final class OwnShader {
     private static LookCard.Frame frame(Minecraft mc, ClientLevel level, RenderLevelStageEvent event, boolean full) {
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         Camera camera = event.getCamera();
-        boolean sky = level.dimensionType().hasSkyLight() && camera.getFluidInCamera() == FogType.NONE;
+        boolean sky = level.dimensionType().hasSkyLight() && isInAir(level, camera);
         SunHour hour = SunHour.of(level.getSunAngle(partial));
         Lens lens = Lens.of(event.getProjectionMatrix());
         Matrix4f view = lens.sways().mul(event.getModelViewMatrix(), new Matrix4f());

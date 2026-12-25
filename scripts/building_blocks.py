@@ -34,7 +34,7 @@ class Material(NamedTuple):
     title: str
     shapes: tuple[str, ...]
     recipe: Recipe = Recipe((), {}, 0)   # of the full block; as it stands here, none: a block that players cannot make yet
-    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, lantern, hung_lantern, seam, rune, inlay, lights, line, half_line, band, half_band, trim, half_trim, stream, crust, tank, fitting, clock, great_clock, shell, sign, net, sash, heat_glass, veil, glass_floor, forge_frame or rungs: how the full block picks its textures
+    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, lantern, hung_lantern, set_lamp, seam, rune, inlay, lights, line, half_line, band, half_band, trim, half_trim, stream, crust, tank, fitting, clock, great_clock, shell, sign, net, sash, heat_glass, veil, glass_floor, forge_frame or rungs: how the full block picks its textures
     end: str = ""              # texture of a column's ends, or of the top and bottom of shapes with a `base`
     pane_edge: str = ""
     clear: bool = False        # see-through
@@ -96,6 +96,8 @@ BLOCKS: tuple[Material, ...] = (
     Material("quenchglass", "Quenchglass", ("block", "pane"), _r(8, "GCG", "GWG", "GCG", G="glass", C="copper_ingot", W="water_bucket"), "tank", "quenchglass_end", "bronze_trim", True, pane_face="quenchglass_glass"),
     Material("amberglass", "Amberglass", ("block", "pane"), _r(8, "GGG", "GHG", "GGG", G="glass", H="honeycomb"), pane_edge="amberglass_edge", pane_face="amberglass_pane", clear=True, light=6, shine=15),
     Material("clearglass", "Clearglass", ("block", "upright_diagonal"), _r(8, "GGG", "GBG", "GGG", G="glass", B=f"{NS}:riveted_bronze"), clear=True),
+    Material("dark_iron_lamp_chain", "Dark Iron Lamp Chain", ("block",), _r(4, "C", C=f"{NS}:dark_iron_chain"), "chain", stone_tool=True),
+    Material("dark_iron_lamp", "Dark Iron Lamp", ("block",), _r(4, "IAI", "ATA", "IAI", I=f"{NS}:blackened_iron", A=f"{NS}:amberglass", T="torch"), "set_lamp", stone_tool=True, light=15),
     Material("dark_iron_ladder", "Dark Iron Ladder", ("block",), _r(6, "N N", "NIN", "N N", N="iron_nugget", I=f"{NS}:blackened_iron"), "rungs"),
     Material("gun_shell", "Gun Shell", ("block",), _r(8, "III", "III", "BBB", I=f"{NS}:blackened_iron", B=f"{NS}:riveted_bronze"), "shell", stone_tool=True),
     Material("heat_glass", "Heat Glass", ("block",), _r(8, "GBG", "GMG", "GBG", G=f"{NS}:amberglass", B=f"{NS}:riveted_bronze", M="magma_block"), "heat_glass", clear=True),
@@ -472,6 +474,8 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return _ladder(m)
     if m.cube == "chain":
         return {"variants": {"axis=x": _use(m.id, 90, 90), "axis=y": _use(m.id), "axis=z": _use(m.id, 90)}}, {m.id: _chain(m)}
+    if m.cube == "set_lamp":
+        return {"variants": {"": _use(m.id)}}, {m.id: _set_lamp(m)}
     if m.cube == "hung_lantern":   # the shape of the game's own lantern
         models = {name: {"parent": f"minecraft:block/template_{of}", "render_type": "minecraft:cutout", "textures": {"lantern": _tex(m.id)}} for name, of in ((m.id, "lantern"), (f"{m.id}_hanging", "hanging_lantern"))}
         return {"variants": {"hanging=false": _use(m.id), "hanging=true": _use(f"{m.id}_hanging")}}, models
@@ -1072,6 +1076,24 @@ def _ladder(m: Material) -> tuple[Json, dict[str, Json]]:
     parts += [box((3, 13), (15 - y - 1, 15 - y + 1), (14, 15), north=[3, y, 13, y + 2], south=[3, y, 13, y + 2], up=[3, y, 13, y + 1], down=[3, y + 1, 13, y + 2]) for y in range(1, 16, 4)]
     parts += [box((x, x + 2), (y, y + 2), (15, 16), east=[x, 4, x + 1, 6], west=[x, 4, x + 1, 6], up=[x, 4, x + 2, 5], down=[x, 5, x + 2, 6], south=[x, 4, x + 2, 6]) for x in (1, 13) for y in (3, 11)]
     return _hung(m, parts, "blackened_iron")
+
+
+def _set_lamp(m: Material) -> Json:
+    """A lamp as large as its block: twelve bars of iron, flush with its sides, and between them on each side a burning pane that lies a little deeper."""
+    bar, deep = 3, 1
+    low, mid, high = (0, bar), (bar, 16 - bar), (16 - bar, 16)
+    uprights = [(x, (0, 16), z) for x in (low, high) for z in (low, high)]
+    level = [span for y in (low, high) for end in (low, high) for span in ((mid, y, end), (end, y, mid))]
+    parts = []
+    for spans in uprights + level:
+        faces = {}
+        for side, (axis, far) in chains.FACE.items():
+            if spans[axis] != mid:   # the ends of a level bar lie against the uprights
+                outside = spans[axis][far] == 16 * far
+                faces[side] = {"texture": "#all"} | ({"cullface": side} if outside else {})
+        parts.append({"from": [s[0] for s in spans], "to": [s[1] for s in spans], "faces": faces})
+    pane = {"from": [deep] * 3, "to": [16 - deep] * 3, "faces": {side: {"texture": "#all"} for side in chains.FACE}} | _shining(15)
+    return {"parent": "minecraft:block/block", "textures": {"all": _tex(m.id), "particle": _tex(m.id)}, "elements": [*parts, pane]}
 
 
 def _chain(m: Material) -> Json:

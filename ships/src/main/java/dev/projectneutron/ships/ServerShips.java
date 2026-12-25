@@ -223,7 +223,7 @@ public final class ServerShips {
         long start = System.nanoTime();
         for (ChunkPos chunk : ship.chunks()) {
             host.getChunkSource().addRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.ticket, true);
-            host.getChunk(chunk.x, chunk.z);
+            ((ShipChunk) host.getChunk(chunk.x, chunk.z)).neutron$setHull(true);
         }
         long took = (System.nanoTime() - start) / 1_000_000;
         if (took > 50) {
@@ -314,6 +314,11 @@ public final class ServerShips {
                 // looked for in the plot again, and the plot's own chunks are only written after this.
                 registry.setDirty();
                 host.getDataStorage().save();
+                for (ChunkPos chunk : ship.chunks()) {
+                    if (host.getChunkSource().getChunkNow(chunk.x, chunk.z) instanceof ShipChunk hull) {
+                        hull.neutron$setHull(false); // What still stands there is for nobody.
+                    }
+                }
                 unload(ship);
             }
             if (ship.removal.isEmptied() && ship.cargo.isEmpty()) {

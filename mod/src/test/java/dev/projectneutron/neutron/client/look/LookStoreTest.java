@@ -135,6 +135,7 @@ class LookStoreTest {
             if (!lampLight.isBlown()) {
                 lampLight.run(() -> light(store), store::endLamps);
             }
+            store.lampBlocks.ships(null, now); // the last step asks for them too, also when the lamps have failed
         });
     }
 
@@ -291,10 +292,11 @@ class LookStoreTest {
             frames(4);
             assertEquals(PICTURES, held().pictures, "the rest of the light stays");
             assertTrue(held().textures > 0, "and so do the shadows");
+            assertFalse(store.lampBlocks.isEmpty());
             assertEquals(0, held().lamps);
             assertEquals(null, store.lamps);
-            assertTrue(store.lampBlocks.isEmpty());
             look.rest();
+            assertTrue(store.lampBlocks.isEmpty());
             assertEquals(Held.NOTHING, held(), "round " + round);
         }
     }

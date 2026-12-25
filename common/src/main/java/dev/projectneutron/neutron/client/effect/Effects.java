@@ -191,7 +191,7 @@ public final class Effects {
         var lens = event.getProjectionMatrix();
         Quality quality = Quality.now();
         List<Handfuls.Shown> shown = handfuls.shown(new Handfuls.View(eye, lens.m11(), lens.m11() / lens.m00(), game.getMainRenderTarget().height),
-            (middle, reach) -> event.getFrustum().isVisible(AABB.ofSize(middle, 2.0 * reach, 2.0 * reach, 2.0 * reach)), quality.layers);
+            (middle, reach) -> event.getFrustum().isVisible(AABB.ofSize(middle, 2.0 * reach, 2.0 * reach, 2.0 * reach)), quality.layers, quality.dust, clock);
         if (shown.isEmpty()) {
             return;
         }
@@ -210,14 +210,15 @@ public final class Effects {
      * What the player lets particles cost, by the game's own setting.
      *
      * @param layers so many times all pieces together may cover the picture
+     * @param dust   the share of dust that is drawn
      * @param soft   whether they lose pixels at walls, which takes a copy of all depths
      */
-    private record Quality(double layers, boolean soft) {
+    private record Quality(double layers, double dust, boolean soft) {
         static Quality now() {
             return switch (Minecraft.getInstance().options.particles().get()) {
-                case ALL -> new Quality(150.0, true);
-                case DECREASED -> new Quality(30.0, true);
-                case MINIMAL -> new Quality(5.0, false);
+                case ALL -> new Quality(150.0, 1.0, true);
+                case DECREASED -> new Quality(30.0, 0.6, true);
+                case MINIMAL -> new Quality(5.0, 0.3, false);
             };
         }
     }

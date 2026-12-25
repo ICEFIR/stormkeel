@@ -15,12 +15,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BreakQueueTest {
     private static final int CAP = 1000;
 
-    private final BreakQueue<Integer, String> queue = new BreakQueue<>(CAP);
+    private final BreakQueue<Integer, String> queue = new BreakQueue<>(CAP, CAP, job -> null);
     private final List<Integer> gone = new ArrayList<>();
 
     private List<Integer> tick(int most) {
         gone.clear();
-        queue.work(most, job -> gone.add(Integer.parseInt(job)));
+        queue.work(most, most, job -> gone.add(Integer.parseInt(job)));
         return List.copyOf(gone);
     }
 
@@ -50,6 +50,69 @@ class BreakQueueTest {
         assertEquals(List.of(3, 4, 5, 6), tick(4));
         assertTrue(queue.isEmpty());
         assertEquals(List.of(), tick(4));
+    }
+
+    /** A ship that lost her share waits, others go before her, and the next tick goes on where she was. Here the hundreds are the ship, 0 the ground. */
+    @Test
+    void oneOwnerGetsOnlySoManyInATick() {
+        BreakQueue<Integer, String> queue = ofShips(CAP);
+        numbers(100, 5).forEach(block -> queue.addPassed(block, "" + block));
+        numbers(200, 3).forEach(block -> queue.addPassed(block, "" + block));
+        numbers(0, 4).forEach(block -> queue.addPassed(block, "" + block));
+        queue.callOff(100);
+        List<List<Integer>> ticks = new ArrayList<>();
+        while (!queue.isEmpty()) {
+            gone.clear();
+            queue.work(6, 2, job -> gone.add(Integer.parseInt(job)));
+            ticks.add(List.copyOf(gone));
+        }
+        assertEquals(List.of(List.of(101, 102, 200, 201, 0, 1), List.of(103, 104, 202, 2, 3)), ticks);
+        assertFalse(queue.awaitsAny());
+    }
+
+    /** The hundreds are ships, what is below is the ground. */
+    private static BreakQueue<Integer, String> ofShips(int capOfOne) {
+        return new BreakQueue<>(CAP, capOfOne, job -> job.length() < 3 ? null : job.charAt(0));
+    }
+
+    /** All rounds of one tick are let through before the first of them is taken in: they go over the limit by that much, and nothing they went through is lost. */
+    @Test
+    void whatTheRoundsOfOneTickWentThroughIsTakenInBeyondTheLimit() {
+        BreakQueue<Integer, String> queue = ofShips(5);
+        List<Integer> all = new ArrayList<>();
+        numbers(100, 5).forEach(block -> queue.addPassed(block, "" + block));
+        queue.work(9, 1, job -> all.add(Integer.parseInt(job)));
+        assertFalse(queue.isFull('1'), "four wait, so all of the next tick are let through");
+        numbers(110, 7).forEach(block -> queue.addPassed(block, "" + block));
+        assertEquals(11, queue.size());
+        queue.work(9, 1, job -> all.add(Integer.parseInt(job)));
+        assertTrue(queue.isFull('1') && !queue.isFull(null), "and those of the tick after it get stuck, but only on her");
+        while (!queue.isEmpty()) {
+            queue.work(9, 2, job -> all.add(Integer.parseInt(job)));
+        }
+        assertEquals(List.of(100, 101, 102, 103, 104, 110, 111, 112, 113, 114, 115, 116), all);
+    }
+
+    /** One ship under steady fire leaves room for the others and for the ground, and has room again as soon as hers have gone or were called off. */
+    @Test
+    void oneOwnerDoesNotFillTheList() {
+        BreakQueue<Integer, String> queue = ofShips(3);
+        numbers(100, 4).forEach(block -> queue.addPassed(block, "" + block));
+        queue.work(9, 1, job -> { });
+        assertTrue(queue.isFull('1') && !queue.isFull('2') && !queue.isFull(null));
+        BreakQueue.Hole<Integer, String> hole = queue.open(9);
+        assertFalse(queue.add(hole, 110, "110"), "no room for more of her");
+        assertTrue(queue.add(hole, 210, "210") && queue.add(hole, 10, "10"));
+        queue.callOff(101);
+        queue.work(0, 1, job -> { });
+        assertFalse(queue.isFull('1'), "one of three was called off");
+        queue.work(9, 9, job -> { });
+        assertTrue(queue.isEmpty());
+        numbers(100, 4).forEach(block -> queue.addPassed(block, "" + block));
+        queue.work(9, 1, job -> { });
+        assertTrue(queue.isFull('1'));
+        queue.clear();
+        assertFalse(queue.isFull('1'));
     }
 
     /** Two shells through one block in the same tick break it once. After that it may stand and break again. */
@@ -99,7 +162,7 @@ class BreakQueueTest {
         assertTrue(queue.isEmpty());
         // Somebody who is asked about it may change it just then.
         hole(List.of(7), 1);
-        queue.work(1, job -> {
+        queue.work(1, 1, job -> {
             assertTrue(queue.awaitsAny() && queue.awaits(7, job), "also the last one, while it is being done");
             queue.callOff(7);
             assertFalse(queue.awaits(7, job));
@@ -118,7 +181,7 @@ class BreakQueueTest {
         List<Integer> all = new ArrayList<>();
         boolean refused = false;
         for (int tick = 0; tick < 500; tick++) {
-            if (!queue.isFull()) {
+            if (!queue.isFull(null)) {
                 for (int i = 0; i < 41; i++) {
                     taken.add(next);
                     pass(next++);
@@ -146,7 +209,7 @@ class BreakQueueTest {
         hole(numbers(0, 900), 900);
         int[] looks = new int[1];
         for (int tick = 1; tick <= 9; tick++) {
-            queue.work(100, job -> looks[0]++);
+            queue.work(100, 100, job -> looks[0]++);
             assertEquals(100 * tick, looks[0]);
         }
         assertTrue(queue.isEmpty());

@@ -23,6 +23,8 @@ final class LookSwitch<C> {
     private boolean tried;
     private boolean failed;
     private boolean rests = true;
+    /** With which setting the last picture was finished, null if it was not. */
+    private @Nullable LookOption finished;
 
     /** @param rest gives its memory back for a while; {@code end}: for good */
     LookSwitch(Supplier<LookOption> option, BooleanSupplier pack, Supplier<C> make, Consumer<C> rest, Consumer<C> end) {
@@ -64,6 +66,18 @@ final class LookSwitch<C> {
         }
     }
 
+    /** The same for the last step over the finished world. */
+    void finish(Consumer<C> with) {
+        LookOption now = option.get();
+        finished = null;
+        draw(with.andThen(card -> finished = now));
+    }
+
+    /** Whether it is on and its last step has just worked with this setting, so that the game may leave something to it. */
+    boolean isProven() {
+        return isOn() && finished == option.get();
+    }
+
     /** For news about the world, if there is anybody to hear them. */
     void holds(Consumer<C> news) {
         if (card != null && !rests) {
@@ -72,6 +86,7 @@ final class LookSwitch<C> {
     }
 
     void rest() {
+        finished = null;
         if (card != null && !rests) {
             rests = true;
             rest.accept(card);

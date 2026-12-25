@@ -15,7 +15,7 @@ class SkyTableTest {
     @Test
     void aRowOfTheTableIsMetExactly() {
         SkyTable now = at(7, false);
-        assertEquals(0.0f, now.towards().distance(0.921f, 0.655f, 0.396f), 1e-3f);
+        assertEquals(0.0f, now.towards().distance(0.949f, 0.694f, 0.396f), 1e-3f);
         assertEquals(0.0f, now.high().distance(0.3f, 0.36f, 0.6f), 1e-3f);
         assertEquals(1.0f, now.belt(), 1e-3f);
         assertEquals(Mth.sin(33 * Mth.DEG_TO_RAD), now.reaches(), 1e-3f);

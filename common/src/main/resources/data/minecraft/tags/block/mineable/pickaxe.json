@@ -315,6 +315,8 @@
       "id": "neutron_ships:sighting_ring",
       "required": false
     },
-    "neutron:fae_wall_case"
+    "neutron:fae_wall_case",
+    "neutron:dark_iron_lamp_chain",
+    "neutron:dark_iron_lamp"
   ]
 }

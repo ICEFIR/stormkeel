@@ -26,7 +26,7 @@ With Iris 1.8.14-beta.1 chests, machines, wings and small ship parts cast no sha
 2. Put the pack into the `shaderpacks` folder as it is. Do not unpack it.
 3. In the game open **Options → Video Settings → Shader Packs**, choose the pack and apply.
 
-For fast ships we also plan to recommend two mods that load land faster, **C2ME** and **ScalableLux** (D-111). They are not in the table, and for now **please do not play with C2ME and ships together**: in our first tests two of 153 went wrong when a ship was loaded again right after saving, and until we know why, we cannot rule out that a ship loses blocks. Each small ship also takes more memory beside C2ME, as it keeps 841 pieces of land loaded instead of 81. ScalableLux is not tested yet. You will never need either to play.
+For fast ships we also plan to recommend two mods that load land faster, **C2ME** and **ScalableLux** (D-111). They are not in the table, and for now **please do not play with C2ME and ships together**: in our first tests a ship that was taken out of the game right after saving came back empty. We have changed how ships are saved since, and the tests in question pass now, but a full trial of the two together is still to come. Each small ship also takes more memory beside C2ME, as it keeps 841 pieces of land loaded instead of 81. ScalableLux is not tested yet. You will never need either to play.
 
 ## Change four values
 

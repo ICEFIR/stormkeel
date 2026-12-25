@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalIntRef;
 import dev.projectneutron.ships.ServerShips;
+import dev.projectneutron.ships.ShipChunk;
 import dev.projectneutron.ships.ShipHostLevel;
 import java.util.List;
 import java.util.Queue;
@@ -13,6 +14,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ImposterProtoChunk;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -37,7 +39,8 @@ abstract class ChunkMapMixin {
     /** Around each hull lie chunks that nothing can ever be written to. They are not worth a place on disk. */
     @Inject(method = "save(Lnet/minecraft/world/level/chunk/ChunkAccess;)Z", at = @At("HEAD"), cancellable = true)
     private void neutron$saveHullsOnly(ChunkAccess chunk, CallbackInfoReturnable<Boolean> cir) {
-        if (level instanceof ShipHostLevel && !ServerShips.get().isHull(chunk.getPos())) {
+        if (level instanceof ShipHostLevel && !ServerShips.get().isHull(chunk.getPos())
+            && !((chunk instanceof ImposterProtoChunk made ? made.getWrapped() : chunk) instanceof ShipChunk hull && hull.neutron$isHull())) {
             chunk.setUnsaved(false);
             cir.setReturnValue(false);
         }

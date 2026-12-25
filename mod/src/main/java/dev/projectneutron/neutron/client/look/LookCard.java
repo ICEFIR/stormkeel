@@ -35,6 +35,8 @@ final class LookCard implements AutoCloseable {
     private static final int LAMPS = 5;
     /** So long, in nanoseconds, until the eye has got used to most of a new place. */
     private static final double SETTLES = 4e8;
+    /** From this share of the view distance on land fades, as in {@code gone.glsl}. */
+    private static final float FADES = 0.85f;
     private static final Faults FAULTS = new Faults(GL33C::glGetError);
 
     private static final class Program {
@@ -169,6 +171,8 @@ final class LookCard implements AutoCloseable {
     /** Whether the watcher stands in a room of a ship: a doorway is no switch. */
     private float indoors;
     private long lastCast;
+    /** Of the ships that reach beyond the land in this frame. */
+    private List<Matrix4f> boxes = List.of();
     private float lampsThere;
     private float lampsReach;
     private boolean onLand;
@@ -179,7 +183,7 @@ final class LookCard implements AutoCloseable {
     /** @throws IllegalStateException if this card or its driver cannot do it; then nothing of it is left behind */
     LookCard() {
         try {
-            lights = new Program("common.glsl", "lights.fsh");
+            lights = new Program("common.glsl", "haze.glsl", "gone.glsl", "lights.fsh");
             soft = new Program(List.of("const bool even = true;"), "soft.fsh");
             smaller = new Program(List.of("const bool even = false;"), "soft.fsh");
             last(LookOption.chosen() == LookOption.FULL);
@@ -202,7 +206,7 @@ final class LookCard implements AutoCloseable {
         }
         store.begin(frame.full ? frame.level : null, casts);
         boolean maps = casts && (store.ships == null || store.ships.asks()), asks = fresh || maps;   // settled here for the whole frame
-        FAULTS.frame(asks, () -> prepare(game, fresh), () -> {
+        FAULTS.frame(asks, () -> prepare(game, frame, fresh), () -> {
             cast(game, frame, casts, asks);
             lamps(frame);
         }, () -> finish(game, frame, fresh));
@@ -307,7 +311,7 @@ final class LookCard implements AutoCloseable {
     }
 
     /** The copy of the game's picture, and the glow from it. */
-    private void prepare(RenderTarget game, boolean fresh) {
+    private void prepare(RenderTarget game, Frame frame, boolean fresh) {
         if (fresh) {
             store.renew(game.width, game.height);
         }
@@ -320,16 +324,29 @@ final class LookCard implements AutoCloseable {
 
         GlStateManager._glUseProgram(lights.id);
         GL33C.glUniform2f(lights.at("pixel"), 1.0f / near.wide, 1.0f / near.high);
+        GL33C.glUniform4f(lights.at("lens"), frame.wide, frame.high, frame.depthA, frame.depthB);
+        GL33C.glUniform3f(lights.at("upWay"), frame.upWay.x, frame.upWay.y, frame.upWay.z);
+        boxes = frame.gone == 0.0f ? List.of() : ShipBoxes.beyond(store.lampBlocks.ships(frame.level, System.nanoTime()), frame.eye, frame.view, FADES * frame.gone);
+        tellGone(lights, frame, boxes);
         pass(near.frame, near.wide, near.high, whole.texture, game.getDepthTextureId());
         blur(near, pictures.nearToo, near);
         blur(near, pictures.wideToo, wide);
         blur(wide, pictures.wideToo, wide);
     }
 
+    /** What {@code gone.glsl} has to know. */
+    private static void tellGone(Program program, Frame frame, List<Matrix4f> boxes) {
+        GL33C.glUniform1f(program.at("gone"), frame.gone);
+        GL33C.glUniform1i(program.at("ships"), boxes.size());
+        for (int i = 0; i < boxes.size(); i++) {
+            GL33C.glUniformMatrix4fv(program.at("shipBoxes[" + i + "]"), false, boxes.get(i).get(new float[16]));
+        }
+    }
+
     private Program last(boolean full) {
         int which = full ? 1 : 0;
         if (lasts[which] == null) {
-            lasts[which] = new Program(List.of("const bool full = " + full + ";"), "common.glsl", "sun.glsl", "dome.glsl", "lamps.glsl", "last.fsh");
+            lasts[which] = new Program(List.of("const bool full = " + full + ";"), "common.glsl", "sun.glsl", "dome.glsl", "haze.glsl", "gone.glsl", "lamps.glsl", "last.fsh");
             GL33C.glUniform1i(lasts[which].at("lamps"), LAMPS);
         }
         return lasts[which];
@@ -347,11 +364,11 @@ final class LookCard implements AutoCloseable {
         GL33C.glUniform1f(last.at("low"), frame.low);
         GL33C.glUniform1f(last.at("night"), frame.night);
         GL33C.glUniform1f(last.at("open"), frame.open);
-        GL33C.glUniform1f(last.at("gone"), frame.gone);
         GL33C.glUniform1f(last.at("glow"), frame.glow);
         GL33C.glUniform1i(last.at("ownSky"), painted ? 1 : 0);
         tell(last, frame.sky);
         painted = false;
+        tellGone(last, frame, boxes);
         GL33C.glUniform1f(last.at("lampsThere"), lampsThere);
         GL33C.glUniform1f(last.at("lampsReach"), lampsReach);
         GL33C.glUniform1f(last.at("daylight"), frame.daylight);

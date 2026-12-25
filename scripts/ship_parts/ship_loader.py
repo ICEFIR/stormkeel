@@ -14,6 +14,7 @@ from collections.abc import Iterable
 import numpy as np
 
 from ship_parts.block_grid import Blocks
+from ship_parts.building_checks import as_asked
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import CAP, Machine, Moving, Pin, Placed
 from ship_parts.clearance import Matter
@@ -106,7 +107,12 @@ def placed(ship: Ship, data: dict, name: str) -> Placed:
         else:
             here.place(g, over=True)   # one part may be let into another, which `merged` has looked at
             owner |= dict.fromkeys(g.cells, part)
+    as_asked(getattr(ship, "asked", []), here)
     out.blocks = [(whole(c), state, owner[c]) for c, state in here.states().items()] + [(whole(c), state, "line") for c, state in ship.lines.items()]
+    fitted = {whole(c): v for c, v in getattr(ship, "fitted", {}).items()}
+    if twice := fitted.keys() & {c for c, _, _ in out.blocks}:
+        raise ValueError(f"{fitted[min(twice)][1]} sets a block at {min(twice)}, where one stands already")
+    out.blocks += [(c, state, room) for c, (state, room) in fitted.items()]
     out.glow = {whole(c): level for c, level in getattr(ship, "glow", {}).items()}
     full = {c for c, _, _ in out.blocks} | {whole(c) for c in rest.states()}
     if wrong := next((f"the light at {c} lies in a block" for c in out.glow if c in full), None) or next((f"the light at {c} has the level {n}, and the game knows 1 to 15" for c, n in out.glow.items() if n not in range(1, 16)), None):

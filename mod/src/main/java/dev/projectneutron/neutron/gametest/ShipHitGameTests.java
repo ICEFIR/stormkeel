@@ -39,6 +39,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +47,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import java.util.function.Supplier;
 
@@ -376,6 +378,66 @@ public final class ShipHitGameTests {
         steps.thenSucceed();
     }
 
+    /**
+     * A great gun tears the same hole into a ship that passes and turns as into the same box on the ground: wide along its way, a ball where it
+     * gets stuck, more in every tick, and less in iron.
+     */
+    @GameTest(template = "empty", batch = "ship_hit_great", timeoutTicks = 1200)
+    public static void aGreatShellTearsTheSameHoleAboard(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 160, 0));
+        BlockPos below = dock.below(50);
+        List<BlockPos> ground = BlockPos.betweenClosedStream(below.offset(-6, -6, -8), below.offset(6, 6, 8)).map(BlockPos::immutable).toList();
+        Target[] target = new Target[1];
+        List<Integer> aboard = new ArrayList<>();
+        Set<BlockPos> hole = new HashSet<>();
+        int[] inLight = new int[1];
+        GameTestSequence steps = ShieldGameTests.ticking(helper, dock, 48);
+        for (Block of : List.of(Blocks.GLASS, Blocks.IRON_BLOCK)) {
+            steps.thenExecute(() -> {
+                aboard.clear();
+                hole.clear();
+                ground.forEach(at -> level.setBlock(at, of.defaultBlockState(), Block.UPDATE_CLIENTS));
+                target[0] = new Target(helper, dock, 6, 6, 8, of);
+            }).thenExecuteAfter(3, () -> {
+                target[0].wantsX = 6.0;
+                target[0].push(new Vec3(0.0, 0.0, 3.0), new Vec3(0.5, 0.0, 0.0));
+                target[0].push(new Vec3(0.0, 0.0, -3.0), new Vec3(-0.5, 0.0, 0.0));
+            }).thenExecuteFor(5, () -> target[0].hold()).thenExecute(() -> {
+                Vec3 middle = target[0].now().now().toWorld(Vec3.atCenterOf(target[0].home)).add(target[0].way().scale(4.0));
+                for (Vec3 at : List.of(middle, Vec3.atCenterOf(below))) {
+                    manager.launch(new Launch(level, at.add(0.0, 0.0, 24.0), new Vec3(0.0, 0.0, -1.0), 2, 1, own -> false, null, () -> true, result -> {}));
+                }
+            }).thenExecuteFor(30, () -> {
+                target[0].hold();
+                Set<BlockPos> gone = target[0].gone();
+                aboard.add(gone.size());
+                hole.addAll(gone);
+            }).thenExecute(() -> {
+                int stood = (int) ground.stream().filter(at -> level.getBlockState(at).isAir()).count();
+                BlockPos home = target[0].home;
+                int[] layers = IntStream.rangeClosed(-8, 8).map(z -> (int) hole.stream().filter(at -> at.getZ() == home.getZ() - z).count()).toArray();
+                List<Integer> byTick = aboard.stream().filter(n -> n > 0).toList();
+                String told = of + ": " + hole.size() + " blocks aboard, by tick " + byTick + ", by layer " + Arrays.toString(layers) + ", and " + stood + " on the ground";
+                Neutron.LOGGER.info("a great shell in {}", told);
+                SubLevelContainer.getContainer(level).removeSubLevel(target[0].ship, SubLevelRemovalReason.REMOVED);
+                ground.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+                helper.assertTrue(manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks(), "all must be over");
+                helper.assertTrue(hole.size() > 0.7 * stood && hole.size() < 1.4 * stood, "as large as on the ground: " + told);
+                helper.assertTrue(byTick.stream().allMatch(n -> n <= NeutronSimManager.MOST_OF_A_SHIP), told);
+                helper.assertTrue(hole.stream().noneMatch(at -> Math.abs(at.getX() - home.getX()) == 6 || Math.abs(at.getY() - home.getY()) == 6), "the rim stands: " + told);
+                if (of == Blocks.GLASS) {
+                    inLight[0] = hole.size();
+                    helper.assertTrue(layers[0] >= 4 && layers[0] <= 10 && Arrays.stream(layers).max().orElse(0) >= 20 && byTick.size() >= 3, "a wide way in, then a ball that grows: " + told);
+                } else {
+                    helper.assertTrue(!hole.isEmpty() && 2 * hole.size() < inLight[0], "iron holds better: " + told);
+                }
+            });
+        }
+        steps.thenSucceed();
+    }
+
     /** A ship of one block, and three shells at it: the first takes all of her, and the others find nothing. */
     @GameTest(template = "empty", batch = "ship_hit_last", timeoutTicks = 400)
     public static void aShellTakesTheLastBlockOfAShip(GameTestHelper helper) {
@@ -394,9 +456,9 @@ public final class ShipHitGameTests {
         }).thenSucceed();
     }
 
-    /** Where nobody may break anything a ship stays whole. A volley breaks no more of one in a tick than of the ground, and all of it goes. */
+    /** Where nobody may break anything a ship stays whole. A volley breaks only so many blocks of one in a tick, and all of it goes. */
     @GameTest(template = "empty", batch = "ship_hit_volley", timeoutTicks = 1200)
-    public static void aShipIsProtectedAndHoldsAVolleyAsTheGroundDoes(GameTestHelper helper) {
+    public static void aShipIsProtectedAndAVolleyEatsItsWayIn(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         NeutronSimManager manager = NeutronSimManager.getInstance();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 160, 0));
@@ -431,7 +493,30 @@ public final class ShipHitGameTests {
             int all = goneByTick.stream().mapToInt(n -> n).sum();
             Neutron.LOGGER.info("576 shells at a ship broke {} blocks, by tick {}", all, goneByTick.stream().filter(n -> n > 0).toList());
             helper.assertTrue(manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks(), "all must be over");
-            helper.assertTrue(all >= 1000 && goneByTick.contains(NeutronSimManager.MOST_BROKEN) && goneByTick.stream().allMatch(n -> n <= NeutronSimManager.MOST_BROKEN), "each breaks two blocks, and as many as may go in a tick but never more: " + goneByTick);
+            helper.assertTrue(all >= 1000 && goneByTick.contains(NeutronSimManager.MOST_OF_A_SHIP) && goneByTick.stream().allMatch(n -> n <= NeutronSimManager.MOST_OF_A_SHIP), "each breaks two blocks, and as many as may go of a ship in a tick but never more: " + goneByTick);
         }).thenSucceed();
+    }
+
+    /** What waits for its turn aboard is asked for again: when somebody forbids it after the first tick, the rest stays. */
+    @GameTest(template = "empty", batch = "ship_hit_forbidden", timeoutTicks = 600)
+    public static void whatIsForbiddenWhileItWaitsStaysAboard(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 160, 0));
+        Target[] target = new Target[1];
+        int[] gone = new int[1];
+        Consumer<BlockEvent.BreakEvent> protection = event -> event.setCanceled(gone[0] > 0);
+        ShieldGameTests.ticking(helper, dock, 48).thenExecute(() -> target[0] = new Target(helper, dock, 13, 13, 2)).thenExecuteAfter(3, () -> {
+            NeoForge.EVENT_BUS.addListener(protection);
+            Awake.whenOver(helper, () -> NeoForge.EVENT_BUS.unregister(protection));
+            Vec3 middle = target[0].now().now().toWorld(Vec3.atCenterOf(target[0].home));
+            for (int i = 0; i < 576; i++) {
+                manager.launch(new Launch(level, middle.add(i % 24 - 12.0, i / 24 - 12.0, 16.0), new Vec3(0.0, 0.0, -1.0), 1, 1, at -> false, null, () -> true, result -> {}));
+            }
+        }).thenExecuteFor(30, () -> {
+            target[0].hold();
+            gone[0] += target[0].gone().size();
+        }).thenExecute(() -> helper.assertTrue(manager.roundsInTheAir() == 0 && !manager.isBreakingBlocks() && gone[0] == NeutronSimManager.MOST_OF_A_SHIP,
+            "only what went in the first tick is gone, not " + gone[0])).thenSucceed();
     }
 }

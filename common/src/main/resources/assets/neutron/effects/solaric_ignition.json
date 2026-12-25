@@ -1,0 +1,10 @@
+{
+  "weight": 0.2,
+  "pieces": [
+    {"name": "flash", "colour": "core", "count": 16, "along": [0.0, 0.8], "aside": 0.12, "born": 0.7, "grown": [1.0, 1.6], "life": [2, 5]},
+    {"name": "flame", "colour": "fire", "count": 32, "along": [0.2, 1.6], "aside": 0.14, "born": 0.5, "grown": [0.6, 1.1], "life": [4, 9]},
+    {"name": "sparks", "colour": "crystal", "count": 32, "along": [0.3, 1.8], "ring": [0.1, 0.7], "rise": -0.3, "born": 0.14, "grown": [0.10, 0.18], "life": [9, 18]},
+    {"name": "smoke", "colour": "steam", "count": 32, "along": [0.2, 1.2], "aside": 0.16, "rise": 0.01, "drift": 0.02, "born": 0.4, "grown": [0.8, 1.5], "life": [26, 50], "shine": 1.0}
+  ],
+  "glow": {"ahead": 1, "reach": 8, "ticks": 4}
+}

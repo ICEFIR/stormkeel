@@ -95,6 +95,40 @@ final class LookSwitchTest {
         assertEquals(List.of("made", "draws", "rests", "draws"), seen, "it gives its memory back once, and is not made anew");
     }
 
+    private void last() {
+        if (look.isOn()) {
+            look.finish(card -> seen.add("ends the picture"));
+        }
+    }
+
+    /** The game's fog goes only then: else the land would end in a hard edge until the last step works. */
+    @Test
+    void theGameLeavesItsFogToUsOnlyAfterAFinishedPicture() {
+        assertFalse(look.isProven());
+        frame();
+        assertFalse(look.isProven(), "the sky alone does not count");
+        last();
+        assertTrue(look.isProven());
+        frame();
+        assertTrue(look.isProven());
+        option = LookOption.LIGHT;
+        assertFalse(look.isProven(), "another setting has a last step of its own");
+        last();
+        assertTrue(look.isProven());
+        pack = true;
+        assertFalse(look.isProven());
+        pack = false;
+        assertFalse(look.isProven(), "after a pack");
+        last();
+        look.rest();
+        assertFalse(look.isProven(), "in another world");
+        last();
+        look.finish(card -> {
+            throw new IllegalStateException("a test: the last step cannot be made");
+        });
+        assertFalse(look.isProven());
+    }
+
     @Test
     void whatCannotBeMadeStaysOff() {
         fails = true;

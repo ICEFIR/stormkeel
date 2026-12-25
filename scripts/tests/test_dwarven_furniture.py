@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from itertools import combinations, product
+import json
 from pathlib import Path
 import re
 import sys
@@ -11,6 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import chains
 import dwarven_furniture as dwarven
 import fae_flora
 from ship_parts.build_check import WAYS, beside, pieces, pierced, read, torn, unheld
@@ -220,6 +222,31 @@ class DwarvenFurnitureTest(unittest.TestCase):
                     if any(not any(c.x[0] <= x <= c.x[1] and c.y[0] <= y <= c.y[1] and c.z[0] <= z <= c.z[1] for c in boxes) for x, y, z in spots):
                         found.append(f"{name}, {side}: {a.skin} {p} and {b.skin} {q}")
         self.assertFalse(found, "\n" + "\n".join(found))
+
+    def test_the_lantern_hangs_on_the_lamp_chain_without_a_seam(self) -> None:
+        def cut(elements: list, y: float) -> set:   # what one looks at where the block is cut through, at its lower or its upper end
+            return {(e["from"][0], e["to"][0], e["from"][2], e["to"][2]) for e in elements if e["from"][1] <= y <= e["to"][1]}
+        chain, lantern = chains.elements("dark_iron_lamp_chain"), dwarven.models()["dark_iron_lantern_ceiling"]["elements"]
+        sides = {(7.5, 8.5, 6, 7), (7.5, 8.5, 9, 10)}   # the two bars of the link that lies in both blocks
+        self.assertEqual(sides, cut(lantern, 16))
+        for state, use in dwarven._states()["dark_iron_lantern"]["variants"].items():   # whichever way it looks, the chain above it does not turn
+            if "face=ceiling" in state:
+                self.assertEqual({"model"}, set(use), state)
+        self.assertEqual(sides, cut(chain, 16))
+        self.assertLessEqual(sides, cut(chain, 0))
+        for e in lantern:
+            for way, face in e["faces"].items():
+                if way in chains.SIDES and face["texture"] == "#steel":   # its picture is cut, not squeezed
+                    self.assertEqual(e["to"][1] - e["from"][1], face["uv"][3] - face["uv"][1])
+
+    def test_nothing_stands_out_of_the_lamp_in_a_pier(self) -> None:
+        *bars, pane = json.loads((ROOT / "common/src/main/resources/assets/neutron/models/block/dark_iron_lamp.json").read_text())["elements"]
+        self.assertEqual(12, len(bars))
+        self.assertEqual({0, 3, 13, 16}, {v for b in bars for v in (*b["from"], *b["to"])})
+        self.assertEqual(([1, 1, 1], [15, 15, 15]), (pane["from"], pane["to"]))
+        for axis, far in chains.FACE.values():   # the frame fills the rim of each side, and leaves its middle to the pane
+            flush = [[(b["from"][i], b["to"][i]) for i in range(3) if i != axis] for b in bars if (b["to"] if far else b["from"])[axis] == 16 * far]
+            self.assertEqual(256 - 100, sum((u[1] - u[0]) * (v[1] - v[0]) for u, v in flush))
 
 
 if __name__ == "__main__":

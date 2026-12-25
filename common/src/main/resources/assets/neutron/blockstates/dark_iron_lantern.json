@@ -19,16 +19,13 @@
       "model": "neutron:block/dwarven_furniture/dark_iron_lantern_ceiling"
     },
     "face=ceiling,facing=east": {
-      "model": "neutron:block/dwarven_furniture/dark_iron_lantern_ceiling",
-      "y": 90
+      "model": "neutron:block/dwarven_furniture/dark_iron_lantern_ceiling"
     },
     "face=ceiling,facing=south": {
-      "model": "neutron:block/dwarven_furniture/dark_iron_lantern_ceiling",
-      "y": 180
+      "model": "neutron:block/dwarven_furniture/dark_iron_lantern_ceiling"
     },
     "face=ceiling,facing=west": {
-      "model": "neutron:block/dwarven_furniture/dark_iron_lantern_ceiling",
-      "y": 270
+      "model": "neutron:block/dwarven_furniture/dark_iron_lantern_ceiling"
     },
     "face=wall,facing=north": {
       "model": "neutron:block/dwarven_furniture/dark_iron_lantern_wall"

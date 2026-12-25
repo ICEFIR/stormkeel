@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "C"
+  ],
+  "key": {
+    "C": {
+      "item": "neutron:dark_iron_chain"
+    }
+  },
+  "result": {
+    "id": "neutron:dark_iron_lamp_chain",
+    "count": 4
+  }
+}

@@ -54,6 +54,18 @@ final class MissileTrailTest {
     }
 
     @Test
+    void whereItIsPutRightAfterAPauseThereIsNoTrail() {
+        Shell shell = missile(true);
+        assertEquals(2.0f, moved(shell, 2.0).flown(), 1e-5f);
+        assertNull(moved(shell, 30.0), "far ahead");
+        assertNull(moved(shell, 20.0), "and back");
+        Trail next = moved(shell, 22.0);
+        assertEquals(20.0, next.from().x + 3.15, 1e-4, "it goes on from where it is now");
+        assertEquals(4.0f, next.flown(), 1e-5f, "and has not flown what lies between");
+        assertEquals(6.0f + 1.9f, moved(shell, 25.9).flown(), 1e-4f, "a late tick with nearly two steps in it is no jump");
+    }
+
+    @Test
     void withoutItsMotorItLeavesNothing() {
         assertNull(moved(missile(false), 2.0));
     }

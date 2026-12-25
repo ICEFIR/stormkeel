@@ -82,8 +82,15 @@ final class FlightSystem {
      * Blocks that go in one tick, for all rounds together. What is more waits for the next, so a salvo never stops the game.
      */
     static final int MOST_BROKEN = 400;
-    /** When so many blocks wait to go, which takes ten ticks, new holes find no room and rounds get stuck. */
+    /** So many of them from one ship: that caps what guns cost in a tick, as each costs far more there. A volley eats its way in within a few ticks. */
+    static final int MOST_OF_A_SHIP = 100;
+    /**
+     * When so many blocks wait to go, which takes ten ticks, new holes find no room and rounds get stuck. It is looked at before the rounds of a
+     * tick fly, and what they then went through is always taken in, so the rounds of one tick may go over it.
+     */
     static final int MOST_AWAITED = 10 * MOST_BROKEN;
+    /** The same for one ship, so that steady fire at her leaves room for rounds at the others and at the ground. */
+    private static final int MOST_AWAITED_OF_A_SHIP = 10 * MOST_OF_A_SHIP;
     /** So many places all holes of one tick together look at: the balls of more than fifty great guns. */
     private static final int MOST_TRIED = 40_000;
     /** A hole gets so many blocks larger in a tick: one of seven blocks width is there after three or four. */
@@ -110,9 +117,10 @@ final class FlightSystem {
         final int gun;
         final int targetId;
         final GunHoles holes;
-        /** The middle of its way through the last block, and when it met that one. */
+        /** The middle of its way through the last block, in the level of that block, when it met that one, and the ship it belonged to. */
         @Nullable Vec3 lastBroken;
         @Nullable Met lastMet;
+        @Nullable Aboard lastAboard;
         int generation;
         boolean burns;
         int ticksSinceTold;
@@ -223,7 +231,7 @@ final class FlightSystem {
      */
     private record Break(Place at, Block was, boolean told, @Nullable Entity shooter, IntSet inside, long tick, @Nullable Aboard aboard) {}
 
-    private final BreakQueue<Place, Break> breaking = new BreakQueue<>(MOST_AWAITED);
+    private final BreakQueue<Place, Break> breaking = new BreakQueue<>(MOST_AWAITED, MOST_AWAITED_OF_A_SHIP, job -> job.aboard);
     /** Places looked at for the holes of this tick. */
     private int tried;
     /** A block on the way of a round, from before somebody is asked whether it may be broken until it is decided whether it goes. */
@@ -486,7 +494,7 @@ final class FlightSystem {
             // Noted before somebody is asked, as they may change it just then.
             Asked at = asked.computeIfAbsent(new Place(level, block), p -> new Asked(state));
             BlockPos seen = hull == null ? block : BlockPos.containing(hull.middleOf(block, share));
-            if (!breaking.isFull() && BreakPermission.given(level, block, state, round.shooter, round.level, seen) && !at.changed) {
+            if (!breaking.isFull(hull == null ? null : new Aboard(round.level, hull.ship().id())) && BreakPermission.given(level, block, state, round.shooter, round.level, seen) && !at.changed) {
                 round.mayBreak.put(here, at);
             } else {
                 armour = Armour.NEVER;
@@ -621,19 +629,19 @@ final class FlightSystem {
                     round.news = NeutronFlightsPayload.FLIES_ON; // where the block stood, players let it wait
                     Asked at = round.mayBreak.get(here);
                     Met met = met(round, Float.intBitsToFloat(event.d()));
-                    if (at != null && contact != null && contact.hull() != null) {
-                        // Aboard a ship only the way itself breaks for now, whatever the gun.
-                        round.lastBroken = met.at;
-                        round.lastMet = met;
-                        decided.add(() -> pass(round, new Place(contact.hull().host(), block), met, at, new Aboard(round.level, contact.hull().ship().id())));
-                    } else if (at != null) {
-                        Vec3 way = round.to.subtract(round.from);
-                        Vec3 on = middleOn(block, round.from, way);
+                    if (at != null && contact != null) {
+                        Hull hull = contact.hull();
+                        ShipMotion motion = hull == null ? ShipMotion.REST : hull.motion();
+                        Vec3 way = motion.wayAt(round.from, round.to, met.time); // as whoever stands beside the block sees it
+                        Vec3 on = middleOn(block, motion.onShipAt(met.at, met.time), way);
+                        Aboard aboard = hull == null ? null : new Aboard(round.level, hull.ship().id());
+                        Place place = new Place(hull == null ? round.level : hull.host(), block);
                         round.lastBroken = on;
                         round.lastMet = met;
-                        decided.add(() -> pass(round, new Place(round.level, block), met, at, null));
+                        round.lastAboard = aboard;
+                        decided.add(() -> pass(round, place, met, at, aboard));
                         if (round.holes.bore() > 1.0) {
-                            decided.add(() -> tear(round, met, round.holes.bore(), () -> GunHoles.beside(block, on, way, round.holes.bore())));
+                            decided.add(() -> tear(round, met, aboard, round.holes.bore(), () -> GunHoles.beside(block, on, way, round.holes.bore())));
                         }
                     }
                 }
@@ -661,12 +669,14 @@ final class FlightSystem {
                         Contact stuck = contactAt(round, event);
                         tellHit(round, NeutronFlightsPayload.STUCK, stuck, round.to.subtract(round.from));
                         // One that has nothing left after its last block bursts there, though its way goes on a little.
-                        Vec3 middle = stuck != null ? round.from.lerp(round.to, stuck.share()) : round.lastBroken;
                         Met met = stuck != null ? met(round, stuck.share()) : round.lastMet;
+                        Hull hull = stuck != null ? stuck.hull() : null;
+                        Aboard aboard = stuck == null ? round.lastAboard : hull == null ? null : new Aboard(round.level, hull.ship().id());
+                        Vec3 middle = stuck == null ? round.lastBroken : hull == null ? met.at : hull.motion().onShipAt(met.at, met.time);
                         if (middle != null && round.holes.blast() > 0.0) {
                             decided.add(() -> {
-                                tear(round, met, round.holes.blast(), () -> GunHoles.ball(middle, round.holes.blast()));
-                                showBlast(round.level, middle, round.holes.blast());
+                                tear(round, met, aboard, round.holes.blast(), () -> GunHoles.ball(middle, round.holes.blast()));
+                                showBlast(round.level, aboard == null ? middle : met.at, round.holes.blast());
                             });
                         }
                     }
@@ -698,16 +708,23 @@ final class FlightSystem {
 
     /**
      * Decides what else goes, the nearest first, as far as there is room. Only one block in some is heard and seen to break:
-     * a hundred at once are one bang.
+     * a hundred at once are one bang. A hole is in what was hit, the ground or one ship, and not in what else is near.
+     *
+     * @param blocks in the level of what was hit
      */
-    private void tear(Round round, Met met, double width, Supplier<List<GunHoles.Around>> blocks) {
+    private void tear(Round round, Met met, @Nullable Aboard aboard, double width, Supplier<List<GunHoles.Around>> blocks) {
         tried += GunHoles.looksAt(width);
-        if (breaking.isFull() || tried > MOST_TRIED) {
+        if (breaking.isFull(aboard) || tried > MOST_TRIED) {
             return;
         }
-        ServerLevel level = round.level;
-        IntSet inside = shieldsRound(level, met);
-        LoadedTerrain terrain = new LoadedTerrain(level);
+        Ships.Ship ship = aboard == null ? null : Ships.get().byId(aboard.world, aboard.ship);
+        if (aboard != null && ship == null) {
+            return; // nothing is left of her
+        }
+        Hull hull = ship == null ? null : Hull.of(ship, 0);
+        ServerLevel level = hull == null ? round.level : hull.host();
+        IntSet inside = shieldsRound(round.level, met);
+        BlockGetter terrain = hull == null ? new LoadedTerrain(level) : hull.view();
         BreakQueue.Hole<Place, Break> hole = breaking.open(HOLE_GROWS);
         int told = 0;
         for (GunHoles.Around around : blocks.get()) {
@@ -717,19 +734,20 @@ final class FlightSystem {
                 continue;
             }
             Armour armour = Armour.of(state, terrain, block);
-            if (!armour.isBreakable() || !around.goes(armour.material()) || manager.isSheltered(level, Vec3.atCenterOf(block), met.time, met.order, inside)) {
+            Vec3 there = hull == null ? Vec3.atCenterOf(block) : hull.middleOf(block, met.time);
+            if (!armour.isBreakable() || !around.goes(armour.material()) || manager.isSheltered(round.level, there, met.time, met.order, inside)) {
                 continue;
             }
             Place at = new Place(level, block);
-            Break job = new Break(at, state.getBlock(), told % TOLD_ONE_IN == 0, round.shooter, inside, ticks, null);
+            Break job = new Break(at, state.getBlock(), told % TOLD_ONE_IN == 0, round.shooter, inside, ticks, aboard);
             // It waits already while somebody is asked, so it is noticed if they change it.
             if (breaking.add(hole, at, job)) {
-                if (BreakPermission.given(level, block, state, round.shooter)) {
+                if (BreakPermission.given(level, block, state, round.shooter, round.level, BlockPos.containing(there))) {
                     told++;
                 } else {
                     breaking.callOff(at);
                 }
-            } else if (breaking.isFull()) {
+            } else if (breaking.isFull(aboard)) {
                 return;
             }
         }
@@ -908,7 +926,7 @@ final class FlightSystem {
         now.forEach(Runnable::run);
         asked.clear();
         if (runs) {
-            breaking.work(MOST_BROKEN, this::carryOut);
+            breaking.work(MOST_BROKEN, MOST_OF_A_SHIP, this::carryOut);
             shootAway();
         }
         lastWorkNanos = workNanos + System.nanoTime() - start;

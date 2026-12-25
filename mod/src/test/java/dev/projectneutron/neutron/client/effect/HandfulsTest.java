@@ -43,7 +43,11 @@ final class HandfulsTest {
     }
 
     private static List<Handfuls.Shown> shown(Handfuls all, double layers) {
-        return all.shown(EYE, (middle, reach) -> true, layers);
+        return shown(all, layers, 0);
+    }
+
+    private static List<Handfuls.Shown> shown(Handfuls all, double layers, int now) {
+        return all.shown(EYE, (middle, reach) -> true, layers, 1.0, now);
     }
 
     private static float[] numbers(Handfuls all, int at) {
@@ -112,7 +116,7 @@ final class HandfulsTest {
 
     @Test
     void trailsOfAThousandMissilesTakeNothingFromAGreatShot() {
-        Recipe trail = recipe("starling_trail");
+        Recipe trail = recipe("solaric_trail");
         Handfuls all = new Handfuls(Alone.life());
         all.add(blast(), 0, Vec3.ZERO, WAY, 1.0f, 1, 0, 0, 15, 0);
         int great = all.alive();
@@ -129,18 +133,25 @@ final class HandfulsTest {
     @Test
     void aMissileThatStartsNearbyTakesNothingFromTheSmallestGun() {
         Handfuls all = new Handfuls(Alone.life());
-        for (int shot = 0; shot < 235; shot++) {
-            all.add(blast(), 0, Vec3.ZERO, WAY, shot < 233 ? 1.0f : 0.125f, shot, 0, 0, 15, 0);
+        int great = Handfuls.MOST / each() - 1, weak = (Handfuls.MOST - great * each()) / small();
+        for (int shot = 0; shot < great + weak; shot++) {
+            all.add(blast(), 0, Vec3.ZERO, WAY, shot < great ? 1.0f : 0.125f, shot, 0, 0, 15, 0);
         }
         int guns = all.alive();
-        assertEquals(2L * small(), deckGuns(all), "both deck guns have found room");
-        assertTrue(Handfuls.MOST - guns < 4, "and it is as good as full");
+        assertTrue(weak > 0, "there are deck guns");
+        assertEquals((long) weak * small(), deckGuns(all), "and all have found room");
+        // The rest is filled with shots of their kind, so that a missile could only come in place of one.
+        Recipe one = Recipe.read(JsonParser.parseString("{'pieces': [{'name': 'x', 'colour': 'smoke', 'count': 1, 'born': 1, 'grown': 1, 'life': 100}]}").getAsJsonObject());
+        for (; guns < Handfuls.MOST; guns++) {
+            all.add(one, 0, Vec3.ZERO, WAY, 0.5f, 9000 + guns, 0, 0, 15, 0);
+        }
+        assertEquals(Handfuls.MOST, all.alive());
         for (int missile = 0; missile < 50; missile++) {
-            all.add(recipe("starling_launch"), 0, Vec3.ZERO, WAY, 1.0f, 5000 + missile, 1, 1, 15, 0);
-            all.add(recipe("starling_ignition"), 0, Vec3.ZERO, WAY, 1.0f, 6000 + missile, 1, 1, 15, 0);
+            all.add(recipe("solaric_launch"), 0, Vec3.ZERO, WAY, 1.0f, 5000 + missile, 1, 1, 15, 0);
+            all.add(recipe("solaric_ignition"), 0, Vec3.ZERO, WAY, 1.0f, 6000 + missile, 1, 1, 15, 0);
         }
         assertEquals(guns, all.alive(), "no missile finds room");
-        assertEquals(2L * small(), deckGuns(all));
+        assertEquals((long) weak * small(), deckGuns(all));
     }
 
     private static long deckGuns(Handfuls all) {
@@ -178,8 +189,8 @@ final class HandfulsTest {
     void aTrailGoesOnWhereTheLastTickEnded() {
         Handfuls all = new Handfuls(Alone.life());
         Vec3 step = new Vec3(2.0, 1.0, 0.0);
-        all.add(recipe("starling_trail"), 0, new Vec3(5.0, 5.0, 5.0), WAY, 1.0f, 7, 70, step, 11.0f, 0, 0, 15, 0);
-        all.add(recipe("starling_trail"), 0, new Vec3(7.0, 6.0, 5.0), WAY, 1.0f, 7, 71, step, 11.0f + (float) step.length(), 0, 0, 15, 0);
+        all.add(recipe("solaric_trail"), 0, new Vec3(5.0, 5.0, 5.0), WAY, 1.0f, 7, 70, step, 11.0f, 0, 0, 15, 0);
+        all.add(recipe("solaric_trail"), 0, new Vec3(7.0, 6.0, 5.0), WAY, 1.0f, 7, 71, step, 11.0f + (float) step.length(), 0, 0, 15, 0);
         float[] first = numbers(all, 0), next = numbers(all, all.alive() / 2);
         assertEquals(first[0], next[0] - next[12], 1e-4f);
         assertEquals(first[1], next[1] - next[13], 1e-4f);
@@ -319,6 +330,101 @@ final class HandfulsTest {
         for (int i = 0; i < rich.size(); i++) {
             assertEquals(rich.get(i).grown(), poor.get(i).grown(), "or they would cover more again than they may");
         }
+    }
+
+    @Test
+    void oldSteamIsDrawnBehindAllElseTheFarthestFirst() {
+        Handfuls all = new Handfuls(Alone.life());
+        for (int i = 0; i < 20; i++) {
+            all.add(recipe("solaric_trail"), 0, new Vec3(20.0 + 10.0 * (i * 7 % 20), 0.0, 0.0), WAY, 1.0f, i, i, new Vec3(3.0, 0.0, 0.0), 3.0f, 0, 0, 15, 0);
+        }
+        all.add(blast(), 0, new Vec3(500.0, 0.0, 0.0), WAY, 1.0f, 99, 0, 0, 15, 0);
+        assertTrue(shown(all, 1e9, 0).stream().noneMatch(one -> one.group().isClear()), "nothing fresh is clear");
+        List<Handfuls.Shown> late = shown(all, 1e9, 40);
+        int dense = (int) late.stream().filter(one -> !one.group().isClear()).count();
+        assertEquals(20, late.size() - dense, "the steam of each trail, but neither its core nor the smoke of a gun");
+        for (int i = 1; i < late.size(); i++) {
+            assertEquals(i >= dense, late.get(i).group().isClear(), "all that is clear comes last");
+            if (i != dense) {
+                assertTrue(i < dense ? late.get(i - 1).away() <= late.get(i).away() : late.get(i - 1).away() >= late.get(i).away());
+            }
+        }
+        float since = late.getLast().clear();
+        all.near(new Vec3(5000.0, 0.0, 0.0), 30);
+        assertEquals(since - 30.0f, shown(all, 1e9, 40).getLast().clear(), "counted as births are");
+    }
+
+    @Test
+    void aBandHasNoGapsHoweverFarAndHoweverLittleOneWantsToSee() {
+        Handfuls all = new Handfuls(Alone.life());
+        for (int i = 0; i < 40; i++) {
+            all.add(recipe("starling_trail"), 0, new Vec3(3.0 * i, 0.0, 400.0), WAY, 1.0f, 7, i, new Vec3(3.0, 0.0, 0.0), 3.0f * i, 0, 0, 15, 0);
+        }
+        List<Handfuls.Shown> some = shown(all, 0.0001, 20), bands = some.stream().filter(one -> one.group() == Handfuls.Group.BANDS).toList();
+        assertEquals(40, bands.size());
+        assertTrue(bands.stream().allMatch(one -> one.pieces() == 4.0f && one.group().isClear()));
+        assertEquals(bands, some.subList(some.size() - 40, some.size()), "they are drawn last of all");
+        assertTrue(some.stream().filter(one -> one.group() == Handfuls.Group.DENSE_FEW).allMatch(one -> one.pieces() < 1.0f), "splinters become fewer");
+        all.add(recipe("starling_trail"), 0, Vec3.ZERO, WAY, 1.0f, 7, 99, Vec3.ZERO, 0.0f, 0, 0, 15, 0);
+        assertEquals(40, shown(all, 1e9, 20).stream().filter(one -> one.group() == Handfuls.Group.BANDS).count(), "what stands still leaves no band");
+    }
+
+    @Test
+    void aBandLivesAsLongWithLittleThrust() {
+        Handfuls all = new Handfuls(Alone.life());
+        all.add(recipe("starling_trail"), 0, Vec3.ZERO, WAY, 0.7f, 7, 1, new Vec3(3.0, 0.0, 0.0), 3.0f, 0, 0, 15, 0);
+        all.tick(34);
+        assertEquals(1, shown(all, 1e9, 34).stream().filter(one -> one.group() == Handfuls.Group.BANDS).count());
+    }
+
+    @Test
+    void dustIsLeftOutByWholeHandfulsFarAwayAndWhereLittleIsWanted() {
+        Recipe dust = Recipe.read(JsonParser.parseString("{'pieces': [{'name': 'x', 'colour': 'dust', 'count': 16, 'born': 0.1, 'grown': 0.06, 'life': 50}]}").getAsJsonObject());
+        Handfuls near = new Handfuls(Alone.life()), far = new Handfuls(Alone.life());
+        for (int i = 0; i < 2000; i++) {
+            near.add(dust, 0, EYE.eye().add(0.0, 0.0, 5.0), WAY, 1.0f, i, 0, 0, 15, 0);
+            far.add(dust, 0, EYE.eye().add(0.0, 0.0, 300.0), WAY, 1.0f, i, 0, 0, 15, 0);
+        }
+        assertEquals(2000, shown(near, 1e9).size());
+        assertEquals(400, shown(far, 1e9).size(), 80);
+        List<Handfuls.Shown> little = near.shown(EYE, (middle, reach) -> true, 1e9, 0.3, 0);
+        assertEquals(600, little.size(), 100);
+        assertTrue(little.stream().allMatch(one -> one.pieces() == 16.0f), "what is drawn is drawn whole");
+        assertEquals(little, near.shown(EYE, (middle, reach) -> true, 1e9, 0.3, 0), "and always the same");
+    }
+
+    @Test
+    void aSplinterIsThereUntilTheLastOneOfItsBandHasFlown() {
+        Handfuls all = new Handfuls(Alone.life());
+        all.add(recipe("starling_trail"), 0, Vec3.ZERO, WAY, 1.0f, 7, 1, new Vec3(3.0, 0.0, 0.0), 3.0f, 0, 0, 15, 0);
+        all.tick(58);
+        assertEquals(1, all.alive(), "the band and its dust are gone");
+        all.tick(63);
+        assertEquals(1, all.alive(), "one that waited 30 ticks and flies 33");
+        all.tick(66);
+        assertEquals(0, all.alive());
+    }
+
+    @Test
+    void aCountBelowOneMeansNowAndThenAndTheSameForAll() {
+        Recipe rare = Recipe.read(JsonParser.parseString("{'pieces': [{'name': 'x', 'colour': 'splinter', 'count': 0.25, 'born': 1, 'grown': 1, 'life': 900}]}").getAsJsonObject());
+        Handfuls mine = new Handfuls(Alone.life()), yours = new Handfuls(Alone.life());
+        for (int i = 0; i < 1000; i++) {
+            mine.add(rare, 0, Vec3.ZERO, WAY, 1.0f, i, 0, 0, 15, 0);
+            yours.add(rare, 0, Vec3.ZERO, WAY, 1.0f, i, 0, 0, 15, 0);
+        }
+        assertEquals(250.0, mine.alive(), 60.0);
+        assertEquals(swirls(mine), swirls(yours));
+    }
+
+    @Test
+    void whatNoBandCanBeIsRefused() {
+        for (String wrong : List.of("'colour': 'band', 'count': 3", "'colour': 'splinter', 'count': 1.5", "'colour': 'splinter', 'count': 0", "'colour': 'splinter', 'count': 1, 'heart': 1200", "'colour': 'splinter', 'count': 1, 'heart': -20")) {
+            assertThrows(com.google.gson.JsonParseException.class, () -> Recipe.read(JsonParser.parseString("{'pieces': [{'name': 'x', " + wrong + ", 'born': 1, 'grown': 1, 'life': 9}]}").getAsJsonObject()), wrong);
+        }
+        String longest = "{'pieces': [{'name': 'x', 'colour': 'splinter', 'count': 1, 'born': 1, 'grown': 1, 'life': [1, %d], 'heart': 200}]}";
+        assertEquals(1180, Recipe.read(JsonParser.parseString(longest.formatted(1000)).getAsJsonObject()).pieces().getFirst().lasts(1.0f));
+        assertThrows(com.google.gson.JsonParseException.class, () -> Recipe.read(JsonParser.parseString(longest.formatted(1001)).getAsJsonObject()));
     }
 
     @Test

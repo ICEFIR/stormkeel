@@ -11,6 +11,7 @@ from itertools import product
 from math import sin, sqrt
 from pathlib import Path
 
+import chains
 import faction_blocks
 import fae_flora
 from fae_flora import NS, Json, Pixel
@@ -20,6 +21,7 @@ RECORD = Path("assets-src/dwarven_furniture.json")
 WIDE = 32
 WOOL = {"red": "8E332B", "ochre": "A8752F", "green": "5B6A45", "violet": "5E5570"}
 GLOWING = ("ember",)
+LAMP_CHAIN = "dark_iron_lamp_chain"
 OPEN = tuple((left, right) for left in (False, True) for right in (False, True))
 KEEPSAKES = ("toy_ship", "cap", "pipe", "book", "candle", "boots", "mug", "gear", "bear", "horn", "stone", "comb")
 
@@ -518,14 +520,30 @@ def _moved(boxes: list[Box], y: float = 0, z: float = 0) -> list[Box]:
     return [b._replace(y=(b.y[0] + y, b.y[1] + y), z=(b.z[0] + z, b.z[1] + z)) for b in boxes]
 
 
-def _wall_lantern() -> Json:
-    """The lantern under an iron arm that reaches out from the wall behind it, with the faces where the game's own lantern has them."""
-    def part(low: tuple[float, float, float], high: tuple[float, float, float], side: list[float], end: list[float]) -> Json:
+def _lantern_body(up: int) -> list[Json]:
+    """Glass and cap, so high above the floor of the block, with the faces where the game's own lantern has them."""
+    def part(low: tuple[int, int, int], high: tuple[int, int, int], side: list[int], end: list[int]) -> Json:
         return {"from": list(low), "to": list(high), "faces": {way: {"uv": side if way in ("north", "south", "east", "west") else end, "texture": "#lantern"} for way in ("north", "east", "south", "west", "up", "down")}}
 
+    return [part((5, up, 5), (11, up + 7, 11), [0, 2, 6, 9], [0, 9, 6, 15]), part((6, up + 7, 6), (10, up + 9, 10), [1, 0, 5, 2], [1, 10, 5, 14])]
+
+
+def _wall_lantern() -> Json:
+    """The lantern under an iron arm that reaches out from the wall behind it."""
     held = model([Box("iron", (13, 19), (20, 31), (30, 32)), Box("iron", (14.6, 17.4), (27, 29.6), (13, 30), "back"), Box("iron", (14.8, 17.2), (24, 27), (14.8, 17.2), "up"), Box("bronze", (14, 18), (26.4, 30.2), (11.4, 13.4)), Box("iron", (15, 17), (22.4, 24.4), (28, 30), "back"), Box("iron", (15, 17), (24.4, 27), (26, 28), "up")])
-    lamp = [part((5, 3, 5), (11, 10, 11), [0, 2, 6, 9], [0, 9, 6, 15]), part((6, 10, 6), (10, 12, 10), [1, 0, 5, 2], [1, 10, 5, 14])]
-    return held | {"render_type": "minecraft:cutout", "textures": held["textures"] | {"lantern": f"{NS}:block/dwarven_furniture_lantern"}, "elements": [*lamp, *held["elements"]]}
+    return held | {"render_type": "minecraft:cutout", "textures": held["textures"] | {"lantern": f"{NS}:block/dwarven_furniture_lantern"}, "elements": [*_lantern_body(3), *held["elements"]]}
+
+
+def _hanging_lantern() -> Json:
+    """The lantern under a ceiling or a chain. Its loop is the upper end of a block of lamp chain, so the two run into each other."""
+    cap, loop = 10, []
+    for bar in chains.elements(LAMP_CHAIN):
+        if bar["to"][1] == 16:
+            cut = max(cap - bar["from"][1], 0)
+            faces = {way: face | ({"uv": [*face["uv"][:3], face["uv"][3] - cut]} if way in chains.SIDES else {}) for way, face in bar["faces"].items() if way != "down"}
+            loop.append({"from": [bar["from"][0], bar["from"][1] + cut, bar["from"][2]], "to": bar["to"], "faces": faces})
+    lantern = f"{NS}:block/dwarven_furniture_lantern"
+    return {"parent": "minecraft:block/block", "render_type": "minecraft:cutout", "textures": {"lantern": lantern, "steel": f"{NS}:block/{LAMP_CHAIN}", "particle": lantern}, "elements": [*_lantern_body(cap - 9), *loop]}
 
 
 def models() -> dict[str, Json]:
@@ -535,8 +553,8 @@ def models() -> dict[str, Json]:
     out |= {"sea_chest": model(chest(False)), "sea_chest_open": model(chest(True)), "iron_stove": model(stove(False)), "iron_stove_lit": model(stove(True)), "stove_pipe": model(stove_pipe(False)), "stove_pipe_top": model(stove_pipe(True))}
     out |= {f"coat_hooks_{name}_{_ends(*e)}": model(hooks(hung, *e, colors)) for name, (hung, colors) in COATS.items() for e in OPEN}
     out |= {f"dark_oak_bookshelf_{_ends(*e)}_{look}": model(bookcase(*e, look)) for look in range(3) for e in OPEN}
-    out |= {f"dark_iron_lantern_{face}": {"parent": f"minecraft:block/template_{of}", "render_type": "minecraft:cutout", "textures": {"lantern": f"{NS}:block/dwarven_furniture_lantern"}} for face, of in (("floor", "lantern"), ("ceiling", "hanging_lantern"))}
-    out["dark_iron_lantern_wall"] = _wall_lantern()
+    out["dark_iron_lantern_floor"] = {"parent": "minecraft:block/template_lantern", "render_type": "minecraft:cutout", "textures": {"lantern": f"{NS}:block/dwarven_furniture_lantern"}}
+    out |= {"dark_iron_lantern_ceiling": _hanging_lantern(), "dark_iron_lantern_wall": _wall_lantern()}
     out |= {f"sea_chart_{_ends(*e)}_{sunk}": model(_moved(sea_chart(*e), y=-8 * sunk)) for e in OPEN if any(e) for sunk in SUNK} | {"shell_trophy": model(shell_trophy()), "dwarven_stool": model(stool())}
     out |= {_spread_name("dwarven_carpet", open_): model(carpet(open_)) for open_ in TABLES} | {f"wheel_lamp_{a}_{b}": model(wheel_part(a, b)) for a, b in PARTS}
     out |= {f"{sign}_banner_{a}_{b}": model(banner(sign, a, b)) for sign in SIGNS for a, b in PARTS}
@@ -568,7 +586,7 @@ def _states() -> dict[str, Json]:
     # a bed's facing leads from foot to head, and its foot is what one sees in front
     beds = {f"{wool}_bunk_bed": {"variants": {f"facing={BACK[way]},part={part}": _use(f"bunk_bed_{wool}_{part}", y) for way, y in NORTH.items() for part in ("foot", "head")}} for wool in WOOL}
     books = {"variants": {f"facing={way},left={_yes(left)},right={_yes(right)}": [_use(f"dark_oak_bookshelf_{_ends(left, right)}_{look}", y) for look in range(3)] for way, y in NORTH.items() for left, right in OPEN}}   # the game picks one by its place
-    lanterns = {"variants": {f"face={face},facing={way}": _use(f"dark_iron_lantern_{face}", y) for face in ("floor", "ceiling", "wall") for way, y in NORTH.items()}}
+    lanterns = {"variants": {f"face={face},facing={way}": _use(f"dark_iron_lantern_{face}", 0 if face == "ceiling" else y) for face in ("floor", "ceiling", "wall") for way, y in NORTH.items()}}   # under a ceiling never turned: neither is the chain it hangs on
     return beds | _hall_states() | {"dark_oak_bookshelf": books, "dark_iron_lantern": lanterns, "dwarven_table": _table_state(), "dwarven_bench": rows("", "dwarven_bench"), "sea_chest": chests, "iron_stove": turned("lit", True, "iron_stove", "iron_stove_lit"),
                    "keepsake": {"variants": {f"facing={way},sunk={sunk},thing={name}": _use(f"keepsake_{name}_{sunk}", y) for way, y in NORTH.items() for sunk in SUNK for name in THINGS}},
                    "stove_pipe": {"variants": {f"top={_yes(top)}": _use("stove_pipe" + "_top" * top, 0) for top in (False, True)}}, "coat_hooks": looks("coat_hooks", "hung", COATS), "wall_shelf": looks("wall_shelf", "kept", KEPT)}

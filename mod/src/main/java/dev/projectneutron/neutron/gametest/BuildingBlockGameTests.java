@@ -207,6 +207,7 @@ public final class BuildingBlockGameTests {
         Map.entry("brass_window_pane", 13),
         Map.entry("crystal_window", 7),
         Map.entry("cut_crystal", 6),
+        Map.entry("dark_iron_lamp", 15),
         Map.entry("dusk_window", 6),
         Map.entry("ember_seam", 3),
         Map.entry("forge_lava_stream", 15),

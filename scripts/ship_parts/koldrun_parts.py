@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ship_parts.block_grid import Blocks, Cell, join, once
+from ship_parts.building_checks import Wants, as_asked
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.motion import Node, Pose, Travel, world_matrices
 from ship_parts.named_blocks import Named
@@ -28,10 +29,12 @@ class Ship:
     loads: dict[str, str] = field(default_factory=dict)        # nodes that nothing holds, and the node each lies on: a shell on its lift
     pins: list[tuple[str, str, str]] = field(default_factory=list)  # a pin or slider with play: its node, the node whose eye it goes through, and which of its own axes it runs along
     lines: dict[Cell, str] = field(default_factory=dict)       # thin lines on her surface, each as written in a command
+    fitted: dict[Cell, tuple[str, str]] = field(default_factory=dict)   # blocks of a room laid out one by one: each as written in a command, and the name of the room
     glow: dict[Cell, int] = field(default_factory=dict)        # light without a lamp, by level: what a fire throws into a room. Nobody sees or touches it
     travel: Travel = field(default_factory=dict)  # least and most of a joint, by its `travel`
     apart: list[tuple[str, str]] = field(default_factory=list)  # two joints of which one has to be at rest while the other is not
     over: dict[str, set[str]] = field(default_factory=dict)  # part: the parts it is let into
+    asked: list[Wants] = field(default_factory=list)  # what somebody needs to find in the finished ship, moving parts aside
 
     def add(self, name: str, blocks: Blocks, moving: bool = False) -> None:
         once(self.parts, name, blocks)
@@ -68,8 +71,9 @@ class Ship:
         return join({name: part for name, part in self.parts.items() if moving or name not in self.moving}, self.over)
 
     def check(self) -> None:
-        """Refuse a ship in which parts share a cell, or a named feature of a part cannot be seen any more."""
+        """Refuse a ship in which parts share a cell, a named feature of a part cannot be seen any more, or something asked for is not there."""
         whole = self.merged()
+        as_asked(self.asked, self.merged(moving=False))
         for name, part in self.parts.items():
             if isinstance(part, Named):
                 try:

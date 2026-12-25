@@ -8,7 +8,7 @@ uniform bool onLand;          // whether its blocks are those of the land
 
 const vec3 LAMPS = vec3(96.0, 64.0, 96.0);
 const vec3 AMBER = vec3(1.0, 0.84, 0.62);     // beside a lamp
-const vec3 CORNER = vec3(1.04, 0.80, 0.74);   // against the game's light where hardly any arrives: red-brown
+const vec3 CORNER = vec3(1.04, 0.80, 0.74);   // against the game's light where little arrives: red-brown, and in the very last of it none
 const float KEEP = 0.70, TOP = 0.945;
 
 // From KEEP on it bends towards TOP and never reaches it, all three colours together: so amber does not turn yellow, and white keeps its drawing. More light never makes darker than `before`.
@@ -59,7 +59,7 @@ vec3 inLamps(vec3 c, vec3 seen, vec4 light, vec3 here, vec3 looks, float paint, 
         faces = dot(to, n) / max(length(to), 0.0001) * min(length(to) * 2.1, 1.0);
     }
     float even = pow(paint, -0.8 * smoothstep(0.6, 0.95, l) * (1.0 - 0.4 * white));   // beside a lamp a wall is no darker than a floor
-    vec3 by = mix(mix(vec3(1.0), CORNER, wears), vec3(1.0), smoothstep(0.55, 0.95, l)) * even * (1.0 + 3.6 * (1.0 - 0.55 * white) * pool * (1.0 + 0.35 * (1.0 - 0.6 * white) * faces) * mix(vec3(1.0), AMBER, wears));
+    vec3 by = mix(mix(vec3(1.0), CORNER, wears * smoothstep(0.05, 0.4, l)), vec3(1.0), smoothstep(0.55, 0.95, l)) * even * (1.0 + 3.6 * (1.0 - 0.55 * white) * pool * (1.0 + 0.35 * (1.0 - 0.6 * white) * faces) * mix(vec3(1.0), AMBER, wears));
     // The game's table of light has made everything warm already, as wood and brass want it. White gives back half of that, so that it stays white in the last corner.
     float missing = 0.52 * (1.0 - min(l / (4.0 - 3.0 * l) * 1.5, 1.0)) * (1.0 - wears) * pale;
     by *= vec3(1.0, 1.0 + 0.23 * missing, 1.0 + 0.45 * missing);

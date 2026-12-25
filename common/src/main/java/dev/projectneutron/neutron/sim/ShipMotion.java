@@ -25,6 +25,9 @@ final class ShipMotion {
      */
     static final int MOST_PIECES = 64;
 
+    /** So much of a tick to both sides is as good as a moment: long enough for places far out in a level. */
+    private static final double MOMENT = 1.0e-3;
+
     private final ShipPose before;
     private final ShipPose now;
     /** How far it turns, and about which axis as seen from the ship. */
@@ -70,6 +73,21 @@ final class ShipMotion {
     /** A direction of the ship as it is in the world. */
     Vec3 worldWay(Vec3 onShip, double time) {
         return rests ? onShip : at(time).directionToWorld(onShip);
+    }
+
+    /**
+     * Which way something that flies straight through the world goes at this moment, as the ship sees it, by a whole tick. From a ship that
+     * turns this is another one all the time, and not the way between the ends of the tick.
+     */
+    Vec3 wayAt(Vec3 start, Vec3 end, double time) {
+        if (rests) {
+            return end.subtract(start);
+        }
+        double from = Math.max(0.0, time - MOMENT);
+        double to = Math.min(1.0, time + MOMENT);
+        Vec3 way = onShipAt(start.lerp(end, to), to).subtract(onShipAt(start.lerp(end, from), from)).scale(1.0 / (to - from));
+        // Something that goes along with her has none; then what counts is where it is going.
+        return way.lengthSqr() > 1.0e-6 ? way : onShipAt(end, time).subtract(onShipAt(start, time));
     }
 
     /** The place in the world that it turns around, when the tick begins. */

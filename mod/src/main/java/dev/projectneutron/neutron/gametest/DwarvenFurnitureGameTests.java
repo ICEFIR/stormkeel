@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.gametest;
 import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.contraptions.actors.seat.SeatBlock;
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.dwarven.BunkBedBlock;
 import dev.projectneutron.neutron.dwarven.DwarvenBenchBlock;
 import dev.projectneutron.neutron.dwarven.DwarvenFurniture;
@@ -41,6 +42,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
@@ -605,5 +607,17 @@ public final class DwarvenFurnitureGameTests {
             List.of(POS, POS.east(), POS.east(2)).forEach(at -> helper.setBlock(at, Blocks.AIR));
         }
         helper.succeed();
+    }
+
+    /** A lamp let into an iron floor lights the room as if nothing were round it. */
+    @GameTest(template = "empty", batch = "dwarven_lamp", timeoutTicks = 600)
+    public static void theFlushLampLightsTheRoom(GameTestHelper helper) {
+        BlockPos.betweenClosed(POS.offset(-1, 0, -1), POS.offset(1, 0, 1)).forEach(at -> helper.setBlock(at, Blocks.IRON_BLOCK));
+        helper.setBlock(POS, BuildingBlocks.DARK_IRON_LAMP.get());
+        BlockPos over = helper.absolutePos(POS.above());
+        helper.startSequence().thenIdle(20).thenWaitUntil(() -> {
+            int near = helper.getLevel().getBrightness(LightLayer.BLOCK, over), beside = helper.getLevel().getBrightness(LightLayer.BLOCK, over.east());
+            helper.assertTrue(near == 14 && beside == 13, "over the lamp " + near + ", over the floor beside it " + beside);
+        }).thenSucceed();
     }
 }

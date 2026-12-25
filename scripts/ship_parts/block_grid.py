@@ -152,6 +152,8 @@ KINDS: dict[str, Kind] = {
     "lantern": Kind("lamp", other="minecraft:lantern"),
     "chain": Kind("chain", other="minecraft:chain"),
     "dark_iron_chain": Kind("iron_dk", other="neutron:dark_iron_chain"),
+    "dark_iron_lamp": Kind("window", "neutron:dark_iron_lamp"),   # flush in piers and floors
+    "dark_iron_lamp_chain": Kind("iron_dk", other="neutron:dark_iron_lamp_chain"),
     "studded_steel_chain": Kind("iron_dk", other="neutron:studded_steel_chain"),
     "ladder": Kind("timber", other="minecraft:ladder[facing=?]"),   # it looks away from the wall it hangs on, and so do ours
     "iron_ladder": Kind("iron_dk", other="neutron:dark_iron_ladder[facing=?]"),
@@ -171,6 +173,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "court ivory": Kind("ivory", "neutron:court_ivory", "neutron:court_ivory_slab", "neutron:court_ivory_stairs", half="neutron:court_ivory_upright_slab"),   # veined, for the libraries
     "pale ivory": Kind("ivory", "neutron:pale_ivory"),   # for ceilings
     "fae door": Kind("ivory", other="neutron:fae_door"),
+    "railing": Kind("ivory_hi", wall="neutron:pearl_railing"),
     "pearl tiles": Kind("ivory_hi", "neutron:pearl_tiles", "neutron:pearl_tiles_slab", "neutron:pearl_tiles_stairs"),   # grey, for floors
     "quartz": Kind("ivory_hi", "minecraft:smooth_quartz", "minecraft:smooth_quartz_slab", "minecraft:smooth_quartz_stairs"),
     "dusk": Kind("slate_rib", "neutron:dusk_rib", "neutron:dusk_rib_slab", "neutron:dusk_rib_stairs", half="neutron:dusk_rib_upright_slab", steep="neutron:dusk_rib_steep_slope"),

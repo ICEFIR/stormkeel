@@ -237,6 +237,21 @@ def dark_iron_chain() -> Tile:
     return solid(g.box((16, 22), (0, 6), "d").box((24, 30), (0, 6), "a"), "chain_iron", (0.50, 0.78, 1.0, 1.22, 2.0))
 
 
+def dark_iron_lamp() -> Tile:
+    """An iron frame six pixels wide with a rivet in each corner, and in it dark amber glass with a fire behind, brightest in the middle."""
+    g = Grid("c", 32)
+    g.box((0, 32), (0, 1), "e").box((0, 1), (0, 32), "d").box((0, 32), (31, 32), "a").box((31, 32), (0, 32), "a")      # outer edge of the plate
+    g.box((5, 27), (5, 27), "a").box((5, 27), (26, 27), "d").box((26, 27), (5, 27), "d")                               # the lip round the glass
+    for x in (2, 28):
+        for y in (2, 28):
+            g.box((x, x + 2), (y, y + 2), "d").dots("e", (x, y)).dots("a", (x + 1, y + 1))
+    for y in range(6, 26):
+        for x in range(6, 26):
+            out = max(abs(x - 15.5), abs(y - 15.5), 0.6 * (abs(x - 15.5) + abs(y - 15.5)))   # square, with its corners taken off
+            g.dots("q" if out < 4 else "p" if out < 7 else "o" if out < 9 else "n", (x, y))
+    return solid(g, "chain_iron", extra={"n": (150, 62, 14, 255), "o": (214, 104, 22, 255), "p": (250, 158, 46, 255), "q": (255, 206, 112, 255)})
+
+
 def pearl_ladder() -> Tile:
     """Four thin rungs and nothing between: lit above and in soft shadow below, so they show on a pearl wall close by and vanish from afar."""
     g = Grid("-", 32)
@@ -1546,6 +1561,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "shell_iron": shell_iron,
         "dark_iron_ladder": dark_iron_ladder,
         "dark_iron_chain": dark_iron_chain,
+        "dark_iron_lamp_chain": lambda: linked("dark_iron_lamp_chain", "steel", "chain_iron", (0.50, 0.78, 1.0, 1.22, 2.0)),
+        "dark_iron_lamp": dark_iron_lamp,
         "tool_board": tool_board,
         "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)),
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},

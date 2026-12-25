@@ -51,12 +51,18 @@ final class LampBlocks implements LampMap.Blocks {
      */
     record Home(Object self, Vec3 eye, Matrix4f turned) {}
 
-    Home home(Level now, Vec3 eye, long time) {
+    /** All ships, asked for anew only now and then. */
+    List<SubLevelAdapter.DrawnShip> ships(Level now, long time) {
         if (now != level || time - next >= 0) {
             level = now;
             next = time + AGAIN;
             ships = all.apply(now);
         }
+        return ships;
+    }
+
+    Home home(Level now, Vec3 eye, long time) {
+        ships(now, time);
         SubLevelAdapter.DrawnShip aboard = null;
         double least = Double.MAX_VALUE;
         for (SubLevelAdapter.DrawnShip ship : ships) { // of a boat in a hangar and the ship round her it is the boat

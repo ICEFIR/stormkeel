@@ -21,6 +21,13 @@ class LampLightTest {
         }
     }
 
+    /** Else the squares of the game's light stand red on a white wall. */
+    @Test
+    void theVeryLastLightHasHardlyAnyColour() {
+        assertTrue(ours(0.018f).z > 0.9f * ours(0.018f).x);
+        assertTrue(ours(0.18f).z < 0.65f * ours(0.18f).x); // but a cabin is warm
+    }
+
     @Test
     void besideTheLampWhiteIsWhite() {
         for (float strength : new float[] {1.0f, 1.2f, 1.5f}) {

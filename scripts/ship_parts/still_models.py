@@ -202,9 +202,11 @@ def limits() -> dict[str, int]:
     return {name: int(value) for name, value in re.findall(r"public static final int (\w+) = (\d+);", text)}
 
 
-def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Sheet], textures: Textures, leave: Collection[str] = ()) -> dict[str, str]:
+def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Sheet], textures: Textures, leave: Collection[str] = (),
+          upright: Mapping[str, np.ndarray] | None = None) -> dict[str, str]:
     """Makes every drawn part a still model, but those to `leave` and those that a machine's foot carries, and gives the two mesh files.
-    Parts stand as they do at rest. `placed.stills` holds afterwards just these, whatever it held before; if anything is refused, it stays as it was."""
+    Parts stand as they do at rest. `placed.stills` holds afterwards just these, whatever it held before; if anything is refused, it stays as it was.
+    `upright` gives for a mesh that leans the turn that sets it square to its tiles, as in `part_model`."""
     if not re.fullmatch("[a-z0-9_]+", name):
         raise ValueError(f"the game takes no file called {name!r}: only small letters, digits and _")
     drawn = {m.name for m in placed.machines}
@@ -215,6 +217,7 @@ def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Shee
             raise ValueError(f"{part} is said to be on the foot at {foot}, and there is none")
     most, still = limits(), drawn - set(leave) - set(placed.carried)
     by, world = {n.name: n for n in ship.nodes}, world_matrices(ship.nodes, {})
+    turned = {k: v._replace(over=tuple(np.asarray(p, float) @ FLIP for p in v.over)) if isinstance(v, Look) and v.over else v for k, v in looks.items()}   # for a mirror image
     pieces: dict[tuple[str, bool], list[str]] = {}
     shapes: dict[str, tuple[dict[str, str], np.ndarray]] = {}
     middle: dict[str, np.ndarray] = {}
@@ -229,12 +232,13 @@ def place(ship: Ship, placed: Placed, name: str, looks: Mapping[str, Look | Shee
             whole = _flipped(ship.meshes[mesh]) if mirrored else ship.meshes[mesh].mapped(lambda v: v)
             whole.made.clear()   # what lies behind clear faces was made for the ship as a whole
             cut = _cut(whole)
+            lean = {"shape": FLIP @ upright[mesh] @ FLIP if mirrored else upright[mesh]} if upright and mesh in upright else None
             pieces[mesh, mirrored] = [re.sub(r"\W", "_", mesh) + "_mirrored" * mirrored + f"_piece_{n}" * (len(cut) > 1) for n in range(len(cut))]
             for shape, one in zip(pieces[mesh, mirrored], cut):
                 if shape in shapes:
                     raise ValueError(f"two shapes would both be called {shape}, one of them {mesh!r}: give it another name")
                 nodes = [Node("rest"), Node("shape", "rest", "shape", axis="z", travel="none")]
-                files = part_model("still", nodes, "rest", {"shape": one}, looks, textures, {"none": (0.0, 0.0)}, most=10**6, untouched=["rest", "shape"]).files()
+                files = part_model("still", nodes, "rest", {"shape": one}, turned if mirrored else looks, textures, {"none": (0.0, 0.0)}, most=10**6, untouched=["rest", "shape"], upright=lean).files()
                 points = _points(one)
                 middle[shape] = np.floor((points.min(0) + points.max(0)) / 2)     # a whole block, so numbers stay short and near
                 shapes[shape] = files, MODEL @ middle[shape]

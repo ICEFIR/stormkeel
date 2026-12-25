@@ -16,10 +16,10 @@ import java.util.List;
  * follows from that and from its age. Knows nothing of the graphics card.
  */
 final class Handfuls {
-    /** As in {@code pieces.vsh}. */
-    static final int EACH = 32;
+    static final int EACH = 16;
+    private static final int FEW = 4;
     /** OpenGL 3.2 promises room for {@code 65536 / TEXELS}. */
-    static final int MOST = 8192;
+    static final int MOST = 16384;
     static final int TEXELS = 4, FLOATS = 4 * TEXELS;
     /** No piece looks larger than this share of its distance; as in {@code pieces.vsh}. */
     static final double NEAREST = 0.12;
@@ -28,10 +28,32 @@ final class Handfuls {
     private static final int LONG = 1 << 16;
 
     /** @param kind its row among all kinds of pieces; {@code reach}: no piece of it gets farther from its place; {@code size}: of a grown piece */
-    private record Handful(Vec3 place, Vec3 way, float strength, int seed, int kind, int pieces, int born, int dies, double reach, double size, int light, float swirl, Vec3 step, float flown) {}
+    private record Handful(Vec3 place, Vec3 way, float strength, int seed, int kind, int pieces, int born, int dies, double reach, double size, int light, float swirl, Vec3 step, float flown, int clears, boolean isBand, boolean isDust) {}
 
-    /** One that is to be drawn: so many of its pieces, each so much larger for those that are left out. */
-    record Shown(int at, float pieces, float grown, double away) {}
+    /** One that is to be drawn: so many of its pieces, each so much larger for those that are left out; {@code clear}: since when one sees through it. */
+    record Shown(int at, float pieces, float grown, double away, float clear, Group group) {}
+
+    /** What is drawn at once, in this order. */
+    enum Group {
+        DENSE(EACH),
+        /** Those with few pieces, so that the card has nothing to do with empty places. */
+        DENSE_FEW(FEW),
+        /** One sees through these, so the farthest come first and leave no depths. */
+        CLEAR(EACH),
+        /** One sees through them too, but they leave their depths: our own shader gives a halo to what shines, but not to the sky. */
+        BANDS(FEW);
+
+        /** So many pieces of each handful the card works out. */
+        final int each;
+
+        Group(int each) {
+            this.each = each;
+        }
+
+        boolean isClear() {
+            return this == CLEAR || this == BANDS;
+        }
+    }
 
     /** What the camera sees: {@code lens} is how many times its distance half the picture is high, turned over; {@code pixels} its height. */
     record View(Vec3 eye, double lens, double aspect, int pixels) {}
@@ -127,12 +149,13 @@ final class Handfuls {
         for (int kind = 0; kind < recipe.pieces().size(); kind++) {
             Recipe.Piece piece = recipe.pieces().get(kind);
             int count = piece.count(strength), dies = now + piece.lasts(strength) + (length > 0.0 ? 1 : 0);
-            if (dies <= clock) {
+            if (dies <= clock || piece.isBand() && length == 0.0 || piece.chance() < 1.0f && seed(grain, kind, -1) / (double) 0x1000000 >= piece.chance()) {
                 continue;
             }
+            int clears = piece.clears(strength) == Recipe.NEVER ? Recipe.NEVER : now + piece.clears(strength);
             double reach = strength * piece.bound() + length;
             for (int part = 0; part * EACH < count; part++) {
-                born.add(new Handful(place, way, strength, seed(grain, kind, part), rows + kind, Math.min(EACH, count - part * EACH), now, dies, reach, strength * (piece.grown().least() + piece.grown().more() / 2.0), sky + 16 * lamps, swirl, step, flown));
+                born.add(new Handful(place, way, strength, seed(grain, kind, part), rows + kind, Math.min(EACH, count - part * EACH), now, dies, reach, strength * (piece.grown().least() + piece.grown().more() / 2.0), sky + 16 * lamps, swirl, step, flown, clears, piece.isBand(), piece.isDust()));
             }
         }
         if (!born.isEmpty()) {
@@ -235,8 +258,10 @@ final class Handfuls {
     /**
      * What to draw, the nearest first, as those hide the ones behind them. Small ones far away show fewer pieces. If all together would cover the
      * picture more than {@code layers} times, everybody gives up the same share of its pieces.
+     *
+     * @param dust the share of all dust to be drawn. What is left out goes by whole handfuls, so the card has nothing to do with it
      */
-    List<Shown> shown(View view, Seen seen, double layers) {
+    List<Shown> shown(View view, Seen seen, double layers, double dust, int now) {
         settle();
         List<Shown> some = new ArrayList<>();
         double covered = 0.0;
@@ -248,17 +273,24 @@ final class Handfuls {
             double away = Math.max(1.0, one.place.distanceTo(view.eye) - one.reach / 2.0);
             double looks = Math.min(NEAREST, one.size / away) * view.lens;      // of half the height of the picture
             double share = Math.clamp(looks * view.pixels / 2.0 / FINE, LEAST, 1.0);
+            if (one.isDust) {
+                if (one.seed / (double) 0x1000000 < dust * Math.clamp(looks * view.pixels / 2.0 / GRAIN, LEAST, 1.0)) {
+                    some.add(new Shown(i, one.pieces, 1.0f, one.place.distanceToSqr(view.eye), Recipe.NEVER, Group.DENSE));
+                }
+                continue;
+            }
             double grown = Math.min(1.5, 1.0 / Math.sqrt(share));      // so a thinned cloud far away keeps its density
             looks = Math.min(NEAREST * view.lens, looks * grown);
             covered += share * one.pieces * Math.PI * looks * looks / (4.0 * view.aspect);
-            some.add(new Shown(i, (float) share * one.pieces, (float) grown, one.place.distanceToSqr(view.eye)));
+            some.add(new Shown(i, one.isBand ? one.pieces : (float) share * one.pieces, (float) grown, one.place.distanceToSqr(view.eye), now >= one.clears ? one.clears - since : Recipe.NEVER,
+                one.isBand ? Group.BANDS : now >= one.clears ? Group.CLEAR : one.pieces <= FEW ? Group.DENSE_FEW : Group.DENSE));
         }
-        double all = covered > layers ? layers / covered : 1.0;
-        some.sort(Comparator.comparingDouble(Shown::away));
-        some.replaceAll(one -> new Shown(one.at, (float) (one.pieces * all), one.grown, one.away));
+        double less = covered > layers ? layers / covered : 1.0;
+        some.sort(Comparator.comparing(Shown::group).thenComparingDouble(one -> one.group.isClear() ? -one.away : one.away));
+        some.replaceAll(one -> new Shown(one.at, one.group == Group.BANDS || all[one.at].isDust ? one.pieces : (float) (one.pieces * less), one.grown, one.away, one.clear, one.group));
         return some;
     }
 
-    /** Pieces that look smaller than this many pixels from the middle to the edge become fewer, down to the share {@code LEAST}. */
-    private static final double FINE = 4.0, LEAST = 0.2;
+    /** Pieces that look smaller than this many pixels from the middle to the edge become fewer, down to the share {@code LEAST}; the same for dust that looks smaller than {@code GRAIN}. */
+    private static final double FINE = 4.0, GRAIN = 1.5, LEAST = 0.2;
 }

@@ -51,7 +51,8 @@ vec3 goldGlow(float lit, float reached, float top, float brown) {
     return mix(glow, mix(vec3(1.34, 1.12, 0.82), vec3(1.12, 1.01, 0.85), brown), top * reached * (1.0 - lit * lit));
 }
 
-vec3 inLight(vec3 c, float lit, float reached, float low, float night, float open, float shines, float top, float paint) {
+// `square`: how squarely the sun meets a side, 1 fully, 0 only brushing it; `lit` is full long before. Where nobody knows the side, 1.
+vec3 inLight(vec3 c, float lit, float reached, float low, float night, float open, float shines, float top, float paint, float square) {
     float most = max(c.r, max(c.g, c.b));
     float full = fullness(c);
     float gold = golden(c);
@@ -66,12 +67,15 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
 
     float lowSun = low * (1.0 - night);
     float pale = 1.0 - smoothstep(0.15, 0.35, full);
+    float shaded = (1.0 - lit * reached) * (1.0 - top * reached), held = 0.0;   // 0 where the low sun hits or brushes it
     if (lowSun > 0.0) {
         // The game paints dusk violet. Pale things in the shade lose most of it, so that white stays pearl white.
         float grey = dot(seen, vec3(0.3, 0.5, 0.2));
-        seen = mix(seen, grey * vec3(1.01, 1.0, 1.01), 0.75 * pale * lowSun * (1.0 - lit * lit * reached * strong) * outside);
+        // What is warm and pale is lit by a lamp, or it is sandstone, and nobody can tell which: in the shade it keeps the colour the game has painted, no more and no less.
+        held = smoothstep(0.0, 0.15, -blue) * (1.0 - smoothstep(0.3, 0.45, full)) * shaded * lowSun * outside;
+        seen = mix(seen, grey * vec3(1.01, 1.0, 1.01), 0.75 * pale * lowSun * (1.0 - lit * lit * reached * strong) * outside * (1.0 - held));
     }
-    seen = mix(seen, c, gold * (1.0 - shines));
+    seen = mix(seen, c, mix(gold, 1.0, held) * (1.0 - shines));
     if (outside <= 0.0) {
         return seen;   // all that follows is weighed by it
     }
@@ -121,13 +125,15 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
         rest = mix(rest, dot(rest, vec3(0.3, 0.5, 0.2)) * vec3(0.80, 1.0, 1.30), earth * moonlight);
     } else if (low + night > 0.0) {
         float share = low * strong / max(1.0 - noon * outside, 0.001);
-        // In the evening the shade has only the sky, and that is blue. What looks up is brushed by the low sun: grass turns golden, white and rock take on more of it.
-        vec3 evening = face(lit, reached, vec3(0.89, 0.95, 1.15), vec3(0.70, 0.76, 0.96), vec3(1.25, 1.12, 0.92));
+        // In the evening the shade has only the sky. The game has painted that blue already, so here it only gets darker, a breath cool. What looks up is brushed by the low sun: grass turns golden, white and rock take on more of it.
+        vec3 evening = face(lit, reached, mix(vec3(0.95, 0.975, 0.998), vec3(0.89, 0.95, 1.15), top * reached), vec3(0.76, 0.785, 0.81), vec3(1.25, 1.12, 0.92));
         vec3 brushed = mix(vec3(1.18, 1.10, 0.91), vec3(1.52, 1.35, 1.14), pale * smoothstep(0.1, 0.35, most));
-        evening = mix(evening, mix(vec3(0.80, 0.84, 1.00), brushed, reached), top * (1.0 - lit * lit));
+        evening = mix(evening, mix(vec3(0.84, 0.865, 0.89), brushed, reached), top * (1.0 - lit * lit));
         vec3 light = mix(mix(between, evening, share), vec3(1.0), crystal);
         vec3 metal = mix(mix(vec3(1.0), goldGlow(lit, reached, top, brown), share), light, night);
-        rest = times(seen, mix(vec3(1.0), mix(light, metal, gold), outside));
+        // A wall in lamp light runs from white to nearly gold. The glow of gold comes only beyond that, and slowly, or it would stand on the wall as a stripe.
+        float glows = gold * mix(1.0, smoothstep(0.30, 0.56, -blue), shaded * share);
+        rest = times(seen, mix(vec3(1.0), mix(light, metal, glows), outside));
 
         // What the low sun hits squarely is painted dark by the game, east and west above all, and there it wipes most of that out. Gold has its own glow, and brown earth would turn orange.
         float hit = lit * lit * reached * share * outside * (1.0 - gold) * (1.0 - crystal);
@@ -148,6 +154,10 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
         // By day the sun wipes out the darkness the game has painted on a side, and shade keeps it. Brighter than its paint is only what has none: petals and lamps.
         float bare = smoothstep(0.1, 0.25, most - paint);
         vec3 sun = sunlit(seen / max(paint, most), SUN);
+        // Sides the sun meets at a slant keep a little less of it than the top and what it meets squarely, else a stepped hull of one white has no form. Gone before the evening, and only where it is known how a side looks.
+        // It runs over the whole range of angles, or a ring of many sides would not read as round.
+        float slant = (1.0 - square * square * square) * (1.0 - top) * (1.0 - smoothstep(0.9, 1.0, paint));
+        sun *= 1.0 - 0.19 * slant * max(1.0 - 2.0 * low, 0.0);
         float dim = mix(0.54 + 0.5 * (1.0 - paint), 0.9, (1.0 - lit) * max(bare, smoothstep(0.9, 1.0, paint)));
         vec3 shade = seen * dim * mix(vec3(0.985, 1.0, 1.05), vec3(1.0, 0.98, 0.98), gold);
         // Dark wood would sink into black; what is warm in it shows the blue of the sky.
@@ -161,5 +171,21 @@ vec3 inLight(vec3 c, float lit, float reached, float low, float night, float ope
     float dull = 0.7 * (1.0 - top) * (1.0 - lit * reached * min(4.0 * strong, 1.0)) * (1.0 - smoothstep(0.9, 1.0, paint));
     float back = max(under, dull) * (1.0 - smoothstep(0.08, 0.40, most)) * mix(1.0, 0.3, night) * outside;
     vec3 thrown = mix(c, dot(c, vec3(0.3, 0.5, 0.2)) * mix(vec3(0.97, 1.0, 1.07), vec3(1.10, 0.98, 1.05), low * (1.0 - night)), 0.7);
-    return rest + back * 0.12 * thrown / (most + 0.03);
+    rest += back * 0.12 * thrown / (most + 0.03);
+
+    // What hangs in the open sky is lit by the land below it, and that is far more: a white belly is half as bright as a side in the sun. It only fills up what is missing, so what has light of its own stays as it is.
+    // The game leaves no more than eleven steps of white there and two of steel. The curve is steepest just below the white, so that no single step of it shows as a band, and rises on to the rim, so that the form stays.
+    float fill = 0.51 * most / (most + 0.031) * most * most / (most * most + 0.00014);
+    // Bright steel at the rim has the colour of dark white, but bluer. The evening makes white blue as well, and the night still more.
+    fill *= 1.0 - 0.6 * smoothstep(0.06, 0.17, blue - 0.11 * low - 0.35 * night) * smoothstep(0.008, 0.025, most);
+    fill *= 1.0 - 0.45 * smoothstep(0.55, 0.85, full);   // red cloth stays deep
+    // Sides get it where the hull above keeps the sky from them, but no land that stands in the light, and nothing green.
+    float shady = (1.0 - top) * (1.0 - lit * reached * min(4.0 * strong, 1.0)) * (1.0 - smoothstep(0.9, 1.0, paint)) * (1.0 - smoothstep(0.07 - 0.015 * night, 0.2 - 0.04 * low - 0.09 * night, most));
+    float leafy = clamp((c.g - max(c.r, c.b)) / max(most, 0.001) * 6.0 - 0.3, 0.0, 1.0);
+    float below = max(under, shady) * (1.0 - leafy) * outside * mix(mix(1.0, 0.72, low), 0.24, night);
+    // By day a breath cool, as all shade. In the evening rose on the side of the sun and cool on the other.
+    vec3 land = mix(vec3(0.975, 0.995, 1.055), mix(vec3(0.94, 0.98, 1.16), vec3(1.20, 0.96, 0.94), clamp(0.45 + lit, 0.0, 1.0)), low * (1.0 - night));
+    land = mix(land, vec3(0.86, 0.98, 1.36), night);
+    vec3 filled = mix(c, dot(c, vec3(0.3, 0.5, 0.2)) * land, 0.75 - 0.6 * smoothstep(0.22, 0.42, full)) / max(most, 0.004) * fill;
+    return rest + max(filled - rest, 0.0) * below;
 }

@@ -142,6 +142,9 @@ public final class BuildingBlocks {
     public static final DeferredBlock<WallSignBlock> TOOL_BOARD = add("tool_board", p -> new WallSignBlock(4, p), () -> small(SoundType.WOOD).ignitedByLava());
     /** The game's chain with links half a block wide, two to a block. */
     public static final DeferredBlock<HeavyChainBlock> DARK_IRON_CHAIN = add("dark_iron_chain", p -> new HeavyChainBlock(9, p), () -> metal(MapColor.COLOR_BLACK, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    /** The slim one that lamps hang on, and a lamp that lies flush in a pier or a floor. */
+    public static final DeferredBlock<HeavyChainBlock> DARK_IRON_LAMP_CHAIN = add("dark_iron_lamp_chain", p -> new HeavyChainBlock(4, p), () -> metal(MapColor.COLOR_BLACK, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
+    public static final DeferredBlock<Block> DARK_IRON_LAMP = block("dark_iron_lamp", () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 15));
     public static final DeferredBlock<HeavyChainBlock> STUDDED_STEEL_CHAIN = add("studded_steel_chain", p -> new HeavyChainBlock(9, p), () -> metal(MapColor.COLOR_GRAY, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
     public static final DeferredBlock<HeavyChainBlock> PEARL_CHAIN = add("pearl_chain", p -> new HeavyChainBlock(5, p), () -> metal(MapColor.QUARTZ, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());
     public static final DeferredBlock<HeavyChainBlock> CRYSTAL_CHAIN = add("crystal_chain", p -> new HeavyChainBlock(4, p), () -> metal(MapColor.COLOR_LIGHT_BLUE, 5, 9).forceSolidOn().sound(SoundType.CHAIN).noOcclusion());

@@ -7,7 +7,9 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -31,18 +33,29 @@ final class BreakQueue<P, J> {
     }
 
     private final int cap;
+    private final int capOfOne;
+    private final Function<J, @Nullable Object> owner;
     private final Deque<Hole<P, J>> holes = new ArrayDeque<>();
     private final Map<P, Entry<P, J>> waiting = new HashMap<>();
     /** With those that were called off and have not been cleared away yet. */
     private int size;
+    /** The owners of so many that they get no more, as it was after the last {@link #work}. */
+    private Set<Object> full = Set.of();
 
-    /** @param cap a hole finds no more room when so many wait */
-    BreakQueue(int cap) {
+    /**
+     * @param cap      a hole finds no more room when so many wait. No bound for the list: see {@link #addPassed}
+     * @param capOfOne the same for those of one owner, so that steady hits on one leave room for others
+     * @param owner    whose a block is; null if nobody's, then only the whole list counts
+     */
+    BreakQueue(int cap, int capOfOne, Function<J, @Nullable Object> owner) {
         this.cap = cap;
+        this.capOfOne = capOfOne;
+        this.owner = owner;
     }
 
-    boolean isFull() {
-        return size >= cap;
+    /** Whether there is no room for a block of this owner. */
+    boolean isFull(@Nullable Object whose) {
+        return size >= cap || whose != null && full.contains(whose);
     }
 
     boolean isEmpty() {
@@ -80,7 +93,7 @@ final class BreakQueue<P, J> {
 
     /** One more block of a hole that was just opened. False if there is no room, or if that block waits already. */
     boolean add(Hole<P, J> hole, P place, J job) {
-        if (isFull() || waiting.containsKey(place)) {
+        if (isFull(owner.apply(job)) || waiting.containsKey(place)) {
             return false;
         }
         put(hole, new Entry<>(place, job, false));
@@ -124,19 +137,33 @@ final class BreakQueue<P, J> {
     void clear() {
         holes.clear();
         waiting.clear();
+        full = Set.of();
         size = 0;
     }
 
     /**
      * Breaks blocks, but not more than so many. Each one that is looked at counts, whatever comes of it; only those called off
      * cost nothing.
+     *
+     * @param mostOfOne so many of them from one owner. What is more keeps its place, and others go before it
      */
-    void work(int most, Consumer<J> breaks) {
+    void work(int most, int mostOfOne, Consumer<J> breaks) {
         int left = most;
+        Map<Object, Integer> had = new HashMap<>();
         for (Iterator<Hole<P, J>> it = holes.iterator(); it.hasNext() && left > 0; ) {
             Hole<P, J> hole = it.next();
             int share = Math.min(hole.perTick, left);
             while (share > 0 && next(hole) instanceof Entry<P, J> entry) {
+                Object whose = owner.apply(entry.job);
+                int before = whose == null ? 0 : had.getOrDefault(whose, 0);
+                if (before >= mostOfOne) {
+                    break;
+                }
+                if (whose != null) {
+                    had.put(whose, before + 1);
+                }
+                hole.blocks.remove();
+                size--;
                 share--;
                 left--;
                 breaks.accept(entry.job);
@@ -146,14 +173,24 @@ final class BreakQueue<P, J> {
                 it.remove();
             }
         }
+        Map<Object, Integer> still = new HashMap<>();
+        for (Entry<P, J> entry : waiting.values()) {
+            if (owner.apply(entry.job) instanceof Object whose) {
+                still.merge(whose, 1, Integer::sum);
+            }
+        }
+        still.values().removeIf(n -> n < capOfOne);
+        full = Set.copyOf(still.keySet());
     }
 
+    /** The first of it that is not called off. It stays there. */
     private @Nullable Entry<P, J> next(Hole<P, J> hole) {
-        while (hole.blocks.poll() instanceof Entry<P, J> entry) {
-            size--;
+        while (hole.blocks.peek() instanceof Entry<P, J> entry) {
             if (waiting.get(entry.place) == entry) {
                 return entry;
             }
+            hole.blocks.remove();
+            size--;
         }
         return null;
     }

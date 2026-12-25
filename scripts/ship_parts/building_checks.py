@@ -5,7 +5,7 @@ Rooms are walked in quarters of a block, because half steps, stairs and thin wal
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from math import floor
 
 from ship_parts.block_grid import AIR, COMPASS, DOORS, LANTERNS, STEP, Block, Blocks, Cell, reaches
@@ -196,11 +196,86 @@ def loose(g: Blocks, ground: int = 0) -> list[Cell]:
 # --- Light and pattern --------------------------------------------------------------------------------------
 
 
-LAMPS = ("lantern", "campfire", "candle", "torch", "shroomlight", "redstone_lamp")
+LAMPS = ("lantern", "campfire", "candle", "torch", "shroomlight", "redstone_lamp", "dark_iron_lamp", "wheel_lamp")
+
+
+def gaps(g: Blocks, far: int = 3) -> list[Cell]:
+    """Where a wall is open beside a door, up to `far` blocks to either side. The wall is followed: at each block it may step one further out
+    or in, and at a corner it ends. A rail, a lamp or whatever else is no full block closes nothing.
+    Only the first open place on each side is named."""
+    full = lambda c: (b := g.cells.get(c, AIR)) is not AIR and b.shape == "cube"
+    doors = {c for c, b in g.cells.items() if b is not AIR and _name(b).endswith("_door")}
+    out = set()
+    for x, y, z in doors:
+        dx, dy = STEP[g.cells[x, y, z].facing % 4]
+        for way in (-1, 1):
+            at = lambda n, k: (x + way * n * dy + k * dx, y + way * n * dx + k * dy, z)   # n along the wall, k before or behind it
+            stands = 0
+            for n in range(1, far + 1):
+                if at(n, 0) in doors:
+                    continue
+                found = [k for k in (stands, stands - 1, stands + 1) if full(at(n, k))]
+                if not found:
+                    if not any(full(at(n - 1, stands)) and full(at(n - 1, stands + k)) for k in (-1, 1)):   # else it was a corner
+                        out.add(at(n, stands))
+                    break
+                stands = found[0]
+    return sorted(out)
 
 
 def lamps(g: Blocks) -> list[Cell]:
     return [c for c, b in g.cells.items() if b is not AIR and _name(b).endswith(LAMPS)]
+
+
+WALL, ROOF, GLASS, HOLD = "a closed wall", "a closed ceiling", "glass", "something to hang from"
+Wants = tuple[str, Iterable[tuple[Cell, Block | str]]]     # who asks, and what has to be at each place
+LIGHTS = ("neutron:dark_iron_lantern", "dark_iron_lamp", "dark_iron_lamp_chain", "dark_iron_chain", "neutron:wheel_lamp")
+
+
+class Lit(Blocks):
+    """Blocks that remember every light and chain at the moment it is set, so that whatever takes its place later is noticed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lights: list[tuple[Cell, Block]] = []
+
+    def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int | None = None, top: bool = False) -> None:
+        super().put(x, y, z, kind, shape, facing, top)
+        if kind.partition("[")[0] in LIGHTS:
+            self.lights.append(((x, y, z), self.cells[x, y, z]))
+
+
+def hung(who: str, g: Blocks) -> Wants:
+    """The lanterns, great lamps, lamps let into stone and chains in one piece of a ship, and what those that hang are fixed to."""
+    lights = g.lights if isinstance(g, Lit) else [(c, b) for c, b in g.cells.items() if b.kind.partition("[")[0] in LIGHTS]
+    here = {c for c, _ in lights}
+    up = {(x, y, z + 1) for (x, y, z), b in lights if b.kind.endswith("_chain") or "face=ceiling" in b.kind or "across=1,along=1" in b.kind}
+    return who, [*lights, *((c, HOLD) for c in up - here)]
+
+
+def _is_what(want: Block, found: Block) -> bool:
+    """The same block in the same position. What a block takes over from its neighbours may be added to it, as the ends of a table are."""
+    if want is AIR or found is AIR:
+        return want is found
+    (plain, _, state), (name, _, now) = (b.kind.rstrip("]").partition("[") for b in (want, found))
+    return plain == name and set(filter(None, state.split(","))) <= set(now.split(",")) and found._replace(kind="") == want._replace(kind="")
+
+
+def as_asked(asked: list[Wants], whole: Blocks) -> None:
+    """The one look at a finished ship: every place that somebody asked for has to be what they asked for, or the ship is refused with their name. It does not matter who took it."""
+    def fits(want: Block | str, c: Cell, found: Block) -> bool:
+        if isinstance(want, Block):
+            return _is_what(want, found)
+        if want == HOLD:
+            return _firm(whole, c, True, False)
+        full = found.shape == "cube" and (want != GLASS or found.kind in ("clearglass", "amberglass", "pane"))
+        return full or want == ROOF and found.shape == "slab" and found.top
+
+    named = lambda b: b if isinstance(b, str) else "nothing" if b is AIR else b.kind
+    for who, wants in asked:
+        for c, want in sorted(wants, key=lambda w: w[0]):
+            if not fits(want, c, found := whole.cells.get(c, AIR)):
+                raise ValueError(f"{who} needs {named(want)} at {tuple(map(int, c))}, but the finished ship has {named(found)} there")
 
 
 def near(cells: list[Cell], at: Cell, reach: int) -> bool:

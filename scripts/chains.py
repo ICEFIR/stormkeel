@@ -1,4 +1,4 @@
-"""The chains of the peoples, from one program: the dark iron chain of the dwarves, the studded anchor chain of the humans, and of the fae the
+"""The chains of the peoples, from one program: the dark iron chains of the dwarves, for loads and for lamps, the studded anchor chain of the humans, and of the fae the
 long pearl links and the crystals on gold rings. Each repeats after one block and runs on without a seam, along any axis.
 
 A chain is a list of links. A link is a flat outline of boxes, and each is turned by a quarter against the one before. What reaches into the
@@ -46,12 +46,13 @@ def ring(wide: float, long: float, bar: float, ink: str, cut: float = 0) -> tupl
 
 
 CHAINS: dict[str, tuple[Link, ...]] = {
+    "dark_iron_lamp_chain": tuple(Link(8 * k, bool(k), 0.5, ring(4, 10, 1, "steel")) for k in (0, 1)),   # each end lies in the opening of the next link
     "studded_steel_chain": tuple(Link(8 * k, bool(k), 1.25, (*ring(9, 10.5, 2.5, "steel", 2), Part(-2, 2, 4.25, 6.25, "stud"))) for k in (0, 1)),
     "pearl_chain": (Link(0, False, 0.75, ring(5, 14, 1.5, "pearl", 1)), Link(12, True, 0.75, ring(4, 6, 1, "ring"))),
     "crystal_chain": (Link(2.5, False, 1.5, (Part(-1, 1, 0, 1.5, "ring"), Part(-1.25, 1.25, 1.5, 3, "crystal"), Part(-2, 2, 3, 7.5, "crystal"), Part(-1.25, 1.25, 7.5, 9, "crystal"), Part(-1, 1, 9, 10.5, "ring"))),
                       Link(12, True, 0.5, ring(4, 7.5, 1, "ring"))),
 }
-WIDTH = {"dark_iron_chain": 9, "studded_steel_chain": 9, "pearl_chain": 5, "crystal_chain": 4}   # of the outline one aims at
+WIDTH = {"dark_iron_chain": 9, "dark_iron_lamp_chain": 4, "studded_steel_chain": 9, "pearl_chain": 5, "crystal_chain": 4}   # of the outline one aims at
 # Texture of each material: the chain's own, or its own with an ending. The crystals alone fill `crystal_chain`, for a shader that lets them shine.
 TEXTURE = {"steel": "", "pearl": "", "crystal": "", "stud": "_stud", "ring": "_ring"}
 

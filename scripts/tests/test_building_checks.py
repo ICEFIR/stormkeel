@@ -6,7 +6,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ship_parts.block_grid import EAST, NORTH, SOUTH, WEST, Blocks
-from ship_parts.building_checks import falling, walk
+from ship_parts.building_checks import falling, gaps, walk
 from ship_parts.solaric_kit import lay
 
 
@@ -100,6 +100,60 @@ class Falling(unittest.TestCase):
         self.assertTrue(self.lacks(lamp, ((0, 0, 1), "oak", "stairs", SOUTH, True)))
         for good in (("stone",), ("oak", "slab", SOUTH, False), ("oak", "stairs", SOUTH, False), ("dark_oak_fence",), ("chain[axis=y]",), ("barrel[facing=up]",)):
             self.assertEqual(self.lacks(lamp, ((0, 0, 1), *good)), [], good)
+
+
+class BesideDoors(unittest.TestCase):
+    def wall(self, *, turned: bool = False) -> Blocks:
+        """A wall ten long and three high with a pair of doors in its middle."""
+        g = Blocks()
+        at = (lambda i, k: (k, i)) if turned else (lambda i, k: (i, k))
+        for i in range(10):
+            for z in range(3):
+                g.put(*at(i, 0), z, *(("door", "own", EAST if turned else SOUTH, z == 1) if i in (4, 5) and z < 2 else ("stone",)))
+        return g
+
+    def test_a_whole_wall_is_closed_whichever_way_it_runs(self) -> None:
+        for turned in (False, True):
+            self.assertEqual([], gaps(self.wall(turned=turned)))
+
+    def test_a_missing_block_is_found_on_either_side_and_a_rail_does_not_close_it(self) -> None:
+        for turned in (False, True):
+            for i in (3, 2, 7):
+                g = self.wall(turned=turned)
+                cell = (0, i, 0) if turned else (i, 0, 0)
+                g.cells.pop(cell)
+                self.assertEqual([cell], gaps(g))
+                g.put(*((-1, i, 0) if turned else (i, -1, 0)), "fence", "own")
+                self.assertEqual([cell], gaps(g))
+
+    def stepped(self, turned: bool) -> Blocks:
+        """The same wall, that goes on a step further out to the right of the doors."""
+        g = self.wall(turned=turned)
+        for i in range(6, 10):
+            for z in range(3):
+                g.cells.pop((0, i, z) if turned else (i, 0, z))
+                g.put(*((1, i, z) if turned else (i, -1, z)), "stone")
+        return g
+
+    def test_a_wall_that_steps_out_is_followed(self) -> None:
+        for turned in (False, True):
+            self.assertEqual([], gaps(self.stepped(turned)))
+            for i in (7, 8):
+                g, cell = self.stepped(turned), (1, i, 0) if turned else (i, -1, 0)
+                g.cells.pop(cell)
+                self.assertEqual([cell], gaps(g))
+
+    def test_a_wall_ends_at_its_corner(self) -> None:
+        g = Blocks()
+        for i in range(6):
+            g.put(i, 0, 0, *(("door", "own", SOUTH) if i in (3, 4) else ("stone",)))
+            g.put(5, i, 0, "stone")
+        self.assertEqual([], gaps(g))
+
+    def test_a_trapdoor_is_no_door(self) -> None:
+        g = Blocks()
+        lay(g, (0, 0, 0), "dark_oak_trapdoor[facing=?,half=top,open=false]", SOUTH)
+        self.assertEqual([], gaps(g))
 
 
 if __name__ == "__main__":
